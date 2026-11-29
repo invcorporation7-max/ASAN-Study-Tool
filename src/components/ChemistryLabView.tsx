@@ -27,6 +27,13 @@ import {
   Wind,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import {
+  INITIAL_CHEMISTRY_BLOCKS,
+  LabBlockNode,
+  LabBlockWorkspace,
+  LabExecutionResult,
+  nextLabBlockId,
+} from './studio/LabBlockWorkspace';
 
 export interface SaltItem {
   id: string;
@@ -454,6 +461,7 @@ export const ChemistryLabView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'bench' | 'apparatus' | 'experiments' | 'codeblocks'>('bench');
 
   // Chemistry Code Blocks State
+  const [chemistryBlocks, setChemistryBlocks] = useState<LabBlockNode[]>(INITIAL_CHEMISTRY_BLOCKS);
   const [chemistryCodeScript, setChemistryCodeScript] = useState<string>(() =>
     JSON.stringify(CHEMISTRY_APPARATUS_PRESETS[0].payload, null, 2)
   );
@@ -614,9 +622,9 @@ export const ChemistryLabView: React.FC = () => {
     }));
   };
 
-  const handleRunChemistryCode = () => {
+  const handleRunChemistryCode = (overrideJson?: string) => {
     try {
-      const parsed = JSON.parse(chemistryCodeScript);
+      const parsed = JSON.parse(overrideJson ?? chemistryCodeScript);
 
       // Handle mounting or creating tube
       if (parsed.action === 'take_empty') {
@@ -708,17 +716,111 @@ export const ChemistryLabView: React.FC = () => {
         }
       }
 
-      setChemistryCodeStatus('Apparatus Function executed successfully! Test tube reaction live updated.');
+      setChemistryCodeStatus('Apparatus JSON executed successfully! Test tube reaction live updated.');
       setTimeout(() => setChemistryCodeStatus(null), 4000);
     } catch (err) {
       setChemistryCodeStatus(`Script Execution Error: ${(err as Error).message}`);
     }
   };
 
+  const handleExecuteChemistryBlocks = (res: LabExecutionResult) => {
+    const c = res.chemistryPatch;
+    if (c.tubeAction === 'take_empty') {
+      handleTakeEmptyTube();
+    } else if (c.tubeAction === 'mount_tube' && c.slotId !== undefined) {
+      handlePickTubeFromStand(c.slotId);
+    }
+    if (c.addSalt) {
+      const saltMap: Record<string, string> = {
+        cu: 'cuso4',
+        fe2: 'feso4',
+        pb: 'pbno32',
+        zn: 'znso4',
+        c10: 'c10',
+        c11: 'c11',
+        c12: 'c12',
+      };
+      const lookup = saltMap[c.addSalt] || c.addSalt;
+      const saltObj =
+        KNOWN_SALTS.find((s) => s.id === lookup) ||
+        UNKNOWN_SALTS.find((s) => s.id === lookup);
+      if (saltObj) updateHeldTube((t) => ({ ...t, salt: saltObj }));
+    }
+    if (c.waterMl !== undefined) {
+      updateHeldTube((t) => ({ ...t, waterMl: Math.max(0, Math.min(18, c.waterMl || 0)) }));
+    }
+    if (c.addReagents && c.addReagents.length > 0) {
+      updateHeldTube((t) => ({
+        ...t,
+        reagents: Array.from(new Set([...t.reagents, ...(c.addReagents || [])])),
+      }));
+    }
+    if (c.addIndicator !== undefined) {
+      updateHeldTube((t) => ({ ...t, indicator: c.addIndicator || null }));
+    }
+    if (c.burner) {
+      updateHeldTube((t) => ({
+        ...t,
+        isHeating: c.burner?.heating ?? t.isHeating,
+        burnerFlameType: c.burner?.flame ?? t.burnerFlameType,
+      }));
+    }
+    if (c.titration) {
+      if (c.titration.buretteVolumeMl !== undefined) setBuretteVolumeMl(c.titration.buretteVolumeMl);
+      if (c.titration.stopcockOpen !== undefined) setBuretteStopcockOpen(c.titration.stopcockOpen);
+      if (c.titration.indicator) setTitrationIndicator(c.titration.indicator);
+    }
+    if (c.customAppearance) {
+      if (c.customAppearance.customColor) {
+        updateHeldTube((t) => ({ ...t, customColor: c.customAppearance?.customColor }));
+        setContributorCustomColor(c.customAppearance.customColor);
+      }
+      if (c.customAppearance.precipitate) setContributorPptName(c.customAppearance.precipitate);
+    }
+    setChemistryCodeStatus(`Executed ${res.logs.length} chemistry step(s)! Clamped tube & bench synchronized.`);
+    setTimeout(() => setChemistryCodeStatus(null), 4000);
+  };
+
+  const mapChemPresetToBlocks = (preset: (typeof CHEMISTRY_APPARATUS_PRESETS)[number]): LabBlockNode[] => {
+    const out: LabBlockNode[] = [];
+    const pl = preset.payload as {
+      action?: string;
+      slotId?: number;
+      addSalt?: string;
+      waterMl?: number;
+      addReagents?: string[];
+      addIndicator?: string;
+      burner?: { heating?: boolean; flame?: string };
+      titration?: { buretteVolumeMl?: number; indicator?: string; stopcockOpen?: boolean };
+    };
+    if (pl.action === 'take_empty' || pl.action === 'mount_tube') {
+      out.push({ id: nextLabBlockId('c'), type: 'chem_tube_action', enabled: true, param1: pl.action, param2: String(pl.slotId || 1) });
+    }
+    if (pl.addSalt) {
+      out.push({ id: nextLabBlockId('c'), type: 'chem_add_salt', enabled: true, param1: pl.addSalt });
+    }
+    if (pl.waterMl !== undefined) {
+      out.push({ id: nextLabBlockId('c'), type: 'chem_add_water', enabled: true, param1: String(pl.waterMl) });
+    }
+    (pl.addReagents || []).forEach((reg) => {
+      out.push({ id: nextLabBlockId('c'), type: 'chem_add_reagent', enabled: true, param1: reg });
+    });
+    if (pl.addIndicator) {
+      out.push({ id: nextLabBlockId('c'), type: 'chem_indicator', enabled: true, param1: pl.addIndicator });
+    }
+    if (pl.burner) {
+      out.push({ id: nextLabBlockId('c'), type: 'chem_burner', enabled: true, boolFlag: Boolean(pl.burner.heating), param1: pl.burner.flame || 'blue' });
+    }
+    if (pl.titration) {
+      out.push({ id: nextLabBlockId('c'), type: 'chem_titration', enabled: true, param1: String(pl.titration.buretteVolumeMl || 22.4), param2: pl.titration.indicator || 'phenolphthalein', boolFlag: pl.titration.stopcockOpen !== false });
+    }
+    return out;
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Banner */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900">
+      <div className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <span className="asan-elite-badge rounded px-2 py-0.5 text-[10px] font-bold">CHEMISTRY LABORATORY</span>
@@ -1534,165 +1636,86 @@ export const ChemistryLabView: React.FC = () => {
         </div>
       )}
 
-      {/* APPARATUS CODE BLOCKS CATALOG & EXECUTION ENGINE */}
+      {/* APPARATUS CODE BLOCKS WORKSPACE (Scratch-Style C-Blocks + Java Logic) */}
       {activeTab === 'codeblocks' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-            <div>
-              <span className="inline-flex items-center gap-1 rounded bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-600 dark:text-cyan-400">
-                <Layers className="h-3 w-3" />
-                APPARATUS FUNCTION CATALOG
-              </span>
-              <h2 className="mt-1 font-display text-base font-bold text-slate-900 dark:text-white">
-                Chemistry Apparatus Functions
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Inspect every chemistry apparatus command or load a preset JSON block directly into the active bench.
-              </p>
-            </div>
+        <div className="space-y-5">
+          <LabBlockWorkspace
+            mode="chemistry"
+            blocks={chemistryBlocks}
+            onChangeBlocks={setChemistryBlocks}
+            onExecute={handleExecuteChemistryBlocks}
+            presets={CHEMISTRY_APPARATUS_PRESETS.map((p) => ({
+              id: p.id,
+              name: p.name,
+              signature: p.signature,
+              onLoadBlocks: () => {
+                setChemistryCodeScript(JSON.stringify(p.payload, null, 2));
+                return mapChemPresetToBlocks(p);
+              },
+            }))}
+            jsonPreview={chemistryCodeScript}
+            onImportJson={(raw) => {
+              setChemistryCodeScript(raw);
+              handleRunChemistryCode(raw);
+            }}
+            statusMessage={chemistryCodeStatus}
+          />
 
-            <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
-              {CHEMISTRY_APPARATUS_PRESETS.map((preset) => (
-                <div
-                  key={preset.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 hover:border-cyan-500/50 transition-colors"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                        {preset.name}
-                      </div>
-                      <div className="text-[11px] font-mono text-cyan-600 dark:text-cyan-400">
-                        {preset.payload.apparatus} · {preset.reaction}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setChemistryCodeScript(JSON.stringify(preset.payload, null, 2))}
-                      className="rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white px-2.5 py-1 text-[11px] font-semibold shrink-0"
-                    >
-                      Load Block
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{preset.desc}</p>
-                  <div className="flex flex-wrap gap-1">
-                    {preset.signature
-                      .split(';')
-                      .map((fn) => fn.trim())
-                      .filter(Boolean)
-                      .map((fn) => (
-                        <span
-                          key={fn}
-                          className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono text-slate-700 dark:text-slate-300"
-                        >
-                          {fn}
-                        </span>
-                      ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="lg:col-span-7 space-y-4">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Code className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
-                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                    Live Chemistry Apparatus Script (JSON)
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => navigator.clipboard?.writeText(chemistryCodeScript)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    Copy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRunChemistryCode}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white"
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    Execute on Bench
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('bench')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-semibold text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    View Bench
-                  </button>
-                </div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+                <Gauge className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                Clamped Test Tube Live Reaction Telemetry
               </div>
-
-              {chemistryCodeStatus && (
-                <div className="flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>{chemistryCodeStatus}</span>
-                </div>
-              )}
-
-              <textarea
-                rows={15}
-                value={chemistryCodeScript}
-                onChange={(e) => setChemistryCodeScript(e.target.value)}
-                spellCheck={false}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 p-4 font-mono text-xs text-cyan-200 focus:border-cyan-400 focus:outline-none leading-relaxed"
-              />
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-                  <Gauge className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-                  Clamped Test Tube Live Reaction Telemetry
-                </div>
+              <div className="flex items-center gap-3">
                 <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                   {mountedSlotId ? `Stand Slot #${mountedSlotId}` : 'Free Clamp Tube'} · {heldTube.waterMl.toFixed(1)} mL H₂O
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('bench')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-semibold text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  View Bench
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
+                <div className="text-[10px] font-semibold uppercase text-slate-500">Sample &amp; Reagents</div>
+                <div className="font-bold text-slate-900 dark:text-white">
+                  {heldTube.salt ? `${heldTube.salt.label} (${heldTube.salt.formula})` : 'No Salt Added'}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Reagents: {heldTube.reagents.length > 0 ? heldTube.reagents.join(', ') : 'None'}
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
-                  <div className="text-[10px] font-semibold uppercase text-slate-500">Sample &amp; Reagents</div>
-                  <div className="font-bold text-slate-900 dark:text-white">
-                    {heldTube.salt ? `${heldTube.salt.label} (${heldTube.salt.formula})` : 'No Salt Added'}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Reagents: {heldTube.reagents.length > 0 ? heldTube.reagents.join(', ') : 'None'}
-                  </div>
+              <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
+                <div className="text-[10px] font-semibold uppercase text-slate-500">Solution Appearance</div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="h-4 w-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0"
+                    style={{ backgroundColor: heldReaction.liquidColor }}
+                  />
+                  <span className="font-bold text-slate-900 dark:text-white truncate">
+                    {heldReaction.precipitate || 'Clear Solution'}
+                  </span>
                 </div>
-
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
-                  <div className="text-[10px] font-semibold uppercase text-slate-500">Solution Appearance</div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-4 w-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0"
-                      style={{ backgroundColor: heldReaction.liquidColor }}
-                    />
-                    <span className="font-bold text-slate-900 dark:text-white truncate">
-                      {heldReaction.precipitate || 'Clear Solution'}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {heldTube.isHeating ? `Heating (${heldTube.burnerFlameType} flame)` : 'Room Temperature'}
-                  </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {heldTube.isHeating ? `Heating (${heldTube.burnerFlameType} flame)` : 'Room Temperature'}
                 </div>
+              </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
-                  <div className="text-[10px] font-semibold uppercase text-slate-500">Observation / Gas</div>
-                  <div className="font-bold text-slate-900 dark:text-white truncate">
-                    {heldReaction.gas || 'No gas evolved'}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    {heldReaction.observations[heldReaction.observations.length - 1] || 'Ready for reagents'}
-                  </div>
+              <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
+                <div className="text-[10px] font-semibold uppercase text-slate-500">Observation / Gas</div>
+                <div className="font-bold text-slate-900 dark:text-white truncate">
+                  {heldReaction.gas || 'No gas evolved'}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {heldReaction.observations[heldReaction.observations.length - 1] || 'Ready for reagents'}
                 </div>
               </div>
             </div>

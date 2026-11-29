@@ -530,7 +530,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             size.colSpan === 1 ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'
           }`}
         >
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+          <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
             <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Open Tasks</div>
             <div className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {openTasks.length}
@@ -546,7 +546,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+          <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
             <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
               A4 Note Documents
             </div>
@@ -564,7 +564,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+          <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
             <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
               Scheduled Exams
             </div>
@@ -576,7 +576,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+          <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
             <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
               Logged Study Time
             </div>
@@ -1274,13 +1274,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-center">
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3">
+            <div className="asan-stat-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3">
               <div className="font-display text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                 {contribSummary?.folders ?? 0}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">Folders</div>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3">
+            <div className="asan-stat-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3">
               <div className="font-display text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                 {contribSummary?.files ?? 0}
               </div>
@@ -1325,19 +1325,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="grid grid-cols-3 gap-2.5 text-center">
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
+            <div className="asan-stat-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
               <div className="font-display text-lg font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                 {adminSummary?.pendingPoints ?? 0}
               </div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400">Pending Pts</div>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
+            <div className="asan-stat-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
               <div className="font-display text-lg font-bold text-slate-900 dark:text-white tabular-nums">
                 {adminSummary?.pendingContribs ?? 0}
               </div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400">Contrib Reqs</div>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
+            <div className="asan-stat-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
               <div className="font-display text-lg font-bold text-slate-900 dark:text-white tabular-nums">
                 {adminSummary?.pendingRefunds ?? 0}
               </div>
@@ -1373,19 +1373,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="grid grid-cols-3 gap-2.5 text-center">
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
+            <div className="asan-stat-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
               <div className="font-display text-lg font-bold text-slate-900 dark:text-white tabular-nums">
                 {superSummary?.totalUsers ?? 0}
               </div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400">Users</div>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
+            <div className="asan-stat-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
               <div className="font-display text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                 {superSummary?.totalPointsCirculating ?? 0}
               </div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400">Circulating Pts</div>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
+            <div className="asan-stat-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-2.5">
               <div className="font-display text-lg font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
                 {superSummary?.proUsers ?? 0}
               </div>
@@ -1546,7 +1546,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-6 asan-shine-zone">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="asan-user-info-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Academic Workspace ·{' '}

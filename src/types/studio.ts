@@ -223,7 +223,7 @@ export const EASING_LABELS: Record<EasingKind, string> = {
 };
 
 export interface MotionTrack {
-  kind: 'rotate' | 'wave' | 'orbit' | 'pulse';
+  kind: 'rotate' | 'wave' | 'orbit' | 'pulse' | 'accelerate';
   axis?: 'x' | 'y' | 'z';
   plane?: 'xz' | 'xy' | 'yz';
   speed: number;
@@ -234,23 +234,78 @@ export interface MotionTrack {
   maxScale: number;
   phase: number;
   easing?: EasingKind;
+  velocity?: Vec3Tuple;
+  acceleration?: Vec3Tuple;
 }
+
+export interface ReferenceFrameSpec {
+  id: string;
+  name: string;
+  origin: Vec3Tuple;
+  direction: Vec3Tuple;
+  velocity: Vec3Tuple;
+  acceleration: Vec3Tuple;
+  rotAxis: 'x' | 'y' | 'z';
+  angularSpeedDeg: number;
+  oscAxis: 'x' | 'y' | 'z';
+  oscAmplitude: number;
+  oscFrequency: number;
+  oscPhase: number;
+}
+
+export type MoveCoordMode = 'xyz' | 'polar' | 'vector' | 'dist_dir';
+
+export type UnaryOpKind =
+  | 'inc'
+  | 'dec'
+  | 'neg'
+  | 'not'
+  | 'bitnot'
+  | 'add_assign'
+  | 'sub_assign'
+  | 'mul_assign'
+  | 'div_assign';
 
 export type BlockType =
   | 'shape'
   | 'move'
+  | 'set_position'
+  | 'set_direction'
   | 'rotate'
   | 'rotate_line'
   | 'scale'
   | 'repeat'
+  | 'for_loop'
+  | 'while_loop'
+  | 'do_while'
   | 'if_cond'
+  | 'switch_case'
   | 'set_var'
+  | 'unary_op'
+  | 'create_array'
+  | 'sort_array'
+  | 'search_array'
+  | 'math_eval'
+  | 'ref_frame'
   | 'anim_rotate'
   | 'anim_wave'
   | 'anim_orbit'
-  | 'anim_pulse';
+  | 'anim_pulse'
+  | 'anim_accelerate';
 
-export type BlockCategory = 'shape' | 'transform' | 'logic' | 'motion';
+export type BlockCategory = 'shape' | 'transform' | 'logic' | 'variables' | 'math' | 'motion';
+
+export interface ElseIfBranch {
+  id: string;
+  condition: string;
+  children: BlockNode[];
+}
+
+export interface SwitchCaseBranch {
+  id: string;
+  matchValue: string;
+  children: BlockNode[];
+}
 
 export interface BlockNode {
   id: string;
@@ -282,6 +337,20 @@ export interface BlockNode {
   x?: string;
   y?: string;
   z?: string;
+  moveMode?: MoveCoordMode;
+  r?: string;
+  theta?: string;
+  phi?: string;
+  distance?: string;
+  dx?: string;
+  dy?: string;
+  dz?: string;
+  vx?: string;
+  vy?: string;
+  vz?: string;
+  ax?: string;
+  ay?: string;
+  az?: string;
   linePx?: string;
   linePy?: string;
   linePz?: string;
@@ -293,6 +362,21 @@ export interface BlockNode {
   varName?: string;
   condition?: string;
   expr?: string;
+  initVar?: string;
+  initExpr?: string;
+  stepExpr?: string;
+  ifMode?: 'if' | 'if_else' | 'ladder';
+  elseIfBranches?: ElseIfBranch[];
+  elseChildren?: BlockNode[];
+  switchExpr?: string;
+  switchCases?: SwitchCaseBranch[];
+  defaultChildren?: BlockNode[];
+  unaryOp?: UnaryOpKind;
+  arrayValues?: string;
+  sortOrder?: 'asc' | 'desc';
+  searchAlgo?: 'linear' | 'binary';
+  targetExpr?: string;
+  resultVar?: string;
   axis?: 'x' | 'y' | 'z';
   plane?: 'xz' | 'xy' | 'yz';
   speed?: string;
@@ -301,6 +385,10 @@ export interface BlockNode {
   minScale?: string;
   maxScale?: string;
   phase?: string;
+  oscAxis?: 'x' | 'y' | 'z';
+  oscAmplitude?: string;
+  oscFrequency?: string;
+  oscPhase?: string;
   children?: BlockNode[];
 }
 
@@ -393,4 +481,4 @@ export interface SlicePlaneState {
 export type CameraPreset = 'iso' | 'front' | 'top' | 'side' | 'slice' | 'focus';
 export type CoordDisplayMode = 'cartesian' | 'polar' | 'slice_uv';
 export type GeneratorSource = 'blocks' | 'nodes' | 'combined';
-export type RightTab = 'slice2d' | 'plane' | 'blocks' | 'nodes' | 'objects';
+export type RightTab = 'slice2d' | 'plane' | 'blocks' | 'nodes' | 'graph' | 'objects';

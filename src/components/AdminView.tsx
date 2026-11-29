@@ -649,7 +649,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
@@ -696,7 +696,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
         <>
           {/* Storage & Analytics Metrics Strip */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2 asan-card-hover">
+            <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2 asan-card-hover">
               <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
                 <span>Server Storage Pool</span>
                 <HardDrive className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -715,7 +715,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+            <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
               <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
                 <span>Registered Users</span>
                 <BarChart3 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -729,7 +729,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+            <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
               <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Contributors &amp; Requests</div>
               <div className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                 {data.analytics.approvedContributors}
@@ -739,7 +739,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+            <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
               <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Workspace Activity</div>
               <div className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                 {data.analytics.totalPointsCirculating} pts

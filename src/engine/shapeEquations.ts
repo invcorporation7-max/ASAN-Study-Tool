@@ -6,27 +6,76 @@ import {
   Vec3Tuple,
 } from '../types/studio';
 
+const JAVA_MATH_SCOPE = {
+  ...Math,
+  pow: Math.pow,
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  asin: Math.asin,
+  acos: Math.acos,
+  atan: Math.atan,
+  atan2: Math.atan2,
+  sinh: Math.sinh,
+  cosh: Math.cosh,
+  tanh: Math.tanh,
+  abs: Math.abs,
+  sqrt: Math.sqrt,
+  cbrt: Math.cbrt,
+  log: Math.log,
+  ln: Math.log,
+  log10: Math.log10,
+  log1p: Math.log1p,
+  exp: Math.exp,
+  expm1: Math.expm1,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  round: Math.round,
+  rint: Math.round,
+  signum: Math.sign,
+  hypot: Math.hypot,
+  min: Math.min,
+  max: Math.max,
+  random: Math.random,
+  toRadians: (deg: number) => (deg * Math.PI) / 180,
+  toDegrees: (rad: number) => (rad * 180) / Math.PI,
+  PI: Math.PI,
+  E: Math.E,
+};
+
+function sanitizeVarIdentifier(key: string): boolean {
+  return /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) && key !== 'Math';
+}
+
 export function evalMathExpr(
   rawExpr: string | undefined,
   vars: Record<string, number> = {},
-  fallback = 0
+  fallback = 0,
+  arrays: Record<string, number[]> = {}
 ): number {
   if (!rawExpr || !rawExpr.trim()) return fallback;
   try {
     let expr = rawExpr.trim();
-    // Convert caret exponentiation to JS **
+    // Convert mathematical ^ exponentiation when used cleanly as power (unless bitwise xor helper bxor)
     expr = expr.replace(/\^/g, '**');
-    // Implicit multiplication like 2x -> 2*x, 2( -> 2*(, )x -> )*x
-    expr = expr.replace(/(\d)([a-zA-Z(])/g, '$1*$2');
+    // Implicit multiplication like 2x -> 2*x, 2( -> 2*(, )x -> )*x without touching identifiers like log10(x) or atan2(y,x)
+    expr = expr.replace(/(?<![a-zA-Z0-9_$])(\d+(?:\.\d+)?)([a-zA-Z(])/g, '$1*$2');
     expr = expr.replace(/(\))(\d|[a-zA-Z(])/g, '$1*$2');
 
+    const safeVarEntries = Object.entries(vars).filter(([k]) => sanitizeVarIdentifier(k));
+    const safeArrEntries = Object.entries(arrays).filter(
+      ([k]) => sanitizeVarIdentifier(k) && !Object.prototype.hasOwnProperty.call(vars, k)
+    );
+
     const argNames = [
+      'Math',
       'sin',
       'cos',
       'tan',
       'asin',
       'acos',
       'atan',
+      'atan2',
       'sinh',
       'cosh',
       'tanh',
@@ -36,25 +85,38 @@ export function evalMathExpr(
       'pow',
       'log',
       'ln',
+      'log10',
       'exp',
       'floor',
       'ceil',
       'round',
+      'rint',
+      'signum',
+      'hypot',
       'min',
       'max',
+      'random',
+      'toRadians',
+      'toDegrees',
+      'bxor',
       'pi',
       'PI',
       'tau',
       'e',
-      ...Object.keys(vars),
+      'E',
+      ...safeVarEntries.map(([k]) => k),
+      ...safeArrEntries.map(([k]) => k),
     ];
+
     const argVals = [
+      JAVA_MATH_SCOPE,
       Math.sin,
       Math.cos,
       Math.tan,
       Math.asin,
       Math.acos,
       Math.atan,
+      Math.atan2,
       Math.sinh,
       Math.cosh,
       Math.tanh,
@@ -64,20 +126,30 @@ export function evalMathExpr(
       Math.pow,
       Math.log10,
       Math.log,
+      Math.log10,
       Math.exp,
       Math.floor,
       Math.ceil,
       Math.round,
+      Math.round,
+      Math.sign,
+      Math.hypot,
       Math.min,
       Math.max,
+      Math.random,
+      (deg: number) => (deg * Math.PI) / 180,
+      (rad: number) => (rad * 180) / Math.PI,
+      (a: number, b: number) => a ^ b,
       Math.PI,
       Math.PI,
       Math.PI * 2,
       Math.E,
-      ...Object.values(vars),
+      Math.E,
+      ...safeVarEntries.map(([, v]) => v),
+      ...safeArrEntries.map(([, a]) => a),
     ];
 
-    const fn = new Function(...argNames, `"use strict"; return (${expr});`);
+    const fn = new Function(...argNames, `"use strict"; return Number(${expr});`);
     const res = Number(fn(...argVals));
     return Number.isFinite(res) ? res : fallback;
   } catch {
@@ -88,7 +160,8 @@ export function evalMathExpr(
 
 export function evalBoolCondition(
   rawCond: string | undefined,
-  vars: Record<string, number> = {}
+  vars: Record<string, number> = {},
+  arrays: Record<string, number[]> = {}
 ): boolean {
   if (!rawCond || !rawCond.trim()) return true;
   try {
@@ -97,20 +170,57 @@ export function evalBoolCondition(
       .replace(/(?<![<>!=])=(?!=)/g, '===')
       .replace(/\bAND\b/gi, '&&')
       .replace(/\bOR\b/gi, '||');
-    const names = [...Object.keys(vars), 'pi', 'e', 'abs', 'sin', 'cos', 'floor'];
+
+    const safeVarEntries = Object.entries(vars).filter(([k]) => sanitizeVarIdentifier(k));
+    const safeArrEntries = Object.entries(arrays).filter(
+      ([k]) => sanitizeVarIdentifier(k) && !Object.prototype.hasOwnProperty.call(vars, k)
+    );
+
+    const names = [
+      'Math',
+      'pi',
+      'PI',
+      'e',
+      'E',
+      'abs',
+      'sin',
+      'cos',
+      'tan',
+      'sqrt',
+      'pow',
+      'floor',
+      'ceil',
+      'round',
+      'min',
+      'max',
+      ...safeVarEntries.map(([k]) => k),
+      ...safeArrEntries.map(([k]) => k),
+    ];
     const vals = [
-      ...Object.values(vars),
+      JAVA_MATH_SCOPE,
       Math.PI,
+      Math.PI,
+      Math.E,
       Math.E,
       Math.abs,
       Math.sin,
       Math.cos,
+      Math.tan,
+      Math.sqrt,
+      Math.pow,
       Math.floor,
+      Math.ceil,
+      Math.round,
+      Math.min,
+      Math.max,
+      ...safeVarEntries.map(([, v]) => v),
+      ...safeArrEntries.map(([, a]) => a),
     ];
+
     const fn = new Function(...names, `"use strict"; return Boolean(${cond});`);
     return Boolean(fn(...vals));
   } catch {
-    return true;
+    return false;
   }
 }
 

@@ -989,7 +989,7 @@ export const VirtualLabsView: React.FC = () => {
     <div className="space-y-5">
       {/* Header + Elite Switcher */}
       <div
-        className="rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900"
+        className="asan-tool-top-card rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900"
       >
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">

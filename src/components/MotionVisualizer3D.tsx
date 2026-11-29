@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Edge } from '@xyflow/react';
 import {
   Activity,
@@ -8,6 +8,7 @@ import {
   Compass,
   Download,
   Eraser,
+  FolderOpen,
   Layers,
   Network,
   PanelRightClose,
@@ -15,22 +16,28 @@ import {
   Pause,
   Pencil,
   Play,
+  Plus,
+  Redo2,
   RotateCcw,
+  Save,
   Scissors,
   Sigma,
   Sliders,
   SquareDashedBottomCode,
+  Trash2,
+  Undo2,
   Upload,
   ZoomIn,
 } from 'lucide-react';
 import { BlockWorkspace } from './studio/BlockWorkspace';
+import { KinematicsGraphPanel } from './studio/KinematicsGraphPanel';
 import { NodeGraphWorkspace } from './studio/NodeGraphWorkspace';
 import { ObjectSelectionPanel } from './studio/ObjectSelectionPanel';
 import { OrthoSliceCanvas2D } from './studio/OrthoSliceCanvas2D';
 import { PWAInstallButton } from './studio/PWAInstallButton';
 import { SliceControlsPanel } from './studio/SliceControlsPanel';
 import { Viewport3D } from './studio/Viewport3D';
-import { compileBlocksToObjects, evaluateObjectAtTime } from '../engine/blockInterpreter';
+import { compileBlocksFull, evaluateObjectAtTime } from '../engine/blockInterpreter';
 import { STUDIO_PRESETS } from '../engine/blockPresets';
 import {
   compileNodeGraphToObjects,
@@ -45,7 +52,12 @@ import {
   quatTupleToEulerDeg,
   worldToPlaneUV,
 } from '../engine/sliceMath';
-import { downloadStudioXML, parseStudioFromXML } from '../engine/xmlSerializer';
+import {
+  downloadStudioXML,
+  parseStudioFromXML,
+  serializeStudioToXML,
+  StudioXMLPayload,
+} from '../engine/xmlSerializer';
 import {
   BlockNode,
   CameraPreset,
@@ -54,6 +66,7 @@ import {
   GeneratorSource,
   ObjectEditAttachment,
   ObjectOverride,
+  ReferenceFrameSpec,
   RightTab,
   SceneObjectSpec,
   SlicePlaneState,
@@ -63,33 +76,114 @@ import {
 
 const SPEED_PRESETS = [0.05, 0.1, 0.5, 1, 2, 5, 10, 20];
 
+const SESSION_XML_KEY = 'asan_3d_studio_session_xml_v1';
+const LOCAL_AUTOSAVE_XML_KEY = 'asan_3d_studio_autosave_xml_v1';
+const AUTOSAVE_ENABLED_KEY = 'asan_3d_studio_autosave_enabled_v1';
+const SAVED_MODELS_KEY = 'asan_3d_studio_models_v1';
+
+interface SavedModelEntry {
+  id: string;
+  name: string;
+  updatedAt: string;
+  presetBase?: string;
+  objectCount: number;
+  xml: string;
+}
+
+interface StudioSnapshot {
+  activePresetId: string;
+  generatorSource: GeneratorSource;
+  blocks: BlockNode[];
+  flowNodes: StudioFlowNode[];
+  flowEdges: Edge[];
+  sliceObjects: SceneObjectSpec[];
+  manualObjects: SceneObjectSpec[];
+  overrides: Record<string, ObjectOverride>;
+  objectAttachments: Record<string, ObjectEditAttachment[]>;
+  deletedIds: string[];
+  slicePlane: SlicePlaneState;
+  customFrames: ReferenceFrameSpec[];
+}
+
+function readInitialXMLPayload(): Partial<StudioXMLPayload> | null {
+  try {
+    const sess = sessionStorage.getItem(SESSION_XML_KEY);
+    if (sess) {
+      const p = parseStudioFromXML(sess);
+      if (p) return p;
+    }
+    const loc = localStorage.getItem(LOCAL_AUTOSAVE_XML_KEY);
+    if (loc) {
+      const p = parseStudioFromXML(loc);
+      if (p) return p;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
 export const MotionVisualizer3D: React.FC = () => {
+  const initialSaved = useMemo(() => readInitialXMLPayload(), []);
+
   // Active procedural generation state
-  const [activePresetId, setActivePresetId] = useState<string>(STUDIO_PRESETS[0].id);
-  const [blocks, setBlocks] = useState<BlockNode[]>(STUDIO_PRESETS[0].blocks);
-  const [flowNodes, setFlowNodes] = useState<StudioFlowNode[]>(INITIAL_FLOW_NODES);
-  const [flowEdges, setFlowEdges] = useState<Edge[]>(INITIAL_FLOW_EDGES);
-  const [generatorSource, setGeneratorSource] = useState<GeneratorSource>('blocks');
+  const [modelName, setModelName] = useState<string>('Kinetic Orbital Pavilion');
+  const [activePresetId, setActivePresetId] = useState<string>(
+    initialSaved?.activePresetId || STUDIO_PRESETS[0].id
+  );
+  const [blocks, setBlocks] = useState<BlockNode[]>(
+    Array.isArray(initialSaved?.blocks) ? initialSaved.blocks : STUDIO_PRESETS[0].blocks
+  );
+  const [flowNodes, setFlowNodes] = useState<StudioFlowNode[]>(
+    Array.isArray(initialSaved?.flowNodes) ? initialSaved.flowNodes : INITIAL_FLOW_NODES
+  );
+  const [flowEdges, setFlowEdges] = useState<Edge[]>(
+    Array.isArray(initialSaved?.flowEdges) ? initialSaved.flowEdges : INITIAL_FLOW_EDGES
+  );
+  const [generatorSource, setGeneratorSource] = useState<GeneratorSource>(
+    initialSaved?.generatorSource || 'blocks'
+  );
 
   // Objects created directly via 2D Slice View or via Objects List Creator
-  const [sliceObjects, setSliceObjects] = useState<SceneObjectSpec[]>([]);
-  const [manualObjects, setManualObjects] = useState<SceneObjectSpec[]>([]);
-  const [deletedIds, setDeletedIds] = useState<string[]>([]);
-  const [objectAttachments, setObjectAttachments] = useState<Record<string, ObjectEditAttachment[]>>({});
+  const [sliceObjects, setSliceObjects] = useState<SceneObjectSpec[]>(
+    Array.isArray(initialSaved?.sliceObjects) ? initialSaved.sliceObjects : []
+  );
+  const [manualObjects, setManualObjects] = useState<SceneObjectSpec[]>(
+    Array.isArray(initialSaved?.manualObjects) ? initialSaved.manualObjects : []
+  );
+  const [deletedIds, setDeletedIds] = useState<string[]>(
+    Array.isArray(initialSaved?.deletedIds) ? initialSaved.deletedIds : []
+  );
+  const [objectAttachments, setObjectAttachments] = useState<Record<string, ObjectEditAttachment[]>>(
+    initialSaved?.objectAttachments || {}
+  );
   const [editingObjectId, setEditingObjectId] = useState<string | null>(null);
 
-  // Per-object manual overrides (2D Slice edits + Object Inspector edits)
-  const [overrides, setOverrides] = useState<Record<string, ObjectOverride>>({});
+  // Per-object manual overrides & custom invisible reference frames
+  const [overrides, setOverrides] = useState<Record<string, ObjectOverride>>(
+    initialSaved?.overrides || {}
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [customFrames, setCustomFrames] = useState<ReferenceFrameSpec[]>(
+    Array.isArray(initialSaved?.customFrames) ? initialSaved.customFrames : []
+  );
 
   // Translucent 3D Slice Plane state
-  const [slicePlane, setSlicePlane] = useState<SlicePlaneState>(() => createInitialSlicePlane());
+  const [slicePlane, setSlicePlane] = useState<SlicePlaneState>(
+    initialSaved?.slicePlane || createInitialSlicePlane()
+  );
 
   // Simulation time & playback controls
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [timeSpeed, setTimeSpeed] = useState(1.0);
-  const [displayTime, setDisplayTime] = useState(0);
-  const simTimeRef = useRef(0);
+  const [isPlaying, setIsPlaying] = useState(
+    typeof initialSaved?.isPlaying === 'boolean' ? initialSaved.isPlaying : true
+  );
+  const [timeSpeed, setTimeSpeed] = useState(
+    typeof initialSaved?.timeSpeed === 'number' ? initialSaved.timeSpeed : 1.0
+  );
+  const [displayTime, setDisplayTime] = useState(
+    typeof initialSaved?.simTime === 'number' ? initialSaved.simTime : 0
+  );
+  const simTimeRef = useRef(typeof initialSaved?.simTime === 'number' ? initialSaved.simTime : 0);
 
   // Viewport & UI layout state (Drag Rotate OFF by default per specification)
   const [dragRotateEnabled, setDragRotateEnabled] = useState(false);
@@ -98,13 +192,46 @@ export const MotionVisualizer3D: React.FC = () => {
   const [cameraCommand, setCameraCommand] = useState<{ preset: CameraPreset; nonce: number } | null>(
     null
   );
-  const [zoomScale, setZoomScale] = useState(1.0);
+  const [zoomScale, setZoomScale] = useState(
+    typeof initialSaved?.zoomScale === 'number' ? initialSaved.zoomScale : 1.0
+  );
   const [coordMode, setCoordMode] = useState<CoordDisplayMode>('cartesian');
-  const [showMotionCurves, setShowMotionCurves] = useState(true);
+  const [showMotionCurves, setShowMotionCurves] = useState(
+    typeof initialSaved?.showMotionCurves === 'boolean' ? initialSaved.showMotionCurves : true
+  );
   const xmlInputRef = useRef<HTMLInputElement | null>(null);
 
+  // AutoSave, Undo/Redo, & Models Manager state
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(AUTOSAVE_ENABLED_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [modelsModalOpen, setModelsModalOpen] = useState(false);
+  const [newModelNameInput, setNewModelNameInput] = useState('');
+  const [newModelTemplateId, setNewModelTemplateId] = useState<string>('blank');
+  const [savedModels, setSavedModels] = useState<SavedModelEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_MODELS_KEY);
+      return raw ? (JSON.parse(raw) as SavedModelEntry[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Undo/Redo stacks
+  const [undoStack, setUndoStack] = useState<StudioSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<StudioSnapshot[]>([]);
+  const lastCommittedSnapRef = useRef<string>('');
+  const isApplyingHistoryRef = useRef(false);
+
   // Compile active procedural structures in real time
-  const blockObjects = useMemo(() => compileBlocksToObjects(blocks), [blocks]);
+  const compiledBlocks = useMemo(() => compileBlocksFull(blocks), [blocks]);
+  const blockObjects = compiledBlocks.objects;
   const nodeObjects = useMemo(
     () => compileNodeGraphToObjects(flowNodes, flowEdges),
     [flowNodes, flowEdges]
@@ -126,23 +253,299 @@ export const MotionVisualizer3D: React.FC = () => {
       });
   }, [generatorSource, blockObjects, nodeObjects, sliceObjects, manualObjects, deletedIds, objectAttachments]);
 
+  const currentSnapshot: StudioSnapshot = useMemo(
+    () => ({
+      activePresetId,
+      generatorSource,
+      blocks,
+      flowNodes,
+      flowEdges,
+      sliceObjects,
+      manualObjects,
+      overrides,
+      objectAttachments,
+      deletedIds,
+      slicePlane,
+      customFrames,
+    }),
+    [
+      activePresetId,
+      generatorSource,
+      blocks,
+      flowNodes,
+      flowEdges,
+      sliceObjects,
+      manualObjects,
+      overrides,
+      objectAttachments,
+      deletedIds,
+      slicePlane,
+      customFrames,
+    ]
+  );
+
+  const applySnapshot = useCallback((snap: StudioSnapshot) => {
+    isApplyingHistoryRef.current = true;
+    setActivePresetId(snap.activePresetId);
+    setGeneratorSource(snap.generatorSource);
+    setBlocks(snap.blocks);
+    setFlowNodes(snap.flowNodes);
+    setFlowEdges(snap.flowEdges);
+    setSliceObjects(snap.sliceObjects);
+    setManualObjects(snap.manualObjects);
+    setOverrides(snap.overrides);
+    setObjectAttachments(snap.objectAttachments);
+    setDeletedIds(snap.deletedIds);
+    setSlicePlane(snap.slicePlane);
+    setCustomFrames(snap.customFrames || []);
+    lastCommittedSnapRef.current = JSON.stringify(snap);
+    setTimeout(() => {
+      isApplyingHistoryRef.current = false;
+    }, 0);
+  }, []);
+
+  // Track history stack on meaningful structural edits
+  useEffect(() => {
+    const serialized = JSON.stringify(currentSnapshot);
+    if (!lastCommittedSnapRef.current) {
+      lastCommittedSnapRef.current = serialized;
+      return;
+    }
+    if (isApplyingHistoryRef.current || serialized === lastCommittedSnapRef.current) return;
+    const prevParsed = JSON.parse(lastCommittedSnapRef.current) as StudioSnapshot;
+    setUndoStack((prev) => [...prev.slice(-24), prevParsed]);
+    setRedoStack([]);
+    lastCommittedSnapRef.current = serialized;
+  }, [currentSnapshot]);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const target = prev[prev.length - 1];
+      setRedoStack((r) => [...r.slice(-24), currentSnapshot]);
+      applySnapshot(target);
+      return prev.slice(0, -1);
+    });
+  }, [applySnapshot, currentSnapshot]);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const target = prev[prev.length - 1];
+      setUndoStack((u) => [...u.slice(-24), currentSnapshot]);
+      applySnapshot(target);
+      return prev.slice(0, -1);
+    });
+  }, [applySnapshot, currentSnapshot]);
+
+  // Keyboard shortcuts for Undo / Redo
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if (
+        ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') ||
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z')
+      ) {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, handleRedo]);
+
+  const buildXMLPayload = useCallback(
+    (): StudioXMLPayload => ({
+      activePresetId,
+      generatorSource,
+      blocks,
+      flowNodes,
+      flowEdges,
+      sliceObjects,
+      manualObjects,
+      overrides,
+      objectAttachments,
+      deletedIds,
+      slicePlane,
+      simTime: simTimeRef.current,
+      timeSpeed,
+      isPlaying,
+      zoomScale,
+      showMotionCurves,
+      customFrames,
+      allObjects,
+    }),
+    [
+      activePresetId,
+      generatorSource,
+      blocks,
+      flowNodes,
+      flowEdges,
+      sliceObjects,
+      manualObjects,
+      overrides,
+      objectAttachments,
+      deletedIds,
+      slicePlane,
+      timeSpeed,
+      isPlaying,
+      zoomScale,
+      showMotionCurves,
+      customFrames,
+      allObjects,
+    ]
+  );
+
+  // Persist AutoSave preference
+  useEffect(() => {
+    try {
+      localStorage.setItem(AUTOSAVE_ENABLED_KEY, String(autoSaveEnabled));
+    } catch {
+      // ignore
+    }
+  }, [autoSaveEnabled]);
+
+  // Save XML to sessionStorage & localStorage periodically when AutoSave is ON (plus debounced on state change)
+  const persistXMLToStorage = useCallback(() => {
+    try {
+      const xml = serializeStudioToXML(buildXMLPayload());
+      sessionStorage.setItem(SESSION_XML_KEY, xml);
+      if (autoSaveEnabled) {
+        localStorage.setItem(LOCAL_AUTOSAVE_XML_KEY, xml);
+      }
+      setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    } catch {
+      // ignore quota errors
+    }
+  }, [autoSaveEnabled, buildXMLPayload]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(persistXMLToStorage, 900);
+    return () => window.clearTimeout(timer);
+  }, [persistXMLToStorage]);
+
+  useEffect(() => {
+    if (!autoSaveEnabled) return;
+    const interval = window.setInterval(persistXMLToStorage, 15000);
+    return () => window.clearInterval(interval);
+  }, [autoSaveEnabled, persistXMLToStorage]);
+
+  const persistSavedModelsList = (next: SavedModelEntry[]) => {
+    setSavedModels(next);
+    try {
+      localStorage.setItem(SAVED_MODELS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSaveCurrentToModels = () => {
+    const cleanName = newModelNameInput.trim() || modelName || `Model ${savedModels.length + 1}`;
+    const xml = serializeStudioToXML(buildXMLPayload());
+    const entry: SavedModelEntry = {
+      id: `mdl_${Date.now().toString(36)}`,
+      name: cleanName,
+      updatedAt: new Date().toLocaleString(),
+      presetBase: activePresetId,
+      objectCount: allObjects.length,
+      xml,
+    };
+    const next = [entry, ...savedModels.filter((m) => m.name !== cleanName)];
+    persistSavedModelsList(next);
+    setModelName(cleanName);
+    setNewModelNameInput('');
+  };
+
+  const applyParsedXML = useCallback((parsed: Partial<StudioXMLPayload>) => {
+    if (parsed.activePresetId) setActivePresetId(parsed.activePresetId);
+    if (parsed.generatorSource) setGeneratorSource(parsed.generatorSource);
+    if (Array.isArray(parsed.blocks)) setBlocks(parsed.blocks);
+    if (Array.isArray(parsed.flowNodes)) setFlowNodes(parsed.flowNodes);
+    if (Array.isArray(parsed.flowEdges)) setFlowEdges(parsed.flowEdges);
+    if (Array.isArray(parsed.sliceObjects)) setSliceObjects(parsed.sliceObjects);
+    if (Array.isArray(parsed.manualObjects)) setManualObjects(parsed.manualObjects);
+    if (parsed.overrides) setOverrides(parsed.overrides);
+    if (parsed.objectAttachments) setObjectAttachments(parsed.objectAttachments);
+    if (Array.isArray(parsed.deletedIds)) setDeletedIds(parsed.deletedIds);
+    if (parsed.slicePlane) setSlicePlane(parsed.slicePlane);
+    if (Array.isArray(parsed.customFrames)) setCustomFrames(parsed.customFrames);
+    if (typeof parsed.simTime === 'number') {
+      simTimeRef.current = parsed.simTime;
+      setDisplayTime(parsed.simTime);
+    }
+    if (typeof parsed.timeSpeed === 'number') setTimeSpeed(parsed.timeSpeed);
+    if (typeof parsed.isPlaying === 'boolean') setIsPlaying(parsed.isPlaying);
+    if (typeof parsed.zoomScale === 'number') setZoomScale(parsed.zoomScale);
+    if (typeof parsed.showMotionCurves === 'boolean') setShowMotionCurves(parsed.showMotionCurves);
+    setEditingObjectId(null);
+    setSelectedId(null);
+  }, []);
+
+  const handleLoadSavedModel = (entry: SavedModelEntry) => {
+    const parsed = parseStudioFromXML(entry.xml);
+    if (parsed) {
+      applyParsedXML(parsed);
+      setModelName(entry.name);
+      setModelsModalOpen(false);
+    }
+  };
+
+  const handleCreateNewModel = () => {
+    const cleanName = newModelNameInput.trim() || `Model ${savedModels.length + 1}`;
+    if (newModelTemplateId === 'blank') {
+      setBlocks([]);
+      setFlowNodes([]);
+      setFlowEdges([]);
+      setActivePresetId('blank');
+    } else {
+      const preset = STUDIO_PRESETS.find((p) => p.id === newModelTemplateId) || STUDIO_PRESETS[0];
+      setActivePresetId(preset.id);
+      setBlocks(preset.blocks);
+      setFlowNodes(INITIAL_FLOW_NODES);
+      setFlowEdges(INITIAL_FLOW_EDGES);
+      setGeneratorSource('blocks');
+    }
+    setSliceObjects([]);
+    setManualObjects([]);
+    setOverrides({});
+    setObjectAttachments({});
+    setDeletedIds([]);
+    setCustomFrames([]);
+    setEditingObjectId(null);
+    setSelectedId(null);
+    setSlicePlane(createInitialSlicePlane());
+    simTimeRef.current = 0;
+    setDisplayTime(0);
+    setModelName(cleanName);
+    setNewModelNameInput('');
+    setModelsModalOpen(false);
+  };
+
   const triggerCamera = useCallback((preset: CameraPreset) => {
     setCameraCommand((prev) => ({ preset, nonce: (prev?.nonce || 0) + 1 }));
   }, []);
 
-  const handleLoadPreset = useCallback((presetId: string) => {
-    const preset = STUDIO_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    setActivePresetId(preset.id);
-    setBlocks(preset.blocks);
-    setOverrides({});
-    setDeletedIds([]);
-    setEditingObjectId(null);
-    setSelectedId(null);
-    if (generatorSource === 'nodes') {
-      setGeneratorSource('blocks');
-    }
-  }, [generatorSource]);
+  const handleLoadPreset = useCallback(
+    (presetId: string) => {
+      const preset = STUDIO_PRESETS.find((p) => p.id === presetId);
+      if (!preset) return;
+      setActivePresetId(preset.id);
+      setModelName(preset.name);
+      setBlocks(preset.blocks);
+      setOverrides({});
+      setDeletedIds([]);
+      setEditingObjectId(null);
+      setSelectedId(null);
+      if (generatorSource === 'nodes') {
+        setGeneratorSource('blocks');
+      }
+    },
+    [generatorSource]
+  );
 
   const handleSelectRightTab = (tab: RightTab) => {
     setRightTab(tab);
@@ -292,21 +695,24 @@ export const MotionVisualizer3D: React.FC = () => {
     setSelectedId(spec.id);
   }, []);
 
-  const handleDeleteObject = useCallback((id: string) => {
-    const isSlice = sliceObjects.some((o) => o.id === id);
-    const isManual = manualObjects.some((o) => o.id === id);
-    if (isSlice) {
-      setSliceObjects((prev) => prev.filter((o) => o.id !== id));
-    }
-    if (isManual) {
-      setManualObjects((prev) => prev.filter((o) => o.id !== id));
-    }
-    if (!isSlice && !isManual) {
-      setDeletedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    }
-    setSelectedId((cur) => (cur === id ? null : cur));
-    setEditingObjectId((cur) => (cur === id ? null : cur));
-  }, [sliceObjects, manualObjects]);
+  const handleDeleteObject = useCallback(
+    (id: string) => {
+      const isSlice = sliceObjects.some((o) => o.id === id);
+      const isManual = manualObjects.some((o) => o.id === id);
+      if (isSlice) {
+        setSliceObjects((prev) => prev.filter((o) => o.id !== id));
+      }
+      if (isManual) {
+        setManualObjects((prev) => prev.filter((o) => o.id !== id));
+      }
+      if (!isSlice && !isManual) {
+        setDeletedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      }
+      setSelectedId((cur) => (cur === id ? null : cur));
+      setEditingObjectId((cur) => (cur === id ? null : cur));
+    },
+    [sliceObjects, manualObjects]
+  );
 
   const handleRestoreDeleted = useCallback(() => {
     setDeletedIds([]);
@@ -373,6 +779,7 @@ export const MotionVisualizer3D: React.FC = () => {
     setOverrides({});
     setObjectAttachments({});
     setDeletedIds([]);
+    setCustomFrames([]);
     setEditingObjectId(null);
     setSelectedId(null);
     simTimeRef.current = 0;
@@ -380,77 +787,25 @@ export const MotionVisualizer3D: React.FC = () => {
   }, []);
 
   const handleDownloadXML = useCallback(() => {
-    downloadStudioXML({
-      activePresetId,
-      generatorSource,
-      blocks,
-      flowNodes,
-      flowEdges,
-      sliceObjects,
-      manualObjects,
-      overrides,
-      objectAttachments,
-      deletedIds,
-      slicePlane,
-      simTime: simTimeRef.current,
-      timeSpeed,
-      isPlaying,
-      zoomScale,
-      showMotionCurves,
-      allObjects,
-    });
-  }, [
-    activePresetId,
-    generatorSource,
-    blocks,
-    flowNodes,
-    flowEdges,
-    sliceObjects,
-    manualObjects,
-    overrides,
-    objectAttachments,
-    deletedIds,
-    slicePlane,
-    timeSpeed,
-    isPlaying,
-    zoomScale,
-    showMotionCurves,
-    allObjects,
-  ]);
+    downloadStudioXML(buildXMLPayload());
+  }, [buildXMLPayload]);
 
-  const handleImportXMLFile = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = typeof reader.result === 'string' ? reader.result : '';
-      const parsed = parseStudioFromXML(text);
-      if (!parsed) return;
-      if (parsed.activePresetId) setActivePresetId(parsed.activePresetId);
-      if (parsed.generatorSource) setGeneratorSource(parsed.generatorSource);
-      if (Array.isArray(parsed.blocks)) setBlocks(parsed.blocks);
-      if (Array.isArray(parsed.flowNodes)) setFlowNodes(parsed.flowNodes);
-      if (Array.isArray(parsed.flowEdges)) setFlowEdges(parsed.flowEdges);
-      if (Array.isArray(parsed.sliceObjects)) setSliceObjects(parsed.sliceObjects);
-      if (Array.isArray(parsed.manualObjects)) setManualObjects(parsed.manualObjects);
-      if (parsed.overrides) setOverrides(parsed.overrides);
-      if (parsed.objectAttachments) setObjectAttachments(parsed.objectAttachments);
-      if (Array.isArray(parsed.deletedIds)) setDeletedIds(parsed.deletedIds);
-      if (parsed.slicePlane) setSlicePlane(parsed.slicePlane);
-      if (typeof parsed.simTime === 'number') {
-        simTimeRef.current = parsed.simTime;
-        setDisplayTime(parsed.simTime);
-      }
-      if (typeof parsed.timeSpeed === 'number') setTimeSpeed(parsed.timeSpeed);
-      if (typeof parsed.isPlaying === 'boolean') setIsPlaying(parsed.isPlaying);
-      if (typeof parsed.zoomScale === 'number') setZoomScale(parsed.zoomScale);
-      if (typeof parsed.showMotionCurves === 'boolean') setShowMotionCurves(parsed.showMotionCurves);
-      setEditingObjectId(null);
-      setSelectedId(null);
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  }, []);
+  const handleImportXMLFile = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = typeof reader.result === 'string' ? reader.result : '';
+        const parsed = parseStudioFromXML(text);
+        if (!parsed) return;
+        applyParsedXML(parsed);
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    },
+    [applyParsedXML]
+  );
 
   const handleResetAll = () => {
     simTimeRef.current = 0;
@@ -466,6 +821,7 @@ export const MotionVisualizer3D: React.FC = () => {
     setManualObjects([]);
     setDeletedIds([]);
     setObjectAttachments({});
+    setCustomFrames([]);
     setEditingObjectId(null);
     setSelectedId(null);
     setSlicePlane(createInitialSlicePlane());
@@ -518,24 +874,31 @@ export const MotionVisualizer3D: React.FC = () => {
   };
 
   return (
-    <div className="w-full h-[calc(100dvh-7.5rem)] min-h-[680px] rounded-xl border border-sky-400/25 bg-[#060a14] text-slate-100 flex flex-col overflow-hidden p-2.5 gap-2.5">
-      {/* Top Studio Header Bar (3-zone CAD studio chrome) */}
-      <header className="flex items-center justify-between gap-4 px-3.5 py-2 rounded-xl bg-[#0a1222] border border-sky-400/25 shrink-0">
-        {/* Zone 1: Brand Wordmark */}
-        <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-400/40 flex items-center justify-center">
-            <Box className="w-4 h-4 text-sky-400" />
+    <div className="w-full space-y-3">
+      {/* ASAN-Consistent Top Tool Description & Controls Bar */}
+      <header className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        {/* Title & Active Model Info */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-cyan-500/15 border border-blue-200 dark:border-cyan-400/35 flex items-center justify-center shrink-0">
+            <Box className="w-5 h-5 text-blue-600 dark:text-cyan-400" />
           </div>
-          <div className="leading-tight">
-            <span className="text-sm font-bold tracking-tight text-white">FormaBlock</span>
-            <span className="ml-2 text-[10px] font-mono-tabular text-sky-400 hidden sm:inline">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="asan-elite-badge rounded px-2 py-0.5 text-[10px] font-bold">
+                3D STUDIO
+              </span>
+              <span className="text-xs font-mono text-blue-700 dark:text-cyan-400 truncate max-w-[180px]">
+                {modelName}
+              </span>
+            </div>
+            <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate">
               3D Motion &amp; Slice Studio
-            </span>
+            </h1>
           </div>
         </div>
 
-        {/* Zone 2: Generator Engine Switch */}
-        <div className="hidden md:flex items-center gap-1 p-1 rounded-lg bg-[#060b16] border border-sky-500/20">
+        {/* Engine Mode Switch */}
+        <div className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
           {(
             [
               { id: 'blocks', label: 'Code Blocks' },
@@ -551,10 +914,10 @@ export const MotionVisualizer3D: React.FC = () => {
                 if (mode.id === 'blocks') setRightTab('blocks');
                 if (mode.id === 'nodes') setRightTab('nodes');
               }}
-              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 generatorSource === mode.id
-                  ? 'bg-sky-600 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {mode.label}
@@ -562,10 +925,53 @@ export const MotionVisualizer3D: React.FC = () => {
           ))}
         </div>
 
-        {/* Zone 3: Zoom, XML Export/Import, Clear Screen, Reset, PWA Install, Right Pane Toggle */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="hidden xl:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#060b16] border border-sky-500/20">
-            <ZoomIn className="w-3.5 h-3.5 text-sky-400" />
+        {/* Action Strip: Undo, Redo, AutoSave, Models, XML, Reset, Pane */}
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={undoStack.length === 0}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors"
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={redoStack.length === 0}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors"
+            title="Redo (Ctrl+Y)"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAutoSaveEnabled((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
+              autoSaveEnabled
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+            }`}
+            title={lastSavedAt ? `AutoSave XML to session & local storage (Last: ${lastSavedAt})` : 'Toggle XML AutoSave'}
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{autoSaveEnabled ? 'AutoSave On' : 'AutoSave Off'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setModelsModalOpen(true)}
+            className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-cyan-800 bg-blue-50 dark:bg-cyan-950/40 text-blue-700 dark:text-cyan-300 text-xs font-semibold flex items-center gap-1.5 hover:bg-blue-100 dark:hover:bg-cyan-900/50 transition-colors whitespace-nowrap"
+            title="Manage saved models or create a new model (Blank or Template)"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>Models ({savedModels.length})</span>
+          </button>
+
+          <div className="hidden xl:flex items-center gap-2 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <ZoomIn className="w-3.5 h-3.5 text-blue-600 dark:text-cyan-400" />
             <input
               type="range"
               min={0.6}
@@ -573,10 +979,10 @@ export const MotionVisualizer3D: React.FC = () => {
               step={0.05}
               value={zoomScale}
               onChange={(e) => setZoomScale(parseFloat(e.target.value))}
-              className="cad-slider w-16"
+              className="cad-slider w-14"
               title="3D Camera Optical Zoom"
             />
-            <span className="text-[11px] font-mono-tabular text-sky-300 w-8 text-right">
+            <span className="text-[11px] font-mono-tabular text-slate-700 dark:text-cyan-300 w-7 text-right">
               {zoomScale.toFixed(1)}x
             </span>
           </div>
@@ -592,8 +998,8 @@ export const MotionVisualizer3D: React.FC = () => {
           <button
             type="button"
             onClick={handleDownloadXML}
-            className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-semibold text-amber-200 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-            title="Download full studio scene, blocks, nodes, equations, and motion curves as XML"
+            className="px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-300 dark:border-amber-400/40 text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+            title="Download full studio scene as XML"
           >
             <Download className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">XML</span>
@@ -602,8 +1008,8 @@ export const MotionVisualizer3D: React.FC = () => {
           <button
             type="button"
             onClick={() => xmlInputRef.current?.click()}
-            className="p-1.5 rounded-lg bg-[#0f192d] hover:bg-[#172542] border border-sky-500/25 text-slate-300 hover:text-white transition-colors shrink-0"
-            title="Import previously exported FormaBlock XML project"
+            className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 transition-colors shrink-0"
+            title="Import XML project"
           >
             <Upload className="w-3.5 h-3.5" />
           </button>
@@ -611,21 +1017,19 @@ export const MotionVisualizer3D: React.FC = () => {
           <button
             type="button"
             onClick={handleClearScreen}
-            className="px-2.5 py-1.5 rounded-lg bg-rose-500/12 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-medium text-rose-200 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-            title="Clear all objects, blocks, and paths from the 3D canvas"
+            className="px-2 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/12 hover:bg-rose-100 dark:hover:bg-rose-500/25 border border-rose-200 dark:border-rose-500/30 text-xs font-medium text-rose-700 dark:text-rose-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+            title="Clear canvas"
           >
             <Eraser className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Clear</span>
           </button>
 
           <button
             type="button"
             onClick={handleResetAll}
-            className="px-2.5 py-1.5 rounded-lg bg-[#0f192d] hover:bg-[#172542] border border-sky-500/25 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-            title="Restore default scene preset, camera, time, and slice plane"
+            className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+            title="Reset preset"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Reset</span>
           </button>
 
           <PWAInstallButton />
@@ -633,8 +1037,7 @@ export const MotionVisualizer3D: React.FC = () => {
           <button
             type="button"
             onClick={() => setRightPaneOpen((v) => !v)}
-            className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-            title={rightPaneOpen ? 'Collapse right studio pane' : 'Expand right studio pane'}
+            className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
             {rightPaneOpen ? (
               <>
@@ -651,8 +1054,8 @@ export const MotionVisualizer3D: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Two-Column Synchronized Dual-View Workspace */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-2.5 min-h-0 overflow-hidden">
+      {/* Main Studio Dual-View Container */}
+      <div className="w-full h-[calc(100dvh-12.5rem)] min-h-[600px] rounded-2xl border border-slate-200 dark:border-sky-400/25 bg-[#060a14] text-slate-100 flex flex-col lg:flex-row overflow-hidden p-2.5 gap-2.5">
         {/* Left / Primary Column: 3D Scene Viewport + Time & Kinematics Deck */}
         <div className="flex-1 flex flex-col gap-2.5 min-w-0 min-h-0">
           {/* 3D WebGL Viewport Card */}
@@ -691,7 +1094,6 @@ export const MotionVisualizer3D: React.FC = () => {
                       ? 'bg-sky-600 text-white'
                       : 'bg-[#0b1322] text-slate-300 border border-sky-500/30'
                   }`}
-                  title="Toggle live 3D cross-section clipping cut"
                 >
                   <Scissors className="w-3 h-3" />
                   {slicePlane.clipEnabled ? 'Cut On' : 'Cut Off'}
@@ -708,9 +1110,9 @@ export const MotionVisualizer3D: React.FC = () => {
             )}
 
             {/* Top-Left Minimal Spatial Overlay */}
-            <div className="absolute top-3 left-3 z-10 px-3 py-2 rounded-lg bg-[#070d1a]/92 border border-sky-500/25 pointer-events-none max-w-[260px]">
+            <div className="absolute top-3 left-3 z-10 px-3 py-2 rounded-lg bg-[#070d1a]/92 border border-sky-500/25 pointer-events-none max-w-[270px]">
               <div className="text-xs font-semibold text-sky-300 font-mono-tabular">
-                {editingObjectId ? 'Isolated 3D Object View' : 'Origin (0, 0, 0) · Studio Frame'}
+                {editingObjectId ? 'Isolated 3D Object View' : 'Origin (0, 0, 0) · +X Right · +Y Up · +Z Fwd'}
               </div>
               <div className="mt-1 space-y-0.5 text-[11px] font-mono-tabular text-slate-300">
                 <div>
@@ -775,7 +1177,6 @@ export const MotionVisualizer3D: React.FC = () => {
                   type="button"
                   onClick={handleQuickBakeFrom3D}
                   className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 shadow-lg transition-colors whitespace-nowrap"
-                  title="Imprint a 3D cross-section layer directly on the active slice plane"
                 >
                   <Layers className="w-3.5 h-3.5" />
                   Imprint Slice to 3D
@@ -789,7 +1190,6 @@ export const MotionVisualizer3D: React.FC = () => {
                       ? 'bg-[#0c1a30]/95 border-sky-400/60 text-sky-300'
                       : 'bg-[#070d1a]/92 border-slate-700 text-slate-400 hover:text-slate-200'
                   }`}
-                  title="Toggle separate dotted motion curves for each animated object"
                 >
                   <Activity className="w-3.5 h-3.5" />
                   Motion Curves
@@ -910,7 +1310,7 @@ export const MotionVisualizer3D: React.FC = () => {
 
         {/* Collapsible Right Studio Side Pane */}
         {rightPaneOpen && (
-          <aside className="w-full lg:w-[400px] xl:w-[455px] h-[340px] lg:h-auto shrink-0 flex flex-col rounded-xl border border-sky-400/25 bg-[#0a1222] overflow-hidden min-h-0">
+          <aside className="w-full lg:w-[410px] xl:w-[465px] h-[360px] lg:h-auto shrink-0 flex flex-col rounded-xl border border-sky-400/25 bg-[#0a1222] overflow-hidden min-h-0">
             <div className="flex items-center gap-1 p-1.5 bg-[#070d1a] border-b border-sky-500/20 overflow-x-auto shrink-0">
               {(
                 [
@@ -918,7 +1318,8 @@ export const MotionVisualizer3D: React.FC = () => {
                   { id: 'plane', label: 'Plane', icon: Compass },
                   { id: 'blocks', label: 'Blocks', icon: Blocks },
                   { id: 'nodes', label: 'Nodes', icon: Network },
-                  { id: 'objects', label: `Objects (${allObjects.length})`, icon: Sliders },
+                  { id: 'graph', label: 'Graph', icon: Activity },
+                  { id: 'objects', label: `Objs (${allObjects.length})`, icon: Sliders },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
@@ -928,7 +1329,7 @@ export const MotionVisualizer3D: React.FC = () => {
                     key={tab.id}
                     type="button"
                     onClick={() => handleSelectRightTab(tab.id)}
-                    className={`flex-1 min-w-fit px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                    className={`flex-1 min-w-fit px-2 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
                       active
                         ? 'bg-sky-600 text-white'
                         : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
@@ -981,6 +1382,9 @@ export const MotionVisualizer3D: React.FC = () => {
                   activePresetId={activePresetId}
                   onLoadPreset={handleLoadPreset}
                   generatedCount={blockObjects.length}
+                  compiledVars={compiledBlocks.variables}
+                  compiledArrays={compiledBlocks.arrays}
+                  executionLog={compiledBlocks.executionLog}
                 />
               )}
 
@@ -993,6 +1397,17 @@ export const MotionVisualizer3D: React.FC = () => {
                     setFlowEdges(e);
                   }}
                   generatedCount={nodeObjects.length}
+                />
+              )}
+
+              {rightTab === 'graph' && (
+                <KinematicsGraphPanel
+                  objects={allObjects}
+                  overrides={overrides}
+                  blockFrames={compiledBlocks.referenceFrames}
+                  customFrames={customFrames}
+                  onChangeCustomFrames={setCustomFrames}
+                  simTime={displayTime}
                 />
               )}
 
@@ -1037,6 +1452,123 @@ export const MotionVisualizer3D: React.FC = () => {
           </aside>
         )}
       </div>
+
+      {/* Saved Models Library & Create New Model Modal */}
+      {modelsModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-base font-bold">Saved 3D Models &amp; Templates</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Save your active scene as XML, load past models, or start blank / from an existing template.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModelsModalOpen(false)}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+              {/* Save Current / Create New */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Save Current or Create New Model
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={newModelNameInput}
+                    onChange={(e) => setNewModelNameInput(e.target.value)}
+                    placeholder="Enter model name (e.g. Harmonic Pendulum Rig)"
+                    className="flex-1 min-w-[190px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCurrentToModels}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Save Current
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200 dark:border-slate-800">
+                  <select
+                    value={newModelTemplateId}
+                    onChange={(e) => setNewModelTemplateId(e.target.value)}
+                    className="flex-1 min-w-[190px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                  >
+                    <option value="blank">Start Blank (Empty Scene)</option>
+                    {STUDIO_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        Template: {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleCreateNewModel}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Create New Model
+                  </button>
+                </div>
+              </div>
+
+              {/* Saved Models List */}
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Your Saved Models ({savedModels.length})
+                </div>
+                {savedModels.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">
+                    No saved models yet. Click &quot;Save Current&quot; above to store your work here.
+                  </div>
+                ) : (
+                  savedModels.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{m.name}</div>
+                        <div className="text-[11px] font-mono text-slate-500">
+                          {m.objectCount} objects · Saved {m.updatedAt}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadSavedModel(m)}
+                          className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                        >
+                          Open
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            persistSavedModelsList(savedModels.filter((item) => item.id !== m.id))
+                          }
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                          title="Delete saved model"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -262,11 +262,14 @@ html.dark .asan-elite-card:hover {
   box-shadow: 0 0 30px 6px rgba(56, 189, 248, 0.65), 0 0 14px 2px rgba(14, 165, 233, 0.75) !important;
 }
 
-/* Scoped Elite Active: Shine & blue borders only inside .asan-shine-zone (Directory, Dashboard, Plans, About) */
+/* Scoped Elite Active: Shine & blue borders on .asan-shine-zone cards + Stat number views + Tool top cards + User Info cards */
 .asan-plan-elite .asan-shine-zone .asan-card-hover,
 .asan-plan-elite .asan-shine-zone .asan-app-card,
 .asan-plan-elite .asan-shine-zone .asan-card-tile,
-.asan-plan-elite .asan-shine-zone [data-app-card="true"] {
+.asan-plan-elite .asan-shine-zone [data-app-card="true"],
+.asan-plan-elite .asan-stat-card,
+.asan-plan-elite .asan-tool-top-card,
+.asan-plan-elite .asan-user-info-card {
   position: relative;
   overflow: hidden;
   border-color: #2563eb;
@@ -278,7 +281,10 @@ html.dark .asan-elite-card:hover {
 .asan-plan-elite .asan-shine-zone .asan-card-hover::after,
 .asan-plan-elite .asan-shine-zone .asan-app-card::after,
 .asan-plan-elite .asan-shine-zone .asan-card-tile::after,
-.asan-plan-elite .asan-shine-zone [data-app-card="true"]::after {
+.asan-plan-elite .asan-shine-zone [data-app-card="true"]::after,
+.asan-plan-elite .asan-stat-card::after,
+.asan-plan-elite .asan-tool-top-card::after,
+.asan-plan-elite .asan-user-info-card::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -298,8 +304,11 @@ html.dark .asan-elite-card:hover {
 .asan-plan-elite .asan-shine-zone .asan-card-hover:hover,
 .asan-plan-elite .asan-shine-zone .asan-app-card:hover,
 .asan-plan-elite .asan-shine-zone .asan-card-tile:hover,
-.asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover {
-  transform: translateY(-3px);
+.asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover,
+.asan-plan-elite .asan-stat-card:hover,
+.asan-plan-elite .asan-tool-top-card:hover,
+.asan-plan-elite .asan-user-info-card:hover {
+  transform: translateY(-2px);
   border-color: #3b82f6 !important;
   box-shadow: 0 0 28px 4px rgba(37, 99, 235, 0.55), 0 12px 28px -6px rgba(30, 58, 138, 0.35) !important;
 }
@@ -307,7 +316,10 @@ html.dark .asan-elite-card:hover {
 html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover,
 html.dark .asan-plan-elite .asan-shine-zone .asan-app-card,
 html.dark .asan-plan-elite .asan-shine-zone .asan-card-tile,
-html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"] {
+html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"],
+html.dark .asan-plan-elite .asan-stat-card,
+html.dark .asan-plan-elite .asan-tool-top-card,
+html.dark .asan-plan-elite .asan-user-info-card {
   border-color: #38bdf8;
   animation: asan-elite-border-pulse-dark 4.5s ease-in-out infinite;
 }
@@ -315,7 +327,10 @@ html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"] {
 html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover::after,
 html.dark .asan-plan-elite .asan-shine-zone .asan-app-card::after,
 html.dark .asan-plan-elite .asan-shine-zone .asan-card-tile::after,
-html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]::after {
+html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]::after,
+html.dark .asan-plan-elite .asan-stat-card::after,
+html.dark .asan-plan-elite .asan-tool-top-card::after,
+html.dark .asan-plan-elite .asan-user-info-card::after {
   background: linear-gradient(
     90deg,
     transparent 0%,
@@ -329,17 +344,23 @@ html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]::after {
 html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover:hover,
 html.dark .asan-plan-elite .asan-shine-zone .asan-app-card:hover,
 html.dark .asan-plan-elite .asan-shine-zone .asan-card-tile:hover,
-html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover {
+html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover,
+html.dark .asan-plan-elite .asan-stat-card:hover,
+html.dark .asan-plan-elite .asan-tool-top-card:hover,
+html.dark .asan-plan-elite .asan-user-info-card:hover {
   border-color: #7dd3fc !important;
   box-shadow: 0 0 32px 6px rgba(56, 189, 248, 0.65), 0 0 14px 2px rgba(14, 165, 233, 0.75) !important;
 }
 
-/* Scoped Pro Active: Hover glow only inside .asan-shine-zone */
+/* Scoped Pro Active: Hover glow on .asan-shine-zone cards + Stat number views + Tool top cards + User Info cards */
 .asan-plan-pro .asan-shine-zone .asan-card-hover:hover,
 .asan-plan-pro .asan-shine-zone .asan-app-card:hover,
 .asan-plan-pro .asan-shine-zone .asan-card-tile:hover,
-.asan-plan-pro .asan-shine-zone [data-app-card="true"]:hover {
-  transform: translateY(-3px);
+.asan-plan-pro .asan-shine-zone [data-app-card="true"]:hover,
+.asan-plan-pro .asan-stat-card:hover,
+.asan-plan-pro .asan-tool-top-card:hover,
+.asan-plan-pro .asan-user-info-card:hover {
+  transform: translateY(-2px);
   border-color: rgba(124, 58, 237, 0.65);
   box-shadow: 0 14px 30px -12px rgba(79, 70, 229, 0.4),
     0 0 20px -4px rgba(14, 165, 233, 0.35);
@@ -348,7 +369,10 @@ html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover {
 html.dark .asan-plan-pro .asan-shine-zone .asan-card-hover:hover,
 html.dark .asan-plan-pro .asan-shine-zone .asan-app-card:hover,
 html.dark .asan-plan-pro .asan-shine-zone .asan-card-tile:hover,
-html.dark .asan-plan-pro .asan-shine-zone [data-app-card="true"]:hover {
+html.dark .asan-plan-pro .asan-shine-zone [data-app-card="true"]:hover,
+html.dark .asan-plan-pro .asan-stat-card:hover,
+html.dark .asan-plan-pro .asan-tool-top-card:hover,
+html.dark .asan-plan-pro .asan-user-info-card:hover {
   border-color: rgba(167, 139, 250, 0.75);
   box-shadow: 0 14px 32px -12px rgba(99, 102, 241, 0.52),
     0 0 24px -4px rgba(56, 189, 248, 0.42);
@@ -395,7 +419,13 @@ html.dark .asan-elite-ring {
   .asan-elite-card::after,
   .asan-elite-shell,
   .asan-elite-badge,
-  .asan-elite-ring {
+  .asan-elite-ring,
+  .asan-plan-elite .asan-stat-card,
+  .asan-plan-elite .asan-stat-card::after,
+  .asan-plan-elite .asan-tool-top-card,
+  .asan-plan-elite .asan-tool-top-card::after,
+  .asan-plan-elite .asan-user-info-card,
+  .asan-plan-elite .asan-user-info-card::after {
     animation: none !important;
   }
 }

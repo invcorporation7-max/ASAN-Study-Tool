@@ -20,6 +20,13 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import {
+  INITIAL_PHYSICS_BLOCKS,
+  LabBlockNode,
+  LabBlockWorkspace,
+  LabExecutionResult,
+  nextLabBlockId,
+} from './studio/LabBlockWorkspace';
 
 type PhysicsExpId =
   | 'pendulum'
@@ -41,7 +48,8 @@ export const PhysicsLabView: React.FC = () => {
   const [animTime, setAnimTime] = useState<number>(0);
   const [isSimRunning, setIsSimRunning] = useState<boolean>(true);
 
-  // Code Block Script State
+  // Visual Scratch-Style Physics Blocks + JSON Script State
+  const [physicsBlocks, setPhysicsBlocks] = useState<LabBlockNode[]>(INITIAL_PHYSICS_BLOCKS);
   const [codeScript, setCodeScript] = useState<string>(() =>
     JSON.stringify(
       {
@@ -253,9 +261,9 @@ export const PhysicsLabView: React.FC = () => {
     },
   ];
 
-  const handleRunPhysicsCode = () => {
+  const handleRunPhysicsCode = (overrideJson?: string) => {
     try {
-      const parsed = JSON.parse(codeScript);
+      const parsed = JSON.parse(overrideJson ?? codeScript);
       const targetExp =
         parsed.experiment ||
         (parsed.apparatus ? parsed.apparatus.replace('apparatus.', '') : null);
@@ -284,10 +292,50 @@ export const PhysicsLabView: React.FC = () => {
         if (parsed.parameters.tuningFrequencyHz !== undefined) setTuningFrequencyHz(Number(parsed.parameters.tuningFrequencyHz));
         if (parsed.parameters.waterLevelCm !== undefined) setWaterLevelCm(Number(parsed.parameters.waterLevelCm));
       }
-      setCodeStatus('Apparatus Function executed successfully! Visual instrument synchronized.');
+      setCodeStatus('Apparatus JSON executed successfully! Visual instrument synchronized.');
       setTimeout(() => setCodeStatus(null), 4000);
     } catch (err) {
       setCodeStatus(`Syntax Error: ${(err as Error).message}`);
+    }
+  };
+
+  const handleExecutePhysicsBlocks = (res: LabExecutionResult) => {
+    const p = res.physicsPatch;
+    if (p.activeExp) setActiveExp(p.activeExp);
+    if (p.pendulumLength !== undefined) setPendulumLength(p.pendulumLength);
+    if (p.pendulumGravity !== undefined) setPendulumGravity(p.pendulumGravity);
+    if (p.pendulumAmplitudeDeg !== undefined) setPendulumAmplitudeDeg(p.pendulumAmplitudeDeg);
+    if (p.mainScaleMm !== undefined) setMainScaleMm(p.mainScaleMm);
+    if (p.vernierCoincide !== undefined) setVernierCoincide(p.vernierCoincide);
+    if (p.pitchScaleMm !== undefined) setPitchScaleMm(p.pitchScaleMm);
+    if (p.circularDiv !== undefined) setCircularDiv(p.circularDiv);
+    if (p.spherometerLegDist !== undefined) setSpherometerLegDist(p.spherometerLegDist);
+    if (p.spherometerShedHeight !== undefined) setSpherometerShedHeight(p.spherometerShedHeight);
+    if (p.springConstant !== undefined) setSpringConstant(p.springConstant);
+    if (p.appliedLoadKg !== undefined) setAppliedLoadKg(p.appliedLoadKg);
+    if (p.ballRadiusMm !== undefined) setBallRadiusMm(p.ballRadiusMm);
+    if (p.tuningFrequencyHz !== undefined) setTuningFrequencyHz(p.tuningFrequencyHz);
+    if (p.waterLevelCm !== undefined) setWaterLevelCm(p.waterLevelCm);
+    setCodeStatus(`Executed ${res.logs.length} physics step(s)! Visual instrument synchronized.`);
+    setTimeout(() => setCodeStatus(null), 4000);
+  };
+
+  const mapPhysicsPresetToBlocks = (presetId: PhysicsExpId): LabBlockNode[] => {
+    switch (presetId) {
+      case 'pendulum':
+        return [{ id: nextLabBlockId('p'), type: 'phys_pendulum', enabled: true, param1: '1.25', param2: '9.81', param3: '15' }];
+      case 'vernier':
+        return [{ id: nextLabBlockId('p'), type: 'phys_vernier', enabled: true, param1: '2.4', param2: '4' }];
+      case 'screw_gauge':
+        return [{ id: nextLabBlockId('p'), type: 'phys_screw_gauge', enabled: true, param1: '5.5', param2: '28' }];
+      case 'spherometer':
+        return [{ id: nextLabBlockId('p'), type: 'phys_spherometer', enabled: true, param1: '4.0', param2: '0.35' }];
+      case 'hookes_law':
+        return [{ id: nextLabBlockId('p'), type: 'phys_hookes', enabled: true, param1: '40', param2: '1.2' }];
+      case 'stokes_law':
+        return [{ id: nextLabBlockId('p'), type: 'phys_stokes', enabled: true, param1: '3.0' }];
+      case 'resonance_tube':
+        return [{ id: nextLabBlockId('p'), type: 'phys_resonance', enabled: true, param1: '512', param2: '16.8' }];
     }
   };
 
@@ -295,7 +343,7 @@ export const PhysicsLabView: React.FC = () => {
     <div className="space-y-6">
       {/* Header */}
       <div
-        className="rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900"
+        className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900"
       >
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -345,296 +393,195 @@ export const PhysicsLabView: React.FC = () => {
       </div>
 
       {viewMode === 'codeblocks' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left: Apparatus Functions Directory */}
-          <div className="lg:col-span-5 space-y-3">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Apparatus Functions Catalog
-              </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-cyan-300 font-semibold">
-                7 Callable APIs
-              </span>
-            </div>
+        <div className="space-y-5">
+          <LabBlockWorkspace
+            mode="physics"
+            blocks={physicsBlocks}
+            onChangeBlocks={setPhysicsBlocks}
+            onExecute={handleExecutePhysicsBlocks}
+            presets={PHYSICS_APPARATUS_PRESETS.map((p) => ({
+              id: p.id,
+              name: p.name,
+              signature: p.signature,
+              onLoadBlocks: () => {
+                setActiveExp(p.id);
+                setCodeScript(JSON.stringify(p.payload, null, 2));
+                return mapPhysicsPresetToBlocks(p.id);
+              },
+            }))}
+            jsonPreview={codeScript}
+            onImportJson={(raw) => {
+              setCodeScript(raw);
+              handleRunPhysicsCode(raw);
+            }}
+            statusMessage={codeStatus}
+          />
 
-            <div className="space-y-2.5 max-h-[700px] overflow-y-auto pr-1">
-              {PHYSICS_APPARATUS_PRESETS.map((preset) => (
-                <div
-                  key={preset.id}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2 shadow-xs hover:border-blue-500/50 transition-all"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                      {preset.name}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCodeScript(JSON.stringify(preset.payload, null, 2));
-                        setActiveExp(preset.id);
-                        setCodeStatus(`Loaded "${preset.name}" into editor.`);
-                        setTimeout(() => setCodeStatus(null), 2500);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900 text-blue-700 dark:text-cyan-300 text-[10px] font-bold shrink-0 border border-blue-200 dark:border-blue-800 cursor-pointer"
-                    >
-                      Load Preset
-                    </button>
-                  </div>
-                  <div className="rounded-lg bg-slate-950 px-2.5 py-1.5 font-mono text-[11px] text-cyan-400 break-all select-all">
-                    {preset.signature}
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    {preset.desc}
-                  </p>
-                  <div className="flex items-center justify-between text-[10px] font-mono pt-1 border-t border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">Formula:</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{preset.formula}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Right: Code Block Editor & Live Apparatus Telemetry */}
-          <div className="lg:col-span-7 space-y-4">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-cyan-400">
-                    <Code className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                      Physics Apparatus Code Block
-                    </h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Declarative parameters script to drive physical lab apparatus and compute exact measurements.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(codeScript);
-                      setCodeStatus('Apparatus script copied to clipboard!');
-                      setTimeout(() => setCodeStatus(null), 2500);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    Copy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const def = PHYSICS_APPARATUS_PRESETS[0];
-                      setCodeScript(JSON.stringify(def.payload, null, 2));
-                      setActiveExp('pendulum');
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <RefreshCcw className="h-3.5 w-3.5" />
-                    Reset
-                  </button>
-                </div>
-              </div>
-
-              {codeStatus && (
-                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-                  <span>{codeStatus}</span>
-                </div>
-              )}
-
-              {/* Code Editor */}
-              <div className="rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-xs shadow-inner">
-                <textarea
-                  value={codeScript}
-                  onChange={(e) => setCodeScript(e.target.value)}
-                  rows={14}
-                  className="w-full bg-transparent text-cyan-300 outline-none resize-none font-mono text-xs leading-relaxed"
-                  spellCheck={false}
-                />
-              </div>
-
-              <div className="flex flex-wrap gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={handleRunPhysicsCode}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white py-2.5 px-4 font-bold text-xs shadow-md transition-colors cursor-pointer"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  ▶ Execute Physics Apparatus Code
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('apparatus')}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 py-2.5 px-4 font-semibold text-xs transition-colors cursor-pointer"
-                >
-                  <Eye className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
-                  Open in Visual Bench
-                </button>
-              </div>
-            </div>
-
-            {/* Live Apparatus Telemetry & Real-Time Readout */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
+          {/* Live Apparatus Telemetry & Real-Time Readout */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
                 <Gauge className="h-4 w-4 text-emerald-500" />
                 Live Apparatus Telemetry: {activeExp.toUpperCase()}
               </h4>
-
-              {activeExp === 'pendulum' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Period (T)</div>
-                    <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{timePeriod.toFixed(3)} s</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Frequency (f)</div>
-                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{(1 / timePeriod).toFixed(3)} Hz</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Length (L)</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{pendulumLength.toFixed(2)} m</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Gravity (g)</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{pendulumGravity.toFixed(2)} m/s²</div>
-                  </div>
-                </div>
-              )}
-
-              {activeExp === 'vernier' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Wire Diameter</div>
-                    <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{vernierReadingMm.toFixed(2)} mm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Wire Radius</div>
-                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{wireRadiusMm.toFixed(2)} mm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">MSR Reading</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{mainScaleMm.toFixed(1)} mm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Coincidence Div</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">#{vernierCoincide}</div>
-                  </div>
-                </div>
-              )}
-
-              {activeExp === 'screw_gauge' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Bob Diameter</div>
-                    <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{screwReadingMm.toFixed(2)} mm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Bob Radius</div>
-                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{(screwReadingMm / 2).toFixed(2)} mm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Pitch Scale (PSR)</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{pitchScaleMm.toFixed(1)} mm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Circular Div (HSR)</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">#{circularDiv}</div>
-                  </div>
-                </div>
-              )}
-
-              {activeExp === 'spherometer' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Radius of Curvature</div>
-                    <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{radiusOfCurvature.toFixed(2)} cm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Focal Length (f)</div>
-                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{estimatedFocalLength.toFixed(2)} cm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Leg Distance (l)</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{spherometerLegDist.toFixed(1)} cm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Sagitta Height (h)</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{spherometerShedHeight.toFixed(2)} cm</div>
-                  </div>
-                </div>
-              )}
-
-              {activeExp === 'hookes_law' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Applied Force</div>
-                    <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{loadForce.toFixed(2)} N</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Spring Extension</div>
-                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{springExtensionCm.toFixed(1)} cm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Spring Constant (k)</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{springConstant} N/m</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Applied Mass (m)</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{appliedLoadKg.toFixed(2)} kg</div>
-                  </div>
-                </div>
-              )}
-
-              {activeExp === 'stokes_law' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Terminal Velocity</div>
-                    <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{terminalVelocity.toFixed(3)} m/s</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Ball Radius</div>
-                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{ballRadiusMm.toFixed(1)} mm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Glycerine Viscosity</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{viscosityGlycerine} Pa·s</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Steel Density</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{densityBall} kg/m³</div>
-                  </div>
-                </div>
-              )}
-
-              {activeExp === 'resonance_tube' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Tuning Fork</div>
-                    <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{tuningFrequencyHz} Hz</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Resonant Length L₁</div>
-                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{firstResonanceLengthCm.toFixed(1)} cm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Water Level</div>
-                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{waterLevelCm.toFixed(1)} cm</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <div className="text-[10px] text-slate-500">Acoustic Status</div>
-                    <div className={`font-mono font-bold text-sm mt-0.5 ${isResonating ? 'text-amber-500 animate-pulse' : 'text-slate-500'}`}>
-                      {isResonating ? 'RESONATING ⚡' : 'Damped'}
-                    </div>
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setViewMode('apparatus')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200"
+              >
+                <Eye className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+                Open in Visual Bench
+              </button>
             </div>
+
+            {activeExp === 'pendulum' && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Period (T)</div>
+                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{timePeriod.toFixed(3)} s</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Frequency (f)</div>
+                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{(1 / timePeriod).toFixed(3)} Hz</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Length (L)</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{pendulumLength.toFixed(2)} m</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Gravity (g)</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{pendulumGravity.toFixed(2)} m/s²</div>
+                </div>
+              </div>
+            )}
+
+            {activeExp === 'vernier' && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Wire Diameter</div>
+                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{vernierReadingMm.toFixed(2)} mm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Wire Radius</div>
+                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{wireRadiusMm.toFixed(2)} mm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">MSR Reading</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{mainScaleMm.toFixed(1)} mm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Coincidence Div</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">#{vernierCoincide}</div>
+                </div>
+              </div>
+            )}
+
+            {activeExp === 'screw_gauge' && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Bob Diameter</div>
+                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{screwReadingMm.toFixed(2)} mm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Bob Radius</div>
+                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{(screwReadingMm / 2).toFixed(2)} mm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Pitch Scale (PSR)</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{pitchScaleMm.toFixed(1)} mm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Circular Div (HSR)</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">#{circularDiv}</div>
+                </div>
+              </div>
+            )}
+
+            {activeExp === 'spherometer' && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Radius of Curvature</div>
+                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{radiusOfCurvature.toFixed(2)} cm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Focal Length (f)</div>
+                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{estimatedFocalLength.toFixed(2)} cm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Leg Distance (l)</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{spherometerLegDist.toFixed(1)} cm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Sagitta Height (h)</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{spherometerShedHeight.toFixed(2)} cm</div>
+                </div>
+              </div>
+            )}
+
+            {activeExp === 'hookes_law' && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Applied Force</div>
+                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{loadForce.toFixed(2)} N</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Spring Extension</div>
+                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{springExtensionCm.toFixed(1)} cm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Spring Constant (k)</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{springConstant} N/m</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Applied Mass (m)</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{appliedLoadKg.toFixed(2)} kg</div>
+                </div>
+              </div>
+            )}
+
+            {activeExp === 'stokes_law' && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Terminal Velocity</div>
+                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{terminalVelocity.toFixed(3)} m/s</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Ball Radius</div>
+                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{ballRadiusMm.toFixed(1)} mm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Glycerine Viscosity</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{viscosityGlycerine} Pa·s</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Steel Density</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{densityBall} kg/m³</div>
+                </div>
+              </div>
+            )}
+
+            {activeExp === 'resonance_tube' && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Tuning Fork</div>
+                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{tuningFrequencyHz} Hz</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Resonant Length L₁</div>
+                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{firstResonanceLengthCm.toFixed(1)} cm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Water Level</div>
+                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{waterLevelCm.toFixed(1)} cm</div>
+                </div>
+                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] text-slate-500">Acoustic Status</div>
+                  <div className={`font-mono font-bold text-sm mt-0.5 ${isResonating ? 'text-amber-500 animate-pulse' : 'text-slate-500'}`}>
+                    {isResonating ? 'RESONATING ⚡' : 'Damped'}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -3,8 +3,10 @@ import {
   ArrowDown,
   ArrowUp,
   Box,
+  Calculator,
   Compass,
   Copy,
+  Crosshair,
   Eye,
   EyeOff,
   GitBranch,
@@ -13,6 +15,7 @@ import {
   Plus,
   Repeat,
   Trash2,
+  Variable,
 } from 'lucide-react';
 import { createDefaultBlock, nextBlockId, STUDIO_PRESETS } from '../../engine/blockPresets';
 import { getDynamicShapeEquations } from '../../engine/shapeEquations';
@@ -22,9 +25,11 @@ import {
   BlockType,
   EquationMode,
   MaterialFinish,
+  MoveCoordMode,
   SHAPE_CATEGORIES,
   SHAPE_LABELS,
   ShapeKind,
+  UnaryOpKind,
 } from '../../types/studio';
 
 interface BlockWorkspaceProps {
@@ -33,6 +38,9 @@ interface BlockWorkspaceProps {
   activePresetId: string;
   onLoadPreset: (presetId: string) => void;
   generatedCount: number;
+  compiledVars?: Record<string, number>;
+  compiledArrays?: Record<string, number[]>;
+  executionLog?: string[];
 }
 
 interface PaletteItem {
@@ -43,17 +51,30 @@ interface PaletteItem {
 
 const PALETTE: PaletteItem[] = [
   { type: 'shape', label: '2D / 3D Shape', category: 'shape' },
-  { type: 'move', label: 'Move (X,Y,Z)', category: 'transform' },
+  { type: 'move', label: 'Move (Δ Pos)', category: 'transform' },
+  { type: 'set_position', label: 'Set Position', category: 'transform' },
+  { type: 'set_direction', label: 'Set Direction', category: 'transform' },
   { type: 'rotate', label: 'Rotate (X,Y,Z)', category: 'transform' },
   { type: 'rotate_line', label: 'Rotate About Line', category: 'transform' },
   { type: 'scale', label: 'Scale', category: 'transform' },
   { type: 'repeat', label: 'Repeat Loop', category: 'logic' },
-  { type: 'if_cond', label: 'If Condition', category: 'logic' },
-  { type: 'set_var', label: 'Set Variable', category: 'logic' },
-  { type: 'anim_rotate', label: 'Anim Rotate', category: 'motion' },
+  { type: 'for_loop', label: 'For (init; cond; step)', category: 'logic' },
+  { type: 'while_loop', label: 'While Loop', category: 'logic' },
+  { type: 'do_while', label: 'Do-While Loop', category: 'logic' },
+  { type: 'if_cond', label: 'If / Else-If Ladder', category: 'logic' },
+  { type: 'switch_case', label: 'Switch-Case', category: 'logic' },
+  { type: 'set_var', label: 'Set Variable', category: 'variables' },
+  { type: 'unary_op', label: 'Unary / += Op', category: 'variables' },
+  { type: 'create_array', label: 'Create Array []', category: 'variables' },
+  { type: 'sort_array', label: 'Sort Array', category: 'variables' },
+  { type: 'search_array', label: 'Search Array', category: 'variables' },
+  { type: 'math_eval', label: 'Math / Operator Eval', category: 'math' },
+  { type: 'ref_frame', label: 'Reference Frame (Invisible)', category: 'motion' },
+  { type: 'anim_rotate', label: 'Anim Spin', category: 'motion' },
   { type: 'anim_wave', label: 'Anim Wave', category: 'motion' },
   { type: 'anim_orbit', label: 'Anim Orbit', category: 'motion' },
   { type: 'anim_pulse', label: 'Anim Pulse', category: 'motion' },
+  { type: 'anim_accelerate', label: 'Anim Velocity & Accel', category: 'motion' },
 ];
 
 const CATEGORY_META: Record<
@@ -73,10 +94,22 @@ const CATEGORY_META: Record<
     badge: 'text-sky-300',
   },
   logic: {
-    label: 'Loops & Logic',
+    label: 'Loops & If',
     bg: 'bg-[#3b290c]',
     border: 'border-amber-400/50',
     badge: 'text-amber-300',
+  },
+  variables: {
+    label: 'Variables',
+    bg: 'bg-[#381d38]',
+    border: 'border-fuchsia-400/45',
+    badge: 'text-fuchsia-300',
+  },
+  math: {
+    label: 'Math & Ops',
+    bg: 'bg-[#133529]',
+    border: 'border-emerald-400/45',
+    badge: 'text-emerald-300',
   },
   motion: {
     label: 'Motion',
@@ -86,12 +119,60 @@ const CATEGORY_META: Record<
   },
 };
 
+const JAVA_MATH_CHIPS: { label: string; snippet: string; title: string }[] = [
+  { label: 'Math.pow(a,b)', snippet: 'Math.pow(2, 3)', title: 'Power a^b' },
+  { label: 'Math.sin', snippet: 'Math.sin(x)', title: 'Sine (radians)' },
+  { label: 'Math.cos', snippet: 'Math.cos(x)', title: 'Cosine (radians)' },
+  { label: 'Math.tan', snippet: 'Math.tan(x)', title: 'Tangent (radians)' },
+  { label: 'Math.atan2', snippet: 'Math.atan2(y, x)', title: 'Arc tangent of y/x' },
+  { label: 'Math.sqrt', snippet: 'Math.sqrt(x)', title: 'Square root' },
+  { label: 'Math.cbrt', snippet: 'Math.cbrt(x)', title: 'Cube root' },
+  { label: 'Math.abs', snippet: 'Math.abs(x)', title: 'Absolute value' },
+  { label: 'Math.hypot', snippet: 'Math.hypot(x, y)', title: 'Hypotenuse sqrt(x²+y²)' },
+  { label: 'Math.log10', snippet: 'Math.log10(100)', title: 'Base-10 logarithm' },
+  { label: 'Math.exp', snippet: 'Math.exp(1)', title: 'e^x' },
+  { label: 'Math.round', snippet: 'Math.round(x)', title: 'Nearest integer' },
+  { label: 'Math.floor', snippet: 'Math.floor(x)', title: 'Floor' },
+  { label: 'Math.ceil', snippet: 'Math.ceil(x)', title: 'Ceiling' },
+  { label: 'Math.min/max', snippet: 'Math.max(a, b)', title: 'Minimum / Maximum' },
+  { label: 'toRadians', snippet: 'Math.toRadians(45)', title: 'Degrees -> Radians' },
+  { label: 'Ternary ?:', snippet: '(i % 2 == 0) ? 1.5 : -1.5', title: 'Java ternary conditional' },
+  { label: 'Bitwise &|<<', snippet: '(a & 3) | (1 << 2)', title: 'Bitwise AND, OR, Shift' },
+  { label: 'Rel & Logic', snippet: '(x >= 0 && y != 0) || !flag', title: 'Relational & Logical operators' },
+];
+
 function getBlockCategory(type: BlockType): BlockCategory {
   if (type === 'shape') return 'shape';
-  if (type === 'move' || type === 'rotate' || type === 'rotate_line' || type === 'scale') {
+  if (
+    type === 'move' ||
+    type === 'set_position' ||
+    type === 'set_direction' ||
+    type === 'rotate' ||
+    type === 'rotate_line' ||
+    type === 'scale'
+  ) {
     return 'transform';
   }
-  if (type === 'repeat' || type === 'if_cond' || type === 'set_var') return 'logic';
+  if (
+    type === 'repeat' ||
+    type === 'for_loop' ||
+    type === 'while_loop' ||
+    type === 'do_while' ||
+    type === 'if_cond' ||
+    type === 'switch_case'
+  ) {
+    return 'logic';
+  }
+  if (
+    type === 'set_var' ||
+    type === 'unary_op' ||
+    type === 'create_array' ||
+    type === 'sort_array' ||
+    type === 'search_array'
+  ) {
+    return 'variables';
+  }
+  if (type === 'math_eval') return 'math';
   return 'motion';
 }
 
@@ -100,6 +181,66 @@ function cloneWithNewIds(node: BlockNode): BlockNode {
     ...node,
     id: nextBlockId(node.type),
     children: node.children ? node.children.map(cloneWithNewIds) : undefined,
+    elseIfBranches: node.elseIfBranches
+      ? node.elseIfBranches.map((br) => ({
+          ...br,
+          id: nextBlockId('elif'),
+          children: br.children.map(cloneWithNewIds),
+        }))
+      : undefined,
+    elseChildren: node.elseChildren ? node.elseChildren.map(cloneWithNewIds) : undefined,
+    switchCases: node.switchCases
+      ? node.switchCases.map((sc) => ({
+          ...sc,
+          id: nextBlockId('case'),
+          children: sc.children.map(cloneWithNewIds),
+        }))
+      : undefined,
+    defaultChildren: node.defaultChildren ? node.defaultChildren.map(cloneWithNewIds) : undefined,
+  };
+}
+
+function mapChildBranches(node: BlockNode, fn: (arr: BlockNode[]) => BlockNode[]): BlockNode {
+  let changed = false;
+  const nextChildren = node.children ? fn(node.children) : node.children;
+  if (nextChildren !== node.children) changed = true;
+
+  const nextElseIf = node.elseIfBranches
+    ? node.elseIfBranches.map((br) => {
+        const c = fn(br.children);
+        if (c !== br.children) {
+          changed = true;
+          return { ...br, children: c };
+        }
+        return br;
+      })
+    : node.elseIfBranches;
+
+  const nextElse = node.elseChildren ? fn(node.elseChildren) : node.elseChildren;
+  if (nextElse !== node.elseChildren) changed = true;
+
+  const nextSwitch = node.switchCases
+    ? node.switchCases.map((sc) => {
+        const c = fn(sc.children);
+        if (c !== sc.children) {
+          changed = true;
+          return { ...sc, children: c };
+        }
+        return sc;
+      })
+    : node.switchCases;
+
+  const nextDefault = node.defaultChildren ? fn(node.defaultChildren) : node.defaultChildren;
+  if (nextDefault !== node.defaultChildren) changed = true;
+
+  if (!changed) return node;
+  return {
+    ...node,
+    children: nextChildren,
+    elseIfBranches: nextElseIf,
+    elseChildren: nextElse,
+    switchCases: nextSwitch,
+    defaultChildren: nextDefault,
   };
 }
 
@@ -110,17 +251,14 @@ function updateBlockInTree(
 ): BlockNode[] {
   return list.map((b) => {
     if (b.id === id) return updater(b);
-    if (b.children) {
-      return { ...b, children: updateBlockInTree(b.children, id, updater) };
-    }
-    return b;
+    return mapChildBranches(b, (sub) => updateBlockInTree(sub, id, updater));
   });
 }
 
 function deleteBlockInTree(list: BlockNode[], id: string): BlockNode[] {
   return list
     .filter((b) => b.id !== id)
-    .map((b) => (b.children ? { ...b, children: deleteBlockInTree(b.children, id) } : b));
+    .map((b) => mapChildBranches(b, (sub) => deleteBlockInTree(sub, id)));
 }
 
 function moveBlockInTree(list: BlockNode[], id: string, dir: -1 | 1): BlockNode[] {
@@ -133,7 +271,7 @@ function moveBlockInTree(list: BlockNode[], id: string, dir: -1 | 1): BlockNode[
     copy.splice(target, 0, item);
     return copy;
   }
-  return list.map((b) => (b.children ? { ...b, children: moveBlockInTree(b.children, id, dir) } : b));
+  return list.map((b) => mapChildBranches(b, (sub) => moveBlockInTree(sub, id, dir)));
 }
 
 function duplicateBlockInTree(list: BlockNode[], id: string): BlockNode[] {
@@ -143,24 +281,46 @@ function duplicateBlockInTree(list: BlockNode[], id: string): BlockNode[] {
     copy.splice(idx + 1, 0, cloneWithNewIds(list[idx]));
     return copy;
   }
-  return list.map((b) =>
-    b.children ? { ...b, children: duplicateBlockInTree(b.children, id) } : b
-  );
+  return list.map((b) => mapChildBranches(b, (sub) => duplicateBlockInTree(sub, id)));
 }
 
-function appendChildToContainer(
+function appendChildToBranch(
   list: BlockNode[],
   containerId: string,
+  branchKey: string,
   child: BlockNode
 ): BlockNode[] {
   return list.map((b) => {
     if (b.id === containerId) {
-      return { ...b, children: [...(b.children || []), child] };
+      if (branchKey === 'main') {
+        return { ...b, children: [...(b.children || []), child] };
+      }
+      if (branchKey === 'else') {
+        return { ...b, elseChildren: [...(b.elseChildren || []), child] };
+      }
+      if (branchKey === 'default') {
+        return { ...b, defaultChildren: [...(b.defaultChildren || []), child] };
+      }
+      if (branchKey.startsWith('elif:')) {
+        const brId = branchKey.slice(5);
+        return {
+          ...b,
+          elseIfBranches: (b.elseIfBranches || []).map((br) =>
+            br.id === brId ? { ...br, children: [...br.children, child] } : br
+          ),
+        };
+      }
+      if (branchKey.startsWith('case:')) {
+        const csId = branchKey.slice(5);
+        return {
+          ...b,
+          switchCases: (b.switchCases || []).map((sc) =>
+            sc.id === csId ? { ...sc, children: [...sc.children, child] } : sc
+          ),
+        };
+      }
     }
-    if (b.children) {
-      return { ...b, children: appendChildToContainer(b.children, containerId, child) };
-    }
-    return b;
+    return mapChildBranches(b, (sub) => appendChildToBranch(sub, containerId, branchKey, child));
   });
 }
 
@@ -175,13 +335,12 @@ function extractBlockById(
       extracted = b;
       continue;
     }
-    if (b.children) {
-      const sub = extractBlockById(b.children, id);
-      if (sub.extracted) extracted = sub.extracted;
-      rest.push({ ...b, children: sub.rest });
-    } else {
-      rest.push(b);
-    }
+    const updated = mapChildBranches(b, (sub) => {
+      const r = extractBlockById(sub, id);
+      if (r.extracted) extracted = r.extracted;
+      return r.rest;
+    });
+    rest.push(updated);
   }
   return { extracted, rest };
 }
@@ -197,9 +356,7 @@ function insertBeforeInTree(
     copy.splice(idx, 0, nodeToInsert);
     return copy;
   }
-  return list.map((b) =>
-    b.children ? { ...b, children: insertBeforeInTree(b.children, targetId, nodeToInsert) } : b
-  );
+  return list.map((b) => mapChildBranches(b, (sub) => insertBeforeInTree(sub, targetId, nodeToInsert)));
 }
 
 const SHAPE_GROUPS: { label: string; items: ShapeKind[] }[] = [
@@ -241,17 +398,40 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
   activePresetId,
   onLoadPreset,
   generatedCount,
+  compiledVars = {},
+  compiledArrays = {},
+  executionLog = [],
 }) => {
   const [activeCategory, setActiveCategory] = useState<BlockCategory>('shape');
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [activeExprContext, setActiveExprContext] = useState<{
+    blockId: string;
+    field: keyof BlockNode;
+  } | null>(null);
 
-  const addBlock = (type: BlockType, parentId?: string) => {
+  const addBlock = (type: BlockType, parentId?: string, branchKey = 'main') => {
     const created = createDefaultBlock(type);
     if (parentId) {
-      onChangeBlocks(appendChildToContainer(blocks, parentId, created));
+      onChangeBlocks(appendChildToBranch(blocks, parentId, branchKey, created));
     } else {
       onChangeBlocks([...blocks, created]);
     }
+  };
+
+  const handleInsertMathSnippet = (snippet: string) => {
+    if (activeExprContext) {
+      onChangeBlocks(
+        updateBlockInTree(blocks, activeExprContext.blockId, (cur) => {
+          const prevVal = String(cur[activeExprContext.field] || '');
+          const nextVal = prevVal.trim() ? `${prevVal} + ${snippet}` : snippet;
+          return { ...cur, [activeExprContext.field]: nextVal };
+        })
+      );
+      return;
+    }
+    const created = createDefaultBlock('math_eval');
+    created.expr = snippet;
+    onChangeBlocks([...blocks, created]);
   };
 
   const handleDropOnBlock = (targetId: string, e: React.DragEvent) => {
@@ -271,19 +451,19 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
     setDraggingId(null);
   };
 
-  const handleDropInsideContainer = (containerId: string, e: React.DragEvent) => {
+  const handleDropInsideBranch = (containerId: string, branchKey: string, e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const paletteType = e.dataTransfer.getData('application/x-block-palette') as BlockType | '';
     if (paletteType) {
-      addBlock(paletteType, containerId);
+      addBlock(paletteType, containerId, branchKey);
       return;
     }
     const draggedId = e.dataTransfer.getData('application/x-block-id');
     if (!draggedId || draggedId === containerId) return;
     const { extracted, rest } = extractBlockById(blocks, draggedId);
     if (!extracted) return;
-    onChangeBlocks(appendChildToContainer(rest, containerId, extracted));
+    onChangeBlocks(appendChildToBranch(rest, containerId, branchKey, extracted));
     setDraggingId(null);
   };
 
@@ -291,16 +471,166 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
     val: string | undefined,
     onChange: (v: string) => void,
     placeholder = '0',
-    widthClass = 'w-14'
+    widthClass = 'w-14',
+    exprContext?: { blockId: string; field: keyof BlockNode }
   ) => (
     <input
       type="text"
       value={val ?? ''}
+      onFocus={() => exprContext && setActiveExprContext(exprContext)}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       className={`${widthClass} bg-[#060a14]/85 border border-white/15 rounded px-1.5 py-0.5 text-[11px] font-mono-tabular text-slate-100 focus:outline-none focus:border-sky-400`}
     />
   );
+
+  const renderBranchSlot = (
+    containerId: string,
+    branchKey: string,
+    branchBlocks: BlockNode[],
+    depth: number,
+    slotLabel?: string
+  ) => (
+    <div
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => handleDropInsideBranch(containerId, branchKey, e)}
+      className="ml-3 mr-1.5 mb-2 pl-2.5 pt-1.5 pb-1.5 rounded-r bg-[#070d18]/90 border border-white/10"
+    >
+      {slotLabel && (
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300/80 mb-1">
+          {slotLabel}
+        </div>
+      )}
+      {branchBlocks.length === 0 ? (
+        <div className="text-[10px] text-slate-500 py-1.5 text-center">
+          Drag blocks here or add below
+        </div>
+      ) : (
+        branchBlocks.map((child) => renderBlock(child, depth + 1))
+      )}
+
+      <div className="flex flex-wrap items-center gap-1 pt-1">
+        {(
+          [
+            { type: 'shape', label: 'Shape' },
+            { type: 'move', label: 'Move' },
+            { type: 'set_position', label: 'Set Pos' },
+            { type: 'if_cond', label: 'If' },
+            { type: 'set_var', label: 'Var' },
+            { type: 'anim_wave', label: 'Wave' },
+          ] as { type: BlockType; label: string }[]
+        ).map((item) => (
+          <button
+            key={item.type}
+            type="button"
+            onClick={() => addBlock(item.type, containerId, branchKey)}
+            className="px-1.5 py-0.5 rounded bg-[#101a2e] hover:bg-[#192845] border border-white/10 text-[10px] text-slate-300 flex items-center gap-0.5"
+          >
+            <Plus className="w-2.5 h-2.5" />
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderMotionCoordsEditor = (
+    blk: BlockNode,
+    update: (p: Partial<BlockNode>) => void
+  ) => {
+    const mode: MoveCoordMode = blk.moveMode || 'xyz';
+    return (
+      <div className="px-2.5 pb-2 space-y-1.5 text-[10px] text-slate-300">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <select
+            value={mode}
+            onChange={(e) => update({ moveMode: e.target.value as MoveCoordMode })}
+            className="bg-[#060a14]/90 border border-white/15 rounded px-1.5 py-0.5 text-[10px] text-sky-200 font-medium"
+          >
+            <option value="xyz">Cartesian (x, y, z)</option>
+            <option value="polar">Polar / Spherical (r, θ°, φ°)</option>
+            <option value="vector">Vector ⟨vx, vy, vz⟩</option>
+            <option value="dist_dir">Distance d &amp; Dir ⟨dx, dy, dz⟩</option>
+          </select>
+          <span className="text-[9.5px] font-mono-tabular text-slate-400">
+            <span className="text-rose-300">+X</span> Right ·{' '}
+            <span className="text-emerald-300">+Y</span> Up ·{' '}
+            <span className="text-sky-300">+Z</span> Fwd
+          </span>
+        </div>
+
+        {(mode === 'xyz' || mode === 'vector') && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-rose-300 font-mono-tabular">
+              {mode === 'vector' ? 'vx' : 'x'}
+            </span>
+            {renderInlineInput(blk.x, (v) => update({ x: v }), '0', 'w-14', {
+              blockId: blk.id,
+              field: 'x',
+            })}
+            <span className="text-emerald-300 font-mono-tabular">
+              {mode === 'vector' ? 'vy' : 'y'}
+            </span>
+            {renderInlineInput(blk.y, (v) => update({ y: v }), '0', 'w-14', {
+              blockId: blk.id,
+              field: 'y',
+            })}
+            <span className="text-sky-300 font-mono-tabular">
+              {mode === 'vector' ? 'vz' : 'z'}
+            </span>
+            {renderInlineInput(blk.z, (v) => update({ z: v }), '0', 'w-14', {
+              blockId: blk.id,
+              field: 'z',
+            })}
+          </div>
+        )}
+
+        {mode === 'polar' && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-amber-300 font-mono-tabular">r</span>
+            {renderInlineInput(blk.r, (v) => update({ r: v }), '2', 'w-12', {
+              blockId: blk.id,
+              field: 'r',
+            })}
+            <span className="text-sky-300 font-mono-tabular">θ° (XZ)</span>
+            {renderInlineInput(blk.theta, (v) => update({ theta: v }), '45', 'w-12', {
+              blockId: blk.id,
+              field: 'theta',
+            })}
+            <span className="text-emerald-300 font-mono-tabular">φ° (+Y)</span>
+            {renderInlineInput(blk.phi, (v) => update({ phi: v }), '90', 'w-12', {
+              blockId: blk.id,
+              field: 'phi',
+            })}
+          </div>
+        )}
+
+        {mode === 'dist_dir' && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-amber-300 font-mono-tabular">d</span>
+            {renderInlineInput(blk.distance, (v) => update({ distance: v }), '1.5', 'w-12', {
+              blockId: blk.id,
+              field: 'distance',
+            })}
+            <span className="text-slate-400">along ⟨</span>
+            {renderInlineInput(blk.dx, (v) => update({ dx: v }), '1', 'w-10', {
+              blockId: blk.id,
+              field: 'dx',
+            })}
+            {renderInlineInput(blk.dy, (v) => update({ dy: v }), '0', 'w-10', {
+              blockId: blk.id,
+              field: 'dy',
+            })}
+            {renderInlineInput(blk.dz, (v) => update({ dz: v }), '0', 'w-10', {
+              blockId: blk.id,
+              field: 'dz',
+            })}
+            <span className="text-slate-400">⟩</span>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const renderShapeParameterRow = (blk: BlockNode, update: (p: Partial<BlockNode>) => void) => {
     const kind = blk.shapeKind || 'arch_module';
@@ -500,7 +830,11 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
   const renderBlock = (blk: BlockNode, depth = 0): React.ReactNode => {
     const cat = getBlockCategory(blk.type);
     const style = CATEGORY_META[cat];
-    const isContainer = blk.type === 'repeat' || blk.type === 'if_cond';
+    const isLoopContainer =
+      blk.type === 'repeat' ||
+      blk.type === 'for_loop' ||
+      blk.type === 'while_loop' ||
+      blk.type === 'do_while';
 
     const update = (patch: Partial<BlockNode>) => {
       onChangeBlocks(updateBlockInTree(blocks, blk.id, (cur) => ({ ...cur, ...patch })));
@@ -605,7 +939,6 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
                     ? 'bg-amber-500/25 border-amber-400/50 text-amber-200'
                     : 'bg-[#060a14]/70 border-white/15 text-slate-300 hover:text-white'
                 }`}
-                title="Define inline position & rotation about any 3D line directly on this shape block"
               >
                 Pose/Line
               </button>
@@ -615,13 +948,27 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
           {blk.type === 'move' && (
             <>
               <Move3d className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-              <span className="font-semibold text-sky-200">Move</span>
-              <span className="text-rose-300 font-mono-tabular">x</span>
-              {renderInlineInput(blk.x, (v) => update({ x: v }), '0', 'w-14')}
-              <span className="text-emerald-300 font-mono-tabular">y</span>
-              {renderInlineInput(blk.y, (v) => update({ y: v }), '0', 'w-12')}
-              <span className="text-sky-300 font-mono-tabular">z</span>
-              {renderInlineInput(blk.z, (v) => update({ z: v }), '0', 'w-14')}
+              <span className="font-semibold text-sky-200">Move (Δ Pos)</span>
+            </>
+          )}
+
+          {blk.type === 'set_position' && (
+            <>
+              <Crosshair className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              <span className="font-semibold text-sky-200">Set Position</span>
+            </>
+          )}
+
+          {blk.type === 'set_direction' && (
+            <>
+              <Compass className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              <span className="font-semibold text-sky-200">Set Dir</span>
+              <span className="text-rose-300 font-mono-tabular">dx</span>
+              {renderInlineInput(blk.dx, (v) => update({ dx: v }), '1', 'w-11')}
+              <span className="text-emerald-300 font-mono-tabular">dy</span>
+              {renderInlineInput(blk.dy, (v) => update({ dy: v }), '0', 'w-11')}
+              <span className="text-sky-300 font-mono-tabular">dz</span>
+              {renderInlineInput(blk.dz, (v) => update({ dz: v }), '0', 'w-11')}
             </>
           )}
 
@@ -668,20 +1015,191 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
             </>
           )}
 
+          {blk.type === 'for_loop' && (
+            <>
+              <Repeat className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="font-semibold text-amber-200">For</span>
+              {renderInlineInput(blk.initVar, (v) => update({ initVar: v }), 'k', 'w-8')}
+              <span>=</span>
+              {renderInlineInput(blk.initExpr, (v) => update({ initExpr: v }), '0', 'w-9')}
+              <span>;</span>
+              {renderInlineInput(blk.condition, (v) => update({ condition: v }), 'k < 5', 'w-16')}
+              <span>;</span>
+              {renderInlineInput(blk.stepExpr, (v) => update({ stepExpr: v }), 'k + 1', 'w-14')}
+            </>
+          )}
+
+          {(blk.type === 'while_loop' || blk.type === 'do_while') && (
+            <>
+              <Repeat className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="font-semibold text-amber-200">
+                {blk.type === 'do_while' ? 'Do-While' : 'While'}
+              </span>
+              {renderInlineInput(blk.condition, (v) => update({ condition: v }), 'k < 4', 'w-28', {
+                blockId: blk.id,
+                field: 'condition',
+              })}
+            </>
+          )}
+
           {blk.type === 'if_cond' && (
             <>
               <GitBranch className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span className="font-semibold text-amber-200">If</span>
-              {renderInlineInput(blk.condition, (v) => update({ condition: v }), 'i % 2 == 0', 'w-28')}
+              {renderInlineInput(blk.condition, (v) => update({ condition: v }), 'i % 2 == 0', 'w-24', {
+                blockId: blk.id,
+                field: 'condition',
+              })}
+              <select
+                value={blk.ifMode || 'if_else'}
+                onChange={(e) =>
+                  update({
+                    ifMode: e.target.value as 'if' | 'if_else' | 'ladder',
+                    elseIfBranches:
+                      e.target.value === 'ladder' && (!blk.elseIfBranches || blk.elseIfBranches.length === 0)
+                        ? [{ id: nextBlockId('elif'), condition: 'i == 1', children: [] }]
+                        : blk.elseIfBranches,
+                  })
+                }
+                className="bg-[#060a14]/90 border border-white/15 rounded px-1 py-0.5 text-[10px] text-amber-200"
+              >
+                <option value="if">Simple If</option>
+                <option value="if_else">If / Else</option>
+                <option value="ladder">If / Else-If Ladder</option>
+              </select>
             </>
           )}
 
-          {blk.type === 'set_var' && (
+          {blk.type === 'switch_case' && (
             <>
-              <span className="font-semibold text-amber-200">Set</span>
+              <GitBranch className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="font-semibold text-amber-200">Switch</span>
+              {renderInlineInput(blk.switchExpr, (v) => update({ switchExpr: v }), 'i % 3', 'w-20', {
+                blockId: blk.id,
+                field: 'switchExpr',
+              })}
+              <button
+                type="button"
+                onClick={() =>
+                  update({
+                    switchCases: [
+                      ...(blk.switchCases || []),
+                      {
+                        id: nextBlockId('case'),
+                        matchValue: String((blk.switchCases || []).length),
+                        children: [],
+                      },
+                    ],
+                  })
+                }
+                className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] text-amber-200"
+              >
+                + Case
+              </button>
+            </>
+          )}
+
+          {(blk.type === 'set_var' || blk.type === 'math_eval') && (
+            <>
+              {blk.type === 'math_eval' ? (
+                <Calculator className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              ) : (
+                <Variable className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              )}
+              <span className="font-semibold text-slate-100">
+                {blk.type === 'math_eval' ? 'Eval' : 'Set'}
+              </span>
               {renderInlineInput(blk.varName, (v) => update({ varName: v }), 'r', 'w-14')}
-              <span className="text-amber-300">=</span>
-              {renderInlineInput(blk.expr, (v) => update({ expr: v }), 'i * 0.5', 'w-24')}
+              <span>=</span>
+              {renderInlineInput(blk.expr, (v) => update({ expr: v }), 'Math.pow(2,2)', 'w-32', {
+                blockId: blk.id,
+                field: 'expr',
+              })}
+            </>
+          )}
+
+          {blk.type === 'unary_op' && (
+            <>
+              <Variable className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              {renderInlineInput(blk.varName, (v) => update({ varName: v }), 'k', 'w-11')}
+              <select
+                value={blk.unaryOp || 'inc'}
+                onChange={(e) => update({ unaryOp: e.target.value as UnaryOpKind })}
+                className="bg-[#060a14]/90 border border-white/15 rounded px-1 py-0.5 text-[10px] font-mono-tabular text-fuchsia-200"
+              >
+                <option value="inc">++ (Increment)</option>
+                <option value="dec">-- (Decrement)</option>
+                <option value="neg">-x (Negate)</option>
+                <option value="not">!x (Logical NOT)</option>
+                <option value="bitnot">~x (Bitwise NOT)</option>
+                <option value="add_assign">+=</option>
+                <option value="sub_assign">-=</option>
+                <option value="mul_assign">*=</option>
+                <option value="div_assign">/=</option>
+              </select>
+              {(blk.unaryOp === 'add_assign' ||
+                blk.unaryOp === 'sub_assign' ||
+                blk.unaryOp === 'mul_assign' ||
+                blk.unaryOp === 'div_assign') &&
+                renderInlineInput(blk.expr, (v) => update({ expr: v }), '1', 'w-14', {
+                  blockId: blk.id,
+                  field: 'expr',
+                })}
+            </>
+          )}
+
+          {blk.type === 'create_array' && (
+            <>
+              <Variable className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              <span className="font-semibold text-fuchsia-200">Array</span>
+              {renderInlineInput(blk.varName, (v) => update({ varName: v }), 'arr', 'w-14')}
+              <span>= [</span>
+              {renderInlineInput(blk.arrayValues, (v) => update({ arrayValues: v }), '1, 2, 3', 'w-28')}
+              <span>]</span>
+            </>
+          )}
+
+          {blk.type === 'sort_array' && (
+            <>
+              <Variable className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              <span className="font-semibold text-fuchsia-200">Sort</span>
+              {renderInlineInput(blk.varName, (v) => update({ varName: v }), 'arr', 'w-14')}
+              <select
+                value={blk.sortOrder || 'asc'}
+                onChange={(e) => update({ sortOrder: e.target.value as 'asc' | 'desc' })}
+                className="bg-[#060a14]/90 border border-white/15 rounded px-1 py-0.5 text-[10px] text-fuchsia-200"
+              >
+                <option value="asc">Asc</option>
+                <option value="desc">Desc</option>
+              </select>
+            </>
+          )}
+
+          {blk.type === 'search_array' && (
+            <>
+              <Variable className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              <span className="font-semibold text-fuchsia-200">Search</span>
+              {renderInlineInput(blk.varName, (v) => update({ varName: v }), 'arr', 'w-12')}
+              <select
+                value={blk.searchAlgo || 'binary'}
+                onChange={(e) => update({ searchAlgo: e.target.value as 'linear' | 'binary' })}
+                className="bg-[#060a14]/90 border border-white/15 rounded px-1 py-0.5 text-[10px] text-fuchsia-200"
+              >
+                <option value="linear">Linear</option>
+                <option value="binary">Binary</option>
+              </select>
+              <span>for</span>
+              {renderInlineInput(blk.targetExpr, (v) => update({ targetExpr: v }), '1.6', 'w-11')}
+              <span>→</span>
+              {renderInlineInput(blk.resultVar, (v) => update({ resultVar: v }), 'idx', 'w-12')}
+            </>
+          )}
+
+          {blk.type === 'ref_frame' && (
+            <>
+              <Compass className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+              <span className="font-semibold text-violet-200">Invisible Frame</span>
+              {renderInlineInput(blk.label, (v) => update({ label: v }), 'Frame S′', 'w-28')}
             </>
           )}
 
@@ -762,6 +1280,13 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
             </>
           )}
 
+          {blk.type === 'anim_accelerate' && (
+            <>
+              <Play className="w-3 h-3 text-violet-300 shrink-0" />
+              <span className="font-semibold text-violet-200">Kinematics (v₀, a)</span>
+            </>
+          )}
+
           {/* Block Action Controls */}
           <div className="ml-auto flex items-center gap-0.5 shrink-0">
             <button
@@ -807,7 +1332,75 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Rotate About Line Detail Rows */}
+        {(blk.type === 'move' || blk.type === 'set_position') && renderMotionCoordsEditor(blk, update)}
+
+        {blk.type === 'ref_frame' && (
+          <div className="px-2.5 pb-2 space-y-1 text-[10px] text-slate-300 font-mono-tabular">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-sky-300 w-10">Origin</span>
+              {renderInlineInput(blk.posX, (v) => update({ posX: v }), '0', 'w-11')}
+              {renderInlineInput(blk.posY, (v) => update({ posY: v }), '0', 'w-11')}
+              {renderInlineInput(blk.posZ, (v) => update({ posZ: v }), '0', 'w-11')}
+              <span className="text-amber-300 ml-1">Dir</span>
+              {renderInlineInput(blk.dx, (v) => update({ dx: v }), '1', 'w-9')}
+              {renderInlineInput(blk.dy, (v) => update({ dy: v }), '0', 'w-9')}
+              {renderInlineInput(blk.dz, (v) => update({ dz: v }), '0', 'w-9')}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-emerald-300 w-10">Vel v₀</span>
+              {renderInlineInput(blk.vx, (v) => update({ vx: v }), '0', 'w-11')}
+              {renderInlineInput(blk.vy, (v) => update({ vy: v }), '0', 'w-11')}
+              {renderInlineInput(blk.vz, (v) => update({ vz: v }), '0', 'w-11')}
+              <span className="text-rose-300 ml-1">Acc</span>
+              {renderInlineInput(blk.ax, (v) => update({ ax: v }), '0', 'w-9')}
+              {renderInlineInput(blk.ay, (v) => update({ ay: v }), '0', 'w-9')}
+              {renderInlineInput(blk.az, (v) => update({ az: v }), '0', 'w-9')}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-violet-300">Rot</span>
+              <select
+                value={blk.axis || 'y'}
+                onChange={(e) => update({ axis: e.target.value as 'x' | 'y' | 'z' })}
+                className="bg-[#060a14]/85 border border-white/15 rounded px-1 py-0.5 text-[10px] text-violet-100"
+              >
+                <option value="x">X</option>
+                <option value="y">Y</option>
+                <option value="z">Z</option>
+              </select>
+              {renderInlineInput(blk.speed, (v) => update({ speed: v }), '0', 'w-11')}
+              <span>°/s · Osc</span>
+              <select
+                value={blk.oscAxis || 'x'}
+                onChange={(e) => update({ oscAxis: e.target.value as 'x' | 'y' | 'z' })}
+                className="bg-[#060a14]/85 border border-white/15 rounded px-1 py-0.5 text-[10px] text-violet-100"
+              >
+                <option value="x">X</option>
+                <option value="y">Y</option>
+                <option value="z">Z</option>
+              </select>
+              <span>A</span>
+              {renderInlineInput(blk.oscAmplitude, (v) => update({ oscAmplitude: v }), '0', 'w-10')}
+              <span>Hz</span>
+              {renderInlineInput(blk.oscFrequency, (v) => update({ oscFrequency: v }), '1', 'w-10')}
+            </div>
+          </div>
+        )}
+
+        {blk.type === 'anim_accelerate' && (
+          <div className="px-2.5 pb-2 space-y-1 text-[10px] text-slate-300 font-mono-tabular">
+            <div className="flex items-center gap-1">
+              <span className="w-8 text-sky-300">v₀:</span>
+              {renderInlineInput(blk.vx, (v) => update({ vx: v }), '0.8', 'w-12')}
+              {renderInlineInput(blk.vy, (v) => update({ vy: v }), '0', 'w-12')}
+              {renderInlineInput(blk.vz, (v) => update({ vz: v }), '0', 'w-12')}
+              <span className="w-8 text-amber-300 ml-1">a:</span>
+              {renderInlineInput(blk.ax, (v) => update({ ax: v }), '0.2', 'w-12')}
+              {renderInlineInput(blk.ay, (v) => update({ ay: v }), '0', 'w-12')}
+              {renderInlineInput(blk.az, (v) => update({ az: v }), '0', 'w-12')}
+            </div>
+          </div>
+        )}
+
         {blk.type === 'rotate_line' && (
           <div className="px-2.5 pb-2 space-y-1 text-[10px] text-slate-300">
             <div className="flex items-center gap-1">
@@ -825,7 +1418,6 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Shape Dynamic Parameters + Inline Pose & Line Rotation + Live Equation Preview */}
         {blk.type === 'shape' && (
           <>
             {renderShapeParameterRow(blk, update)}
@@ -860,47 +1452,107 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
           </>
         )}
 
-        {/* C-Block Mouth for Repeat & If Condition */}
-        {isContainer && (
-          <div
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => handleDropInsideContainer(blk.id, e)}
-            className="ml-3 mr-1.5 mb-2 pl-2.5 pt-1.5 pb-1.5 rounded-r bg-[#070d18]/90 border border-white/10"
-          >
-            {(blk.children || []).length === 0 ? (
-              <div className="text-[10px] text-slate-500 py-1.5 text-center">
-                Drag blocks here or add below
-              </div>
-            ) : (
-              (blk.children || []).map((child) => renderBlock(child, depth + 1))
-            )}
+        {isLoopContainer && renderBranchSlot(blk.id, 'main', blk.children || [], depth)}
 
-            <div className="flex flex-wrap items-center gap-1 pt-1">
-              {(['shape', 'move', 'rotate_line', 'anim_wave', 'if_cond'] as BlockType[]).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => addBlock(t, blk.id)}
-                  className="px-1.5 py-0.5 rounded bg-[#101a2e] hover:bg-[#192845] border border-white/10 text-[10px] text-slate-300 flex items-center gap-0.5"
-                >
-                  <Plus className="w-2.5 h-2.5" />
-                  {t === 'shape'
-                    ? 'Shape'
-                    : t === 'move'
-                      ? 'Move'
-                      : t === 'rotate_line'
-                        ? 'Rot Line'
-                        : t === 'anim_wave'
-                          ? 'Wave'
-                          : 'If'}
-                </button>
-              ))}
-            </div>
+        {blk.type === 'if_cond' && (
+          <div className="space-y-1">
+            {renderBranchSlot(blk.id, 'main', blk.children || [], depth, 'Then')}
+            {(blk.ifMode || 'if_else') === 'ladder' && (
+              <>
+                {(blk.elseIfBranches || []).map((br) => (
+                  <div key={br.id} className="space-y-1">
+                    <div className="px-2.5 flex items-center gap-1.5 text-[10px]">
+                      <span className="font-semibold text-amber-300">Else-If</span>
+                      {renderInlineInput(
+                        br.condition,
+                        (v) =>
+                          update({
+                            elseIfBranches: (blk.elseIfBranches || []).map((item) =>
+                              item.id === br.id ? { ...item, condition: v } : item
+                            ),
+                          }),
+                        'i == 1',
+                        'w-28'
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          update({
+                            elseIfBranches: (blk.elseIfBranches || []).filter((i) => i.id !== br.id),
+                          })
+                        }
+                        className="ml-auto text-rose-300 hover:text-rose-200 text-[10px]"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    {renderBranchSlot(blk.id, `elif:${br.id}`, br.children, depth)}
+                  </div>
+                ))}
+                <div className="px-3 pb-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      update({
+                        elseIfBranches: [
+                          ...(blk.elseIfBranches || []),
+                          { id: nextBlockId('elif'), condition: 'i > 1', children: [] },
+                        ],
+                      })
+                    }
+                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] text-amber-200"
+                  >
+                    + Else-If Branch
+                  </button>
+                </div>
+              </>
+            )}
+            {(blk.ifMode === 'if_else' || blk.ifMode === 'ladder') &&
+              renderBranchSlot(blk.id, 'else', blk.elseChildren || [], depth, 'Else')}
+          </div>
+        )}
+
+        {blk.type === 'switch_case' && (
+          <div className="space-y-1">
+            {(blk.switchCases || []).map((sc) => (
+              <div key={sc.id} className="space-y-1">
+                <div className="px-2.5 flex items-center gap-1.5 text-[10px]">
+                  <span className="font-semibold text-amber-300">Case</span>
+                  {renderInlineInput(
+                    sc.matchValue,
+                    (v) =>
+                      update({
+                        switchCases: (blk.switchCases || []).map((item) =>
+                          item.id === sc.id ? { ...item, matchValue: v } : item
+                        ),
+                      }),
+                    '0',
+                    'w-16'
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      update({
+                        switchCases: (blk.switchCases || []).filter((i) => i.id !== sc.id),
+                      })
+                    }
+                    className="ml-auto text-rose-300 hover:text-rose-200 text-[10px]"
+                  >
+                    Remove
+                  </button>
+                </div>
+                {renderBranchSlot(blk.id, `case:${sc.id}`, sc.children, depth)}
+              </div>
+            ))}
+            {renderBranchSlot(blk.id, 'default', blk.defaultChildren || [], depth, 'Default')}
           </div>
         )}
       </div>
     );
   };
+
+  const varEntries = Object.entries(compiledVars);
+  const arrEntries = Object.entries(compiledArrays);
 
   return (
     <div className="flex flex-col h-full gap-2.5 text-slate-200">
@@ -922,9 +1574,9 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
         </span>
       </div>
 
-      {/* Category Filter Tabs */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#080f1d] border border-sky-500/15">
-        {(['shape', 'transform', 'logic', 'motion'] as BlockCategory[]).map((cat) => (
+      {/* Category Filter Tabs (6 Categories) */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#080f1d] border border-sky-500/15">
+        {(['shape', 'transform', 'logic', 'variables', 'math', 'motion'] as BlockCategory[]).map((cat) => (
           <button
             key={cat}
             type="button"
@@ -962,8 +1614,78 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
         })}
       </div>
 
+      {/* Category-specific Interactive Reference Guides */}
+      {activeCategory === 'transform' && (
+        <div className="px-2.5 py-1.5 rounded-lg bg-[#091326] border border-sky-500/25 text-[10px] text-slate-300 font-mono-tabular">
+          3D Axis Guide: <span className="text-rose-300">+X Right / -X Left</span> ·{' '}
+          <span className="text-emerald-300">+Y Up / -Y Down</span> ·{' '}
+          <span className="text-sky-300">+Z Forward / -Z Back</span>
+        </div>
+      )}
+
+      {activeCategory === 'math' && (
+        <div className="p-2 rounded-lg bg-[#081512] border border-emerald-500/25 space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] text-emerald-300">
+            <span className="font-semibold">Java Math &amp; Operator Chips (click to insert/add)</span>
+            <span className="text-slate-400 font-mono-tabular">
+              {activeExprContext ? `Target: ${String(activeExprContext.field)}` : 'Creates Math Block'}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+            {JAVA_MATH_CHIPS.map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                title={chip.title}
+                onClick={() => handleInsertMathSnippet(chip.snippet)}
+                className="px-1.5 py-0.5 rounded bg-emerald-950/70 hover:bg-emerald-800/70 border border-emerald-400/30 text-[10px] font-mono-tabular text-emerald-200"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeCategory === 'variables' && (
+        <div className="p-2 rounded-lg bg-[#160b1c] border border-fuchsia-500/25 space-y-1">
+          <div className="text-[10px] font-semibold text-fuchsia-300">
+            Live Variables &amp; Arrays Memory
+          </div>
+          {varEntries.length === 0 && arrEntries.length === 0 ? (
+            <div className="text-[10px] text-slate-400">
+              No active variables or arrays yet. Add Set Variable or Create Array above.
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-1.5 text-[10px] font-mono-tabular">
+              {varEntries.map(([k, v]) => (
+                <span
+                  key={k}
+                  className="px-1.5 py-0.5 rounded bg-fuchsia-950/60 border border-fuchsia-400/30 text-fuchsia-100"
+                >
+                  {k} = {Number.isFinite(v) ? Number(v.toFixed(3)) : String(v)}
+                </span>
+              ))}
+              {arrEntries.map(([k, arr]) => (
+                <span
+                  key={k}
+                  className="px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-400/30 text-sky-100"
+                >
+                  {k} = [{arr.map((n) => Number(n.toFixed(2))).join(', ')}]
+                </span>
+              ))}
+            </div>
+          )}
+          {executionLog.length > 0 && (
+            <div className="text-[10px] font-mono-tabular text-amber-300 pt-0.5">
+              {executionLog[executionLog.length - 1]}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Interlocking Scratch-like Block Stack */}
-      <div className="flex-1 overflow-y-auto pr-1 pt-1 space-y-0.5 min-h-[220px]">
+      <div className="flex-1 overflow-y-auto pr-1 pt-1 space-y-0.5 min-h-[200px]">
         {blocks.length === 0 ? (
           <div className="h-32 flex items-center justify-center rounded-lg border border-dashed border-sky-500/25 text-xs text-slate-400">
             Click a block above to start generating 3D geometry
@@ -974,7 +1696,7 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
       </div>
 
       <div className="text-[10px] text-slate-400 border-t border-sky-500/15 pt-1.5 font-mono-tabular">
-        Shapes support dynamic parameters, equations, inline Pos, & Rotate About Line (P, D, θ)
+        Java Math.*, Ternary/Bitwise Ops, For/While/Do-While, If-Else Ladder, Switch-Case, Arrays &amp; Frames
       </div>
     </div>
   );

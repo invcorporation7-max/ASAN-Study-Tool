@@ -4,6 +4,7 @@ import {
   GeneratorSource,
   ObjectEditAttachment,
   ObjectOverride,
+  ReferenceFrameSpec,
   SceneObjectSpec,
   SlicePlaneState,
 } from '../types/studio';
@@ -26,6 +27,7 @@ export interface StudioXMLPayload {
   isPlaying: boolean;
   zoomScale: number;
   showMotionCurves: boolean;
+  customFrames?: ReferenceFrameSpec[];
   allObjects: SceneObjectSpec[];
 }
 
@@ -37,12 +39,12 @@ function escapeXml(str: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export function downloadStudioXML(payload: StudioXMLPayload) {
+export function serializeStudioToXML(payload: StudioXMLPayload): string {
   const jsonState = JSON.stringify(payload);
   const cdataSafe = jsonState.replace(/]]>/g, ']]]]><![CDATA[>');
-  const xml = [
+  return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<FormaBlockStudio version="2.0" exportedAt="${new Date().toISOString()}" generator="${escapeXml(payload.generatorSource)}" objectCount="${payload.allObjects.length}">`,
+    `<ASANStudio3D version="2.1" exportedAt="${new Date().toISOString()}" generator="${escapeXml(payload.generatorSource)}" objectCount="${payload.allObjects.length}">`,
     `  <SlicePlane position="${payload.slicePlane.position.join(',')}" rotation="${payload.slicePlane.rotation.join(',')}" clipEnabled="${payload.slicePlane.clipEnabled}" />`,
     '  <ObjectsSummary>',
     ...payload.allObjects.map(
@@ -51,14 +53,17 @@ export function downloadStudioXML(payload: StudioXMLPayload) {
     ),
     '  </ObjectsSummary>',
     `  <StudioProjectJSON><![CDATA[${cdataSafe}]]></StudioProjectJSON>`,
-    '</FormaBlockStudio>',
+    '</ASANStudio3D>',
   ].join('\n');
+}
 
+export function downloadStudioXML(payload: StudioXMLPayload, filenamePrefix = 'asan-3d-studio') {
+  const xml = serializeStudioToXML(payload);
   const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `asan-3d-studio-${Date.now()}.xml`;
+  a.download = `${filenamePrefix}-${Date.now()}.xml`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

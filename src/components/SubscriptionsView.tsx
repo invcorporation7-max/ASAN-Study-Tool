@@ -816,7 +816,7 @@ export const SubscriptionsView: React.FC = () => {
   return (
     <div className="space-y-6 asan-shine-zone">
       {/* Header + Balance + Upgrade CTA */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
             Subscriptions and Plans
@@ -827,7 +827,7 @@ export const SubscriptionsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <div className="asan-card-hover flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2">
+          <div className="asan-stat-card asan-card-hover flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2">
             <Coins className="h-4 w-4 text-amber-600 dark:text-amber-400" />
             <div className="text-xs">
               <span className="text-slate-500 dark:text-slate-400">Balance: </span>
@@ -968,7 +968,7 @@ export const SubscriptionsView: React.FC = () => {
       {/* Active Tier Summary Strip */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
         <div
-          className={`rounded-xl border p-5 asan-card-hover ${
+          className={`asan-stat-card rounded-xl border p-5 asan-card-hover ${
             isElite
               ? `${visualEffectsOn ? 'asan-elite-card' : ''} border-blue-900/50 dark:border-cyan-400/50 bg-white dark:bg-slate-900`
               : isPro
@@ -993,7 +993,7 @@ export const SubscriptionsView: React.FC = () => {
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+        <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Elite Window</div>
           <div className="mt-2 font-display text-lg font-bold text-slate-900 dark:text-white tabular-nums">
             {dbUser?.eliteExpiresAt ? dbUser.eliteExpiresAt.slice(0, 10) : '—'}
@@ -1005,7 +1005,7 @@ export const SubscriptionsView: React.FC = () => {
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+        <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Pro Window</div>
           <div className="mt-2 font-display text-lg font-bold text-slate-900 dark:text-white tabular-nums">
             {dbUser?.proExpiresAt ? dbUser.proExpiresAt.slice(0, 10) : '—'}
@@ -1017,7 +1017,7 @@ export const SubscriptionsView: React.FC = () => {
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
+        <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Account Discounts</div>
           <div className="mt-2 font-display text-lg font-bold text-slate-900 dark:text-white tabular-nums">
             {isElite ? '50% OFF' : dbUser?.role === 'admin' || dbUser?.role === 'super' ? '5% OFF' : '0%'}

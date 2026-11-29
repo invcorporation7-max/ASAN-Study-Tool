@@ -550,7 +550,7 @@ export const SuperView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <Crown className="h-5 w-5 text-violet-700 dark:text-violet-400" />
@@ -612,7 +612,7 @@ export const SuperView: React.FC = () => {
         <>
           {/* Economy Summary Strip */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-5 tabular-nums">
-            <div className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <div className="asan-stat-card asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
               <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
                 <span>Total Users</span>
                 <Users className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -626,7 +626,7 @@ export const SuperView: React.FC = () => {
               </div>
             </div>
 
-            <div className="asan-card-hover rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/30 p-4">
+            <div className="asan-stat-card asan-card-hover rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/30 p-4">
               <div className="flex items-center justify-between text-xs font-medium text-amber-800 dark:text-amber-300">
                 <span>Points Circulating</span>
                 <Coins className="h-4 w-4 text-amber-600 dark:text-amber-400" />
@@ -637,7 +637,7 @@ export const SuperView: React.FC = () => {
               <div className="text-[11px] text-amber-700 dark:text-amber-400">Combined user balances</div>
             </div>
 
-            <div className="asan-card-hover rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/30 p-4">
+            <div className="asan-stat-card asan-card-hover rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/30 p-4">
               <div className="flex items-center justify-between text-xs font-medium text-emerald-800 dark:text-emerald-300">
                 <span>Total Awarded</span>
                 <TrendingUp className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -648,7 +648,7 @@ export const SuperView: React.FC = () => {
               <div className="text-[11px] text-emerald-700 dark:text-emerald-400">Rewards, bonuses &amp; stipends</div>
             </div>
 
-            <div className="asan-card-hover rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/40 dark:bg-rose-950/30 p-4">
+            <div className="asan-stat-card asan-card-hover rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/40 dark:bg-rose-950/30 p-4">
               <div className="flex items-center justify-between text-xs font-medium text-rose-800 dark:text-rose-300">
                 <span>Spent / Deducted</span>
                 <TrendingDown className="h-4 w-4 text-rose-600 dark:text-rose-400" />
@@ -659,7 +659,7 @@ export const SuperView: React.FC = () => {
               <div className="text-[11px] text-rose-700 dark:text-rose-400">Plans, materials &amp; deductions</div>
             </div>
 
-            <div className="asan-card-hover rounded-xl border border-violet-200 dark:border-violet-800/70 bg-violet-50/40 dark:bg-violet-950/30 p-4 col-span-2 lg:col-span-1">
+            <div className="asan-stat-card asan-card-hover rounded-xl border border-violet-200 dark:border-violet-800/70 bg-violet-50/40 dark:bg-violet-950/30 p-4 col-span-2 lg:col-span-1">
               <div className="flex items-center justify-between text-xs font-medium text-violet-800 dark:text-violet-300">
                 <span>Contributors</span>
                 <Sliders className="h-4 w-4 text-violet-600 dark:text-violet-400" />

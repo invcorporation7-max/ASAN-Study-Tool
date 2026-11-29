@@ -81,10 +81,10 @@ export const ProGateCard: React.FC<ProGateCardProps> = ({
   return (
     <div className="mx-auto max-w-2xl py-8">
       <div
-        className={`asan-card-hover rounded-xl border p-8 space-y-5 bg-white dark:bg-slate-900 ${
+        className={`rounded-xl border p-8 space-y-5 bg-white dark:bg-slate-900 ${
           isEliteGate
-            ? `${visualEffectsOn ? 'asan-elite-card' : ''} border-blue-900/40 dark:border-cyan-400/50`
-            : 'asan-pro-card border-indigo-200 dark:border-indigo-800/70'
+            ? 'border-blue-900/40 dark:border-cyan-400/50'
+            : 'border-indigo-200 dark:border-indigo-800/70'
         }`}
       >
         <div className="flex items-start gap-4">

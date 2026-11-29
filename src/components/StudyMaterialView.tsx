@@ -636,9 +636,7 @@ export const StudyMaterialView: React.FC = () => {
         {/* Upload Card */}
         <form
           onSubmit={handleUpload}
-          className={`asan-card-hover lg:col-span-5 h-fit rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 ${
-            eliteGlow ? 'asan-elite-card' : ''
-          }`}
+          className="lg:col-span-5 h-fit rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
         >
           <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <FileUp className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -861,9 +859,7 @@ export const StudyMaterialView: React.FC = () => {
 
         {/* Repository List */}
         <div
-          className={`asan-card-hover lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 ${
-            eliteGlow ? 'asan-elite-card' : ''
-          }`}
+          className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <div className="flex items-center gap-2">

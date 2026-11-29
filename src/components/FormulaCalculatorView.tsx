@@ -722,9 +722,9 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
       <div
         className={`rounded-xl border p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${
           eliteGlow
-            ? 'asan-elite-card border-cyan-400/50 dark:border-cyan-400/50'
+            ? 'border-cyan-400/50 dark:border-cyan-400/50 bg-white dark:bg-slate-900'
             : isProIncluded
-              ? 'asan-pro-card border-indigo-200 dark:border-indigo-800/70'
+              ? 'border-indigo-200 dark:border-indigo-800/70 bg-white dark:bg-slate-900'
               : hasSolverAccess
                 ? 'border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/60 dark:bg-emerald-950/30'
                 : 'border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30'

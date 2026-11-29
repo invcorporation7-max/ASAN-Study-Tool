@@ -814,7 +814,7 @@ export const SubscriptionsView: React.FC = () => {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 asan-shine-zone">
       {/* Header + Balance + Upgrade CTA */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>

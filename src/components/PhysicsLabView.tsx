@@ -295,9 +295,7 @@ export const PhysicsLabView: React.FC = () => {
     <div className="space-y-6">
       {/* Header */}
       <div
-        className={`rounded-2xl border p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900 ${
-          visualEffectsOn ? 'asan-elite-card border-blue-600 dark:border-cyan-400' : 'border-slate-200 dark:border-slate-800'
-        }`}
+        className="rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900"
       >
         <div className="space-y-1">
           <div className="flex items-center gap-2">

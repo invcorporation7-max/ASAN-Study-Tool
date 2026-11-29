@@ -602,11 +602,7 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
         </div>
 
         <div
-          className={`rounded-xl border p-5 flex items-center justify-between gap-4 asan-card-hover bg-white dark:bg-slate-900 ${
-            currentPlan === 'elite' && dbUser?.eliteVisualEffects !== false
-              ? 'asan-elite-card border-blue-900/40 dark:border-cyan-400/50'
-              : 'border-slate-200 dark:border-slate-800'
-          }`}
+          className="rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex items-center justify-between gap-4 asan-card-hover bg-white dark:bg-slate-900"
         >
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -646,7 +642,7 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
       </div>
 
       {/* Membership Plan Comparison (Basic, Pro, Elite — Free Tier Excluded) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 asan-shine-zone">
         {tiers.map((tier) => {
           const isCurrent = currentPlan === tier.id;
           const isProTier = tier.id === 'pro';
@@ -1126,7 +1122,7 @@ export const AboutCreatorsView: React.FC = () => {
   }, []);
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-6 asan-shine-zone">
       <div>
         <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
           About the Creators &amp; Credits

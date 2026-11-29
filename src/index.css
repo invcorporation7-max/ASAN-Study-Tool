@@ -262,11 +262,11 @@ html.dark .asan-elite-card:hover {
   box-shadow: 0 0 30px 6px rgba(56, 189, 248, 0.65), 0 0 14px 2px rgba(14, 165, 233, 0.75) !important;
 }
 
-/* Global Elite Active: All cards and app tiles shine occasionally with blue borders & glow on hover */
-.asan-plan-elite .asan-card-hover,
-.asan-plan-elite .asan-app-card,
-.asan-plan-elite .asan-card-tile,
-.asan-plan-elite [data-app-card="true"] {
+/* Scoped Elite Active: Shine & blue borders only inside .asan-shine-zone (Directory, Dashboard, Plans, About) */
+.asan-plan-elite .asan-shine-zone .asan-card-hover,
+.asan-plan-elite .asan-shine-zone .asan-app-card,
+.asan-plan-elite .asan-shine-zone .asan-card-tile,
+.asan-plan-elite .asan-shine-zone [data-app-card="true"] {
   position: relative;
   overflow: hidden;
   border-color: #2563eb;
@@ -275,10 +275,10 @@ html.dark .asan-elite-card:hover {
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease, border-color 240ms ease;
 }
 
-.asan-plan-elite .asan-card-hover::after,
-.asan-plan-elite .asan-app-card::after,
-.asan-plan-elite .asan-card-tile::after,
-.asan-plan-elite [data-app-card="true"]::after {
+.asan-plan-elite .asan-shine-zone .asan-card-hover::after,
+.asan-plan-elite .asan-shine-zone .asan-app-card::after,
+.asan-plan-elite .asan-shine-zone .asan-card-tile::after,
+.asan-plan-elite .asan-shine-zone [data-app-card="true"]::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -295,27 +295,27 @@ html.dark .asan-elite-card:hover {
   animation: asan-elite-shine-sweep 4.2s ease-in-out infinite;
 }
 
-.asan-plan-elite .asan-card-hover:hover,
-.asan-plan-elite .asan-app-card:hover,
-.asan-plan-elite .asan-card-tile:hover,
-.asan-plan-elite [data-app-card="true"]:hover {
+.asan-plan-elite .asan-shine-zone .asan-card-hover:hover,
+.asan-plan-elite .asan-shine-zone .asan-app-card:hover,
+.asan-plan-elite .asan-shine-zone .asan-card-tile:hover,
+.asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover {
   transform: translateY(-3px);
   border-color: #3b82f6 !important;
   box-shadow: 0 0 28px 4px rgba(37, 99, 235, 0.55), 0 12px 28px -6px rgba(30, 58, 138, 0.35) !important;
 }
 
-html.dark .asan-plan-elite .asan-card-hover,
-html.dark .asan-plan-elite .asan-app-card,
-html.dark .asan-plan-elite .asan-card-tile,
-html.dark .asan-plan-elite [data-app-card="true"] {
+html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover,
+html.dark .asan-plan-elite .asan-shine-zone .asan-app-card,
+html.dark .asan-plan-elite .asan-shine-zone .asan-card-tile,
+html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"] {
   border-color: #38bdf8;
   animation: asan-elite-border-pulse-dark 4.5s ease-in-out infinite;
 }
 
-html.dark .asan-plan-elite .asan-card-hover::after,
-html.dark .asan-plan-elite .asan-app-card::after,
-html.dark .asan-plan-elite .asan-card-tile::after,
-html.dark .asan-plan-elite [data-app-card="true"]::after {
+html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover::after,
+html.dark .asan-plan-elite .asan-shine-zone .asan-app-card::after,
+html.dark .asan-plan-elite .asan-shine-zone .asan-card-tile::after,
+html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]::after {
   background: linear-gradient(
     90deg,
     transparent 0%,
@@ -326,29 +326,29 @@ html.dark .asan-plan-elite [data-app-card="true"]::after {
   );
 }
 
-html.dark .asan-plan-elite .asan-card-hover:hover,
-html.dark .asan-plan-elite .asan-app-card:hover,
-html.dark .asan-plan-elite .asan-card-tile:hover,
-html.dark .asan-plan-elite [data-app-card="true"]:hover {
+html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover:hover,
+html.dark .asan-plan-elite .asan-shine-zone .asan-app-card:hover,
+html.dark .asan-plan-elite .asan-shine-zone .asan-card-tile:hover,
+html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover {
   border-color: #7dd3fc !important;
   box-shadow: 0 0 32px 6px rgba(56, 189, 248, 0.65), 0 0 14px 2px rgba(14, 165, 233, 0.75) !important;
 }
 
-/* Global Pro Active: All app cards receive the pro hover glow effect */
-.asan-plan-pro .asan-card-hover:hover,
-.asan-plan-pro .asan-app-card:hover,
-.asan-plan-pro .asan-card-tile:hover,
-.asan-plan-pro [data-app-card="true"]:hover {
+/* Scoped Pro Active: Hover glow only inside .asan-shine-zone */
+.asan-plan-pro .asan-shine-zone .asan-card-hover:hover,
+.asan-plan-pro .asan-shine-zone .asan-app-card:hover,
+.asan-plan-pro .asan-shine-zone .asan-card-tile:hover,
+.asan-plan-pro .asan-shine-zone [data-app-card="true"]:hover {
   transform: translateY(-3px);
   border-color: rgba(124, 58, 237, 0.65);
   box-shadow: 0 14px 30px -12px rgba(79, 70, 229, 0.4),
     0 0 20px -4px rgba(14, 165, 233, 0.35);
 }
 
-html.dark .asan-plan-pro .asan-card-hover:hover,
-html.dark .asan-plan-pro .asan-app-card:hover,
-html.dark .asan-plan-pro .asan-card-tile:hover,
-html.dark .asan-plan-pro [data-app-card="true"]:hover {
+html.dark .asan-plan-pro .asan-shine-zone .asan-card-hover:hover,
+html.dark .asan-plan-pro .asan-shine-zone .asan-app-card:hover,
+html.dark .asan-plan-pro .asan-shine-zone .asan-card-tile:hover,
+html.dark .asan-plan-pro .asan-shine-zone [data-app-card="true"]:hover {
   border-color: rgba(167, 139, 250, 0.75);
   box-shadow: 0 14px 32px -12px rgba(99, 102, 241, 0.52),
     0 0 24px -4px rgba(56, 189, 248, 0.42);
@@ -496,6 +496,61 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 
 ::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* Studio utility classes for 3D Motion Visualizer & Slice Studio */
+.font-mono-tabular {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.cad-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.32);
+  outline: none;
+  cursor: pointer;
+}
+
+html.dark .cad-slider {
+  background: rgba(51, 65, 85, 0.85);
+}
+
+.cad-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #3b82f6;
+  border: 2px solid #eff6ff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+  transition: transform 0.12s ease;
+}
+
+.cad-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.cad-slider.amber::-webkit-slider-thumb {
+  background: #f59e0b;
+  border-color: #fffbeb;
+}
+
+.cad-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #3b82f6;
+  border: 2px solid #eff6ff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+}
+
+.cad-slider.amber::-moz-range-thumb {
+  background: #f59e0b;
+  border-color: #fffbeb;
 }
 
 /* Print Stylesheet for A4 Sheets (0.5cm Margins) */

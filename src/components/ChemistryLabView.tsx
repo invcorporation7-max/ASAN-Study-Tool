@@ -718,11 +718,7 @@ export const ChemistryLabView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Banner */}
-      <div
-        className={`rounded-2xl border p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900 ${
-          visualEffectsOn ? 'asan-elite-card border-blue-600 dark:border-cyan-400' : 'border-slate-200 dark:border-slate-800'
-        }`}
-      >
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <span className="asan-elite-badge rounded px-2 py-0.5 text-[10px] font-bold">CHEMISTRY LABORATORY</span>
@@ -737,11 +733,11 @@ export const ChemistryLabView: React.FC = () => {
         </div>
 
         {/* View mode switcher */}
-        <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 p-1 bg-slate-50 dark:bg-slate-950 text-xs">
+        <div className="flex flex-wrap rounded-xl border border-slate-200 dark:border-slate-800 p-1 bg-slate-50 dark:bg-slate-950 text-xs">
           <button
             type="button"
             onClick={() => setActiveTab('bench')}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'bench' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
           >
@@ -750,7 +746,7 @@ export const ChemistryLabView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('apparatus')}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'apparatus' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
           >
@@ -759,11 +755,21 @@ export const ChemistryLabView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('experiments')}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'experiments' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
           >
             📜 Experiments &amp; Specs
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('codeblocks')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
+              activeTab === 'codeblocks' ? 'bg-cyan-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+            }`}
+          >
+            <Code className="h-3.5 w-3.5" />
+            Apparatus Code Blocks
           </button>
         </div>
       </div>
@@ -1522,6 +1528,172 @@ export const ChemistryLabView: React.FC = () => {
                 >
                   Apply Specification to Active Tube
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* APPARATUS CODE BLOCKS CATALOG & EXECUTION ENGINE */}
+      {activeTab === 'codeblocks' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div>
+              <span className="inline-flex items-center gap-1 rounded bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-600 dark:text-cyan-400">
+                <Layers className="h-3 w-3" />
+                APPARATUS FUNCTION CATALOG
+              </span>
+              <h2 className="mt-1 font-display text-base font-bold text-slate-900 dark:text-white">
+                Chemistry Apparatus Functions
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Inspect every chemistry apparatus command or load a preset JSON block directly into the active bench.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
+              {CHEMISTRY_APPARATUS_PRESETS.map((preset) => (
+                <div
+                  key={preset.id}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 hover:border-cyan-500/50 transition-colors"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {preset.name}
+                      </div>
+                      <div className="text-[11px] font-mono text-cyan-600 dark:text-cyan-400">
+                        {preset.payload.apparatus} · {preset.reaction}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setChemistryCodeScript(JSON.stringify(preset.payload, null, 2))}
+                      className="rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white px-2.5 py-1 text-[11px] font-semibold shrink-0"
+                    >
+                      Load Block
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{preset.desc}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {preset.signature
+                      .split(';')
+                      .map((fn) => fn.trim())
+                      .filter(Boolean)
+                      .map((fn) => (
+                        <span
+                          key={fn}
+                          className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono text-slate-700 dark:text-slate-300"
+                        >
+                          {fn}
+                        </span>
+                      ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 space-y-4">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Code className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                    Live Chemistry Apparatus Script (JSON)
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard?.writeText(chemistryCodeScript)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRunChemistryCode}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Execute on Bench
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('bench')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-semibold text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    View Bench
+                  </button>
+                </div>
+              </div>
+
+              {chemistryCodeStatus && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>{chemistryCodeStatus}</span>
+                </div>
+              )}
+
+              <textarea
+                rows={15}
+                value={chemistryCodeScript}
+                onChange={(e) => setChemistryCodeScript(e.target.value)}
+                spellCheck={false}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 p-4 font-mono text-xs text-cyan-200 focus:border-cyan-400 focus:outline-none leading-relaxed"
+              />
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+                  <Gauge className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                  Clamped Test Tube Live Reaction Telemetry
+                </div>
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  {mountedSlotId ? `Stand Slot #${mountedSlotId}` : 'Free Clamp Tube'} · {heldTube.waterMl.toFixed(1)} mL H₂O
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
+                  <div className="text-[10px] font-semibold uppercase text-slate-500">Sample &amp; Reagents</div>
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    {heldTube.salt ? `${heldTube.salt.label} (${heldTube.salt.formula})` : 'No Salt Added'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Reagents: {heldTube.reagents.length > 0 ? heldTube.reagents.join(', ') : 'None'}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
+                  <div className="text-[10px] font-semibold uppercase text-slate-500">Solution Appearance</div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="h-4 w-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0"
+                      style={{ backgroundColor: heldReaction.liquidColor }}
+                    />
+                    <span className="font-bold text-slate-900 dark:text-white truncate">
+                      {heldReaction.precipitate || 'Clear Solution'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {heldTube.isHeating ? `Heating (${heldTube.burnerFlameType} flame)` : 'Room Temperature'}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
+                  <div className="text-[10px] font-semibold uppercase text-slate-500">Observation / Gas</div>
+                  <div className="font-bold text-slate-900 dark:text-white truncate">
+                    {heldReaction.gas || 'No gas evolved'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {heldReaction.observations[heldReaction.observations.length - 1] || 'Ready for reagents'}
+                  </div>
+                </div>
               </div>
             </div>
           </div>

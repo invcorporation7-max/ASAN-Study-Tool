@@ -1424,7 +1424,7 @@ const MainShell: React.FC = () => {
     <div
       className={`asan-app-shell h-dvh w-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex overflow-hidden ${
         effectivePlan === 'elite' && dbUser?.eliteVisualEffects !== false
-          ? 'asan-elite-shell asan-plan-elite'
+          ? 'asan-plan-elite'
           : effectivePlan === 'pro'
           ? 'asan-plan-pro'
           : ''
@@ -1817,7 +1817,7 @@ const MainShell: React.FC = () => {
                 />
               )}
               {section === 'all-apps' && (
-                <div className="space-y-6">
+                <div className="space-y-6 asan-shine-zone">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">

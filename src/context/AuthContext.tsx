@@ -195,6 +195,8 @@ interface AuthContextValue {
     eliteRingStyle?: string;
     visualEffectColor?: string;
     visualEffectSecondaryColor?: string;
+    cardAnimations?: string[];
+    unlockThirdCardAnimation?: boolean;
     workspacePermissions?: WorkspacePermissionsConfig;
   }) => Promise<void>;
   workspacePermissions: WorkspacePermissionsConfig;
@@ -825,6 +827,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       eliteRingStyle?: string;
       visualEffectColor?: string;
       visualEffectSecondaryColor?: string;
+      cardAnimations?: string[];
+      unlockThirdCardAnimation?: boolean;
       workspacePermissions?: WorkspacePermissionsConfig;
     }) => {
       try {

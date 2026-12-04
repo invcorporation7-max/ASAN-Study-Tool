@@ -16,7 +16,7 @@ export const ELITE_RING_STYLE_OPTIONS: {
   {
     id: 'default',
     name: 'Classic Shine',
-    description: 'Signature Navy/Aqua luminous gradient border with soft shimmer.',
+    description: 'Signature luminous gradient border with animated shimmer.',
   },
   {
     id: 'orbital',
@@ -44,6 +44,11 @@ export const ELITE_RING_STYLE_OPTIONS: {
     description: 'Clean static border without animated shine or outer halo.',
   },
 ];
+
+export function getRingStyleLabel(ringStyle?: string | null): string {
+  const clean = (ringStyle || 'default').trim().toLowerCase();
+  return ELITE_RING_STYLE_OPTIONS.find((o) => o.id === clean)?.name || 'Classic Shine';
+}
 
 interface UserAvatarBadgeProps {
   name: string;
@@ -85,106 +90,166 @@ export const UserAvatarBadge: React.FC<UserAvatarBadgeProps> = ({
           ? 'h-12 w-12 text-base'
           : 'h-9 w-9 text-sm';
 
-  const fxPrimary =
-    effectColor && /^#[0-9a-fA-F]{6}$/.test(effectColor) ? effectColor : '#2563eb';
-  const fxSecondary =
+  const hasCustomPrimary = Boolean(effectColor && /^#[0-9a-fA-F]{6}$/.test(effectColor));
+  const hasCustomSecondary = Boolean(
     effectSecondaryColor && /^#[0-9a-fA-F]{6}$/.test(effectSecondaryColor)
-      ? effectSecondaryColor
-      : '#38bdf8';
+  );
+
+  const fxPrimary = hasCustomPrimary
+    ? effectColor
+    : isSuper
+      ? '#7c3aed'
+      : isAdmin
+        ? '#f59e0b'
+        : '#2563eb';
+  const fxSecondary = hasCustomSecondary
+    ? effectSecondaryColor
+    : isSuper
+      ? '#f59e0b'
+      : isAdmin
+        ? '#ef4444'
+        : isPro && !isElite
+          ? '#ec4899'
+          : '#38bdf8';
 
   const cleanRingStyle = (ringStyle || 'default') as EliteRingStyleId;
-  const activeEliteEffects = visualEffects && cleanRingStyle !== 'none';
+  const supportsRingFx = isSuper || isAdmin || isElite;
+  const activeRingEffects = supportsRingFx && visualEffects && cleanRingStyle !== 'none';
 
-  // Ring & Glow rules:
-  // - Super: Purple + Amber Developer Ring + Golden/Violet Glow
-  // - Admin: Golden ring + Red glow
-  // - Elite: Customizable ring styles (default, orbital, cosmic, prismatic, pulse, none) + optional custom colors
-  // - Approved Contributor: Red glow (with tier ring)
-  // - Pro: Rainbow gradient ring (or custom color gradient when effectColor configured)
-  // - Basic / Normal: Plain Blue ring
+  const rolePrefix = isSuper
+    ? 'Super Developer'
+    : isAdmin
+      ? 'Admin'
+      : isElite
+        ? isContributor
+          ? 'Elite + Approved Contributor'
+          : 'Elite Plan'
+        : 'Basic Plan';
+
   let ringClass = 'bg-blue-600';
   let glowClass = '';
   let ringBgStyle: React.CSSProperties | undefined;
   let badgeTitle = 'Basic Plan (Blue Ring)';
 
-  const showEliteRing =
-    isElite && !isSuper && !isAdmin;
+  if (supportsRingFx) {
+    const cssColorVars = {
+      '--asan-fx-primary': fxPrimary,
+      '--asan-fx-secondary': fxSecondary,
+      '--asan-fx-glow':
+        isAdmin && !hasCustomPrimary
+          ? 'rgba(239, 68, 68, 0.72)'
+          : isSuper && !hasCustomPrimary
+            ? 'rgba(124, 58, 237, 0.72)'
+            : `${fxPrimary}99`,
+      '--asan-fx-glow-soft':
+        isAdmin && !hasCustomSecondary
+          ? 'rgba(245, 158, 11, 0.55)'
+          : `${fxSecondary}88`,
+    } as React.CSSProperties;
 
-  if (isSuper) {
-    ringClass = 'bg-gradient-to-tr from-violet-600 via-amber-400 to-rose-500';
-    glowClass = 'shadow-[0_0_14px_rgba(124,58,237,0.62)]';
-    badgeTitle = 'Super Developer Mode';
-  } else if (isAdmin) {
-    ringClass = 'bg-gradient-to-tr from-amber-300 via-yellow-500 to-amber-600';
-    glowClass = 'shadow-[0_0_12px_rgba(239,68,68,0.68)]';
-    badgeTitle = 'Admin (Golden Ring + Red Glow)';
-  } else if (showEliteRing) {
-    const customGlow = effectColor ? `0 0 14px ${fxPrimary}99` : undefined;
+    const defaultRoleGradient = isSuper
+      ? hasCustomPrimary
+        ? `linear-gradient(135deg, ${fxPrimary}, ${fxSecondary})`
+        : 'linear-gradient(135deg, #7c3aed, #f59e0b, #f43f5e)'
+      : isAdmin
+        ? hasCustomPrimary
+          ? `linear-gradient(135deg, ${fxPrimary}, ${fxSecondary})`
+          : 'linear-gradient(135deg, #fde047, #f59e0b, #dc2626)'
+        : hasCustomPrimary
+          ? `linear-gradient(135deg, ${fxPrimary}, ${fxSecondary})`
+          : 'linear-gradient(135deg, #1e3a8a, #2563eb, #38bdf8)';
+
+    const staticGlowShadow = isAdmin
+      ? '0 0 13px rgba(239, 68, 68, 0.68)'
+      : isSuper
+        ? `0 0 14px ${hasCustomPrimary ? `${fxPrimary}99` : 'rgba(124, 58, 237, 0.65)'}`
+        : isContributor
+          ? '0 0 12px rgba(239, 68, 68, 0.68)'
+          : hasCustomPrimary
+            ? `0 0 14px ${fxPrimary}99`
+            : undefined;
+
     if (!visualEffects || cleanRingStyle === 'none') {
       ringClass = '';
       ringBgStyle = {
-        background: effectColor ? fxPrimary : '#2563eb',
+        ...cssColorVars,
+        background: hasCustomPrimary ? fxPrimary : defaultRoleGradient,
+        ...(staticGlowShadow ? { boxShadow: staticGlowShadow } : {}),
       };
-      glowClass = isContributor ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]' : '';
-      badgeTitle = isContributor
-        ? 'Elite + Approved Contributor (Minimal Ring)'
-        : 'Elite Plan (Minimal Ring)';
+      badgeTitle = `${rolePrefix} (Minimal Ring)`;
     } else if (cleanRingStyle === 'prismatic') {
       ringClass = '';
       ringBgStyle = {
+        ...cssColorVars,
         background: `conic-gradient(from 0deg, ${fxPrimary}, ${fxSecondary}, #a855f7, #f43f5e, #38bdf8, ${fxPrimary})`,
-        boxShadow: isContributor ? undefined : customGlow,
+        ...(isAdmin || isContributor ? { boxShadow: staticGlowShadow } : {}),
       };
-      glowClass = isContributor
-        ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]'
-        : 'asan-elite-ring';
-      badgeTitle = 'Elite Plan · Prismatic Crown Ring';
+      glowClass =
+        isAdmin || isContributor
+          ? 'asan-elite-ring shadow-[0_0_12px_rgba(239,68,68,0.68)]'
+          : 'asan-elite-ring';
+      badgeTitle = `${rolePrefix} · Prismatic Crown Ring`;
     } else if (cleanRingStyle === 'cosmic') {
       ringClass = '';
       ringBgStyle = {
-        background: `conic-gradient(from 45deg, ${fxPrimary}, ${fxSecondary}, #7c3aed, ${fxPrimary})`,
-        boxShadow: isContributor ? undefined : customGlow,
+        ...cssColorVars,
+        background: `conic-gradient(from 45deg, ${fxPrimary}, ${fxSecondary}, ${
+          isAdmin ? '#dc2626' : '#7c3aed'
+        }, ${fxPrimary})`,
+        ...(isAdmin || isContributor ? { boxShadow: staticGlowShadow } : {}),
       };
-      glowClass = isContributor
-        ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]'
-        : 'asan-elite-ring';
-      badgeTitle = 'Elite Plan · Cosmic Tri-Aura Ring';
+      glowClass =
+        isAdmin || isContributor
+          ? 'asan-elite-ring shadow-[0_0_12px_rgba(239,68,68,0.68)]'
+          : 'asan-elite-ring';
+      badgeTitle = `${rolePrefix} · Cosmic Tri-Aura Ring`;
     } else if (cleanRingStyle === 'orbital') {
       ringClass = '';
       ringBgStyle = {
-        background: `linear-gradient(135deg, ${fxPrimary}, ${fxSecondary})`,
-        boxShadow: isContributor ? undefined : customGlow,
+        ...cssColorVars,
+        background: defaultRoleGradient,
+        ...(staticGlowShadow ? { boxShadow: staticGlowShadow } : {}),
       };
-      glowClass = isContributor ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]' : '';
-      badgeTitle = 'Elite Plan · Orbital Halo Ring';
+      glowClass =
+        isAdmin || isContributor
+          ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]'
+          : isSuper
+            ? 'shadow-[0_0_14px_rgba(124,58,237,0.62)]'
+            : '';
+      badgeTitle = `${rolePrefix} · Orbital Halo Ring`;
     } else if (cleanRingStyle === 'pulse') {
       ringClass = '';
       ringBgStyle = {
-        background: `linear-gradient(135deg, ${fxPrimary}, ${fxSecondary})`,
-        boxShadow: isContributor ? undefined : customGlow,
+        ...cssColorVars,
+        background: defaultRoleGradient,
+        ...(staticGlowShadow ? { boxShadow: staticGlowShadow } : {}),
       };
-      glowClass = isContributor ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]' : '';
-      badgeTitle = 'Elite Plan · Beacon Pulse Ring';
+      glowClass =
+        isAdmin || isContributor
+          ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]'
+          : '';
+      badgeTitle = `${rolePrefix} · Beacon Pulse Ring`;
     } else {
-      // default
-      ringClass = effectColor
-        ? ''
-        : 'bg-gradient-to-tr from-blue-900 via-blue-500 to-cyan-400';
-      if (effectColor) {
-        ringBgStyle = {
-          background: `linear-gradient(135deg, ${fxPrimary}, ${fxSecondary})`,
-          boxShadow: isContributor ? undefined : customGlow,
-        };
-      }
-      glowClass = isContributor
-        ? 'asan-elite-ring shadow-[0_0_12px_rgba(239,68,68,0.68)]'
-        : 'asan-elite-ring';
-      badgeTitle = isContributor
-        ? 'Elite + Approved Contributor (Shine Ring + Red Glow)'
-        : 'Elite Plan (Classic Shine Ring)';
+      // default animated Classic Shine ring (works for Super, Admin, AND Elite!)
+      ringClass = '';
+      ringBgStyle = {
+        ...cssColorVars,
+        background: defaultRoleGradient,
+      };
+      glowClass =
+        isAdmin || isContributor
+          ? 'asan-elite-ring shadow-[0_0_12px_rgba(239,68,68,0.68)]'
+          : 'asan-elite-ring';
+      badgeTitle = isSuper
+        ? 'Super Developer (Animated Violet/Amber Ring)'
+        : isAdmin
+          ? 'Admin (Animated Golden Ring + Red Glow)'
+          : isContributor
+            ? 'Elite + Approved Contributor (Shine Ring + Red Glow)'
+            : 'Elite Plan (Classic Shine Ring)';
     }
   } else if (isContributor && isPro) {
-    if (effectColor) {
+    if (hasCustomPrimary) {
       ringClass = '';
       ringBgStyle = {
         background: `linear-gradient(135deg, ${fxPrimary}, ${fxSecondary})`,
@@ -199,7 +264,7 @@ export const UserAvatarBadge: React.FC<UserAvatarBadgeProps> = ({
     glowClass = 'shadow-[0_0_12px_rgba(239,68,68,0.68)]';
     badgeTitle = 'Approved Contributor (Red Glow)';
   } else if (isPro) {
-    if (effectColor) {
+    if (hasCustomPrimary) {
       ringClass = '';
       ringBgStyle = {
         background: `linear-gradient(135deg, ${fxPrimary}, ${fxSecondary})`,
@@ -219,8 +284,8 @@ export const UserAvatarBadge: React.FC<UserAvatarBadgeProps> = ({
       title={badgeTitle}
       className="relative inline-flex shrink-0 items-center justify-center"
     >
-      {/* Orbital outer segmented SVG ring */}
-      {showEliteRing && activeEliteEffects && cleanRingStyle === 'orbital' && (
+      {/* Orbital outer segmented SVG ring (Elite, Admin & Super) */}
+      {activeRingEffects && cleanRingStyle === 'orbital' && (
         <svg
           viewBox="0 0 48 48"
           aria-hidden="true"
@@ -251,8 +316,8 @@ export const UserAvatarBadge: React.FC<UserAvatarBadgeProps> = ({
         </svg>
       )}
 
-      {/* Cosmic outer counter-rotating dual ring */}
-      {showEliteRing && activeEliteEffects && cleanRingStyle === 'cosmic' && (
+      {/* Cosmic outer counter-rotating dual ring (Elite, Admin & Super) */}
+      {activeRingEffects && cleanRingStyle === 'cosmic' && (
         <svg
           viewBox="0 0 48 48"
           aria-hidden="true"
@@ -274,8 +339,8 @@ export const UserAvatarBadge: React.FC<UserAvatarBadgeProps> = ({
         </svg>
       )}
 
-      {/* Beacon pulse expanding aura */}
-      {showEliteRing && activeEliteEffects && cleanRingStyle === 'pulse' && (
+      {/* Beacon pulse expanding aura (Elite, Admin & Super) */}
+      {activeRingEffects && cleanRingStyle === 'pulse' && (
         <span
           aria-hidden="true"
           style={{

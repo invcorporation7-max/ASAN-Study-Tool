@@ -5,8 +5,21 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  const APP_BUILD_ID =
+    command === 'build'
+      ? `${(
+          process.env.RENDER_GIT_COMMIT ||
+          process.env.GITHUB_SHA ||
+          process.env.VITE_APP_BUILD_ID ||
+          'build'
+        ).slice(0, 8)}-${Date.now().toString(36)}`
+      : 'dev-session';
+
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(APP_BUILD_ID),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -49,16 +62,25 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['**/version.json', '**/sw.js', '**/workbox-*.js'],
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/ws/,
             /^\/__\//,
+            /^\/version\.json$/i,
             /^\/privacy(-policy)?(\.html)?$/i,
             /^\/terms(-of-service)?(\.html)?$/i,
           ],
           runtimeCaching: [
+            {
+              urlPattern: /\/(version\.json|api\/app-version)(\?.*)?$/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^\/(api|__)\/.*/i,
               handler: 'NetworkOnly',
@@ -98,6 +120,31 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'emit-app-version-manifest',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.resolve(distDir, 'version.json'),
+              JSON.stringify(
+                {
+                  buildId: APP_BUILD_ID,
+                  version: 'v1.10',
+                  builtAt: new Date().toISOString(),
+                },
+                null,
+                2
+              ),
+              'utf-8'
+            );
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

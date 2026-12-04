@@ -29,6 +29,8 @@ export interface StoreUser {
   eliteRingStyle?: string;
   visualEffectColor?: string;
   visualEffectSecondaryColor?: string;
+  cardAnimations?: string;
+  cardThirdAnimUnlocked?: boolean;
   lastDailyLoginDate?: string;
   activeProGifted?: boolean;
   lastExpiryReminderFor: string;
@@ -559,6 +561,8 @@ function reviveDates(data: LocalStoreData): LocalStoreData {
     if (!u.eliteRingStyle) u.eliteRingStyle = 'default';
     if (u.visualEffectColor === undefined) u.visualEffectColor = '';
     if (u.visualEffectSecondaryColor === undefined) u.visualEffectSecondaryColor = '';
+    if (u.cardAnimations === undefined) u.cardAnimations = '';
+    if (u.cardThirdAnimUnlocked === undefined) u.cardThirdAnimUnlocked = false;
     if (u.lastDailyLoginDate === undefined) u.lastDailyLoginDate = '';
     if (u.email.toLowerCase() === ADMIN_OWNER_EMAIL) {
       u.role = 'super';

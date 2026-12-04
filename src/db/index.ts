@@ -221,6 +221,8 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           ALTER TABLE users ADD COLUMN IF NOT EXISTS elite_ring_style TEXT NOT NULL DEFAULT 'default';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS visual_effect_color TEXT NOT NULL DEFAULT '';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS visual_effect_secondary_color TEXT NOT NULL DEFAULT '';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS card_animations TEXT NOT NULL DEFAULT '';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS card_third_anim_unlocked BOOLEAN NOT NULL DEFAULT false;
           ALTER TABLE users ADD COLUMN IF NOT EXISTS last_daily_login_date TEXT NOT NULL DEFAULT '';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS active_pro_gifted BOOLEAN NOT NULL DEFAULT false;
 

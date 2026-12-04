@@ -25,8 +25,13 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
+  CARD_ANIMATION_OPTIONS,
+  CARD_FREE_ANIMATION_LIMIT,
+  CARD_MAX_ANIMATION_LIMIT,
+  CARD_THIRD_ANIMATION_COST,
   ELITE_ANNUAL_TOTAL,
   ELITE_MONTHLY_TOTAL,
+  parseCardAnimations,
   PRO_ANNUAL_TOTAL,
   PRO_MONTHLY_TOTAL,
 } from '../lib/pricing';
@@ -214,8 +219,9 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     (!dbUser.eliteExpiresAt || new Date(dbUser.eliteExpiresAt).getTime() > Date.now());
   const isActivePaid = isActivePro || isActiveElite;
   const canCustomizeColors =
-    !isGuest && (currentPlan === 'pro' || currentPlan === 'elite' || isDevAccount);
-  const canCustomizeEliteRing = !isGuest && (currentPlan === 'elite' || isDevAccount);
+    !isGuest && (currentPlan === 'pro' || currentPlan === 'elite' || isAdmin || isDevAccount);
+  const canCustomizeEliteRing = !isGuest && (currentPlan === 'elite' || isAdmin || isDevAccount);
+  const canToggleAnimatedFx = !isGuest && (currentPlan === 'elite' || isAdmin || isDevAccount);
   const canPreviewBasic = !isGuest && !isActivePaid && isAdmin;
   const userKey = isGuest ? 'guest' : dbUser?.uid || 'user';
   const [switching, setSwitching] = useState(false);
@@ -233,7 +239,7 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     | null
   >(null);
 
-  // Personalize Account state (Display Name, Username, Password, Visual FX Colors, Elite Ring)
+  // Personalize Account state (Display Name, Username, Password, Visual FX Colors, Card Animations, Profile Ring)
   const [editDisplayName, setEditDisplayName] = useState(dbUser?.displayName || '');
   const [editUsername, setEditUsername] = useState(dbUser?.username || '');
   const [profileSaving, setProfileSaving] = useState(false);
@@ -248,6 +254,10 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
   const [fxSecondaryColor, setFxSecondaryColor] = useState(dbUser?.visualEffectSecondaryColor || '');
   const [fxColorStatus, setFxColorStatus] = useState<string | null>(null);
   const [ringSaving, setRingSaving] = useState(false);
+  const [cardAnimSaving, setCardAnimSaving] = useState(false);
+  const [cardAnimNotice, setCardAnimNotice] = useState<string | null>(null);
+  const [cardAnimError, setCardAnimError] = useState<string | null>(null);
+  const [pendingThirdAnimId, setPendingThirdAnimId] = useState<string | null>(null);
 
   // Keyboard Shortcuts state (General vs. App-Specific)
   const [shortcutCategoryTab, setShortcutCategoryTab] = useState<'general' | 'app-specific'>('general');
@@ -628,13 +638,85 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
   };
 
   const handleToggleEliteEffects = async () => {
-    if (isGuest || currentPlan !== 'elite' || !dbUser) return;
+    if (!canToggleAnimatedFx || !dbUser) return;
     setFxBusy(true);
     try {
       const next = dbUser.eliteVisualEffects === false;
       await updateProfile({ eliteVisualEffects: next });
     } finally {
       setFxBusy(false);
+    }
+  };
+
+  const activeCardAnimations =
+    !isGuest && dbUser
+      ? parseCardAnimations(dbUser.cardAnimations, currentPlan, dbUser.role)
+      : [];
+  const thirdCardSlotUnlocked = Boolean(dbUser?.cardThirdAnimUnlocked);
+
+  const handleToggleCardAnimation = async (animId: string) => {
+    if (isGuest || !dbUser) return;
+    setCardAnimNotice(null);
+    setCardAnimError(null);
+    const isSelected = activeCardAnimations.includes(animId as (typeof activeCardAnimations)[number]);
+    const next = isSelected
+      ? activeCardAnimations.filter((id) => id !== animId)
+      : [...activeCardAnimations, animId];
+
+    if (next.length > CARD_MAX_ANIMATION_LIMIT) {
+      setCardAnimError(
+        `Maximum of ${CARD_MAX_ANIMATION_LIMIT} card animations can be active at once. Turn off one first to swap.`
+      );
+      return;
+    }
+
+    if (next.length > CARD_FREE_ANIMATION_LIMIT && !thirdCardSlotUnlocked) {
+      setPendingThirdAnimId(animId);
+      return;
+    }
+
+    setPendingThirdAnimId(null);
+    setCardAnimSaving(true);
+    try {
+      await updateProfile({ cardAnimations: next });
+      setCardAnimNotice(
+        isSelected
+          ? `Disabled ${CARD_ANIMATION_OPTIONS.find((o) => o.id === animId)?.name || animId} on cards.`
+          : `Applied ${CARD_ANIMATION_OPTIONS.find((o) => o.id === animId)?.name || animId} (${next.length}/${
+              thirdCardSlotUnlocked ? CARD_MAX_ANIMATION_LIMIT : CARD_FREE_ANIMATION_LIMIT
+            } active).`
+      );
+    } catch (err) {
+      setCardAnimError(err instanceof Error ? err.message : 'Failed to update card animations.');
+    } finally {
+      setCardAnimSaving(false);
+    }
+  };
+
+  const handleUnlockAndApplyThirdAnim = async () => {
+    if (isGuest || !dbUser || !pendingThirdAnimId) return;
+    setCardAnimError(null);
+    setCardAnimNotice(null);
+    const next = activeCardAnimations.includes(
+      pendingThirdAnimId as (typeof activeCardAnimations)[number]
+    )
+      ? activeCardAnimations
+      : [...activeCardAnimations, pendingThirdAnimId].slice(0, CARD_MAX_ANIMATION_LIMIT);
+
+    setCardAnimSaving(true);
+    try {
+      await updateProfile({
+        cardAnimations: next,
+        unlockThirdCardAnimation: true,
+      });
+      setPendingThirdAnimId(null);
+      setCardAnimNotice(
+        `Unlocked 3rd card animation slot (${CARD_THIRD_ANIMATION_COST} pts) and applied ${next.length}/3 card animations!`
+      );
+    } catch (err) {
+      setCardAnimError(err instanceof Error ? err.message : 'Failed to unlock 3rd card animation.');
+    } finally {
+      setCardAnimSaving(false);
     }
   };
 
@@ -838,32 +920,32 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
               <Sparkles className="h-4 w-4 text-blue-900 dark:text-cyan-400 shrink-0" />
-              <span>Animated Visual Effects</span>
+              <span>Animated Ring &amp; Visual Effects</span>
               <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[9px] font-bold">
-                ELITE
+                ELITE / ADMIN
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {currentPlan === 'elite'
-                ? 'Toggle animated border glow, shine sweep, and avatar shimmer (customize colors & rings below).'
-                : 'Upgrade to Elite for animated glow borders, shimmer rings, and customizable ring styles.'}
+              {canToggleAnimatedFx
+                ? 'Toggle your animated avatar ring shimmer, halo orbit, and visual glow effects.'
+                : 'Upgrade to Elite (or hold Admin/Super role) for animated profile rings and custom visual effects.'}
             </p>
           </div>
           <button
             type="button"
             role="switch"
-            aria-checked={currentPlan === 'elite' && dbUser?.eliteVisualEffects !== false}
-            disabled={isGuest || currentPlan !== 'elite' || fxBusy}
+            aria-checked={canToggleAnimatedFx && dbUser?.eliteVisualEffects !== false}
+            disabled={!canToggleAnimatedFx || fxBusy}
             onClick={() => void handleToggleEliteEffects()}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-45 ${
-              currentPlan === 'elite' && dbUser?.eliteVisualEffects !== false
+              canToggleAnimatedFx && dbUser?.eliteVisualEffects !== false
                 ? 'border-blue-900 dark:border-cyan-400 bg-blue-900 dark:bg-cyan-500'
                 : 'border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700'
             }`}
           >
             <span
               className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                currentPlan === 'elite' && dbUser?.eliteVisualEffects !== false
+                canToggleAnimatedFx && dbUser?.eliteVisualEffects !== false
                   ? 'translate-x-6'
                   : 'translate-x-1'
               }`}
@@ -1054,7 +1136,7 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
               </form>
             </div>
 
-            {/* Visual Effect Color Customizer (Pro & Elite) */}
+            {/* Visual Effect Color Customizer (Pro, Elite, Admin & Super) */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1063,10 +1145,15 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
                     <span>Visual Effect Colors</span>
                     <span className="asan-pro-badge rounded px-1.5 py-0.5 text-[9px]">PRO</span>
                     <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[9px]">ELITE</span>
+                    {isAdmin && (
+                      <span className="rounded bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                        ADMIN/SUPER
+                      </span>
+                    )}
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                     {canCustomizeColors
-                      ? 'Customize primary and secondary glow colors applied to your tier cards, badges, and profile ring.'
+                      ? 'Customize primary and secondary glow colors applied to your card animations, badges, and profile ring.'
                       : 'Upgrade to Pro or Elite to customize the primary and secondary colors of your visual effects.'}
                   </p>
                 </div>
@@ -1158,19 +1245,173 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
               </div>
             </div>
 
-            {/* Optional Elite Member Profile Ring Customization */}
+            {/* Card Animation Options (Glow & Shine Separate · Max 2 Free · 3rd for 20 pts) */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <Layers className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                    <span>Card Animation Options</span>
+                    <span className="rounded bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-1.5 py-0.5 text-[9px] font-bold text-blue-700 dark:text-blue-300">
+                      {activeCardAnimations.length}/{thirdCardSlotUnlocked ? CARD_MAX_ANIMATION_LIMIT : CARD_FREE_ANIMATION_LIMIT} ACTIVE
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold border ${
+                        thirdCardSlotUnlocked
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      {thirdCardSlotUnlocked ? '3rd Slot Unlocked' : `2 Free · 3rd = ${CARD_THIRD_ANIMATION_COST} Pts`}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Glow and Shine are separate card animations. Apply up to <strong>2 animations freely</strong>, or pay <strong>{CARD_THIRD_ANIMATION_COST} points</strong> to unlock a <strong>3rd simultaneous animation</strong>.
+                  </p>
+                </div>
+                {activeCardAnimations.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={cardAnimSaving}
+                    onClick={async () => {
+                      setCardAnimError(null);
+                      setPendingThirdAnimId(null);
+                      setCardAnimSaving(true);
+                      try {
+                        await updateProfile({ cardAnimations: [] });
+                        setCardAnimNotice('Turned off all card animations.');
+                      } finally {
+                        setCardAnimSaving(false);
+                      }
+                    }}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {CARD_ANIMATION_OPTIONS.map((opt) => {
+                  const selected = activeCardAnimations.includes(opt.id);
+                  const willRequirePayment =
+                    !selected &&
+                    !thirdCardSlotUnlocked &&
+                    activeCardAnimations.length >= CARD_FREE_ANIMATION_LIMIT;
+                  const atMaxCap =
+                    !selected && activeCardAnimations.length >= CARD_MAX_ANIMATION_LIMIT;
+
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={cardAnimSaving || atMaxCap}
+                      onClick={() => void handleToggleCardAnimation(opt.id)}
+                      className={`asan-card-fx-${opt.id} rounded-xl border p-3 text-left transition-all disabled:opacity-55 ${
+                        selected
+                          ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-400 dark:hover:border-cyan-500/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {opt.name}
+                        </span>
+                        {selected ? (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
+                            <Check className="h-2.5 w-2.5" /> ON
+                          </span>
+                        ) : willRequirePayment ? (
+                          <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                            +{CARD_THIRD_ANIMATION_COST} Pts
+                          </span>
+                        ) : (
+                          <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 dark:text-slate-400">
+                            Free
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[10px] font-medium text-blue-700 dark:text-cyan-400">
+                        {opt.tagline}
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                        {opt.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {pendingThirdAnimId && !thirdCardSlotUnlocked && (
+                <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/50 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-xs font-bold text-amber-950 dark:text-amber-200">
+                      Unlock 3rd Simultaneous Card Animation ({CARD_THIRD_ANIMATION_COST} Pts)
+                    </div>
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                      You already have 2 free animations active. Pay <strong>{CARD_THIRD_ANIMATION_COST} points</strong> once to unlock the 3rd animation slot and add{' '}
+                      <strong>
+                        {CARD_ANIMATION_OPTIONS.find((o) => o.id === pendingThirdAnimId)?.name}
+                      </strong>
+                      . Balance: <strong>{dbUser.infinitePoints ? '∞' : dbUser.points} pts</strong>.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={cardAnimSaving}
+                      onClick={() => setPendingThirdAnimId(null)}
+                      className="rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        cardAnimSaving ||
+                        (!dbUser.infinitePoints && dbUser.points < CARD_THIRD_ANIMATION_COST)
+                      }
+                      onClick={() => void handleUnlockAndApplyThirdAnim()}
+                      className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      {cardAnimSaving
+                        ? 'Unlocking...'
+                        : `Pay ${CARD_THIRD_ANIMATION_COST} Pts & Apply 3rd`}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {cardAnimNotice && (
+                <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                  {cardAnimNotice}
+                </p>
+              )}
+              {cardAnimError && (
+                <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {cardAnimError}
+                </p>
+              )}
+            </div>
+
+            {/* Optional Profile Ring Customization (Elite, Admin & Super) */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
                     <Sparkles className="h-4 w-4 text-blue-900 dark:text-cyan-400" />
-                    <span>Elite Profile Ring Customization (Optional)</span>
+                    <span>Profile Ring Customization (Optional)</span>
                     <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[9px]">ELITE</span>
+                    {isAdmin && (
+                      <span className="rounded bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                        ADMIN/SUPER
+                      </span>
+                    )}
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                     {canCustomizeEliteRing
-                      ? 'Optional: choose an animated orbital or prismatic avatar ring for your Elite profile, or keep the default/minimal look.'
-                      : 'Optional animated rings available when your account is on the Elite plan.'}
+                      ? 'Optional: choose an animated orbital, cosmic, prismatic, or pulse avatar ring for your Elite, Admin, or Super profile.'
+                      : 'Optional animated rings available on the Elite plan (and for Admin/Super accounts).'}
                   </p>
                 </div>
               </div>
@@ -1178,6 +1419,10 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {ELITE_RING_STYLE_OPTIONS.map((opt) => {
                   const selected = (dbUser.eliteRingStyle || 'default') === opt.id;
+                  const previewRole =
+                    dbUser.role === 'super' || dbUser.role === 'admin' ? dbUser.role : 'user';
+                  const previewPlan =
+                    previewRole === 'admin' || previewRole === 'super' ? dbUser.plan : 'elite';
                   return (
                     <button
                       key={opt.id}
@@ -1193,8 +1438,9 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
                       <UserAvatarBadge
                         name={dbUser.displayName}
                         photoUrl={dbUser.photoUrl}
-                        plan="elite"
-                        role="user"
+                        plan={previewPlan}
+                        role={previewRole}
+                        contributorApproved={dbUser.contributorApproved}
                         visualEffects
                         ringStyle={opt.id}
                         effectColor={fxPrimaryColor || dbUser.visualEffectColor}
@@ -2066,6 +2312,10 @@ export const AboutCreatorsView: React.FC = () => {
                   plan={c.plan}
                   role={c.role}
                   contributorApproved={c.contributorApproved}
+                  visualEffects={c.eliteVisualEffects !== false}
+                  ringStyle={c.eliteRingStyle}
+                  effectColor={c.visualEffectColor}
+                  effectSecondaryColor={c.visualEffectSecondaryColor}
                   size="md"
                 />
                 <div className="min-w-0">

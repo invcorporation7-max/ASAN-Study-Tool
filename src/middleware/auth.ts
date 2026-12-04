@@ -38,6 +38,8 @@ export interface AuthUserRecord {
   eliteRingStyle?: string;
   visualEffectColor?: string;
   visualEffectSecondaryColor?: string;
+  cardAnimations?: string | string[];
+  cardThirdAnimUnlocked?: boolean;
   lastDailyLoginDate?: string;
   activeProGifted?: boolean;
   lastExpiryReminderFor: string;

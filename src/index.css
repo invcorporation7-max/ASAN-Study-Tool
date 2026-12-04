@@ -291,29 +291,107 @@ html.dark .asan-elite-card:hover {
   box-shadow: 0 0 30px 6px var(--asan-fx-glow, rgba(56, 189, 248, 0.65)), 0 0 14px 2px var(--asan-fx-glow-soft, rgba(14, 165, 233, 0.75)) !important;
 }
 
-/* Scoped Elite Active: Shine & custom/blue borders on .asan-shine-zone cards + Stat number views + Tool top cards + User Info cards */
-.asan-plan-elite .asan-shine-zone .asan-card-hover,
-.asan-plan-elite .asan-shine-zone .asan-app-card,
-.asan-plan-elite .asan-shine-zone .asan-card-tile,
-.asan-plan-elite .asan-shine-zone [data-app-card="true"],
-.asan-plan-elite .asan-stat-card,
-.asan-plan-elite .asan-tool-top-card,
-.asan-plan-elite .asan-user-info-card {
-  position: relative;
-  overflow: hidden;
+/* Independent Card Animation Options (Glow, Shine, Levitate, Prism Edge, Aurora Bloom) */
+@keyframes asan-card-breathe {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes asan-prism-edge {
+  0%, 100% {
+    border-color: var(--asan-fx-primary, #2563eb);
+  }
+  50% {
+    border-color: var(--asan-fx-secondary, #a855f7);
+  }
+}
+
+@keyframes asan-aurora-shift {
+  0%, 100% {
+    background-position: 0% 0%;
+  }
+  50% {
+    background-position: 100% 100%;
+  }
+}
+
+/* Glow ONLY (no shine sweep) */
+.asan-anim-glow .asan-shine-zone .asan-card-hover,
+.asan-anim-glow .asan-shine-zone .asan-app-card,
+.asan-anim-glow .asan-shine-zone .asan-card-tile,
+.asan-anim-glow .asan-shine-zone [data-app-card="true"],
+.asan-anim-glow .asan-stat-card,
+.asan-anim-glow .asan-tool-top-card,
+.asan-anim-glow .asan-user-info-card,
+.asan-card-fx-glow {
   border-color: var(--asan-fx-primary, #2563eb);
   border-width: 1.5px;
   animation: asan-elite-border-pulse 4.5s ease-in-out infinite;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease, border-color 240ms ease;
 }
 
-.asan-plan-elite .asan-shine-zone .asan-card-hover::after,
-.asan-plan-elite .asan-shine-zone .asan-app-card::after,
-.asan-plan-elite .asan-shine-zone .asan-card-tile::after,
-.asan-plan-elite .asan-shine-zone [data-app-card="true"]::after,
-.asan-plan-elite .asan-stat-card::after,
-.asan-plan-elite .asan-tool-top-card::after,
-.asan-plan-elite .asan-user-info-card::after {
+.asan-anim-glow .asan-shine-zone .asan-card-hover:hover,
+.asan-anim-glow .asan-shine-zone .asan-app-card:hover,
+.asan-anim-glow .asan-shine-zone .asan-card-tile:hover,
+.asan-anim-glow .asan-shine-zone [data-app-card="true"]:hover,
+.asan-anim-glow .asan-stat-card:hover,
+.asan-anim-glow .asan-tool-top-card:hover,
+.asan-anim-glow .asan-user-info-card:hover,
+.asan-card-fx-glow:hover {
+  transform: translateY(-2px);
+  border-color: var(--asan-fx-secondary, #3b82f6) !important;
+  box-shadow: 0 0 28px 4px var(--asan-fx-glow, rgba(37, 99, 235, 0.55)), 0 12px 28px -6px var(--asan-fx-glow-soft, rgba(30, 58, 138, 0.35)) !important;
+}
+
+html.dark .asan-anim-glow .asan-shine-zone .asan-card-hover,
+html.dark .asan-anim-glow .asan-shine-zone .asan-app-card,
+html.dark .asan-anim-glow .asan-shine-zone .asan-card-tile,
+html.dark .asan-anim-glow .asan-shine-zone [data-app-card="true"],
+html.dark .asan-anim-glow .asan-stat-card,
+html.dark .asan-anim-glow .asan-tool-top-card,
+html.dark .asan-anim-glow .asan-user-info-card,
+html.dark .asan-card-fx-glow {
+  border-color: var(--asan-fx-primary, #38bdf8);
+  animation: asan-elite-border-pulse-dark 4.5s ease-in-out infinite;
+}
+
+html.dark .asan-anim-glow .asan-shine-zone .asan-card-hover:hover,
+html.dark .asan-anim-glow .asan-shine-zone .asan-app-card:hover,
+html.dark .asan-anim-glow .asan-shine-zone .asan-card-tile:hover,
+html.dark .asan-anim-glow .asan-shine-zone [data-app-card="true"]:hover,
+html.dark .asan-anim-glow .asan-stat-card:hover,
+html.dark .asan-anim-glow .asan-tool-top-card:hover,
+html.dark .asan-anim-glow .asan-user-info-card:hover,
+html.dark .asan-card-fx-glow:hover {
+  border-color: var(--asan-fx-secondary, #7dd3fc) !important;
+  box-shadow: 0 0 32px 6px var(--asan-fx-glow, rgba(56, 189, 248, 0.65)), 0 0 14px 2px var(--asan-fx-glow-soft, rgba(14, 165, 233, 0.75)) !important;
+}
+
+/* Shine Sweep ONLY (no border glow pulse) */
+.asan-anim-shine .asan-shine-zone .asan-card-hover,
+.asan-anim-shine .asan-shine-zone .asan-app-card,
+.asan-anim-shine .asan-shine-zone .asan-card-tile,
+.asan-anim-shine .asan-shine-zone [data-app-card="true"],
+.asan-anim-shine .asan-stat-card,
+.asan-anim-shine .asan-tool-top-card,
+.asan-anim-shine .asan-user-info-card,
+.asan-card-fx-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.asan-anim-shine .asan-shine-zone .asan-card-hover::after,
+.asan-anim-shine .asan-shine-zone .asan-app-card::after,
+.asan-anim-shine .asan-shine-zone .asan-card-tile::after,
+.asan-anim-shine .asan-shine-zone [data-app-card="true"]::after,
+.asan-anim-shine .asan-stat-card::after,
+.asan-anim-shine .asan-tool-top-card::after,
+.asan-anim-shine .asan-user-info-card::after,
+.asan-card-fx-shine::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -330,36 +408,14 @@ html.dark .asan-elite-card:hover {
   animation: asan-elite-shine-sweep 4.2s ease-in-out infinite;
 }
 
-.asan-plan-elite .asan-shine-zone .asan-card-hover:hover,
-.asan-plan-elite .asan-shine-zone .asan-app-card:hover,
-.asan-plan-elite .asan-shine-zone .asan-card-tile:hover,
-.asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover,
-.asan-plan-elite .asan-stat-card:hover,
-.asan-plan-elite .asan-tool-top-card:hover,
-.asan-plan-elite .asan-user-info-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--asan-fx-secondary, #3b82f6) !important;
-  box-shadow: 0 0 28px 4px var(--asan-fx-glow, rgba(37, 99, 235, 0.55)), 0 12px 28px -6px var(--asan-fx-glow-soft, rgba(30, 58, 138, 0.35)) !important;
-}
-
-html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover,
-html.dark .asan-plan-elite .asan-shine-zone .asan-app-card,
-html.dark .asan-plan-elite .asan-shine-zone .asan-card-tile,
-html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"],
-html.dark .asan-plan-elite .asan-stat-card,
-html.dark .asan-plan-elite .asan-tool-top-card,
-html.dark .asan-plan-elite .asan-user-info-card {
-  border-color: var(--asan-fx-primary, #38bdf8);
-  animation: asan-elite-border-pulse-dark 4.5s ease-in-out infinite;
-}
-
-html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover::after,
-html.dark .asan-plan-elite .asan-shine-zone .asan-app-card::after,
-html.dark .asan-plan-elite .asan-shine-zone .asan-card-tile::after,
-html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]::after,
-html.dark .asan-plan-elite .asan-stat-card::after,
-html.dark .asan-plan-elite .asan-tool-top-card::after,
-html.dark .asan-plan-elite .asan-user-info-card::after {
+html.dark .asan-anim-shine .asan-shine-zone .asan-card-hover::after,
+html.dark .asan-anim-shine .asan-shine-zone .asan-app-card::after,
+html.dark .asan-anim-shine .asan-shine-zone .asan-card-tile::after,
+html.dark .asan-anim-shine .asan-shine-zone [data-app-card="true"]::after,
+html.dark .asan-anim-shine .asan-stat-card::after,
+html.dark .asan-anim-shine .asan-tool-top-card::after,
+html.dark .asan-anim-shine .asan-user-info-card::after,
+html.dark .asan-card-fx-shine::after {
   background: linear-gradient(
     90deg,
     transparent 0%,
@@ -370,15 +426,82 @@ html.dark .asan-plan-elite .asan-user-info-card::after {
   );
 }
 
-html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover:hover,
-html.dark .asan-plan-elite .asan-shine-zone .asan-app-card:hover,
-html.dark .asan-plan-elite .asan-shine-zone .asan-card-tile:hover,
-html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover,
-html.dark .asan-plan-elite .asan-stat-card:hover,
-html.dark .asan-plan-elite .asan-tool-top-card:hover,
-html.dark .asan-plan-elite .asan-user-info-card:hover {
-  border-color: var(--asan-fx-secondary, #7dd3fc) !important;
-  box-shadow: 0 0 32px 6px var(--asan-fx-glow, rgba(56, 189, 248, 0.65)), 0 0 14px 2px var(--asan-fx-glow-soft, rgba(14, 165, 233, 0.75)) !important;
+/* Soft Levitate / Float animation */
+.asan-anim-float .asan-shine-zone .asan-app-card,
+.asan-anim-float .asan-shine-zone .asan-card-tile,
+.asan-anim-float .asan-shine-zone [data-app-card="true"],
+.asan-anim-float .asan-stat-card,
+.asan-anim-float .asan-tool-top-card,
+.asan-card-fx-float {
+  animation: asan-card-breathe 3.8s ease-in-out infinite;
+}
+
+/* Chromatic Edge Shimmer */
+.asan-anim-prism .asan-shine-zone .asan-card-hover,
+.asan-anim-prism .asan-shine-zone .asan-app-card,
+.asan-anim-prism .asan-shine-zone .asan-card-tile,
+.asan-anim-prism .asan-shine-zone [data-app-card="true"],
+.asan-anim-prism .asan-stat-card,
+.asan-anim-prism .asan-tool-top-card,
+.asan-anim-prism .asan-user-info-card,
+.asan-card-fx-prism {
+  border-width: 1.5px;
+  animation: asan-prism-edge 3.4s ease-in-out infinite;
+}
+
+/* Combined Glow + Prism Edge keeps both pulse shadow & chromatic edge cycling */
+.asan-anim-glow.asan-anim-prism .asan-shine-zone .asan-card-hover,
+.asan-anim-glow.asan-anim-prism .asan-shine-zone .asan-app-card,
+.asan-anim-glow.asan-anim-prism .asan-shine-zone .asan-card-tile,
+.asan-anim-glow.asan-anim-prism .asan-shine-zone [data-app-card="true"],
+.asan-anim-glow.asan-anim-prism .asan-stat-card,
+.asan-anim-glow.asan-anim-prism .asan-tool-top-card,
+.asan-anim-glow.asan-anim-prism .asan-user-info-card,
+.asan-card-fx-glow.asan-card-fx-prism {
+  animation: asan-elite-border-pulse 4.5s ease-in-out infinite, asan-prism-edge 3.4s ease-in-out infinite;
+}
+
+.asan-anim-glow.asan-anim-float .asan-stat-card,
+.asan-anim-glow.asan-anim-float .asan-tool-top-card,
+.asan-anim-glow.asan-anim-float .asan-shine-zone .asan-app-card,
+.asan-anim-glow.asan-anim-float .asan-shine-zone .asan-card-tile,
+.asan-anim-glow.asan-anim-float .asan-shine-zone [data-app-card="true"],
+.asan-card-fx-glow.asan-card-fx-float {
+  animation: asan-elite-border-pulse 4.5s ease-in-out infinite, asan-card-breathe 3.8s ease-in-out infinite;
+}
+
+/* Corner Aura Bloom */
+.asan-anim-aurora .asan-shine-zone .asan-card-hover,
+.asan-anim-aurora .asan-shine-zone .asan-app-card,
+.asan-anim-aurora .asan-shine-zone .asan-card-tile,
+.asan-anim-aurora .asan-shine-zone [data-app-card="true"],
+.asan-anim-aurora .asan-stat-card,
+.asan-anim-aurora .asan-tool-top-card,
+.asan-anim-aurora .asan-user-info-card,
+.asan-card-fx-aurora {
+  background-image: radial-gradient(
+      circle at 90% 10%,
+      var(--asan-fx-tint, rgba(37, 99, 235, 0.12)),
+      transparent 48%
+    ),
+    radial-gradient(
+      circle at 10% 90%,
+      var(--asan-fx-tint-2, rgba(56, 189, 248, 0.1)),
+      transparent 48%
+    );
+  background-size: 150% 150%;
+  animation: asan-aurora-shift 6.5s ease-in-out infinite;
+}
+
+.asan-anim-glow.asan-anim-aurora .asan-shine-zone .asan-card-hover,
+.asan-anim-glow.asan-anim-aurora .asan-shine-zone .asan-app-card,
+.asan-anim-glow.asan-anim-aurora .asan-shine-zone .asan-card-tile,
+.asan-anim-glow.asan-anim-aurora .asan-shine-zone [data-app-card="true"],
+.asan-anim-glow.asan-anim-aurora .asan-stat-card,
+.asan-anim-glow.asan-anim-aurora .asan-tool-top-card,
+.asan-anim-glow.asan-anim-aurora .asan-user-info-card,
+.asan-card-fx-glow.asan-card-fx-aurora {
+  animation: asan-elite-border-pulse 4.5s ease-in-out infinite, asan-aurora-shift 6.5s ease-in-out infinite;
 }
 
 /* Scoped Pro Active: Hover glow on .asan-shine-zone cards + Stat number views + Tool top cards + User Info cards */
@@ -464,12 +587,15 @@ html.dark .asan-elite-ring {
   .asan-ring-spin-slow,
   .asan-ring-spin-reverse,
   .asan-ring-beacon,
-  .asan-plan-elite .asan-stat-card,
-  .asan-plan-elite .asan-stat-card::after,
-  .asan-plan-elite .asan-tool-top-card,
-  .asan-plan-elite .asan-tool-top-card::after,
-  .asan-plan-elite .asan-user-info-card,
-  .asan-plan-elite .asan-user-info-card::after {
+  .asan-anim-glow .asan-stat-card,
+  .asan-anim-glow .asan-tool-top-card,
+  .asan-anim-glow .asan-user-info-card,
+  .asan-anim-shine .asan-stat-card::after,
+  .asan-anim-shine .asan-tool-top-card::after,
+  .asan-anim-shine .asan-user-info-card::after,
+  .asan-anim-float .asan-stat-card,
+  .asan-anim-prism .asan-stat-card,
+  .asan-anim-aurora .asan-stat-card {
     animation: none !important;
   }
 }

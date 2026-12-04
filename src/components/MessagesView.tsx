@@ -31,7 +31,11 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { ForumAttachmentGrid } from './ForumAttachmentViewer';
 import { SafeHtmlContent } from './SafeHtmlContent';
 import { SummernoteEditor } from './SummernoteEditor';
-import { UserAvatarBadge } from './UserAvatarBadge';
+import { getRingStyleLabel, UserAvatarBadge } from './UserAvatarBadge';
+
+function safeHex(val?: string | null): string {
+  return val && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : '';
+}
 
 function stripHtmlPlain(html: string): string {
   return html
@@ -148,6 +152,104 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       setTab('compose');
     }
   }, [preselectedNoteId, notePages]);
+
+  const allKnownUsers = useMemo<ToolUserSummary[]>(() => {
+    const map = new Map<number, ToolUserSummary>();
+    toolUsers.forEach((u) => map.set(u.id, u));
+    if (dbUser && !map.has(dbUser.id)) {
+      map.set(dbUser.id, {
+        id: dbUser.id,
+        shortUid: dbUser.shortUid,
+        username: dbUser.username,
+        displayName: dbUser.displayName,
+        email: dbUser.email,
+        photoUrl: dbUser.photoUrl,
+        role: dbUser.role,
+        plan: dbUser.plan,
+        contributorApproved: dbUser.contributorApproved,
+        eliteVisualEffects: dbUser.eliteVisualEffects,
+        eliteRingStyle: dbUser.eliteRingStyle,
+        visualEffectColor: dbUser.visualEffectColor,
+        visualEffectSecondaryColor: dbUser.visualEffectSecondaryColor,
+        cardAnimations: dbUser.cardAnimations,
+      });
+    }
+    return Array.from(map.values());
+  }, [toolUsers, dbUser]);
+
+  const findToolUserByToken = useCallback(
+    (token: string): ToolUserSummary | undefined => {
+      const clean = token.trim().toLowerCase();
+      if (!clean) return undefined;
+      const noAt = clean.replace(/^@/, '');
+      return allKnownUsers.find(
+        (u) =>
+          u.email.toLowerCase() === clean ||
+          (u.username || '').toLowerCase() === noAt ||
+          (u.shortUid || '').toLowerCase() === clean ||
+          `asan-usr-${u.id}` === clean ||
+          String(u.id) === clean
+      );
+    },
+    [allKnownUsers]
+  );
+
+  const findToolUserByIdOrEmail = useCallback(
+    (id?: number | null, email?: string | null): ToolUserSummary | undefined => {
+      if (id) {
+        const byId = allKnownUsers.find((u) => u.id === id);
+        if (byId) return byId;
+      }
+      if (email) {
+        const lower = email.trim().toLowerCase();
+        return allKnownUsers.find((u) => u.email.toLowerCase() === lower);
+      }
+      return undefined;
+    },
+    [allKnownUsers]
+  );
+
+  const matchedInputUser = useMemo(() => {
+    const raw = recipientInput.trim();
+    if (!raw) return undefined;
+    const exact = findToolUserByToken(raw);
+    if (exact) return exact;
+    const q = raw.toLowerCase().replace(/^@/, '');
+    if (q.length < 2) return undefined;
+    return allKnownUsers.find(
+      (u) =>
+        (u.username || '').toLowerCase().startsWith(q) ||
+        (u.shortUid || '').toLowerCase() === q ||
+        u.displayName.toLowerCase().startsWith(q)
+    );
+  }, [recipientInput, findToolUserByToken, allKnownUsers]);
+
+  const featuredSelectedRecipients = useMemo(() => {
+    const resolved = selectedRecipients
+      .map((tok) => findToolUserByToken(tok))
+      .filter((u): u is ToolUserSummary => Boolean(u));
+    const unique = new Map<number, ToolUserSummary>();
+    resolved.forEach((u) => {
+      if (
+        u.plan === 'elite' ||
+        u.role === 'admin' ||
+        u.role === 'super' ||
+        u.plan === 'pro'
+      ) {
+        unique.set(u.id, u);
+      }
+    });
+    if (
+      matchedInputUser &&
+      (matchedInputUser.plan === 'elite' ||
+        matchedInputUser.role === 'admin' ||
+        matchedInputUser.role === 'super' ||
+        matchedInputUser.plan === 'pro')
+    ) {
+      unique.set(matchedInputUser.id, matchedInputUser);
+    }
+    return Array.from(unique.values());
+  }, [selectedRecipients, findToolUserByToken, matchedInputUser]);
 
   const suggestions = useMemo(() => {
     const q = recipientInput.trim().toLowerCase().replace(/^@/, '');
@@ -437,6 +539,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
               plan={dbUser.plan}
               role={dbUser.role}
               contributorApproved={dbUser.contributorApproved}
+              visualEffects={dbUser.eliteVisualEffects !== false}
+              ringStyle={dbUser.eliteRingStyle}
+              effectColor={dbUser.visualEffectColor}
+              effectSecondaryColor={dbUser.visualEffectSecondaryColor}
               size="sm"
             />
           )}
@@ -563,23 +669,75 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
               </label>
 
               {selectedRecipients.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedRecipients.map((rec) => (
-                    <span
-                      key={rec}
-                      className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 px-2 py-1 text-xs font-medium text-blue-800 dark:text-blue-200"
-                    >
-                      {rec}
-                      <button
-                        type="button"
-                        onClick={() => removeRecipientToken(rec)}
-                        className="text-blue-600 dark:text-blue-300 hover:text-blue-900"
-                        aria-label={`Remove ${rec}`}
+                <div className="flex flex-wrap gap-2">
+                  {selectedRecipients.map((rec) => {
+                    const matched = findToolUserByToken(rec);
+                    const isFeatured =
+                      matched &&
+                      (matched.plan === 'elite' ||
+                        matched.role === 'admin' ||
+                        matched.role === 'super');
+                    const fxCol = safeHex(matched?.visualEffectColor);
+                    const chipGlow =
+                      isFeatured && matched?.eliteVisualEffects !== false
+                        ? {
+                            borderColor: fxCol || (matched?.role === 'super' ? '#8b5cf6' : matched?.role === 'admin' ? '#f59e0b' : '#2563eb'),
+                            boxShadow: `0 0 12px ${fxCol || (matched?.role === 'super' ? '#8b5cf6' : matched?.role === 'admin' ? '#f59e0b' : '#38bdf8')}38`,
+                          }
+                        : undefined;
+                    return (
+                      <span
+                        key={rec}
+                        style={chipGlow}
+                        className={`inline-flex items-center gap-2 rounded-lg border px-2 py-1 text-xs font-medium ${
+                          isFeatured
+                            ? 'bg-slate-50 dark:bg-slate-800/90 text-slate-900 dark:text-slate-100'
+                            : 'border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200'
+                        }`}
                       >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
+                        {matched && (
+                          <UserAvatarBadge
+                            name={matched.displayName}
+                            photoUrl={matched.photoUrl}
+                            plan={matched.plan}
+                            role={matched.role}
+                            contributorApproved={matched.contributorApproved}
+                            visualEffects={matched.eliteVisualEffects !== false}
+                            ringStyle={matched.eliteRingStyle}
+                            effectColor={matched.visualEffectColor}
+                            effectSecondaryColor={matched.visualEffectSecondaryColor}
+                            size="sm"
+                          />
+                        )}
+                        <span className="truncate max-w-[160px]">
+                          {matched ? `${matched.displayName} (${rec})` : rec}
+                        </span>
+                        {matched?.plan === 'elite' && (
+                          <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                            Elite
+                          </span>
+                        )}
+                        {matched?.role === 'super' && (
+                          <span className="rounded border border-violet-300 dark:border-violet-700 bg-violet-100 dark:bg-violet-950/70 px-1.5 py-0.5 text-[10px] font-bold text-violet-900 dark:text-violet-300">
+                            Super
+                          </span>
+                        )}
+                        {matched?.role === 'admin' && (
+                          <span className="rounded border border-amber-300 dark:border-amber-700 bg-amber-100 dark:bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-300">
+                            Admin
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeRecipientToken(rec)}
+                          className="text-slate-500 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400"
+                          aria-label={`Remove ${rec}`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               )}
 
@@ -611,9 +769,109 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                 </button>
               </div>
 
+              {/* Recipient Visual Effect Preview (shown while typing/selecting Elite, Admin, Super, or Pro recipient) */}
+              {featuredSelectedRecipients.length > 0 && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/60 p-3 space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Recipient Ring &amp; Visual Effect Preview
+                  </div>
+                  <div className="flex flex-wrap gap-2.5">
+                    {featuredSelectedRecipients.map((fu) => {
+                      const c1 = safeHex(fu.visualEffectColor);
+                      const c2 = safeHex(fu.visualEffectSecondaryColor);
+                      const glowHex =
+                        c1 ||
+                        (fu.role === 'super'
+                          ? '#7c3aed'
+                          : fu.role === 'admin'
+                            ? '#f59e0b'
+                            : fu.plan === 'elite'
+                              ? '#2563eb'
+                              : '#ec4899');
+                      return (
+                        <div
+                          key={fu.id}
+                          style={{
+                            borderColor: `${glowHex}66`,
+                            boxShadow:
+                              fu.eliteVisualEffects !== false
+                                ? `0 0 16px ${glowHex}26`
+                                : undefined,
+                          }}
+                          className="flex items-center gap-3 rounded-lg border bg-white dark:bg-slate-900 px-3 py-2"
+                        >
+                          <UserAvatarBadge
+                            name={fu.displayName}
+                            photoUrl={fu.photoUrl}
+                            plan={fu.plan}
+                            role={fu.role}
+                            contributorApproved={fu.contributorApproved}
+                            visualEffects={fu.eliteVisualEffects !== false}
+                            ringStyle={fu.eliteRingStyle}
+                            effectColor={fu.visualEffectColor}
+                            effectSecondaryColor={fu.visualEffectSecondaryColor}
+                            size="md"
+                          />
+                          <div className="min-w-0 text-xs">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-slate-900 dark:text-white">
+                                {fu.displayName}
+                              </span>
+                              <span className="font-mono text-blue-600 dark:text-blue-400">
+                                @{fu.username}
+                              </span>
+                              {fu.plan === 'elite' && (
+                                <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                  Elite
+                                </span>
+                              )}
+                              {fu.role === 'super' && (
+                                <span className="rounded bg-violet-100 dark:bg-violet-950/70 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 dark:text-violet-300">
+                                  Super
+                                </span>
+                              )}
+                              {fu.role === 'admin' && (
+                                <span className="rounded bg-amber-100 dark:bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                                  Admin
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              {(fu.plan === 'elite' || fu.role === 'admin' || fu.role === 'super') && (
+                                <span>
+                                  Ring: <strong className="text-slate-700 dark:text-slate-200">{getRingStyleLabel(fu.eliteRingStyle)}</strong>
+                                </span>
+                              )}
+                              {(c1 || c2) && (
+                                <span className="inline-flex items-center gap-1">
+                                  {c1 && (
+                                    <span
+                                      className="inline-block h-2.5 w-2.5 rounded-full border border-white/70 dark:border-slate-900"
+                                      style={{ backgroundColor: c1 }}
+                                      title={c1}
+                                    />
+                                  )}
+                                  {c2 && (
+                                    <span
+                                      className="inline-block h-2.5 w-2.5 rounded-full border border-white/70 dark:border-slate-900"
+                                      style={{ backgroundColor: c2 }}
+                                      title={c2}
+                                    />
+                                  )}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Live Suggestions Dropdown + Quick Pick */}
               {showSuggestions && suggestions.length > 0 && (
-                <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-md divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-md divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto">
                   <div className="px-3 py-1.5 text-[11px] font-medium text-slate-400 bg-slate-50 dark:bg-slate-800 flex items-center justify-between">
                     <span>Suggested Registered Tool Users</span>
                     <button
@@ -624,48 +882,83 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                       Close
                     </button>
                   </div>
-                  {suggestions.map((u) => (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() =>
-                        addRecipientToken(
-                          u.shortUid || (u.username ? `@${u.username}` : u.email)
-                        )
-                      }
-                      className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <UserAvatarBadge
-                          name={u.displayName}
-                          photoUrl={u.photoUrl}
-                          plan={u.plan}
-                          role={u.role}
-                          contributorApproved={u.contributorApproved}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <div>
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">
-                              {u.displayName}
-                            </span>{' '}
-                            <span className="font-mono text-blue-700 dark:text-blue-400">
-                              @{u.username || 'user'}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                              {u.shortUid || `U${u.id}`}
-                            </span>{' '}
-                            · {u.email}
+                  {suggestions.map((u) => {
+                    const fxPrimary = safeHex(u.visualEffectColor);
+                    const isFeatured =
+                      u.plan === 'elite' || u.role === 'admin' || u.role === 'super';
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() =>
+                          addRecipientToken(
+                            u.shortUid || (u.username ? `@${u.username}` : u.email)
+                          )
+                        }
+                        style={
+                          isFeatured && fxPrimary
+                            ? {
+                                backgroundImage: `linear-gradient(90deg, ${fxPrimary}12, transparent 55%)`,
+                              }
+                            : undefined
+                        }
+                        className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <UserAvatarBadge
+                            name={u.displayName}
+                            photoUrl={u.photoUrl}
+                            plan={u.plan}
+                            role={u.role}
+                            contributorApproved={u.contributorApproved}
+                            visualEffects={u.eliteVisualEffects !== false}
+                            ringStyle={u.eliteRingStyle}
+                            effectColor={u.visualEffectColor}
+                            effectSecondaryColor={u.visualEffectSecondaryColor}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                {u.displayName}
+                              </span>
+                              <span className="font-mono text-blue-700 dark:text-blue-400">
+                                @{u.username || 'user'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                                {u.shortUid || `U${u.id}`}
+                              </span>{' '}
+                              · {u.email}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <span className="text-[11px] text-slate-400 capitalize shrink-0">
-                        {u.role === 'admin' ? 'Admin' : u.plan}
-                      </span>
-                    </button>
-                  ))}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {u.plan === 'elite' && (
+                            <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                              Elite · {getRingStyleLabel(u.eliteRingStyle)}
+                            </span>
+                          )}
+                          {u.role === 'super' && (
+                            <span className="rounded border border-violet-300 dark:border-violet-700 bg-violet-100 dark:bg-violet-950/70 px-1.5 py-0.5 text-[10px] font-bold text-violet-900 dark:text-violet-300">
+                              Super
+                            </span>
+                          )}
+                          {u.role === 'admin' && (
+                            <span className="rounded border border-amber-300 dark:border-amber-700 bg-amber-100 dark:bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-300">
+                              Admin
+                            </span>
+                          )}
+                          {u.plan !== 'elite' && u.role !== 'super' && u.role !== 'admin' && (
+                            <span className="text-[11px] text-slate-400 capitalize">
+                              {u.plan}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -768,84 +1061,121 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {visibleList.map((m) => (
-                <div
-                  key={m.id}
-                  onClick={() => {
-                    if (tab === 'inbox' && !m.isRead) handleMarkRead(m.id);
-                  }}
-                  className="flex items-start justify-between gap-4 py-4"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`text-sm ${
-                          tab === 'inbox' && !m.isRead
-                            ? 'font-bold text-slate-900 dark:text-white'
-                            : 'font-semibold text-slate-800 dark:text-slate-100'
-                        }`}
-                      >
-                        {m.subject}
-                      </span>
-                      {m.isAdminMail && (
-                        <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                          · Admin Mail
-                        </span>
+              {visibleList.map((m) => {
+                const senderProfile = findToolUserByIdOrEmail(m.senderId, m.senderEmail);
+                const recipientProfile =
+                  m.visibility === 'direct'
+                    ? findToolUserByIdOrEmail(m.recipientId, m.recipientEmail)
+                    : undefined;
+                const featuredProfile =
+                  tab === 'sent' && recipientProfile ? recipientProfile : senderProfile;
+                return (
+                  <div
+                    key={m.id}
+                    onClick={() => {
+                      if (tab === 'inbox' && !m.isRead) handleMarkRead(m.id);
+                    }}
+                    className="flex items-start justify-between gap-4 py-4"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      {featuredProfile && (
+                        <div className="pt-0.5 shrink-0">
+                          <UserAvatarBadge
+                            name={featuredProfile.displayName}
+                            photoUrl={featuredProfile.photoUrl}
+                            plan={featuredProfile.plan}
+                            role={featuredProfile.role}
+                            contributorApproved={featuredProfile.contributorApproved}
+                            visualEffects={featuredProfile.eliteVisualEffects !== false}
+                            ringStyle={featuredProfile.eliteRingStyle}
+                            effectColor={featuredProfile.visualEffectColor}
+                            effectSecondaryColor={featuredProfile.visualEffectSecondaryColor}
+                            size="sm"
+                          />
+                        </div>
                       )}
-                      {tab === 'inbox' && !m.isRead && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-                          <Check className="h-3 w-3" /> Unread
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      From:{' '}
-                      <span className="font-mono text-slate-700 dark:text-slate-300">
-                        @{m.senderUsername || m.senderEmail.split('@')[0]}
-                      </span>{' '}
-                      ({m.senderEmail})
-                      {m.visibility === 'public'
-                        ? ' · Public Community Mail'
-                        : m.visibility === 'self'
-                          ? ' · Self Archive'
-                          : ` · To: ${m.recipientSummary || (m.recipientUsername ? `@${m.recipientUsername}` : m.recipientEmail)}`}
-                      {' · '}
-                      <span className="tabular-nums">
-                        {new Date(m.createdAt).toLocaleString()}
-                      </span>
-                    </div>
-                    {m.bodyHtml && m.bodyHtml.trim() ? (
-                      <SafeHtmlContent html={m.bodyHtml} className="text-xs leading-relaxed" />
-                    ) : (
-                      <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
-                        {m.body}
-                      </p>
-                    )}
-                    {m.attachments && m.attachments.length > 0 && (
-                      <ForumAttachmentGrid attachments={m.attachments} />
-                    )}
-                    {m.attachmentTitle && (
-                      <div className="text-xs font-medium text-blue-600 dark:text-blue-400">
-                        Attached A4 Note: {m.attachmentTitle}
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`text-sm ${
+                              tab === 'inbox' && !m.isRead
+                                ? 'font-bold text-slate-900 dark:text-white'
+                                : 'font-semibold text-slate-800 dark:text-slate-100'
+                            }`}
+                          >
+                            {m.subject}
+                          </span>
+                          {m.isAdminMail && (
+                            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                              · Admin Mail
+                            </span>
+                          )}
+                          {senderProfile?.plan === 'elite' && (
+                            <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                              Elite Sender
+                            </span>
+                          )}
+                          {tab === 'sent' && recipientProfile?.plan === 'elite' && (
+                            <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                              To Elite
+                            </span>
+                          )}
+                          {tab === 'inbox' && !m.isRead && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                              <Check className="h-3 w-3" /> Unread
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          From:{' '}
+                          <span className="font-mono text-slate-700 dark:text-slate-300">
+                            @{m.senderUsername || m.senderEmail.split('@')[0]}
+                          </span>{' '}
+                          ({m.senderEmail})
+                          {m.visibility === 'public'
+                            ? ' · Public Community Mail'
+                            : m.visibility === 'self'
+                              ? ' · Self Archive'
+                              : ` · To: ${m.recipientSummary || (m.recipientUsername ? `@${m.recipientUsername}` : m.recipientEmail)}`}
+                          {' · '}
+                          <span className="tabular-nums">
+                            {new Date(m.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        {m.bodyHtml && m.bodyHtml.trim() ? (
+                          <SafeHtmlContent html={m.bodyHtml} className="text-xs leading-relaxed" />
+                        ) : (
+                          <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                            {m.body}
+                          </p>
+                        )}
+                        {m.attachments && m.attachments.length > 0 && (
+                          <ForumAttachmentGrid attachments={m.attachments} />
+                        )}
+                        {m.attachmentTitle && (
+                          <div className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                            Attached A4 Note: {m.attachmentTitle}
+                          </div>
+                        )}
                       </div>
+                    </div>
+
+                    {(m.senderId === dbUser?.id || m.recipientId === dbUser?.id) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteMsgTarget(m);
+                        }}
+                        className="rounded p-1.5 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400 shrink-0"
+                        aria-label="Delete message"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     )}
                   </div>
-
-                  {(m.senderId === dbUser?.id || m.recipientId === dbUser?.id) && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteMsgTarget(m);
-                      }}
-                      className="rounded p-1.5 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400 shrink-0"
-                      aria-label="Delete message"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

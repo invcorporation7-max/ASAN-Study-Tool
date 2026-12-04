@@ -462,7 +462,48 @@ const MainShell: React.FC = () => {
   );
   const [switchModalOpen, setSwitchModalOpen] = useState(false);
   const [permBusy, setPermBusy] = useState(false);
+  const [availableAppUpdate, setAvailableAppUpdate] = useState<{
+    buildId: string;
+    version: string;
+  } | null>(null);
+  const [applyingAppUpdate, setApplyingAppUpdate] = useState(false);
   const mainScrollRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const onUpdateAvailable = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ buildId?: string; version?: string }>).detail;
+      setAvailableAppUpdate({
+        buildId: detail?.buildId || '',
+        version: detail?.version || 'latest',
+      });
+    };
+    window.addEventListener('asan:update-available', onUpdateAvailable);
+    return () => window.removeEventListener('asan:update-available', onUpdateAvailable);
+  }, []);
+
+  const handleApplyAppUpdate = async () => {
+    setApplyingAppUpdate(true);
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(
+          regs.map(async (r) => {
+            if (r.waiting) r.waiting.postMessage({ type: 'SKIP_WAITING' });
+            await r.unregister().catch(() => false);
+          })
+        );
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+      }
+    } catch {
+      // fallback reload anyway
+    }
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('_asan_v', availableAppUpdate?.buildId || String(Date.now()));
+    window.location.replace(nextUrl.toString());
+  };
 
   const handleStartSidebarResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -1523,11 +1564,27 @@ const MainShell: React.FC = () => {
 
   const canUseCustomFx =
     !isGuest &&
-    (effectivePlan === 'pro' || (effectivePlan === 'elite' && dbUser?.eliteVisualEffects !== false)) &&
+    (effectivePlan === 'pro' ||
+      effectivePlan === 'elite' ||
+      isRealAdmin ||
+      isRealSuper ||
+      Boolean(dbUser?.cardAnimations && dbUser.cardAnimations.length > 0)) &&
     Boolean(dbUser?.visualEffectColor);
   const shellFxStyle = canUseCustomFx
     ? buildVisualEffectCssVars(dbUser?.visualEffectColor, dbUser?.visualEffectSecondaryColor, theme)
     : undefined;
+
+  const activeCardAnims =
+    !isGuest && dbUser
+      ? dbUser.cardAnimations && Array.isArray(dbUser.cardAnimations)
+        ? dbUser.cardAnimations
+        : effectivePlan === 'elite' && dbUser.eliteVisualEffects !== false
+          ? ['glow', 'shine']
+          : []
+      : [];
+  const cardAnimClasses = activeCardAnims
+    .map((id) => `asan-anim-${id}`)
+    .join(' ');
 
   return (
     <div
@@ -1538,7 +1595,7 @@ const MainShell: React.FC = () => {
           : effectivePlan === 'pro'
           ? 'asan-plan-pro'
           : ''
-      }`}
+      } ${cardAnimClasses}`}
     >
       {/* Smooth Collapsible & Resizable Desktop Sidebar */}
       <aside
@@ -1877,6 +1934,35 @@ const MainShell: React.FC = () => {
           className="asan-main-scroll asan-scroll flex-1 min-h-0 overflow-y-auto overscroll-y-contain"
         >
           <div className="p-3 sm:p-5 lg:p-8 max-w-[1440px] w-full mx-auto">
+          {availableAppUpdate && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-4 py-2.5 text-xs text-blue-900 dark:text-blue-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                <span>
+                  A newer update (<strong>{availableAppUpdate.version}</strong>) is ready. Refresh to load the latest changes.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={applyingAppUpdate}
+                  onClick={handleApplyAppUpdate}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3 w-3 ${applyingAppUpdate ? 'animate-spin' : ''}`} />
+                  {applyingAppUpdate ? 'Updating...' : 'Refresh Now'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAvailableAppUpdate(null)}
+                  className="rounded p-1 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60"
+                  aria-label="Dismiss update notice"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
           {(dbStatus === 'connecting' || dataError) && (
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
               <div className="flex items-center gap-2.5 min-w-0">

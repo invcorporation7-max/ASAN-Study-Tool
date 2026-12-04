@@ -30,7 +30,11 @@ import {
   fetchStudyMaterialBlob,
   uploadFileToDriveFolder,
 } from '../lib/api';
-import { INFINITE_POINTS_SENTINEL } from '../lib/pricing';
+import {
+  CARD_ANIMATION_OPTIONS,
+  INFINITE_POINTS_SENTINEL,
+  parseCardAnimations,
+} from '../lib/pricing';
 import type {
   ContributorFileItem,
   ContributorFolderItem,
@@ -44,7 +48,11 @@ import type {
 import { ConfirmDialog } from './ConfirmDialog';
 import { GA4AnalyticsPanel } from './GA4AnalyticsPanel';
 import { PointsVerificationPanel } from './PointsVerificationPanel';
-import { UserAvatarBadge } from './UserAvatarBadge';
+import { getRingStyleLabel, UserAvatarBadge } from './UserAvatarBadge';
+
+function safeHexColor(val?: string | null): string {
+  return val && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : '';
+}
 
 function formatPts(pts: number, infinite?: boolean): string {
   if (infinite || pts >= INFINITE_POINTS_SENTINEL) return '∞ pts';
@@ -1400,6 +1408,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                     <th className="py-2 pr-3 font-medium">Member / 5-Char UID</th>
                     <th className="py-2 pr-3 font-medium">Plan &amp; Role Tags</th>
+                    <th className="py-2 pr-3 font-medium">Effects &amp; Theme Colours</th>
                     <th className="py-2 pr-3 font-medium">Points</th>
                     <th className="py-2 pr-3 font-medium">Contributor Work</th>
                     <th className="py-2 font-medium text-right">Action</th>
@@ -1410,6 +1419,37 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                     const uploadCount = data.materials.filter(
                       (m) => m.uploaderId === u.id
                     ).length;
+                    const primaryHex = safeHexColor(u.visualEffectColor);
+                    const secondaryHex = safeHexColor(u.visualEffectSecondaryColor);
+                    const defaultPrimary =
+                      u.role === 'super'
+                        ? '#7c3aed'
+                        : u.role === 'admin'
+                          ? '#f59e0b'
+                          : '#2563eb';
+                    const defaultSecondary =
+                      u.role === 'super'
+                        ? '#f59e0b'
+                        : u.role === 'admin'
+                          ? '#ef4444'
+                          : u.plan === 'pro'
+                            ? '#ec4899'
+                            : u.plan === 'elite'
+                              ? '#38bdf8'
+                              : '#64748b';
+                    const displayPrimary = primaryHex || defaultPrimary;
+                    const displaySecondary = secondaryHex || defaultSecondary;
+                    const hasRingCustomization =
+                      u.plan === 'elite' || u.role === 'admin' || u.role === 'super';
+                    const activeCardAnims = parseCardAnimations(
+                      u.cardAnimations,
+                      u.plan,
+                      u.role
+                    );
+                    const animLabels = activeCardAnims.map(
+                      (id) =>
+                        CARD_ANIMATION_OPTIONS.find((opt) => opt.id === id)?.name || id
+                    );
                     return (
                       <tr key={u.id}>
                         <td className="py-3 pr-3">
@@ -1421,6 +1461,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                               role={u.role}
                               contributorApproved={u.contributorApproved}
                               visualEffects={u.eliteVisualEffects !== false}
+                              ringStyle={u.eliteRingStyle}
+                              effectColor={u.visualEffectColor}
+                              effectSecondaryColor={u.visualEffectSecondaryColor}
                               size="sm"
                             />
                             <div className="min-w-0">
@@ -1477,6 +1520,67 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                                 Admin
                               </span>
                             )}
+                          </div>
+                        </td>
+                        <td className="py-3 pr-3">
+                          <div className="space-y-1 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-slate-800 dark:text-slate-200">
+                                {hasRingCustomization
+                                  ? `Ring: ${getRingStyleLabel(u.eliteRingStyle)}`
+                                  : u.plan === 'pro'
+                                    ? 'Ring: Pro Rainbow'
+                                    : 'Ring: Standard Blue'}
+                              </span>
+                              {hasRingCustomization && (
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    u.eliteVisualEffects !== false && u.eliteRingStyle !== 'none'
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {u.eliteVisualEffects !== false && u.eliteRingStyle !== 'none'
+                                    ? 'FX Active'
+                                    : 'Paused'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1.5 py-0.5">
+                                <span
+                                  className="inline-block h-2.5 w-2.5 rounded-full border border-white/80 dark:border-slate-900"
+                                  style={{ backgroundColor: displayPrimary }}
+                                  title={`Primary: ${displayPrimary}`}
+                                />
+                                <span
+                                  className="inline-block h-2.5 w-2.5 rounded-full border border-white/80 dark:border-slate-900"
+                                  style={{ backgroundColor: displaySecondary }}
+                                  title={`Secondary: ${displaySecondary}`}
+                                />
+                                <span className="font-mono text-[10px] text-slate-600 dark:text-slate-300">
+                                  {primaryHex
+                                    ? `${displayPrimary.toUpperCase()} / ${displaySecondary.toUpperCase()}`
+                                    : 'Theme Default'}
+                                </span>
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1">
+                              {animLabels.length > 0 ? (
+                                animLabels.map((lbl) => (
+                                  <span
+                                    key={lbl}
+                                    className="rounded bg-blue-50 dark:bg-blue-950/50 border border-blue-200/80 dark:border-blue-800/80 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300"
+                                  >
+                                    {lbl}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                  Cards: Static
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </td>
                         <td className="py-3 pr-3 font-mono font-semibold text-slate-900 dark:text-slate-100">

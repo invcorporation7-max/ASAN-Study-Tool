@@ -218,6 +218,40 @@ async function startServer() {
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   }
 
+  const SERVER_BOOT_BUILD = {
+    buildId: `srv-${Date.now().toString(36)}`,
+    version: 'v1.10',
+    builtAt: new Date().toISOString(),
+  };
+
+  const readCurrentAppBuildInfo = () => {
+    if (process.env.NODE_ENV === 'production') {
+      const distVersionPath = path.resolve(__dirname, 'dist', 'version.json');
+      try {
+        if (fs.existsSync(distVersionPath)) {
+          const parsed = JSON.parse(fs.readFileSync(distVersionPath, 'utf-8'));
+          if (parsed && typeof parsed.buildId === 'string' && parsed.buildId.trim()) {
+            return {
+              buildId: parsed.buildId.trim(),
+              version: typeof parsed.version === 'string' ? parsed.version : 'v1.10',
+              builtAt: typeof parsed.builtAt === 'string' ? parsed.builtAt : SERVER_BOOT_BUILD.builtAt,
+            };
+          }
+        }
+      } catch {
+        // fallback to server boot build id
+      }
+    }
+    return SERVER_BOOT_BUILD;
+  };
+
+  app.get(['/version.json', '/api/app-version'], (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.json(readCurrentAppBuildInfo());
+  });
+
   app.get('/api/health', async (_req, res) => {
     if (isPostgresConfigured()) {
       await verifyDatabaseConnection();
@@ -226,6 +260,7 @@ async function startServer() {
     res.json({
       status: 'ok',
       app: 'ASAN-Study_tool',
+      version: readCurrentAppBuildInfo(),
       database,
       auth: {
         sessionSecretConfigured: Boolean(process.env.SESSION_SECRET?.trim()),
@@ -668,6 +703,8 @@ async function startServer() {
         eliteRingStyle,
         visualEffectColor,
         visualEffectSecondaryColor,
+        cardAnimations,
+        unlockThirdCardAnimation,
       } = req.body || {};
       const parsedWorkspacePerms =
         workspacePermissions && typeof workspacePermissions === 'object'
@@ -707,6 +744,8 @@ async function startServer() {
         ...(typeof visualEffectSecondaryColor === 'string'
           ? { visualEffectSecondaryColor }
           : {}),
+        ...(Array.isArray(cardAnimations) ? { cardAnimations } : {}),
+        ...(typeof unlockThirdCardAnimation === 'boolean' ? { unlockThirdCardAnimation } : {}),
       });
       res.json({
         ...sanitizeUserForClient(updated),
@@ -717,13 +756,14 @@ async function startServer() {
       const status =
         msg.includes('Pro users cannot') ||
         msg.includes('cannot pause') ||
-        msg.includes('Elite') ||
-        msg.includes('Pro or Elite')
+        msg.includes('requires')
           ? 403
           : msg.includes('already taken') ||
               msg.includes('at least 3') ||
-              msg.includes('Invalid color') ||
-              msg.includes('Invalid ring')
+              msg.includes('Invalid') ||
+              msg.includes('Insufficient') ||
+              msg.includes('Maximum of') ||
+              msg.includes('Pay 20 points')
             ? 400
             : 500;
       res.status(status).json({ error: msg });
@@ -3088,7 +3128,15 @@ async function startServer() {
         const template = fs.readFileSync(indexPath, 'utf-8');
         const withGa4 = injectGa4IntoHtml(template);
         const transformed = await vite.transformIndexHtml(req.originalUrl, withGa4);
-        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
+        res
+          .status(200)
+          .set({
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
+            Pragma: 'no-cache',
+            Expires: '0',
+          })
+          .end(transformed);
       } catch (err) {
         vite.ssrFixStacktrace(err as Error);
         next(err);
@@ -3102,8 +3150,15 @@ async function startServer() {
       express.static(distPath, {
         index: false,
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js')) {
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          if (
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('registerSW.js') ||
+            filePath.endsWith('version.json') ||
+            filePath.endsWith('index.html')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
           } else if (filePath.endsWith('manifest.webmanifest')) {
             res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
             res.setHeader('Cache-Control', 'no-cache');
@@ -3113,6 +3168,9 @@ async function startServer() {
     );
     app.get('*', (_req, res) => {
       const distIndex = path.join(distPath, 'index.html');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       try {
         const html = fs.readFileSync(distIndex, 'utf-8');
         res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(injectGa4IntoHtml(html));

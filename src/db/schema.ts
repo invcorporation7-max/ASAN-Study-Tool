@@ -48,6 +48,8 @@ export const users = pgTable('users', {
   eliteRingStyle: text('elite_ring_style').notNull().default('default'),
   visualEffectColor: text('visual_effect_color').notNull().default(''),
   visualEffectSecondaryColor: text('visual_effect_secondary_color').notNull().default(''),
+  cardAnimations: text('card_animations').notNull().default(''),
+  cardThirdAnimUnlocked: boolean('card_third_anim_unlocked').notNull().default(false),
   lastDailyLoginDate: text('last_daily_login_date').notNull().default(''),
   activeProGifted: boolean('active_pro_gifted').notNull().default(false),
   lastExpiryReminderFor: text('last_expiry_reminder_for').notNull().default(''),

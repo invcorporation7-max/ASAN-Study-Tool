@@ -69,6 +69,8 @@ export interface DbUser {
   eliteRingStyle?: string;
   visualEffectColor?: string;
   visualEffectSecondaryColor?: string;
+  cardAnimations?: string[];
+  cardThirdAnimUnlocked?: boolean;
   lastDailyLoginDate?: string;
   activeProGifted?: boolean;
   lastExpiryReminderFor?: string;
@@ -138,6 +140,11 @@ export interface ToolUserSummary {
   role: string;
   contributorApproved: boolean;
   photoUrl?: string;
+  eliteVisualEffects?: boolean;
+  eliteRingStyle?: string;
+  visualEffectColor?: string;
+  visualEffectSecondaryColor?: string;
+  cardAnimations?: string[];
 }
 
 export interface CreditContributorItem {
@@ -149,6 +156,10 @@ export interface CreditContributorItem {
   role: string;
   contributorApproved: boolean;
   photoUrl: string;
+  eliteVisualEffects?: boolean;
+  eliteRingStyle?: string;
+  visualEffectColor?: string;
+  visualEffectSecondaryColor?: string;
 }
 
 export interface InAppMessageItem {

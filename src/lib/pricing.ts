@@ -11,6 +11,92 @@ export const ELITE_ANNUAL_TOTAL = ELITE_MONTHLY_BASE * 11 + PLAN_PLATFORM_FEE; /
 
 export const INFINITE_POINTS_SENTINEL = 999999999;
 
+export const CARD_FREE_ANIMATION_LIMIT = 2;
+export const CARD_MAX_ANIMATION_LIMIT = 3;
+export const CARD_THIRD_ANIMATION_COST = 20;
+
+export type CardAnimationId = 'glow' | 'shine' | 'float' | 'prism' | 'aurora';
+
+export const CARD_ANIMATION_OPTIONS: {
+  id: CardAnimationId;
+  name: string;
+  tagline: string;
+  description: string;
+}[] = [
+  {
+    id: 'glow',
+    name: 'Ambient Glow',
+    tagline: 'Luminous Border Pulse',
+    description: 'Continuous breathing border & soft outer aura glow tinted with your theme colors.',
+  },
+  {
+    id: 'shine',
+    name: 'Shine Sweep',
+    tagline: 'Periodic Light Glint',
+    description: 'Diagonal specular light beam sweeping smoothly across cards independently of glow.',
+  },
+  {
+    id: 'float',
+    name: 'Soft Levitate',
+    tagline: 'Tactile Micro-Lift',
+    description: 'Subtle buoyant elevation cadence on cards with crisp hover depth response.',
+  },
+  {
+    id: 'prism',
+    name: 'Chromatic Edge',
+    tagline: 'Iridescent Rim Shimmer',
+    description: 'Smoothly shifting two-tone primary/secondary edge highlight around active cards.',
+  },
+  {
+    id: 'aurora',
+    name: 'Corner Aura Bloom',
+    tagline: 'Ambient Surface Wash',
+    description: 'Gentle drifting radial color wash across card corners matched to your theme palette.',
+  },
+];
+
+const VALID_CARD_ANIMATION_SET = new Set<string>(CARD_ANIMATION_OPTIONS.map((o) => o.id));
+
+export function getDefaultCardAnimations(plan?: string | null, role?: string | null): CardAnimationId[] {
+  if (plan === 'elite') return ['glow', 'shine'];
+  if (plan === 'pro' || role === 'admin' || role === 'super') return ['glow'];
+  return [];
+}
+
+export function parseCardAnimations(
+  raw: unknown,
+  plan?: string | null,
+  role?: string | null
+): CardAnimationId[] {
+  let list: unknown[] | null = null;
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return getDefaultCardAnimations(plan, role);
+    }
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return getDefaultCardAnimations(plan, role);
+    }
+  } else if (raw === null || raw === undefined) {
+    return getDefaultCardAnimations(plan, role);
+  }
+  if (!list) return getDefaultCardAnimations(plan, role);
+  const out: CardAnimationId[] = [];
+  for (const item of list) {
+    const id = String(item || '').trim().toLowerCase();
+    if (VALID_CARD_ANIMATION_SET.has(id) && !out.includes(id as CardAnimationId)) {
+      out.push(id as CardAnimationId);
+      if (out.length >= CARD_MAX_ANIMATION_LIMIT) break;
+    }
+  }
+  return out;
+}
+
 export type CouponScope =
   | 'all'
   | 'all_plans'

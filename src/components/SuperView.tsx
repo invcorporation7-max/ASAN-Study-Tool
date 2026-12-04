@@ -28,7 +28,12 @@ import {
   fetchContributorFileBlob,
   uploadFileToDriveFolder,
 } from '../lib/api';
-import { INFINITE_POINTS_SENTINEL, type CouponScope } from '../lib/pricing';
+import {
+  CARD_ANIMATION_OPTIONS,
+  INFINITE_POINTS_SENTINEL,
+  parseCardAnimations,
+  type CouponScope,
+} from '../lib/pricing';
 import type {
   ContributorFileItem,
   ContributorFolderItem,
@@ -40,7 +45,11 @@ import type {
 } from '../types';
 import { GA4AnalyticsPanel } from './GA4AnalyticsPanel';
 import { PointsVerificationPanel } from './PointsVerificationPanel';
-import { UserAvatarBadge } from './UserAvatarBadge';
+import { getRingStyleLabel, UserAvatarBadge } from './UserAvatarBadge';
+
+function safeHex(val?: string | null): string {
+  return val && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : '';
+}
 
 type UserFilter = 'all' | 'elite' | 'pro' | 'basic' | 'contributors' | 'admins' | 'google' | 'password';
 type UserSort = 'points_desc' | 'points_asc' | 'newest' | 'name_asc';
@@ -874,7 +883,13 @@ export const SuperView: React.FC = () => {
                       </td>
                     </tr>
                   ) : (
-                    filteredUsers.map((u) => (
+                    filteredUsers.map((u) => {
+                      const c1 = safeHex(u.visualEffectColor);
+                      const c2 = safeHex(u.visualEffectSecondaryColor);
+                      const animNames = parseCardAnimations(u.cardAnimations, u.plan, u.role).map(
+                        (id) => CARD_ANIMATION_OPTIONS.find((o) => o.id === id)?.name || id
+                      );
+                      return (
                       <tr key={u.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                         <td className="py-3 pr-3">
                           <div className="flex items-center gap-2.5">
@@ -885,6 +900,9 @@ export const SuperView: React.FC = () => {
                               role={u.role}
                               contributorApproved={u.contributorApproved}
                               visualEffects={u.eliteVisualEffects !== false}
+                              ringStyle={u.eliteRingStyle}
+                              effectColor={u.visualEffectColor}
+                              effectSecondaryColor={u.visualEffectSecondaryColor}
                               size="sm"
                             />
                             <div className="min-w-0">
@@ -920,6 +938,29 @@ export const SuperView: React.FC = () => {
                               <span className="rounded border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
                                 Contributor
                               </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+                            {(u.plan === 'elite' || u.role === 'admin' || u.role === 'super') && (
+                              <span>Ring: {getRingStyleLabel(u.eliteRingStyle)}</span>
+                            )}
+                            {c1 && (
+                              <span className="inline-flex items-center gap-0.5 font-mono">
+                                <span
+                                  className="inline-block h-2 w-2 rounded-full"
+                                  style={{ backgroundColor: c1 }}
+                                />
+                                {c2 && (
+                                  <span
+                                    className="inline-block h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: c2 }}
+                                  />
+                                )}
+                                {c1.toUpperCase()}
+                              </span>
+                            )}
+                            {animNames.length > 0 && (
+                              <span>· Cards: {animNames.join(', ')}</span>
                             )}
                           </div>
                         </td>
@@ -977,7 +1018,8 @@ export const SuperView: React.FC = () => {
                           </button>
                         </td>
                       </tr>
-                    ))
+                    );
+                    })
                   )}
                 </tbody>
               </table>

@@ -28,10 +28,15 @@ import {
 import {
   calculateCancellationRefund,
   calculatePlanQuote,
+  CARD_ANIMATION_OPTIONS,
+  CARD_FREE_ANIMATION_LIMIT,
+  CARD_MAX_ANIMATION_LIMIT,
+  CARD_THIRD_ANIMATION_COST,
   ELITE_ANNUAL_TOTAL,
   ELITE_MONTHLY_TOTAL,
   INFINITE_POINTS_SENTINEL,
   isCouponCurrentlyValid,
+  parseCardAnimations,
   PLAN_PLATFORM_FEE,
   PRO_ANNUAL_TOTAL,
   PRO_MONTHLY_TOTAL,
@@ -91,6 +96,26 @@ function normalizeHexColor(val: string): string {
   return clean;
 }
 
+const ALLOWED_CARD_ANIM_IDS = new Set<string>(CARD_ANIMATION_OPTIONS.map((o) => o.id));
+
+function normalizeCardAnimationInput(list: unknown[]): string[] {
+  const out: string[] = [];
+  for (const item of list) {
+    const id = String(item || '').trim().toLowerCase();
+    if (!id) continue;
+    if (!ALLOWED_CARD_ANIM_IDS.has(id)) {
+      throw new Error(`Invalid card animation selection: "${id}".`);
+    }
+    if (!out.includes(id)) {
+      out.push(id);
+    }
+  }
+  if (out.length > CARD_MAX_ANIMATION_LIMIT) {
+    throw new Error(`Maximum of ${CARD_MAX_ANIMATION_LIMIT} card animations can be active at once.`);
+  }
+  return out;
+}
+
 function timingSafeEqualStrings(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
   const bufB = Buffer.from(b, 'utf8');
@@ -145,21 +170,29 @@ export function parseWorkspacePermissions(
 export function sanitizeUserForClient<
   T extends {
     id: number;
+    plan?: string | null;
+    role?: string | null;
     passwordHash?: string | null;
     hasPassword?: boolean;
     workspacePermissions?: string | WorkspacePermissionsConfig | null;
+    cardAnimations?: string | string[] | null;
+    cardThirdAnimUnlocked?: boolean | null;
   }
 >(
   user: T
-): Omit<T, 'passwordHash' | 'workspacePermissions'> & {
+): Omit<T, 'passwordHash' | 'workspacePermissions' | 'cardAnimations'> & {
   hasPassword: boolean;
   workspacePermissions: WorkspacePermissionsConfig;
+  cardAnimations: string[];
+  cardThirdAnimUnlocked: boolean;
 } {
-  const { passwordHash, workspacePermissions, ...rest } = user;
+  const { passwordHash, workspacePermissions, cardAnimations, ...rest } = user;
   return {
     ...rest,
     hasPassword: Boolean(user.hasPassword || (passwordHash && passwordHash.length > 0)),
     workspacePermissions: parseWorkspacePermissions(workspacePermissions),
+    cardAnimations: parseCardAnimations(cardAnimations, user.plan, user.role),
+    cardThirdAnimUnlocked: Boolean(user.cardThirdAnimUnlocked),
   };
 }
 
@@ -1363,6 +1396,8 @@ export async function updateUserProfile(
     eliteRingStyle?: string;
     visualEffectColor?: string;
     visualEffectSecondaryColor?: string;
+    cardAnimations?: string[];
+    unlockThirdCardAnimation?: boolean;
     workspacePermissions?: Partial<WorkspacePermissionsConfig>;
   }
 ) {
@@ -1390,6 +1425,9 @@ export async function updateUserProfile(
     updates.visualEffectSecondaryColor !== undefined
       ? normalizeHexColor(updates.visualEffectSecondaryColor)
       : undefined;
+  const cleanCardAnims = Array.isArray(updates.cardAnimations)
+    ? normalizeCardAnimationInput(updates.cardAnimations)
+    : undefined;
 
   try {
     if (cleanUsername) {
@@ -1404,14 +1442,21 @@ export async function updateUserProfile(
     const [currentUserRow] = await db
       .select({
         uid: users.uid,
+        role: users.role,
         plan: users.plan,
+        points: users.points,
+        infinitePoints: users.infinitePoints,
         proExpiresAt: users.proExpiresAt,
         eliteExpiresAt: users.eliteExpiresAt,
+        cardThirdAnimUnlocked: users.cardThirdAnimUnlocked,
         workspacePermissions: users.workspacePermissions,
       })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
+
+    const isElevatedRole =
+      currentUserRow?.role === 'admin' || currentUserRow?.role === 'super';
 
     if (
       updates.viewPlanMode === 'basic' &&
@@ -1427,18 +1472,50 @@ export async function updateUserProfile(
       cleanRingStyle !== undefined &&
       currentUserRow &&
       currentUserRow.uid !== 'dev_test_1' &&
+      !isElevatedRole &&
       !isActiveEliteTenure(currentUserRow)
     ) {
-      throw new Error('Elite profile ring customization requires an active Elite plan.');
+      throw new Error('Profile ring customization requires Elite plan, Admin, or Super role.');
     }
 
     if (
       (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
       currentUserRow &&
       currentUserRow.uid !== 'dev_test_1' &&
+      !isElevatedRole &&
       !isActivePaidPlanTenure(currentUserRow)
     ) {
-      throw new Error('Visual effect color customization requires an active Pro or Elite plan.');
+      throw new Error('Visual effect color customization requires Pro, Elite, Admin, or Super role.');
+    }
+
+    let chargePointsForThirdSlot = 0;
+    let nextThirdUnlocked = Boolean(currentUserRow?.cardThirdAnimUnlocked);
+    if (
+      cleanCardAnims !== undefined &&
+      cleanCardAnims.length > CARD_FREE_ANIMATION_LIMIT &&
+      currentUserRow &&
+      !currentUserRow.cardThirdAnimUnlocked
+    ) {
+      if (!updates.unlockThirdCardAnimation) {
+        throw new Error(
+          `Up to ${CARD_FREE_ANIMATION_LIMIT} card animations can be applied for free. Pay ${CARD_THIRD_ANIMATION_COST} points to unlock and apply a 3rd card animation.`
+        );
+      }
+      if (!currentUserRow.infinitePoints && currentUserRow.points < CARD_THIRD_ANIMATION_COST) {
+        throw new Error(
+          `Insufficient points (${currentUserRow.points} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
+        );
+      }
+      chargePointsForThirdSlot = currentUserRow.infinitePoints ? 0 : CARD_THIRD_ANIMATION_COST;
+      nextThirdUnlocked = true;
+    } else if (updates.unlockThirdCardAnimation && currentUserRow && !currentUserRow.cardThirdAnimUnlocked) {
+      if (!currentUserRow.infinitePoints && currentUserRow.points < CARD_THIRD_ANIMATION_COST) {
+        throw new Error(
+          `Insufficient points (${currentUserRow.points} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
+        );
+      }
+      chargePointsForThirdSlot = currentUserRow.infinitePoints ? 0 : CARD_THIRD_ANIMATION_COST;
+      nextThirdUnlocked = true;
     }
 
     let nextWorkspacePermJson: string | undefined;
@@ -1471,11 +1548,29 @@ export async function updateUserProfile(
         ...(cleanFxSecondaryColor !== undefined
           ? { visualEffectSecondaryColor: cleanFxSecondaryColor }
           : {}),
+        ...(cleanCardAnims !== undefined ? { cardAnimations: JSON.stringify(cleanCardAnims) } : {}),
+        ...(nextThirdUnlocked && !currentUserRow?.cardThirdAnimUnlocked
+          ? {
+              cardThirdAnimUnlocked: true,
+              ...(chargePointsForThirdSlot > 0
+                ? { points: Math.max(0, (currentUserRow?.points ?? 0) - chargePointsForThirdSlot) }
+                : {}),
+            }
+          : {}),
         ...(nextWorkspacePermJson !== undefined ? { workspacePermissions: nextWorkspacePermJson } : {}),
         updatedAt: new Date(),
       })
       .where(eq(users.id, userId))
       .returning();
+
+    if (chargePointsForThirdSlot > 0) {
+      await db.insert(pointTransactions).values({
+        userId,
+        amount: -chargePointsForThirdSlot,
+        reason: `Unlocked 3rd Card Animation Slot (-${chargePointsForThirdSlot} pts)`,
+        category: 'customization',
+      });
+    }
     return updated;
   } catch (error) {
     if (!isDbUnavailableError(error)) {
@@ -1484,6 +1579,7 @@ export async function updateUserProfile(
     const store = getLocalStore();
     const user = store.users.find((u) => u.id === userId);
     if (!user) throw new Error('User not found.');
+    const isElevatedRole = user.role === 'admin' || user.role === 'super';
     if (updates.viewPlanMode === 'basic' && isActivePaidPlanTenure(user)) {
       throw new Error(
         'Active Pro and Elite plans cannot be paused back to Basic until their term expires or you cancel in Subscriptions and Plans.'
@@ -1492,16 +1588,46 @@ export async function updateUserProfile(
     if (
       cleanRingStyle !== undefined &&
       user.uid !== 'dev_test_1' &&
+      !isElevatedRole &&
       !isActiveEliteTenure(user)
     ) {
-      throw new Error('Elite profile ring customization requires an active Elite plan.');
+      throw new Error('Profile ring customization requires Elite plan, Admin, or Super role.');
     }
     if (
       (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
       user.uid !== 'dev_test_1' &&
+      !isElevatedRole &&
       !isActivePaidPlanTenure(user)
     ) {
-      throw new Error('Visual effect color customization requires an active Pro or Elite plan.');
+      throw new Error('Visual effect color customization requires Pro, Elite, Admin, or Super role.');
+    }
+    if (
+      ((cleanCardAnims !== undefined && cleanCardAnims.length > CARD_FREE_ANIMATION_LIMIT) ||
+        updates.unlockThirdCardAnimation) &&
+      !user.cardThirdAnimUnlocked
+    ) {
+      if (!updates.unlockThirdCardAnimation) {
+        throw new Error(
+          `Up to ${CARD_FREE_ANIMATION_LIMIT} card animations can be applied for free. Pay ${CARD_THIRD_ANIMATION_COST} points to unlock and apply a 3rd card animation.`
+        );
+      }
+      if (!user.infinitePoints && user.points < CARD_THIRD_ANIMATION_COST) {
+        throw new Error(
+          `Insufficient points (${user.points} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
+        );
+      }
+      if (!user.infinitePoints) {
+        user.points = Math.max(0, user.points - CARD_THIRD_ANIMATION_COST);
+        store.pointTransactions.unshift({
+          id: nextSeq('pointTransactions'),
+          userId: user.id,
+          amount: -CARD_THIRD_ANIMATION_COST,
+          reason: `Unlocked 3rd Card Animation Slot (-${CARD_THIRD_ANIMATION_COST} pts)`,
+          category: 'customization',
+          createdAt: new Date(),
+        });
+      }
+      user.cardThirdAnimUnlocked = true;
     }
     if (cleanUsername) {
       const clash = store.users.find(
@@ -1522,6 +1648,9 @@ export async function updateUserProfile(
     if (cleanFxColor !== undefined) user.visualEffectColor = cleanFxColor;
     if (cleanFxSecondaryColor !== undefined) {
       user.visualEffectSecondaryColor = cleanFxSecondaryColor;
+    }
+    if (cleanCardAnims !== undefined) {
+      user.cardAnimations = JSON.stringify(cleanCardAnims);
     }
     if (updates.workspacePermissions !== undefined) {
       const merged = {
@@ -1599,12 +1728,21 @@ export async function listToolUsers() {
         email: users.email,
         displayName: users.displayName,
         username: users.username,
+        photoUrl: users.photoUrl,
         plan: users.plan,
         role: users.role,
         contributorApproved: users.contributorApproved,
+        eliteVisualEffects: users.eliteVisualEffects,
+        eliteRingStyle: users.eliteRingStyle,
+        visualEffectColor: users.visualEffectColor,
+        visualEffectSecondaryColor: users.visualEffectSecondaryColor,
+        cardAnimations: users.cardAnimations,
       })
       .from(users);
-    return rows;
+    return rows.map((u) => ({
+      ...u,
+      cardAnimations: parseCardAnimations(u.cardAnimations, u.plan, u.role),
+    }));
   } catch (error) {
     if (!isDbUnavailableError(error)) {
       throw new Error('Failed to load tool users.', { cause: error });
@@ -1626,9 +1764,15 @@ export async function listToolUsers() {
       email: u.email,
       displayName: u.displayName,
       username: u.username,
+      photoUrl: u.photoUrl || '',
       plan: u.plan,
       role: u.role,
       contributorApproved: u.contributorApproved,
+      eliteVisualEffects: u.eliteVisualEffects !== false,
+      eliteRingStyle: u.eliteRingStyle || 'default',
+      visualEffectColor: u.visualEffectColor || '',
+      visualEffectSecondaryColor: u.visualEffectSecondaryColor || '',
+      cardAnimations: parseCardAnimations(u.cardAnimations, u.plan, u.role),
     }));
   }
 }
@@ -1645,6 +1789,10 @@ export async function listPublicCreditsContributors() {
         role: users.role,
         contributorApproved: users.contributorApproved,
         photoUrl: users.photoUrl,
+        eliteVisualEffects: users.eliteVisualEffects,
+        eliteRingStyle: users.eliteRingStyle,
+        visualEffectColor: users.visualEffectColor,
+        visualEffectSecondaryColor: users.visualEffectSecondaryColor,
       })
       .from(users);
     return rows.filter((u) => Boolean(u.contributorApproved));
@@ -1663,6 +1811,10 @@ export async function listPublicCreditsContributors() {
         role: u.role,
         contributorApproved: u.contributorApproved,
         photoUrl: u.photoUrl,
+        eliteVisualEffects: u.eliteVisualEffects !== false,
+        eliteRingStyle: u.eliteRingStyle || 'default',
+        visualEffectColor: u.visualEffectColor || '',
+        visualEffectSecondaryColor: u.visualEffectSecondaryColor || '',
       }));
   }
 }

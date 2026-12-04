@@ -79,6 +79,60 @@ function isTransientWakeError(msg: string): boolean {
   );
 }
 
+const DEV_OVERRIDES_STORAGE_KEY = 'asan_dev_overrides_v1';
+
+export interface DevTestOverrides {
+  planOverride: 'auto' | 'basic' | 'pro' | 'elite';
+  contributorOverride: boolean;
+  adminOverride: boolean;
+  superOverride: boolean;
+}
+
+const DEFAULT_DEV_OVERRIDES: DevTestOverrides = {
+  planOverride: 'auto',
+  contributorOverride: false,
+  adminOverride: false,
+  superOverride: false,
+};
+
+function loadDevOverrides(): DevTestOverrides {
+  try {
+    const raw = sessionStorage.getItem(DEV_OVERRIDES_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_DEV_OVERRIDES };
+    const parsed = JSON.parse(raw) as Partial<DevTestOverrides>;
+    const planOverride =
+      parsed.planOverride === 'basic' ||
+      parsed.planOverride === 'pro' ||
+      parsed.planOverride === 'elite'
+        ? parsed.planOverride
+        : 'auto';
+    return {
+      planOverride,
+      contributorOverride: parsed.contributorOverride === true,
+      adminOverride: parsed.adminOverride === true,
+      superOverride: parsed.superOverride === true,
+    };
+  } catch {
+    return { ...DEFAULT_DEV_OVERRIDES };
+  }
+}
+
+function saveDevOverrides(overrides: DevTestOverrides) {
+  try {
+    sessionStorage.setItem(DEV_OVERRIDES_STORAGE_KEY, JSON.stringify(overrides));
+  } catch {
+    // ignore
+  }
+}
+
+function clearStoredDevOverrides() {
+  try {
+    sessionStorage.removeItem(DEV_OVERRIDES_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 interface AuthContextValue {
   firebaseUser: User | null;
   dbUser: DbUser | null;
@@ -87,7 +141,14 @@ interface AuthContextValue {
   isWorkspaceEnabled: boolean;
   isSuper: boolean;
   isAdmin: boolean;
+  isRealSuper: boolean;
+  isRealAdmin: boolean;
+  isDevAccount: boolean;
   isApprovedContributor: boolean;
+  isRealApprovedContributor: boolean;
+  devOverrides: DevTestOverrides;
+  setDevOverrides: (patch: Partial<DevTestOverrides>) => void;
+  resetDevOverrides: () => void;
   effectivePlan: 'free' | 'basic' | 'pro' | 'elite';
   isEffectiveProOrAdmin: boolean;
   workspaceToken: string | null;
@@ -131,6 +192,9 @@ interface AuthContextValue {
     scheduleSheetId?: string;
     viewPlanMode?: 'auto' | 'basic';
     eliteVisualEffects?: boolean;
+    eliteRingStyle?: string;
+    visualEffectColor?: string;
+    visualEffectSecondaryColor?: string;
     workspacePermissions?: WorkspacePermissionsConfig;
   }) => Promise<void>;
   workspacePermissions: WorkspacePermissionsConfig;
@@ -188,6 +252,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [localWorkspacePerms, setLocalWorkspacePerms] = useState<WorkspacePermissionsConfig>(() =>
     loadWorkspacePermissions()
   );
+  const [devOverrides, setDevOverridesState] = useState<DevTestOverrides>(() =>
+    loadDevOverrides()
+  );
+
+  const setDevOverrides = useCallback((patch: Partial<DevTestOverrides>) => {
+    setDevOverridesState((prev) => {
+      const next: DevTestOverrides = { ...prev, ...patch };
+      saveDevOverrides(next);
+      return next;
+    });
+  }, []);
+
+  const resetDevOverrides = useCallback(() => {
+    setDevOverridesState({ ...DEFAULT_DEV_OVERRIDES });
+    clearStoredDevOverrides();
+  }, []);
 
   const recordSavedAccount = useCallback(
     (profile: DbUser, mode: 'google' | 'password', pwdToken?: string | null) => {
@@ -488,65 +568,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setError(null);
       setLoading(true);
       try {
-        const cleanId = (identifier || '').trim().toLowerCase().replace(/^@/, '');
-        const isDevLogin = cleanId === 'dev-1' || cleanId === 'developer_test' || cleanId === 'dev@asan-study.local';
-        if (isDevLogin) {
-          const devSecret = 'dev123';
-          if (password !== devSecret && password.length < 6) {
-            throw new Error('Invalid developer password. Use dev123.');
-          }
-          const nowIso = new Date().toISOString();
-          const mockUser: DbUser = {
-            id: -1,
-            uid: 'dev_test_1',
-            shortUid: 'DEV-1',
-            email: 'dev@asan-study.local',
-            displayName: 'TEST',
-            username: 'developer_test',
-            photoUrl: '',
-            plan: 'basic',
-            viewPlanMode: 'auto',
-            role: 'user',
-            authMode: 'password',
-            points: 999999,
-            infinitePoints: true,
-            proStartedAt: '',
-            proExpiresAt: '',
-            eliteStartedAt: '',
-            eliteExpiresAt: '',
-            eliteVisualEffects: true,
-            activeProGifted: false,
-            lastExpiryReminderFor: '',
-            contributorApproved: false,
-            contributorRequested: false,
-            adminAuthorized: false,
-            adminFirstGiftClaimed: false,
-            lastWeeklyGrantWeek: '',
-            spectraUrl: 'https://www.khanacademy.org',
-            driveFolderId: '',
-            scheduleSheetId: '',
-            createdAt: nowIso,
-          };
-          const tokenPayload = btoa(
-            JSON.stringify({ userId: -1, uid: 'dev_test_1', email: 'dev@asan-study.local', isTestUser: true, issuedAt: Date.now(), exp: Date.now() + 30 * 86400000 })
-          );
-          const token = `inbuilt.${tokenPayload}`;
-
-          await logout().catch(() => {});
-          setFirebaseUser(null);
-          setWorkspaceToken(null);
-          setPasswordSessionToken(token);
-          setIsGuest(false);
-          try {
-            localStorage.removeItem(GUEST_STORAGE_KEY);
-          } catch {}
-          setDbUser(mockUser);
-          setPermissionStep(null);
-          setPrefillIdentifier('');
-          recordSavedAccount(mockUser, 'password', token);
-          return;
-        }
-
         const res = await apiPublicFetch<{ token: string; user: DbUser }>('/api/auth/login', {
           method: 'POST',
           body: JSON.stringify({ identifier, password }),
@@ -566,6 +587,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setPermissionStep(null);
         setPrefillIdentifier('');
         recordSavedAccount(enriched, 'password', res.token);
+
+        void checkBackendHealth(4000).then((health) => {
+          if (health.dbConnected) {
+            setDbStatus('connected');
+          } else if (!health.dbConfigured || health.mode === 'inbuilt-offline') {
+            setDbStatus('local');
+          } else {
+            setDbStatus('connected');
+          }
+          setDbStatusMessage(null);
+        });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Email/Password sign-in failed';
         setError(msg);
@@ -636,6 +668,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const switchAccount = useCallback(
     async (entry: SavedAccountEntry) => {
       setError(null);
+      resetDevOverrides();
       if (entry.authMode === 'password') {
         if (entry.passwordToken) {
           setLoading(true);
@@ -669,7 +702,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setPasswordSessionToken(null);
       await signIn();
     },
-    [signIn, syncUserProfile]
+    [resetDevOverrides, signIn, syncUserProfile]
   );
 
   const startSwitchToNewLogin = useCallback(async () => {
@@ -681,12 +714,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setPermissionStep(null);
     setIsGuest(false);
     setPrefillIdentifier('');
+    resetDevOverrides();
     try {
       localStorage.removeItem(GUEST_STORAGE_KEY);
     } catch {
       // ignore
     }
-  }, []);
+  }, [resetDevOverrides]);
 
   const removeSavedAccount = useCallback((uid: string) => {
     setSavedAccounts((prev) => {
@@ -788,6 +822,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       scheduleSheetId?: string;
       viewPlanMode?: 'auto' | 'basic';
       eliteVisualEffects?: boolean;
+      eliteRingStyle?: string;
+      visualEffectColor?: string;
+      visualEffectSecondaryColor?: string;
       workspacePermissions?: WorkspacePermissionsConfig;
     }) => {
       try {
@@ -886,12 +923,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setWorkspaceToken(null);
     setPermissionStep(null);
     setIsGuest(false);
+    resetDevOverrides();
     try {
       localStorage.removeItem(GUEST_STORAGE_KEY);
     } catch {
       // ignore
     }
-  }, []);
+  }, [resetDevOverrides]);
 
   const refreshProfile = useCallback(async () => {
     const pwdToken = getPasswordSessionToken();
@@ -944,16 +982,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       : 'google';
 
   const isWorkspaceEnabled = !isGuest && authMode === 'google';
-  const isSuper =
+  const isRealSuper =
     !isGuest &&
     dbUser?.role === 'super' &&
     dbUser.email.toLowerCase() === 'invcorporation7@gmail.com';
-  const isAdmin = !isGuest && (dbUser?.role === 'admin' || dbUser?.role === 'super');
-  const isApprovedContributor =
+  const isRealAdmin = !isGuest && (dbUser?.role === 'admin' || dbUser?.role === 'super');
+  const isDevAccount =
     !isGuest &&
-    (isAdmin || (dbUser?.role === 'contributor' && Boolean(dbUser?.contributorApproved)));
+    Boolean(
+      dbUser &&
+        (dbUser.uid === 'dev_test_1' ||
+          dbUser.shortUid === 'DEV-1' ||
+          dbUser.email?.toLowerCase() === 'dev@asan-study.local' ||
+          dbUser.username?.toLowerCase() === 'developer_test')
+    );
+  const isRealApprovedContributor =
+    !isGuest &&
+    (isRealAdmin || (dbUser?.role === 'contributor' && Boolean(dbUser?.contributorApproved)));
 
-  const effectivePlan: 'free' | 'basic' | 'pro' | 'elite' = isGuest
+  const isSuper = isRealSuper || (isDevAccount && devOverrides.superOverride);
+  const isAdmin =
+    isRealAdmin || (isDevAccount && (devOverrides.adminOverride || devOverrides.superOverride));
+  const isApprovedContributor =
+    isRealApprovedContributor ||
+    (isDevAccount &&
+      (devOverrides.contributorOverride ||
+        devOverrides.adminOverride ||
+        devOverrides.superOverride));
+
+  const baseEffectivePlan: 'free' | 'basic' | 'pro' | 'elite' = isGuest
     ? 'free'
     : isActiveElite
       ? 'elite'
@@ -967,15 +1024,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               ? 'pro'
               : 'basic';
 
+  const effectivePlan: 'free' | 'basic' | 'pro' | 'elite' =
+    isDevAccount && devOverrides.planOverride !== 'auto'
+      ? devOverrides.planOverride
+      : baseEffectivePlan;
+
   const isEffectiveProOrAdmin =
     !isGuest &&
-    (isActiveElite ||
-      isActivePro ||
-      (dbUser?.viewPlanMode !== 'basic' &&
-        (dbUser?.plan === 'elite' ||
-          dbUser?.plan === 'pro' ||
-          dbUser?.role === 'admin' ||
-          dbUser?.role === 'super')));
+    (isDevAccount && devOverrides.planOverride !== 'auto'
+      ? devOverrides.planOverride === 'pro' ||
+        devOverrides.planOverride === 'elite' ||
+        isAdmin
+      : isActiveElite ||
+        isActivePro ||
+        (dbUser?.viewPlanMode !== 'basic' &&
+          (dbUser?.plan === 'elite' ||
+            dbUser?.plan === 'pro' ||
+            dbUser?.role === 'admin' ||
+            dbUser?.role === 'super')));
 
   const workspacePermissions: WorkspacePermissionsConfig =
     !isGuest && dbUser?.workspacePermissions
@@ -1010,7 +1076,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         isWorkspaceEnabled,
         isSuper,
         isAdmin,
+        isRealSuper,
+        isRealAdmin,
+        isDevAccount,
         isApprovedContributor,
+        isRealApprovedContributor,
+        devOverrides,
+        setDevOverrides,
+        resetDevOverrides,
         effectivePlan,
         isEffectiveProOrAdmin,
         workspaceToken,

@@ -57,6 +57,7 @@ import { CalendarView } from './components/CalendarView';
 import { CasioFx82MsView } from './components/CasioFx82MsView';
 import { ContributorConsoleView } from './components/ContributorConsoleView';
 import { DashboardView } from './components/DashboardView';
+import { DummyAdminSandboxView } from './components/DummyAdminSandboxView';
 import { FormulaCalculatorView } from './components/FormulaCalculatorView';
 import { ForumView } from './components/ForumView';
 import {
@@ -92,10 +93,13 @@ import { apiFetch, apiOptionalAuthFetch, getPasswordSessionToken } from './lib/a
 import { useForumSocket } from './lib/forumSocket';
 import { loadGuestWorkspace } from './lib/guestStore';
 import {
+  GENERAL_ACTION_SHORTCUT_EVENT,
+  type GeneralActionShortcutMap,
   SHORTCUT_UPDATED_EVENT,
   formatKeyboardEventCombo,
   isEditableTarget,
   loadAppShortcuts,
+  loadGeneralActionShortcuts,
 } from './lib/workspacePrefs';
 import type {
   AppShortcutMap,
@@ -363,6 +367,41 @@ function buildSnippet(text: string, q: string): string {
   return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
 }
 
+function hexToRgbTuple(hex?: string): [number, number, number] | null {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex.trim())) return null;
+  const clean = hex.trim().slice(1);
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return [r, g, b];
+}
+
+function buildVisualEffectCssVars(
+  primaryHex?: string,
+  secondaryHex?: string,
+  theme: 'light' | 'dark' = 'light'
+): React.CSSProperties {
+  const rgb1 = hexToRgbTuple(primaryHex);
+  if (!rgb1) return {};
+  const [r1, g1, b1] = rgb1;
+  const rgb2 = hexToRgbTuple(secondaryHex);
+  const vars: Record<string, string> = {
+    '--asan-fx-primary': primaryHex!.trim().toLowerCase(),
+    '--asan-fx-glow': `rgba(${r1}, ${g1}, ${b1}, ${theme === 'dark' ? '0.46' : '0.32'})`,
+    '--asan-fx-glow-soft': `rgba(${r1}, ${g1}, ${b1}, ${theme === 'dark' ? '0.26' : '0.18'})`,
+    '--asan-fx-tint': `rgba(${r1}, ${g1}, ${b1}, ${theme === 'dark' ? '0.16' : '0.07'})`,
+  };
+  if (rgb2) {
+    const [r2, g2, b2] = rgb2;
+    vars['--asan-fx-secondary'] = secondaryHex!.trim().toLowerCase();
+    vars['--asan-fx-tint-2'] = `rgba(${r2}, ${g2}, ${b2}, ${theme === 'dark' ? '0.16' : '0.07'})`;
+  } else {
+    vars['--asan-fx-secondary'] = primaryHex!.trim().toLowerCase();
+    vars['--asan-fx-tint-2'] = `rgba(${r1}, ${g1}, ${b1}, ${theme === 'dark' ? '0.12' : '0.05'})`;
+  }
+  return vars as React.CSSProperties;
+}
+
 const MainShell: React.FC = () => {
   const {
     firebaseUser,
@@ -372,6 +411,9 @@ const MainShell: React.FC = () => {
     isWorkspaceEnabled,
     isSuper,
     isAdmin,
+    isRealSuper,
+    isRealAdmin,
+    isDevAccount,
     isApprovedContributor,
     effectivePlan,
     isEffectiveProOrAdmin,
@@ -406,8 +448,13 @@ const MainShell: React.FC = () => {
   const [section, setSection] = useState<NavSection>('dashboard');
   const [pinnedAppIds, setPinnedAppIds] = useState<NavSection[]>(() => loadPinnedApps());
   const [appShortcuts, setAppShortcuts] = useState<AppShortcutMap>(() => loadAppShortcuts(userKey));
+  const [generalActionShortcuts, setGeneralActionShortcuts] = useState<GeneralActionShortcutMap>(
+    () => loadGeneralActionShortcuts(userKey)
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [desktopSidebarWidth, setDesktopSidebarWidth] = useState(256);
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [draggedPinId, setDraggedPinId] = useState<NavSection | null>(null);
   const [dragOverPinId, setDragOverPinId] = useState<NavSection | null>(null);
   const [preselectedMessageNoteId, setPreselectedMessageNoteId] = useState<number | null>(
@@ -416,6 +463,30 @@ const MainShell: React.FC = () => {
   const [switchModalOpen, setSwitchModalOpen] = useState(false);
   const [permBusy, setPermBusy] = useState(false);
   const mainScrollRef = useRef<HTMLElement>(null);
+
+  const handleStartSidebarResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = desktopSidebarWidth;
+    setIsResizingSidebar(true);
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = 'col-resize';
+
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(204, Math.min(400, Math.round(startW + (ev.clientX - startX))));
+      setDesktopSidebarWidth(next);
+    };
+    const onUp = () => {
+      setIsResizingSidebar(false);
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   useEffect(() => {
     try {
@@ -427,14 +498,20 @@ const MainShell: React.FC = () => {
 
   useEffect(() => {
     setAppShortcuts(loadAppShortcuts(userKey));
+    setGeneralActionShortcuts(loadGeneralActionShortcuts(userKey));
   }, [userKey]);
 
   useEffect(() => {
-    const onShortcutUpdate = () => setAppShortcuts(loadAppShortcuts(userKey));
+    const onShortcutUpdate = () => {
+      setAppShortcuts(loadAppShortcuts(userKey));
+      setGeneralActionShortcuts(loadGeneralActionShortcuts(userKey));
+    };
     window.addEventListener(SHORTCUT_UPDATED_EVENT, onShortcutUpdate);
+    window.addEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
     window.addEventListener('storage', onShortcutUpdate);
     return () => {
       window.removeEventListener(SHORTCUT_UPDATED_EVENT, onShortcutUpdate);
+      window.removeEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
       window.removeEventListener('storage', onShortcutUpdate);
     };
   }, [userKey]);
@@ -459,15 +536,25 @@ const MainShell: React.FC = () => {
   const [devToolsModalOpen, setDevToolsModalOpen] = useState(false);
 
   useEffect(() => {
-    const handleDevKey = (e: KeyboardEvent) => {
-      if (e.altKey && (e.key === 'd' || e.key === 'D')) {
+    if (!isDevAccount) {
+      setDevToolsModalOpen(false);
+      return;
+    }
+    const handleDevToolsShortcut = (e: KeyboardEvent) => {
+      if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        e.altKey &&
+        e.shiftKey &&
+        (e.code === 'KeyC' || e.key.toLowerCase() === 'c')
+      ) {
         e.preventDefault();
         setDevToolsModalOpen((prev) => !prev);
       }
     };
-    window.addEventListener('keydown', handleDevKey);
-    return () => window.removeEventListener('keydown', handleDevKey);
-  }, []);
+    window.addEventListener('keydown', handleDevToolsShortcut);
+    return () => window.removeEventListener('keydown', handleDevToolsShortcut);
+  }, [isDevAccount]);
 
   // Navbar Search & Bell Popover State
   const [searchQuery, setSearchQuery] = useState('');
@@ -518,6 +605,17 @@ const MainShell: React.FC = () => {
       const combo = formatKeyboardEventCombo(e);
       if (!combo) return;
 
+      if (generalActionShortcuts.toggleTheme && combo === generalActionShortcuts.toggleTheme) {
+        e.preventDefault();
+        toggleTheme();
+        return;
+      }
+      if (generalActionShortcuts.toggleSidebar && combo === generalActionShortcuts.toggleSidebar) {
+        e.preventDefault();
+        setDesktopSidebarOpen((v) => !v);
+        return;
+      }
+
       let matched: NavSection | null = null;
       for (const [sec, assigned] of Object.entries(appShortcuts) as [NavSection, string | undefined][]) {
         if (assigned === combo) {
@@ -543,6 +641,8 @@ const MainShell: React.FC = () => {
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, [
     appShortcuts,
+    generalActionShortcuts,
+    toggleTheme,
     switchModalOpen,
     permissionStep,
     isSuper,
@@ -638,6 +738,14 @@ const MainShell: React.FC = () => {
     }
   }, [dbUser, isGuest, loadAllStudyData]);
 
+  useEffect(() => {
+    const handleRefreshStudyData = () => {
+      void loadAllStudyData();
+    };
+    window.addEventListener('asan:refresh-study-data', handleRefreshStudyData);
+    return () => window.removeEventListener('asan:refresh-study-data', handleRefreshStudyData);
+  }, [loadAllStudyData]);
+
   useForumSocket({
     enabled: !isGuest && Boolean(dbUser),
     activeRoomId: null,
@@ -669,16 +777,6 @@ const MainShell: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
     const results: SearchResultItem[] = [];
-
-    if (q.includes('dev-tool') || q.includes('devtool') || q.includes('dev tool') || q === 'dev') {
-      results.push({
-        id: 'developer-tools-modal',
-        title: '🛠️ Developer Tools Console (Dev-Tools)',
-        subtitle: 'Preview Contributor, Admin, Super views & Seed dummy test data',
-        section: 'dashboard',
-        categoryKey: 'sections',
-      });
-    }
 
     (Object.keys(SECTION_LABELS) as NavSection[]).forEach((secId) => {
       if (secId === 'super' && !isSuper) return;
@@ -1087,7 +1185,7 @@ const MainShell: React.FC = () => {
   };
 
   const renderSidebarContent = () => (
-    <div className="flex h-full w-64 flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
+    <div className="flex h-full w-full flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
       <div className="shrink-0 px-4 pt-5 pb-3">
         <div className="flex items-center justify-between gap-2 px-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1366,6 +1464,9 @@ const MainShell: React.FC = () => {
                     role={dbUser.role}
                     contributorApproved={dbUser.contributorApproved}
                     visualEffects={dbUser.eliteVisualEffects !== false}
+                    ringStyle={dbUser.eliteRingStyle}
+                    effectColor={dbUser.visualEffectColor}
+                    effectSecondaryColor={dbUser.visualEffectSecondaryColor}
                     size="sm"
                   />
                 )}
@@ -1420,8 +1521,17 @@ const MainShell: React.FC = () => {
     </div>
   );
 
+  const canUseCustomFx =
+    !isGuest &&
+    (effectivePlan === 'pro' || (effectivePlan === 'elite' && dbUser?.eliteVisualEffects !== false)) &&
+    Boolean(dbUser?.visualEffectColor);
+  const shellFxStyle = canUseCustomFx
+    ? buildVisualEffectCssVars(dbUser?.visualEffectColor, dbUser?.visualEffectSecondaryColor, theme)
+    : undefined;
+
   return (
     <div
+      style={shellFxStyle}
       className={`asan-app-shell h-dvh w-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex overflow-hidden ${
         effectivePlan === 'elite' && dbUser?.eliteVisualEffects !== false
           ? 'asan-plan-elite'
@@ -1430,14 +1540,30 @@ const MainShell: React.FC = () => {
           : ''
       }`}
     >
-      {/* Smooth Collapsible Desktop Sidebar */}
+      {/* Smooth Collapsible & Resizable Desktop Sidebar */}
       <aside
-        className={`no-print hidden lg:block shrink-0 h-full overflow-hidden transition-[width,opacity] duration-300 ease-in-out ${
-          desktopSidebarOpen ? 'w-64 opacity-100' : 'w-0 opacity-0'
-        }`}
+        style={{ '--app-sidebar-w': `${desktopSidebarWidth}px` } as React.CSSProperties}
+        className={`relative no-print hidden lg:block shrink-0 h-full overflow-hidden ${
+          isResizingSidebar
+            ? 'transition-none select-none'
+            : 'transition-[width,opacity] duration-300 ease-in-out'
+        } ${desktopSidebarOpen ? 'lg:w-[var(--app-sidebar-w)] opacity-100' : 'lg:w-0 opacity-0'}`}
         aria-hidden={!desktopSidebarOpen}
       >
         {renderSidebarContent()}
+        {desktopSidebarOpen && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize navigation sidebar"
+            title="Drag to resize sidebar · Double-click to reset width"
+            onPointerDown={handleStartSidebarResize}
+            onDoubleClick={() => setDesktopSidebarWidth(256)}
+            className="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize z-20 flex items-center justify-center group hover:bg-blue-500/30 active:bg-blue-500/50 transition-colors"
+          >
+            <div className="w-0.5 h-10 rounded-full bg-slate-300 dark:bg-slate-700 opacity-0 group-hover:opacity-100 transition-opacity" />
+          </div>
+        )}
       </aside>
 
       {/* Smooth Slide-In Mobile Drawer (mounted for transitions) */}
@@ -1567,12 +1693,6 @@ const MainShell: React.FC = () => {
                         key={res.id}
                         type="button"
                         onClick={() => {
-                          if (res.id === 'developer-tools-modal') {
-                            setDevToolsModalOpen(true);
-                            setSearchQuery('');
-                            setSearchOpen(false);
-                            return;
-                          }
                           handleNavClick(res.section);
                           setSearchQuery('');
                         }}
@@ -1735,6 +1855,9 @@ const MainShell: React.FC = () => {
                         role={dbUser.role}
                         contributorApproved={dbUser.contributorApproved}
                         visualEffects={dbUser.eliteVisualEffects !== false}
+                        ringStyle={dbUser.eliteRingStyle}
+                        effectColor={dbUser.visualEffectColor}
+                        effectSecondaryColor={dbUser.visualEffectSecondaryColor}
                         size="sm"
                       />
                     )}
@@ -2134,10 +2257,19 @@ const MainShell: React.FC = () => {
               {section === 'notifications' && (
                 <NotificationsView onCountChange={setUnreadNotifCount} />
               )}
-              {section === 'super' && isSuper && <SuperView />}
-              {section === 'admin' && (
-                <AdminView onRefreshCountdowns={loadAllStudyData} />
-              )}
+              {section === 'super' &&
+                isSuper &&
+                (isDevAccount && !isRealSuper ? (
+                  <DummyAdminSandboxView initialTab="super" />
+                ) : (
+                  <SuperView />
+                ))}
+              {section === 'admin' &&
+                (isDevAccount && !isRealAdmin ? (
+                  <DummyAdminSandboxView initialTab="admin" />
+                ) : (
+                  <AdminView onRefreshCountdowns={loadAllStudyData} />
+                ))}
               {section === 'chemistry-lab' &&
                 (!isGuest && effectivePlan === 'elite' ? (
                   <ChemistryLabView />
@@ -2363,6 +2495,9 @@ const MainShell: React.FC = () => {
                     role={dbUser.role}
                     contributorApproved={dbUser.contributorApproved}
                     visualEffects={dbUser.eliteVisualEffects !== false}
+                    ringStyle={dbUser.eliteRingStyle}
+                    effectColor={dbUser.visualEffectColor}
+                    effectSecondaryColor={dbUser.visualEffectSecondaryColor}
                     size="sm"
                   />
                   <div className="min-w-0">
@@ -2468,13 +2603,162 @@ const MainShell: React.FC = () => {
         </div>
       )}
 
-      <DevToolsModal
-        isOpen={devToolsModalOpen}
-        onClose={() => setDevToolsModalOpen(false)}
-        onNavigateSection={setSection}
-      />
+      {isDevAccount && (
+        <DevToolsModal
+          isOpen={devToolsModalOpen}
+          onClose={() => setDevToolsModalOpen(false)}
+          onNavigateSection={setSection}
+        />
+      )}
 
       <OfflineIndicator />
+    </div>
+  );
+};
+
+const HiddenDevLoginController: React.FC = () => {
+  const { signInWithPassword, isDevAccount, dbUser, signOutUser } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.ctrlKey &&
+        e.altKey &&
+        e.shiftKey &&
+        !e.metaKey &&
+        (e.code === 'KeyD' || e.key.toLowerCase() === 'd')
+      ) {
+        e.preventDefault();
+        setErrMsg(null);
+        setOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  if (!open) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg(null);
+    setSubmitting(true);
+    try {
+      await signInWithPassword(identifier.trim(), password);
+      setPassword('');
+      setOpen(false);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4">
+      <div className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+              Developer Sign In
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-lg font-bold px-1.5"
+          >
+            &times;
+          </button>
+        </div>
+
+        {isDevAccount && dbUser ? (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2.5 text-emerald-800 dark:text-emerald-200">
+              Signed in as <span className="font-mono font-semibold">{dbUser.shortUid || dbUser.username}</span>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOutUser();
+                  setOpen(false);
+                }}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Sign Out
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-700"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                Account Identifier
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="Developer ID or email"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                Passkey
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+
+            {errMsg && (
+              <div className="rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+                {errMsg}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+              >
+                {submitting ? 'Signing In...' : 'Authenticate'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
   );
 };
@@ -2484,6 +2768,7 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <MainShell />
+        <HiddenDevLoginController />
       </AuthProvider>
     </ThemeProvider>
   );

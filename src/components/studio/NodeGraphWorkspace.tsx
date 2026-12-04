@@ -514,9 +514,9 @@ export const NodeGraphWorkspace: React.FC<NodeGraphWorkspaceProps> = ({
 
   return (
     <NodeUpdateContext.Provider value={{ updateNodeData }}>
-      <div className="flex flex-col h-full gap-2 text-slate-200">
+      <div className="flex flex-col h-full min-h-0 gap-2 text-slate-200">
         {/* Draggable Node Palette */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {(
             [
               { kind: 'shapeNode', label: 'Shape', cls: 'bg-[#0d2230] border-teal-400/50 text-teal-200' },
@@ -548,7 +548,7 @@ export const NodeGraphWorkspace: React.FC<NodeGraphWorkspaceProps> = ({
         {/* Interactive React Flow Canvas */}
         <div
           ref={wrapperRef}
-          className="flex-1 min-h-[280px] rounded-lg border border-sky-500/25 bg-[#060c18] overflow-hidden"
+          className="flex-1 min-h-[240px] rounded-lg border border-sky-500/25 bg-[#060c18] overflow-hidden"
         >
           <ReactFlow
             nodes={displayNodes}

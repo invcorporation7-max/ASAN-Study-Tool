@@ -222,8 +222,21 @@ export const EASING_LABELS: Record<EasingKind, string> = {
   bounce: 'Bounce',
 };
 
+export interface TimedTransformStep {
+  timeSec: number;
+  kind: 'move' | 'set_position' | 'set_direction' | 'rotate' | 'rotate_line' | 'scale';
+  delta?: Vec3Tuple;
+  absolute?: Vec3Tuple;
+  rotDelta?: Vec3Tuple;
+  rotAbs?: Vec3Tuple;
+  scaleMult?: Vec3Tuple;
+  lineP?: Vec3Tuple;
+  lineD?: Vec3Tuple;
+  lineAngle?: number;
+}
+
 export interface MotionTrack {
-  kind: 'rotate' | 'wave' | 'orbit' | 'pulse' | 'accelerate';
+  kind: 'rotate' | 'wave' | 'orbit' | 'pulse' | 'accelerate' | 'frame_motion';
   axis?: 'x' | 'y' | 'z';
   plane?: 'xz' | 'xy' | 'yz';
   speed: number;
@@ -236,11 +249,23 @@ export interface MotionTrack {
   easing?: EasingKind;
   velocity?: Vec3Tuple;
   acceleration?: Vec3Tuple;
+  startDelay?: number;
+  groundBounce?: boolean;
+  restitution?: number;
+  cyclePeriod?: number;
 }
+
+export type ReferenceFrameKind =
+  | 'inertial'
+  | 'translational'
+  | 'non_inertial'
+  | 'rotational'
+  | 'curvilinear';
 
 export interface ReferenceFrameSpec {
   id: string;
   name: string;
+  frameKind?: ReferenceFrameKind;
   origin: Vec3Tuple;
   direction: Vec3Tuple;
   velocity: Vec3Tuple;
@@ -251,9 +276,19 @@ export interface ReferenceFrameSpec {
   oscAmplitude: number;
   oscFrequency: number;
   oscPhase: number;
+  startDelay?: number;
+  curveRadius?: number;
+  curveSpeed?: number;
+  curvePlane?: 'xz' | 'xy' | 'yz';
+  curvePitch?: number;
+  syncToSlice2D?: boolean;
+  cyclePeriod?: number;
+  visible?: boolean;
 }
 
 export type MoveCoordMode = 'xyz' | 'polar' | 'vector' | 'dist_dir';
+
+export type MotionTargetScope = 'last' | 'by_name' | 'all_objects' | 'ref_frame';
 
 export type UnaryOpKind =
   | 'inc'
@@ -280,13 +315,16 @@ export type BlockType =
   | 'do_while'
   | 'if_cond'
   | 'switch_case'
+  | 'delay_ms'
   | 'set_var'
+  | 'capture_xyz'
   | 'unary_op'
   | 'create_array'
   | 'sort_array'
   | 'search_array'
   | 'math_eval'
   | 'ref_frame'
+  | 'frame_motion'
   | 'anim_rotate'
   | 'anim_wave'
   | 'anim_orbit'
@@ -313,6 +351,9 @@ export interface BlockNode {
   enabled: boolean;
   shapeKind?: ShapeKind;
   label?: string;
+  ownerObjectId?: string;
+  targetScope?: MotionTargetScope;
+  targetName?: string;
   color?: string;
   finish?: MaterialFinish;
   useInlinePose?: boolean;
@@ -389,6 +430,17 @@ export interface BlockNode {
   oscAmplitude?: string;
   oscFrequency?: string;
   oscPhase?: string;
+  delayMs?: string;
+  frameMotionMode?: 'gravity' | 'non_inertial' | 'view_frame';
+  frameKind?: ReferenceFrameKind;
+  curveRadius?: string;
+  curveSpeed?: string;
+  curvePlane?: 'xz' | 'xy' | 'yz';
+  curvePitch?: string;
+  syncToSlice2D?: boolean;
+  groundBounce?: boolean;
+  restitution?: string;
+  cyclePeriod?: string;
   children?: BlockNode[];
 }
 
@@ -426,8 +478,16 @@ export interface SceneObjectSpec {
   material: MaterialParams;
   motionTracks: MotionTrack[];
   visible: boolean;
+  spawnDelaySec?: number;
+  timedSteps?: TimedTransformStep[];
   customPath?: CustomPathSpec;
   attachments?: ObjectEditAttachment[];
+  evalDynamicAtTime?: (t: number) => {
+    position: Vec3Tuple;
+    rotation: Vec3Tuple;
+    scale: Vec3Tuple;
+    visible: boolean;
+  };
 }
 
 export interface ObjectOverride {
@@ -441,8 +501,10 @@ export interface ObjectOverride {
   defaultEasing?: EasingKind;
   trackEasings?: Record<number, EasingKind>;
   extraMotionTracks?: MotionTrack[];
+  timedSteps?: TimedTransformStep[];
   showMotionCurve?: boolean;
   motionCurveColor?: string;
+  solidifyGround?: boolean;
 }
 
 export interface EvaluatedObjectSpec {
@@ -479,6 +541,6 @@ export interface SlicePlaneState {
 }
 
 export type CameraPreset = 'iso' | 'front' | 'top' | 'side' | 'slice' | 'focus';
-export type CoordDisplayMode = 'cartesian' | 'polar' | 'slice_uv';
+export type CoordDisplayMode = 'cartesian' | 'vector' | 'polar' | 'slice_uv';
 export type GeneratorSource = 'blocks' | 'nodes' | 'combined';
-export type RightTab = 'slice2d' | 'plane' | 'blocks' | 'nodes' | 'graph' | 'objects';
+export type RightTab = 'slice2d' | 'plane' | 'blocks' | 'nodes' | 'graph' | 'objects' | 'frames';

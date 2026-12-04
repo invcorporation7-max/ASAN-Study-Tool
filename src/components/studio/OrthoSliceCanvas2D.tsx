@@ -172,6 +172,7 @@ export const OrthoSliceCanvas2D: React.FC<OrthoSliceCanvas2DProps> = ({
   showMotionCurves = false,
   compact = false,
 }) => {
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const glContainerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const orthoCamRef = useRef<THREE.OrthographicCamera | null>(null);
@@ -197,6 +198,21 @@ export const OrthoSliceCanvas2D: React.FC<OrthoSliceCanvas2DProps> = ({
       setActiveInkUV([]);
     }
   }, [editingObjectId, toolMode]);
+
+  useEffect(() => {
+    const wrap = canvasWrapRef.current;
+    if (!wrap) return;
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const clampedDelta = Math.max(-120, Math.min(120, e.deltaY));
+      const sensitivity = e.ctrlKey ? 0.0085 : 0.0018;
+      const factor = Math.exp(-clampedDelta * sensitivity);
+      setZoom((z) => Math.max(0.06, Math.min(20, Number((z * factor).toFixed(3)))));
+    };
+    wrap.addEventListener('wheel', handleWheel, { passive: false });
+    return () => wrap.removeEventListener('wheel', handleWheel);
+  }, []);
 
   const dragStateRef = useRef<
     | null
@@ -238,7 +254,7 @@ export const OrthoSliceCanvas2D: React.FC<OrthoSliceCanvas2DProps> = ({
       const visible = editingObjectId !== null || ev.visible;
       const shouldShow =
         visible &&
-        ev.motionTracks.length > 0 &&
+        (ev.motionTracks.length > 0 || Boolean(ev.spec.evalDynamicAtTime)) &&
         ((showMotionCurves && ev.showMotionCurve) || ov?.showMotionCurve === true);
       if (!shouldShow) continue;
       const sampled = sampleObjectMotionCurve3D(ev.spec, ov, evaluateObjectAtTime, 48);
@@ -627,8 +643,12 @@ export const OrthoSliceCanvas2D: React.FC<OrthoSliceCanvas2DProps> = ({
       return;
     }
 
-    if (e.target === svgRef.current && !editingObjectId) {
-      onSelectObject(null);
+    if (e.target === svgRef.current) {
+      if (!editingObjectId) onSelectObject(null);
+      if (toolMode === 'select') {
+        dragStateRef.current = { kind: 'pan', lastClientX: e.clientX, lastClientY: e.clientY };
+        (e.target as Element).setPointerCapture?.(e.pointerId);
+      }
     }
   };
 
@@ -735,7 +755,7 @@ export const OrthoSliceCanvas2D: React.FC<OrthoSliceCanvas2DProps> = ({
   };
 
   const gridLines = useMemo(() => {
-    const step = zoom > 1.8 ? 0.5 : 1.0;
+    const step = zoom > 2.2 ? 0.5 : zoom < 0.25 ? 10 : zoom < 0.6 ? 2 : 1.0;
     const minU = Math.floor((panUV[0] - frustumHalfU) / step) * step;
     const maxU = Math.ceil((panUV[0] + frustumHalfU) / step) * step;
     const minV = Math.floor((panUV[1] - frustumHalfV) / step) * step;
@@ -784,7 +804,7 @@ export const OrthoSliceCanvas2D: React.FC<OrthoSliceCanvas2DProps> = ({
   const intersectingCount = crossSections.filter((s) => s.intersects).length;
 
   return (
-    <div className="flex flex-col h-full gap-2 text-slate-200 select-none">
+    <div className="flex flex-col min-h-full gap-2 text-slate-200 select-none pb-1">
       {/* Header & Mode Controls */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
@@ -970,12 +990,15 @@ export const OrthoSliceCanvas2D: React.FC<OrthoSliceCanvas2DProps> = ({
       )}
 
       {/* Main Synchronized 2D Orthographic WebGL + Interactive SVG CAD Canvas */}
-      <div className="relative flex-1 min-h-[240px] rounded-lg border border-sky-500/25 bg-[#07101e] overflow-hidden">
+      <div
+        ref={canvasWrapRef}
+        className="relative flex-1 min-h-[260px] rounded-lg border border-sky-500/25 bg-[#07101e] overflow-hidden touch-none overscroll-none"
+      >
         <div ref={glContainerRef} className="absolute inset-0 pointer-events-none opacity-75" />
 
         <svg
           ref={svgRef}
-          className={`absolute inset-0 w-full h-full ${
+          className={`absolute inset-0 w-full h-full touch-none ${
             toolMode === 'select' ? 'cursor-default' : 'cursor-crosshair'
           }`}
           onPointerDown={handleSvgPointerDown}
@@ -1319,7 +1342,7 @@ export const OrthoSliceCanvas2D: React.FC<OrthoSliceCanvas2DProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(4, Number((z * 1.25).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.min(20, Number((z * 1.25).toFixed(3))))}
             className="p-1.5 rounded bg-[#0b1322]/90 border border-slate-700 text-slate-300 hover:text-white"
             title="Zoom In 2D Slice"
           >
@@ -1327,7 +1350,7 @@ export const OrthoSliceCanvas2D: React.FC<OrthoSliceCanvas2DProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(0.4, Number((z / 1.25).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.max(0.06, Number((z / 1.25).toFixed(3))))}
             className="p-1.5 rounded bg-[#0b1322]/90 border border-slate-700 text-slate-300 hover:text-white"
             title="Zoom Out 2D Slice"
           >

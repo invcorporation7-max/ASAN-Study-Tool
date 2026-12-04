@@ -4,6 +4,7 @@ import {
   ChevronDown,
   CloudUpload,
   ExternalLink,
+  Gift,
   Globe,
   KeyRound,
   Keyboard,
@@ -11,11 +12,13 @@ import {
   Lock,
   Mail,
   Moon,
+  Palette,
   RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
   Sun,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
@@ -43,10 +46,22 @@ import {
 } from '../lib/firebase';
 import {
   APP_SHORTCUT_CATALOG,
+  DEFAULT_GENERAL_ACTION_SHORTCUTS,
+  DEFAULT_STUDIO_SHORTCUTS,
+  GENERAL_ACTION_SHORTCUT_CATALOG,
+  STUDIO_SHORTCUT_CATALOG,
   SUGGESTED_APP_SHORTCUTS,
+  type GeneralActionShortcutId,
+  type GeneralActionShortcutMap,
+  type StudioShortcutId,
+  type StudioShortcutMap,
   formatKeyboardEventCombo,
   loadAppShortcuts,
+  loadGeneralActionShortcuts,
+  loadStudioShortcuts,
   saveAppShortcuts,
+  saveGeneralActionShortcuts,
+  saveStudioShortcuts,
 } from '../lib/workspacePrefs';
 import type {
   AppShortcutMap,
@@ -57,7 +72,7 @@ import type {
   WorkspacePermissionsConfig,
 } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
-import { UserAvatarBadge } from './UserAvatarBadge';
+import { ELITE_RING_STYLE_OPTIONS, UserAvatarBadge } from './UserAvatarBadge';
 
 export const SpectraView: React.FC = () => {
   return (
@@ -156,10 +171,20 @@ interface PlansViewProps {
   onNavigate?: (section: NavSection) => void;
 }
 
+const FX_COLOR_PRESETS: { label: string; primary: string; secondary: string }[] = [
+  { label: 'Default Theme', primary: '', secondary: '' },
+  { label: 'Aqua Pulse', primary: '#06b6d4', secondary: '#3b82f6' },
+  { label: 'Royal Cobalt', primary: '#1e3a8a', secondary: '#6366f1' },
+  { label: 'Emerald Neon', primary: '#10b981', secondary: '#06b6d4' },
+  { label: 'Sunset Amber', primary: '#f59e0b', secondary: '#ec4899' },
+  { label: 'Rose Violet', primary: '#ec4899', secondary: '#8b5cf6' },
+];
+
 export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
   const {
     dbUser,
     isGuest,
+    isDevAccount,
     isWorkspaceEnabled,
     isSuper,
     isApprovedContributor,
@@ -169,6 +194,7 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     effectivePlan,
     setViewPlanMode,
     signIn,
+    setAccountPassword,
     switchPlanAdmin,
     updateProfile,
     refreshProfile,
@@ -187,6 +213,9 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     dbUser?.plan === 'elite' &&
     (!dbUser.eliteExpiresAt || new Date(dbUser.eliteExpiresAt).getTime() > Date.now());
   const isActivePaid = isActivePro || isActiveElite;
+  const canCustomizeColors =
+    !isGuest && (currentPlan === 'pro' || currentPlan === 'elite' || isDevAccount);
+  const canCustomizeEliteRing = !isGuest && (currentPlan === 'elite' || isDevAccount);
   const canPreviewBasic = !isGuest && !isActivePaid && isAdmin;
   const userKey = isGuest ? 'guest' : dbUser?.uid || 'user';
   const [switching, setSwitching] = useState(false);
@@ -203,8 +232,38 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     | { type: 'all' }
     | null
   >(null);
+
+  // Personalize Account state (Display Name, Username, Password, Visual FX Colors, Elite Ring)
+  const [editDisplayName, setEditDisplayName] = useState(dbUser?.displayName || '');
+  const [editUsername, setEditUsername] = useState(dbUser?.username || '');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [fxPrimaryColor, setFxPrimaryColor] = useState(dbUser?.visualEffectColor || '');
+  const [fxSecondaryColor, setFxSecondaryColor] = useState(dbUser?.visualEffectSecondaryColor || '');
+  const [fxColorStatus, setFxColorStatus] = useState<string | null>(null);
+  const [ringSaving, setRingSaving] = useState(false);
+
+  // Keyboard Shortcuts state (General vs. App-Specific)
+  const [shortcutCategoryTab, setShortcutCategoryTab] = useState<'general' | 'app-specific'>('general');
   const [shortcutMap, setShortcutMap] = useState<AppShortcutMap>(() => loadAppShortcuts(userKey));
-  const [recordingSection, setRecordingSection] = useState<NavSection | null>(null);
+  const [generalActionMap, setGeneralActionMap] = useState<GeneralActionShortcutMap>(
+    () => loadGeneralActionShortcuts(userKey)
+  );
+  const [studioShortcutMap, setStudioShortcutMap] = useState<StudioShortcutMap>(
+    () => loadStudioShortcuts(userKey)
+  );
+  const [recordingTarget, setRecordingTarget] = useState<
+    | { scope: 'app'; id: NavSection }
+    | { scope: 'general'; id: GeneralActionShortcutId }
+    | { scope: 'studio'; id: StudioShortcutId }
+    | null
+  >(null);
   const [shortcutNotice, setShortcutNotice] = useState<string | null>(null);
   const [rewards, setRewards] = useState<PointRewardsConfig>({
     noteCreate: 0,
@@ -217,11 +276,20 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
   });
 
   useEffect(() => {
+    setEditDisplayName(dbUser?.displayName || '');
+    setEditUsername(dbUser?.username || '');
+    setFxPrimaryColor(dbUser?.visualEffectColor || '');
+    setFxSecondaryColor(dbUser?.visualEffectSecondaryColor || '');
+  }, [dbUser?.displayName, dbUser?.username, dbUser?.visualEffectColor, dbUser?.visualEffectSecondaryColor]);
+
+  useEffect(() => {
     setShortcutMap(loadAppShortcuts(userKey));
+    setGeneralActionMap(loadGeneralActionShortcuts(userKey));
+    setStudioShortcutMap(loadStudioShortcuts(userKey));
   }, [userKey]);
 
   useEffect(() => {
-    if (!recordingSection) {
+    if (!recordingTarget) {
       delete document.body.dataset.recordingShortcut;
       return;
     }
@@ -232,39 +300,118 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
       e.stopPropagation();
 
       if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        setRecordingSection(null);
+        setRecordingTarget(null);
         setShortcutNotice('Shortcut recording cancelled.');
         return;
       }
 
-      const combo = formatKeyboardEventCombo(e);
+      const allowSingleKey = recordingTarget.scope === 'studio';
+      const combo = formatKeyboardEventCombo(e, { allowSingleKey });
       if (!combo) {
         setShortcutNotice(
-          'Hold Alt, Ctrl, or Meta + a key (or press F1–F12) to assign a shortcut. Press Esc to cancel.'
+          allowSingleKey
+            ? 'Press any key or key combination (e.g. ArrowUp, O, I, Alt+I, Space). Press Esc to cancel.'
+            : 'Hold Alt, Ctrl, or Meta + a key (or press F1–F12) to assign a general shortcut. Press Esc to cancel.'
         );
         return;
       }
 
-      const targetEntry = APP_SHORTCUT_CATALOG.find((item) => item.id === recordingSection);
-      setShortcutMap((prev) => {
-        const next: AppShortcutMap = { ...prev };
-        let replacedLabel: string | null = null;
-        for (const [sec, existing] of Object.entries(next) as [NavSection, string | undefined][]) {
-          if (sec !== recordingSection && existing === combo) {
-            delete next[sec];
-            replacedLabel = APP_SHORTCUT_CATALOG.find((c) => c.id === sec)?.label || sec;
+      if (recordingTarget.scope === 'app') {
+        const secId = recordingTarget.id;
+        const targetEntry = APP_SHORTCUT_CATALOG.find((item) => item.id === secId);
+        let conflictMsg: string | null = null;
+        setGeneralActionMap((prevGen) => {
+          const nextGen = { ...prevGen };
+          let changedGen = false;
+          for (const [gk, gv] of Object.entries(nextGen) as [GeneralActionShortcutId, string | undefined][]) {
+            if (gv === combo) {
+              delete nextGen[gk];
+              changedGen = true;
+              const lbl = GENERAL_ACTION_SHORTCUT_CATALOG.find((g) => g.id === gk)?.label || gk;
+              conflictMsg = `removed from ${lbl}`;
+            }
           }
-        }
-        next[recordingSection] = combo;
-        saveAppShortcuts(userKey, next);
-        setShortcutNotice(
-          replacedLabel
-            ? `Assigned ${combo} to ${targetEntry?.label || recordingSection} (removed from ${replacedLabel}).`
-            : `Assigned ${combo} to ${targetEntry?.label || recordingSection}.`
-        );
-        return next;
-      });
-      setRecordingSection(null);
+          if (changedGen) saveGeneralActionShortcuts(userKey, nextGen);
+          return changedGen ? nextGen : prevGen;
+        });
+        setShortcutMap((prev) => {
+          const next: AppShortcutMap = { ...prev };
+          for (const [sec, existing] of Object.entries(next) as [NavSection, string | undefined][]) {
+            if (sec !== secId && existing === combo) {
+              delete next[sec];
+              const lbl = APP_SHORTCUT_CATALOG.find((c) => c.id === sec)?.label || sec;
+              conflictMsg = `removed from ${lbl}`;
+            }
+          }
+          next[secId] = combo;
+          saveAppShortcuts(userKey, next);
+          setShortcutNotice(
+            conflictMsg
+              ? `Assigned ${combo} to ${targetEntry?.label || secId} (${conflictMsg}).`
+              : `Assigned ${combo} to ${targetEntry?.label || secId}.`
+          );
+          return next;
+        });
+      } else if (recordingTarget.scope === 'general') {
+        const actId = recordingTarget.id;
+        const targetEntry = GENERAL_ACTION_SHORTCUT_CATALOG.find((item) => item.id === actId);
+        let conflictMsg: string | null = null;
+        setShortcutMap((prevApp) => {
+          const nextApp = { ...prevApp };
+          let changedApp = false;
+          for (const [sec, existing] of Object.entries(nextApp) as [NavSection, string | undefined][]) {
+            if (existing === combo) {
+              delete nextApp[sec];
+              changedApp = true;
+              const lbl = APP_SHORTCUT_CATALOG.find((c) => c.id === sec)?.label || sec;
+              conflictMsg = `removed from ${lbl}`;
+            }
+          }
+          if (changedApp) saveAppShortcuts(userKey, nextApp);
+          return changedApp ? nextApp : prevApp;
+        });
+        setGeneralActionMap((prev) => {
+          const next: GeneralActionShortcutMap = { ...prev };
+          for (const [gk, existing] of Object.entries(next) as [GeneralActionShortcutId, string | undefined][]) {
+            if (gk !== actId && existing === combo) {
+              delete next[gk];
+              const lbl = GENERAL_ACTION_SHORTCUT_CATALOG.find((c) => c.id === gk)?.label || gk;
+              conflictMsg = `removed from ${lbl}`;
+            }
+          }
+          next[actId] = combo;
+          saveGeneralActionShortcuts(userKey, next);
+          setShortcutNotice(
+            conflictMsg
+              ? `Assigned ${combo} to ${targetEntry?.label || actId} (${conflictMsg}).`
+              : `Assigned ${combo} to ${targetEntry?.label || actId}.`
+          );
+          return next;
+        });
+      } else if (recordingTarget.scope === 'studio') {
+        const studioId = recordingTarget.id;
+        const targetEntry = STUDIO_SHORTCUT_CATALOG.find((item) => item.id === studioId);
+        setStudioShortcutMap((prev) => {
+          const next: StudioShortcutMap = { ...prev };
+          let replacedLabel: string | null = null;
+          for (const [sk, existing] of Object.entries(next) as [StudioShortcutId, string | undefined][]) {
+            if (sk !== studioId && existing === combo) {
+              delete next[sk];
+              replacedLabel = STUDIO_SHORTCUT_CATALOG.find((c) => c.id === sk)?.label || sk;
+            }
+          }
+          next[studioId] = combo;
+          saveStudioShortcuts(userKey, next);
+          setShortcutNotice(
+            replacedLabel
+              ? `Assigned ${combo} to ${targetEntry?.label || studioId} (removed from ${replacedLabel}).`
+              : `Assigned ${combo} to ${targetEntry?.label || studioId}.`
+          );
+          return next;
+        });
+      }
+
+      setRecordingTarget(null);
     };
 
     window.addEventListener('keydown', onKeyDown, true);
@@ -272,7 +419,7 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
       window.removeEventListener('keydown', onKeyDown, true);
       delete document.body.dataset.recordingShortcut;
     };
-  }, [recordingSection, userKey]);
+  }, [recordingTarget, userKey]);
 
   useEffect(() => {
     let active = true;
@@ -491,6 +638,90 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     }
   };
 
+  const handleSaveIdentity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isGuest || !dbUser) return;
+    setProfileNotice(null);
+    setProfileError(null);
+    const cleanName = editDisplayName.trim();
+    const cleanUser = editUsername.trim().toLowerCase().replace(/^@/, '');
+    if (!cleanName) {
+      setProfileError('Display name cannot be empty.');
+      return;
+    }
+    if (!cleanUser || cleanUser.length < 3) {
+      setProfileError('Username must be at least 3 characters (letters, numbers, _, ., -).');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      await updateProfile({ displayName: cleanName, username: cleanUser });
+      setProfileNotice('Account name and @username updated successfully.');
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Failed to update account details.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isGuest || !dbUser) return;
+    setPasswordNotice(null);
+    setPasswordError(null);
+    if (newPasswordInput.length < 6) {
+      setPasswordError('Password must be at least 6 characters.');
+      return;
+    }
+    if (newPasswordInput !== confirmPasswordInput) {
+      setPasswordError('Password confirmation does not match.');
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      const msg = await setAccountPassword(newPasswordInput);
+      setNewPasswordInput('');
+      setConfirmPasswordInput('');
+      setPasswordNotice(msg || 'Password saved successfully.');
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Failed to update password.');
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const handleSaveFxColors = async (primary: string, secondary: string) => {
+    if (!canCustomizeColors || !dbUser) return;
+    setFxBusy(true);
+    setFxColorStatus(null);
+    try {
+      setFxPrimaryColor(primary);
+      setFxSecondaryColor(secondary);
+      await updateProfile({
+        visualEffectColor: primary,
+        visualEffectSecondaryColor: secondary,
+      });
+      setFxColorStatus(primary ? 'Custom visual effect colors applied.' : 'Restored theme default effect colors.');
+    } catch (err) {
+      setFxColorStatus(err instanceof Error ? err.message : 'Failed to update visual effect colors.');
+    } finally {
+      setFxBusy(false);
+    }
+  };
+
+  const handleSelectRingStyle = async (styleId: string) => {
+    if (!canCustomizeEliteRing || !dbUser) return;
+    setRingSaving(true);
+    try {
+      await updateProfile({ eliteRingStyle: styleId });
+    } finally {
+      setRingSaving(false);
+    }
+  };
+
+  const todayUtcDate = new Date().toISOString().slice(0, 10);
+  const dailyRewardCreditedToday = !isGuest && dbUser?.lastDailyLoginDate === todayUtcDate;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -607,15 +838,15 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
               <Sparkles className="h-4 w-4 text-blue-900 dark:text-cyan-400 shrink-0" />
-              <span>Visual Effects</span>
+              <span>Animated Visual Effects</span>
               <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[9px] font-bold">
-                ELITE ONLY
+                ELITE
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {currentPlan === 'elite'
-                ? 'Animated Navy Blue (light) / Aqua (dark) glowing border with periodic shine sweep & profile ring shimmer.'
-                : 'Exclusive to Elite members — upgrade to Elite to unlock animated glow borders & avatar shine effects.'}
+                ? 'Toggle animated border glow, shine sweep, and avatar shimmer (customize colors & rings below).'
+                : 'Upgrade to Elite for animated glow borders, shimmer rings, and customizable ring styles.'}
             </p>
           </div>
           <button
@@ -639,6 +870,355 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
             />
           </button>
         </div>
+      </div>
+
+      {/* Personalize Account Section (Identity, Password, Pro/Elite Visual FX Colors, Optional Elite Profile Ring) */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-6 asan-card-hover">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            {dbUser && !isGuest ? (
+              <UserAvatarBadge
+                name={dbUser.displayName}
+                photoUrl={dbUser.photoUrl}
+                plan={dbUser.plan}
+                role={dbUser.role}
+                contributorApproved={dbUser.contributorApproved}
+                visualEffects={dbUser.eliteVisualEffects !== false}
+                ringStyle={dbUser.eliteRingStyle}
+                effectColor={fxPrimaryColor || dbUser.visualEffectColor}
+                effectSecondaryColor={fxSecondaryColor || dbUser.visualEffectSecondaryColor}
+                size="xl"
+              />
+            ) : (
+              <div className="flex h-14 w-14 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
+                <UserCog className="h-6 w-6" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                  Personalize Account
+                </h2>
+                {!isGuest && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold ${
+                      dailyRewardCreditedToday
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                        : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                    }`}
+                  >
+                    <Gift className="h-3 w-3" />
+                    {dbUser?.infinitePoints
+                      ? 'Daily +10 Pt Reward Active'
+                      : dailyRewardCreditedToday
+                        ? `Daily +10 Pts Claimed (${todayUtcDate})`
+                        : 'Daily Login Reward: +10 Pts / Day'}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {isGuest
+                  ? 'Sign in to edit your display name, @username, password, custom visual colors, and claim the daily +10 pt login reward.'
+                  : 'Edit your display name, @username, account password, custom Pro/Elite visual colors, and optional Elite avatar ring.'}
+              </p>
+            </div>
+          </div>
+
+          {isGuest && (
+            <button
+              type="button"
+              onClick={signIn}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+            >
+              Sign In to Personalize (+10 Pts Daily)
+            </button>
+          )}
+        </div>
+
+        {!isGuest && dbUser && (
+          <>
+            {/* Username & Password Editing */}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <form
+                onSubmit={handleSaveIdentity}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-4 space-y-3"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <UserCog className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  Profile Name &amp; Username
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      Display Name
+                    </span>
+                    <input
+                      type="text"
+                      value={editDisplayName}
+                      onChange={(e) => setEditDisplayName(e.target.value)}
+                      maxLength={60}
+                      placeholder="Your name"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      Username (@handle)
+                    </span>
+                    <div className="flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 focus-within:border-blue-500">
+                      <span className="text-xs text-slate-400 select-none">@</span>
+                      <input
+                        type="text"
+                        value={editUsername}
+                        onChange={(e) => setEditUsername(e.target.value)}
+                        maxLength={32}
+                        placeholder="username"
+                        className="w-full bg-transparent px-1 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                      />
+                    </div>
+                  </label>
+                </div>
+                {profileNotice && (
+                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">{profileNotice}</p>
+                )}
+                {profileError && (
+                  <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{profileError}</p>
+                )}
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={profileSaving}
+                    className="rounded-lg bg-slate-900 dark:bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-700 disabled:opacity-60"
+                  >
+                    {profileSaving ? 'Saving...' : 'Save Name & Username'}
+                  </button>
+                </div>
+              </form>
+
+              <form
+                onSubmit={handleSavePassword}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <Lock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    Edit Account Password
+                  </div>
+                  <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                    {dbUser.hasPassword ? 'Password Configured' : 'Set Password for Email/User Login'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      New Password
+                    </span>
+                    <input
+                      type="password"
+                      value={newPasswordInput}
+                      onChange={(e) => setNewPasswordInput(e.target.value)}
+                      minLength={6}
+                      placeholder="Min 6 characters"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      Confirm Password
+                    </span>
+                    <input
+                      type="password"
+                      value={confirmPasswordInput}
+                      onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                      minLength={6}
+                      placeholder="Re-enter password"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                    />
+                  </label>
+                </div>
+                {passwordNotice && (
+                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">{passwordNotice}</p>
+                )}
+                {passwordError && (
+                  <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{passwordError}</p>
+                )}
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={passwordSaving || !newPasswordInput}
+                    className="rounded-lg bg-slate-900 dark:bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-700 disabled:opacity-60"
+                  >
+                    {passwordSaving ? 'Updating...' : dbUser.hasPassword ? 'Update Password' : 'Set Password'}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* Visual Effect Color Customizer (Pro & Elite) */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <Palette className="h-4 w-4 text-indigo-600 dark:text-cyan-400" />
+                    <span>Visual Effect Colors</span>
+                    <span className="asan-pro-badge rounded px-1.5 py-0.5 text-[9px]">PRO</span>
+                    <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[9px]">ELITE</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {canCustomizeColors
+                      ? 'Customize primary and secondary glow colors applied to your tier cards, badges, and profile ring.'
+                      : 'Upgrade to Pro or Elite to customize the primary and secondary colors of your visual effects.'}
+                  </p>
+                </div>
+                {canCustomizeColors && (fxPrimaryColor || fxSecondaryColor) && (
+                  <button
+                    type="button"
+                    disabled={fxBusy}
+                    onClick={() => void handleSaveFxColors('', '')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset Theme Default
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {FX_COLOR_PRESETS.map((preset) => {
+                  const active =
+                    (fxPrimaryColor || '').toLowerCase() === preset.primary.toLowerCase() &&
+                    (fxSecondaryColor || '').toLowerCase() === preset.secondary.toLowerCase();
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      disabled={!canCustomizeColors || fxBusy}
+                      onClick={() => void handleSaveFxColors(preset.primary, preset.secondary)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-45 ${
+                        active
+                          ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {preset.primary ? (
+                        <span
+                          className="h-3 w-3 rounded-full border border-white/50 shadow-2xs"
+                          style={{
+                            background: `linear-gradient(135deg, ${preset.primary}, ${preset.secondary || preset.primary})`,
+                          }}
+                        />
+                      ) : (
+                        <Sparkles className="h-3 w-3 text-slate-400" />
+                      )}
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                  <span>Primary Color</span>
+                  <input
+                    type="color"
+                    disabled={!canCustomizeColors || fxBusy}
+                    value={fxPrimaryColor || (theme === 'dark' ? '#06b6d4' : '#1e3a8a')}
+                    onChange={(e) => setFxPrimaryColor(e.target.value)}
+                    className="h-7 w-10 cursor-pointer rounded border border-slate-300 dark:border-slate-600 bg-transparent p-0.5 disabled:opacity-45"
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                  <span>Secondary Accent</span>
+                  <input
+                    type="color"
+                    disabled={!canCustomizeColors || fxBusy}
+                    value={fxSecondaryColor || (theme === 'dark' ? '#3b82f6' : '#6366f1')}
+                    onChange={(e) => setFxSecondaryColor(e.target.value)}
+                    className="h-7 w-10 cursor-pointer rounded border border-slate-300 dark:border-slate-600 bg-transparent p-0.5 disabled:opacity-45"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={!canCustomizeColors || fxBusy}
+                  onClick={() =>
+                    void handleSaveFxColors(
+                      fxPrimaryColor || (theme === 'dark' ? '#06b6d4' : '#1e3a8a'),
+                      fxSecondaryColor || (theme === 'dark' ? '#3b82f6' : '#6366f1')
+                    )
+                  }
+                  className="rounded-lg bg-indigo-600 dark:bg-cyan-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 dark:hover:bg-cyan-500 disabled:opacity-45"
+                >
+                  Apply Custom Colors
+                </button>
+                {fxColorStatus && (
+                  <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    {fxColorStatus}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Optional Elite Member Profile Ring Customization */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <Sparkles className="h-4 w-4 text-blue-900 dark:text-cyan-400" />
+                    <span>Elite Profile Ring Customization (Optional)</span>
+                    <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[9px]">ELITE</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {canCustomizeEliteRing
+                      ? 'Optional: choose an animated orbital or prismatic avatar ring for your Elite profile, or keep the default/minimal look.'
+                      : 'Optional animated rings available when your account is on the Elite plan.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {ELITE_RING_STYLE_OPTIONS.map((opt) => {
+                  const selected = (dbUser.eliteRingStyle || 'default') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={!canCustomizeEliteRing || ringSaving}
+                      onClick={() => void handleSelectRingStyle(opt.id)}
+                      className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all disabled:opacity-55 ${
+                        selected
+                          ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-400 dark:hover:border-cyan-500/60'
+                      }`}
+                    >
+                      <UserAvatarBadge
+                        name={dbUser.displayName}
+                        photoUrl={dbUser.photoUrl}
+                        plan="elite"
+                        role="user"
+                        visualEffects
+                        ringStyle={opt.id}
+                        effectColor={fxPrimaryColor || dbUser.visualEffectColor}
+                        effectSecondaryColor={fxSecondaryColor || dbUser.visualEffectSecondaryColor}
+                        size="lg"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {opt.name}
+                          </span>
+                          {selected && <Check className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400 shrink-0" />}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                          {opt.description}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Membership Plan Comparison (Basic, Pro, Elite — Free Tier Excluded) */}
@@ -920,50 +1500,54 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
         </div>
       </div>
 
-      {/* User-Defined Keyboard Shortcuts (Open Apps) */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 asan-card-hover">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+      {/* Keyboard Shortcuts Section (Divided into General & App-Specific Shortcuts) */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
           <div>
             <div className="flex items-center gap-2">
               <Keyboard className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                Keyboard Shortcuts (Open Apps)
+                Keyboard Shortcuts
               </h2>
             </div>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Assign custom keyboard shortcuts (using <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">Alt</kbd>,{' '}
-              <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">Ctrl</kbd>,{' '}
-              <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">Meta</kbd>, or{' '}
-              <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">F1–F12</kbd>) to jump directly to any app from anywhere outside typing fields.
+              Customize global General Shortcuts (workspace &amp; app navigation) and App-Specific Shortcuts (such as 3D Motion Visualizer camera motion &amp; axis rotations).
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                const next = { ...SUGGESTED_APP_SHORTCUTS };
-                setShortcutMap(next);
-                saveAppShortcuts(userKey, next);
-                setRecordingSection(null);
-                setShortcutNotice('Restored recommended default keyboard shortcuts.');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Load Recommended
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShortcutMap({});
-                saveAppShortcuts(userKey, {});
-                setRecordingSection(null);
-                setShortcutNotice('Cleared all app keyboard shortcuts.');
-              }}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              Clear All
-            </button>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShortcutCategoryTab('general');
+                  setRecordingTarget(null);
+                  setShortcutNotice(null);
+                }}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  shortcutCategoryTab === 'general'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                General Shortcuts
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShortcutCategoryTab('app-specific');
+                  setRecordingTarget(null);
+                  setShortcutNotice(null);
+                }}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  shortcutCategoryTab === 'app-specific'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                App-Specific Shortcuts
+              </button>
+            </div>
           </div>
         </div>
 
@@ -973,86 +1557,341 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-          {APP_SHORTCUT_CATALOG.filter(
-            (entry) =>
-              (entry.requiresWorkspace ? isWorkspaceEnabled : true) &&
-              (entry.requiresContributor ? isApprovedContributor : true) &&
-              (entry.requiresAdmin ? isAdmin : true) &&
-              (entry.requiresSuper ? isSuper : true)
-          ).map((entry) => {
-            const isRecording = recordingSection === entry.id;
-            const combo = shortcutMap[entry.id];
-            return (
-              <div
-                key={entry.id}
-                className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors ${
-                  isRecording
-                    ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40'
-                    : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {entry.label}
-                    </span>
-                    {entry.proOnly && (
-                      <span className="asan-pro-badge rounded px-1 py-0.5 text-[9px] shrink-0">
-                        PRO
-                      </span>
-                    )}
-                    {entry.eliteOnly && (
-                      <span className="asan-elite-badge rounded px-1 py-0.5 text-[9px] shrink-0">
-                        ELITE
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{entry.category}</div>
-                </div>
+        {shortcutCategoryTab === 'general' ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Use <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">Alt</kbd>,{' '}
+                <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">Ctrl</kbd>,{' '}
+                <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">Meta</kbd>, or{' '}
+                <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">F1–F12</kbd> so typing inside editors is never interrupted.
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextApp = { ...SUGGESTED_APP_SHORTCUTS };
+                    const nextGen = { ...DEFAULT_GENERAL_ACTION_SHORTCUTS };
+                    setShortcutMap(nextApp);
+                    setGeneralActionMap(nextGen);
+                    saveAppShortcuts(userKey, nextApp);
+                    saveGeneralActionShortcuts(userKey, nextGen);
+                    setRecordingTarget(null);
+                    setShortcutNotice('Restored recommended General keyboard shortcuts.');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Load Recommended
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShortcutMap({});
+                    setGeneralActionMap({});
+                    saveAppShortcuts(userKey, {});
+                    saveGeneralActionShortcuts(userKey, {});
+                    setRecordingTarget(null);
+                    setShortcutNotice('Cleared all General keyboard shortcuts.');
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Clear All
+                </button>
+              </div>
+            </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {combo && !isRecording && (
-                    <kbd className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 shadow-2xs">
-                      {combo}
-                    </kbd>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShortcutNotice(null);
-                      setRecordingSection((prev) => (prev === entry.id ? null : entry.id));
-                    }}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      isRecording
-                        ? 'bg-blue-600 text-white animate-pulse'
-                        : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {isRecording ? 'Press keys... (Esc)' : combo ? 'Change' : 'Set Key'}
-                  </button>
-                  {combo && !isRecording && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = { ...shortcutMap };
-                        delete next[entry.id];
-                        setShortcutMap(next);
-                        saveAppShortcuts(userKey, next);
-                        setShortcutNotice(`Removed shortcut for ${entry.label}.`);
-                      }}
-                      title={`Clear shortcut for ${entry.label}`}
-                      aria-label={`Clear shortcut for ${entry.label}`}
-                      className="rounded-md p-1 text-slate-400 hover:bg-white dark:hover:bg-slate-900 hover:text-red-600 dark:hover:text-red-400"
+            {/* General Workspace Actions */}
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                General Workspace Actions
+              </h3>
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {GENERAL_ACTION_SHORTCUT_CATALOG.map((entry) => {
+                  const isRecording =
+                    recordingTarget?.scope === 'general' && recordingTarget.id === entry.id;
+                  const combo = generalActionMap[entry.id];
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors ${
+                        isRecording
+                          ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50'
+                      }`}
                     >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {entry.label}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {entry.description}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {combo && !isRecording && (
+                          <kbd className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 shadow-2xs">
+                            {combo}
+                          </kbd>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShortcutNotice(null);
+                            setRecordingTarget((prev) =>
+                              prev?.scope === 'general' && prev.id === entry.id
+                                ? null
+                                : { scope: 'general', id: entry.id }
+                            );
+                          }}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            isRecording
+                              ? 'bg-blue-600 text-white animate-pulse'
+                              : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {isRecording ? 'Press keys... (Esc)' : combo ? 'Change' : 'Set Key'}
+                        </button>
+                        {combo && !isRecording && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = { ...generalActionMap };
+                              delete next[entry.id];
+                              setGeneralActionMap(next);
+                              saveGeneralActionShortcuts(userKey, next);
+                              setShortcutNotice(`Removed shortcut for ${entry.label}.`);
+                            }}
+                            title={`Clear shortcut for ${entry.label}`}
+                            aria-label={`Clear shortcut for ${entry.label}`}
+                            className="rounded-md p-1 text-slate-400 hover:bg-white dark:hover:bg-slate-900 hover:text-red-600 dark:hover:text-red-400"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* App Navigation Shortcuts */}
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                App Navigation (Open Apps)
+              </h3>
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {APP_SHORTCUT_CATALOG.filter(
+                  (entry) =>
+                    (entry.requiresWorkspace ? isWorkspaceEnabled : true) &&
+                    (entry.requiresContributor ? isApprovedContributor : true) &&
+                    (entry.requiresAdmin ? isAdmin : true) &&
+                    (entry.requiresSuper ? isSuper : true)
+                ).map((entry) => {
+                  const isRecording =
+                    recordingTarget?.scope === 'app' && recordingTarget.id === entry.id;
+                  const combo = shortcutMap[entry.id];
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors ${
+                        isRecording
+                          ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {entry.label}
+                          </span>
+                          {entry.proOnly && (
+                            <span className="asan-pro-badge rounded px-1 py-0.5 text-[9px] shrink-0">
+                              PRO
+                            </span>
+                          )}
+                          {entry.eliteOnly && (
+                            <span className="asan-elite-badge rounded px-1 py-0.5 text-[9px] shrink-0">
+                              ELITE
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">{entry.category}</div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {combo && !isRecording && (
+                          <kbd className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 shadow-2xs">
+                            {combo}
+                          </kbd>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShortcutNotice(null);
+                            setRecordingTarget((prev) =>
+                              prev?.scope === 'app' && prev.id === entry.id
+                                ? null
+                                : { scope: 'app', id: entry.id }
+                            );
+                          }}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            isRecording
+                              ? 'bg-blue-600 text-white animate-pulse'
+                              : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {isRecording ? 'Press keys... (Esc)' : combo ? 'Change' : 'Set Key'}
+                        </button>
+                        {combo && !isRecording && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = { ...shortcutMap };
+                              delete next[entry.id];
+                              setShortcutMap(next);
+                              saveAppShortcuts(userKey, next);
+                              setShortcutNotice(`Removed shortcut for ${entry.label}.`);
+                            }}
+                            title={`Clear shortcut for ${entry.label}`}
+                            aria-label={`Clear shortcut for ${entry.label}`}
+                            className="rounded-md p-1 text-slate-400 hover:bg-white dark:hover:bg-slate-900 hover:text-red-600 dark:hover:text-red-400"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Single keys (e.g.{' '}
+                <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">ArrowUp</kbd>,{' '}
+                <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">O</kbd>,{' '}
+                <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">I</kbd>) or modifier combinations (e.g.{' '}
+                <kbd className="rounded border border-slate-300 dark:border-slate-600 px-1 py-0.5 font-mono text-[10px]">Alt+I</kbd>) active while using the app.
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...DEFAULT_STUDIO_SHORTCUTS };
+                    setStudioShortcutMap(next);
+                    saveStudioShortcuts(userKey, next);
+                    setRecordingTarget(null);
+                    setShortcutNotice('Restored default 3D Motion Visualizer camera and studio shortcuts.');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Restore 3D Defaults
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudioShortcutMap({});
+                    saveStudioShortcuts(userKey, {});
+                    setRecordingTarget(null);
+                    setShortcutNotice('Cleared all 3D Motion Visualizer shortcuts.');
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Clear All
+                </button>
+              </div>
+            </div>
+
+            {(
+              [
+                'Camera Movement (3D Visualizer)',
+                'Camera Rotation (3D Visualizer)',
+                '3D Studio Actions',
+              ] as const
+            ).map((groupName) => (
+              <div key={groupName} className="space-y-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {groupName}
+                </h3>
+                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                  {STUDIO_SHORTCUT_CATALOG.filter((e) => e.group === groupName).map((entry) => {
+                    const isRecording =
+                      recordingTarget?.scope === 'studio' && recordingTarget.id === entry.id;
+                    const combo = studioShortcutMap[entry.id];
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors ${
+                          isRecording
+                            ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40'
+                            : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {entry.label}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {entry.app}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {combo && !isRecording && (
+                            <kbd className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 shadow-2xs">
+                              {combo}
+                            </kbd>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShortcutNotice(null);
+                              setRecordingTarget((prev) =>
+                                prev?.scope === 'studio' && prev.id === entry.id
+                                  ? null
+                                  : { scope: 'studio', id: entry.id }
+                              );
+                            }}
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                              isRecording
+                                ? 'bg-blue-600 text-white animate-pulse'
+                                : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {isRecording ? 'Press key... (Esc)' : combo ? 'Change' : 'Set Key'}
+                          </button>
+                          {combo && !isRecording && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = { ...studioShortcutMap };
+                                delete next[entry.id];
+                                setStudioShortcutMap(next);
+                                saveStudioShortcuts(userKey, next);
+                                setShortcutNotice(`Removed shortcut for ${entry.label}.`);
+                              }}
+                              title={`Clear shortcut for ${entry.label}`}
+                              aria-label={`Clear shortcut for ${entry.label}`}
+                              className="rounded-md p-1 text-slate-400 hover:bg-white dark:hover:bg-slate-900 hover:text-red-600 dark:hover:text-red-400"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Extra Responsibilities: Contributor & Hand-Selected Admin */}
@@ -1248,42 +2087,39 @@ export const AboutCreatorsView: React.FC = () => {
         )}
       </div>
 
-      {/* About Site & Release Tag v1.9 */}
+      {/* About Site & Release Tag v1.10 */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 asan-card-hover asan-elite-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.9</span>
+              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.10</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Current production release highlights for ASAN-Study_tool.
             </p>
           </div>
           <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-400 px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800">
-            Release v1.9
+            Release v1.10
           </span>
         </div>
 
         <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-5">
           <li>
-            <strong>Virtual Chemistry Lab &amp; Qualitative Analysis Workbench:</strong> 10-slot test tube stand/rack holding multiple test tubes with independent volume and precipitate tracking; designated clamped test tube holder; solid salt shelf with known crystals (NaCl, CuSO₄, FeSO₄, Pb(NO₃)₂, CaCO₃, NH₄Cl, ZnSO₄) and unknown sachets (C-10, C-11, C-12, C-13) or acid/base beakers (C-14, C-15); wash bottle distilled water dispensing; student &amp; strong reagents shelf (Dil/Conc HCl, H₂SO₄, HNO₃, NaOH, NH₄OH, BaCl₂, AgNO₃, KI); indicators (phenolphthalein, methyl orange, blue/red litmus); Bunsen burner heating with flame collar adjustment (blue non-luminous vs yellow luminous flame); and contributor experiment customizer with color picker.
+            <strong>Camera-Mounted Reference Frames:</strong> Select translational, rotational, non-inertial gravity, curvilinear, or custom code-block reference frames to drive the 3D camera&apos;s motion and view orientation without distorting objects or altering their true motion paths.
           </li>
           <li>
-            <strong>Virtual Physics Lab &amp; Visual Instruments Suite:</strong> High-fidelity visual apparatus models showing instruments in action: Simple Pendulum (oscillating string &amp; bob, protractor arc, timer), Vernier Callipers (jaws clamping thin wire, magnified coincidence loupe, radius calculation), Screw Gauge / Micrometer (anvil, spindle clamping spherical bob, pitch scale &amp; circular thimble), Spherometer (triangular legs on curved convex lens, sagitta height &amp; focal length calculation), Hooke&apos;s Law (retort stand, suspended helical spring, pointer on millimeter ruler, slotted weights), Stokes&apos; Law (tall glycerine cylinder, steel balls of different radii, terminal velocity &amp; viscosity calculation), and Resonance Tube (adjustable water column, vibrating tuning fork, standing acoustic wave visualizer).
+            <strong>Resizable Panels, Restart &amp; Collapsible Launcher:</strong> Non-destructive 3D viewer Restart from <span className="font-mono">t = 0.00s</span>, collapsible Examples &amp; Saved Models launcher, drag-resizable and collapsible navigation sidebar &amp; 3D studio side pane, and refined smooth scroll views across tabs.
           </li>
           <li>
-            <strong>3D Motion Visualizer with Editable 2D Whiteboard Slice:</strong> 3D coordinate system with transparent origin (0,0,0) halo and transparent X-Z floor grid; selectable translucent 2D slice plane (XY, YZ, or XZ) coupled directly to an interactive HTML5 whiteboard canvas with real-time 3D texture updates; zoom in/out with single slider control; translation controls (+X, -X, +Y, -Y, +Z, -Z); coordinate rotation about X/Y/Z axes OR about an arbitrary fixed line unit vector; 3D shapes (box, cylinder, sphere, cone, torus) and 2D lamina (circle, rectangle, triangle); and kinematics equations displayed in Cartesian, Polar/Cylindrical, and Vector forms with live animated 3D vector arrows (r⃗=cyan, v⃗=amber, a⃗=rose).
+            <strong>Per-Object Code Blocks &amp; Isolated 2D Slice Zoom:</strong> Separate object-scoped code blocks with Java-style math/loops/conditionals/arrays, <span className="font-mono">x(t), y(t), z(t)</span> kinematics graphing with default <span className="font-mono">time (t)</span> variable, <span className="font-mono">Solidify Ground</span>, and isolated 2D Slice canvas pinch/wheel zoom.
           </li>
           <li>
-            <strong>Elite Styling &amp; Blue Border Glow:</strong> All individual cards and options shine occasionally with pulsing blue borders and luminous glow on hover.
-          </li>
-          <li>
-            <strong>Developer Tools Console (Search &ldquo;dev-tools&rdquo;):</strong> Developer shortcut and search bar query for &ldquo;dev-tools&rdquo; opens the developer test console to preview Contributor View, Admin View, Super View, inspect dummy users, and seed test records.
+            <strong>Unified Physics &amp; Chemistry Lab Code Blocks:</strong> Matching 3D Studio block workspaces across both labs with pouring beaker/test tube animations, divide-into-n-parts tools, millisecond delays, XML session/local autosave, Undo/Redo, and model templates.
           </li>
         </ul>
       </div>
 
-      {/* Previous Releases Accordion (v1.8, v1.7 & v1.6) */}
+      {/* Previous Releases Accordion (v1.9, v1.8, v1.7 & v1.6) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 asan-card-hover">
         <button
           type="button"
@@ -1293,10 +2129,10 @@ export const AboutCreatorsView: React.FC = () => {
         >
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.8, v1.7 &amp; v1.6</span>
+              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.9, v1.8, v1.7 &amp; v1.6</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click to {olderVersionsOpen ? 'collapse' : 'expand'} update headings from earlier releases v1.8, v1.7 and v1.6.
+              Click to {olderVersionsOpen ? 'collapse' : 'expand'} update headings from earlier releases v1.9, v1.8, v1.7 and v1.6.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -1313,6 +2149,17 @@ export const AboutCreatorsView: React.FC = () => {
 
         {olderVersionsOpen && (
           <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-4 text-xs text-slate-700 dark:text-slate-300">
+            <div>
+              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
+                Release v1.9
+              </div>
+              <ul className="space-y-1.5 font-medium list-disc pl-5">
+                <li>Virtual Chemistry Lab &amp; Qualitative Analysis Workbench with 10-slot test tube rack, salts, indicators, and Bunsen burner</li>
+                <li>Virtual Physics Lab visual instruments suite (Simple Pendulum, Vernier Callipers, Screw Gauge, Spherometer, Hooke&apos;s Law, Stokes&apos; Law, Resonance Tube)</li>
+                <li>3D Motion Visualizer with editable 2D slice plane, coordinate transformations, and animated vector arrows</li>
+                <li>Elite styling glow cards and expanded visual theme accents</li>
+              </ul>
+            </div>
             <div>
               <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
                 Release v1.8

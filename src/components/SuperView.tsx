@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownUp,
   Ban,
+  Bell,
   CloudUpload,
   Coins,
   Crown,
   Download,
   RefreshCw,
   Search,
+  Send,
   ShieldAlert,
   Sliders,
   Ticket,
@@ -122,6 +124,19 @@ export const SuperView: React.FC = () => {
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
   const [couponBusy, setCouponBusy] = useState(false);
+  const [notifyOnCreate, setNotifyOnCreate] = useState(false);
+
+  // Super Coupon Notification Broadcaster State
+  const [notifyCouponId, setNotifyCouponId] = useState('');
+  const [notifyAudience, setNotifyAudience] = useState<
+    'all' | 'basic' | 'pro' | 'elite' | 'contributors' | 'specific'
+  >('all');
+  const [notifyTargetRecipient, setNotifyTargetRecipient] = useState('');
+  const [notifyTitle, setNotifyTitle] = useState('');
+  const [notifyCustomMessage, setNotifyCustomMessage] = useState('');
+  const [notifyViaBell, setNotifyViaBell] = useState(true);
+  const [notifyViaMail, setNotifyViaMail] = useState(true);
+  const [notifyingCoupon, setNotifyingCoupon] = useState(false);
 
   const loadSuperData = useCallback(async () => {
     setLoading(true);
@@ -139,7 +154,12 @@ export const SuperView: React.FC = () => {
       ]);
       setLedger(superRes);
       setLicenseKeys(adminRes.licenseKeys || []);
-      setCoupons(Array.isArray(couponsRes) ? couponsRes : []);
+      const couponList = Array.isArray(couponsRes) ? couponsRes : [];
+      setCoupons(couponList);
+      setNotifyCouponId((prev) => {
+        if (prev && couponList.some((c) => String(c.id) === prev)) return prev;
+        return couponList[0] ? String(couponList[0].id) : '';
+      });
       setWeeklyStipendInput(String(superRes.summary.contributorWeeklyPoints));
       const resolvedRewards =
         (rewardsRes as { rewards?: PointRewardsConfig })?.rewards ||
@@ -287,12 +307,91 @@ export const SuperView: React.FC = () => {
       });
       setCouponCode('');
       setCouponDesc('');
-      setStatusMsg(`Created promotional coupon ${created.code} (${created.scope.replace('_', ' ')}).`);
+      setNotifyCouponId(String(created.id));
+      if (notifyOnCreate) {
+        await apiFetch(`/api/super/coupons/${created.id}/notify`, {
+          method: 'POST',
+          body: JSON.stringify({
+            audience: 'all',
+            deliverNotification: true,
+            deliverMail: true,
+          }),
+        });
+        setStatusMsg(
+          `Created promotional coupon ${created.code} (${created.scope.replace('_', ' ')}) and notified all users.`
+        );
+      } else {
+        setStatusMsg(`Created promotional coupon ${created.code} (${created.scope.replace('_', ' ')}).`);
+      }
       await loadSuperData();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to create coupon');
     } finally {
       setCouponBusy(false);
+    }
+  };
+
+  const handleSelectCouponForNotify = (c: CouponItem) => {
+    setNotifyCouponId(String(c.id));
+    const discountLabel =
+      c.discountType === 'percent' ? `${c.discountValue}% OFF` : `${c.discountValue} pts OFF`;
+    setNotifyTitle(`Promo Coupon ${c.code} · ${discountLabel}`);
+    document.getElementById('super-coupon-notify-form')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest',
+    });
+  };
+
+  const handleNotifyUsersAboutCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!notifyCouponId) {
+      setErrorMsg('Select a coupon to announce.');
+      return;
+    }
+    if (!notifyViaBell && !notifyViaMail) {
+      setErrorMsg('Select at least one delivery channel (Notification Bell or Tool Mail).');
+      return;
+    }
+    setNotifyingCoupon(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        couponCode: string;
+        audience: string;
+        recipientCount: number;
+        isBroadcast: boolean;
+        deliverNotification: boolean;
+        deliverMail: boolean;
+      }>(`/api/super/coupons/${notifyCouponId}/notify`, {
+        method: 'POST',
+        body: JSON.stringify({
+          audience: notifyAudience,
+          targetRecipient: notifyAudience === 'specific' ? notifyTargetRecipient.trim() : '',
+          title: notifyTitle.trim(),
+          customMessage: notifyCustomMessage.trim(),
+          deliverNotification: notifyViaBell,
+          deliverMail: notifyViaMail,
+        }),
+      });
+      const channels = [
+        res.deliverNotification ? 'Notification Bell' : '',
+        res.deliverMail ? 'Tool Mail' : '',
+      ]
+        .filter(Boolean)
+        .join(' & ');
+      setStatusMsg(
+        res.isBroadcast
+          ? `Sent coupon ${res.couponCode} announcement to all users (${res.recipientCount} accounts) via ${channels}.`
+          : `Sent coupon ${res.couponCode} alert to ${res.recipientCount} user(s) via ${channels}.`
+      );
+      setNotifyCustomMessage('');
+      setNotifyTargetRecipient('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to send coupon notifications');
+    } finally {
+      setNotifyingCoupon(false);
     }
   };
 
@@ -1308,7 +1407,7 @@ export const SuperView: React.FC = () => {
                   {couponBusy ? 'Saving...' : 'Create Coupon'}
                 </button>
               </div>
-              <div className="sm:col-span-12">
+              <div className="sm:col-span-8">
                 <input
                   type="text"
                   value={couponDesc}
@@ -1317,6 +1416,15 @@ export const SuperView: React.FC = () => {
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                 />
               </div>
+              <label className="sm:col-span-4 flex items-center gap-2 rounded-lg border border-violet-200/80 dark:border-violet-800/60 bg-violet-50/50 dark:bg-violet-950/30 px-3 py-1.5 text-xs text-violet-900 dark:text-violet-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={notifyOnCreate}
+                  onChange={(e) => setNotifyOnCreate(e.target.checked)}
+                  className="accent-violet-600 rounded"
+                />
+                <span className="truncate font-medium">Notify all users on creation</span>
+              </label>
             </form>
 
             {coupons.length === 0 ? (
@@ -1324,91 +1432,269 @@ export const SuperView: React.FC = () => {
                 No promotional coupons created yet.
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                      <th className="py-2 pr-3 font-medium">Code</th>
-                      <th className="py-2 pr-3 font-medium">Scope</th>
-                      <th className="py-2 pr-3 font-medium">Discount</th>
-                      <th className="py-2 pr-3 font-medium">Uses</th>
-                      <th className="py-2 pr-3 font-medium">Expires</th>
-                      <th className="py-2 pr-3 font-medium">Status</th>
-                      <th className="py-2 text-right font-medium">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
-                    {coupons.map((c) => {
-                      const expired = c.expiresAt && new Date(c.expiresAt).getTime() <= Date.now();
-                      return (
-                        <tr key={c.id}>
-                          <td className="py-2.5 pr-3">
-                            <span className="font-mono font-bold text-violet-800 dark:text-violet-300">
-                              {c.code}
-                            </span>
-                            {c.description && (
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                {c.description}
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                        <th className="py-2 pr-3 font-medium">Code</th>
+                        <th className="py-2 pr-3 font-medium">Scope</th>
+                        <th className="py-2 pr-3 font-medium">Discount</th>
+                        <th className="py-2 pr-3 font-medium">Uses</th>
+                        <th className="py-2 pr-3 font-medium">Expires</th>
+                        <th className="py-2 pr-3 font-medium">Status</th>
+                        <th className="py-2 text-right font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
+                      {coupons.map((c) => {
+                        const expired = c.expiresAt && new Date(c.expiresAt).getTime() <= Date.now();
+                        return (
+                          <tr key={c.id}>
+                            <td className="py-2.5 pr-3">
+                              <span className="font-mono font-bold text-violet-800 dark:text-violet-300">
+                                {c.code}
+                              </span>
+                              {c.description && (
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  {c.description}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 pr-3 capitalize text-slate-700 dark:text-slate-300">
+                              {c.scope.replace(/_/g, ' ')}
+                            </td>
+                            <td className="py-2.5 pr-3 font-semibold text-emerald-700 dark:text-emerald-400">
+                              {c.discountType === 'percent'
+                                ? `${c.discountValue}% off`
+                                : `−${c.discountValue} pts`}
+                            </td>
+                            <td className="py-2.5 pr-3 text-slate-600 dark:text-slate-300">
+                              {c.usedCount} / {c.maxUses > 0 ? c.maxUses : '∞'}
+                            </td>
+                            <td className="py-2.5 pr-3 text-slate-500 dark:text-slate-400">
+                              {c.expiresAt ? new Date(c.expiresAt).toLocaleString() : 'No expiry'}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  !c.active || expired
+                                    ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300'
+                                    : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                }`}
+                              >
+                                {expired ? 'Expired' : c.active ? 'Active' : 'Paused'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={couponBusy || notifyingCoupon}
+                                  onClick={() => handleSelectCouponForNotify(c)}
+                                  className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                                    notifyCouponId === String(c.id)
+                                      ? 'border-violet-400 bg-violet-100 dark:bg-violet-950/60 text-violet-900 dark:text-violet-200'
+                                      : 'border-violet-200 dark:border-violet-800/70 bg-violet-50/70 dark:bg-violet-950/30 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50'
+                                  }`}
+                                  title={`Prepare notification for coupon ${c.code}`}
+                                >
+                                  <Bell className="h-3 w-3" />
+                                  Notify
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={couponBusy}
+                                  onClick={() => void handleToggleCoupon(c)}
+                                  className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                >
+                                  {c.active ? (
+                                    <ToggleRight className="h-3.5 w-3.5 text-emerald-600" />
+                                  ) : (
+                                    <ToggleLeft className="h-3.5 w-3.5 text-slate-400" />
+                                  )}
+                                  {c.active ? 'Pause' : 'Enable'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={couponBusy}
+                                  onClick={() => void handleDeleteCoupon(c)}
+                                  className="rounded p-1 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600"
+                                  aria-label={`Delete coupon ${c.code}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
                               </div>
-                            )}
-                          </td>
-                          <td className="py-2.5 pr-3 capitalize text-slate-700 dark:text-slate-300">
-                            {c.scope.replace(/_/g, ' ')}
-                          </td>
-                          <td className="py-2.5 pr-3 font-semibold text-emerald-700 dark:text-emerald-400">
-                            {c.discountType === 'percent'
-                              ? `${c.discountValue}% off`
-                              : `−${c.discountValue} pts`}
-                          </td>
-                          <td className="py-2.5 pr-3 text-slate-600 dark:text-slate-300">
-                            {c.usedCount} / {c.maxUses > 0 ? c.maxUses : '∞'}
-                          </td>
-                          <td className="py-2.5 pr-3 text-slate-500 dark:text-slate-400">
-                            {c.expiresAt ? new Date(c.expiresAt).toLocaleString() : 'No expiry'}
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                !c.active || expired
-                                  ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300'
-                                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                              }`}
-                            >
-                              {expired ? 'Expired' : c.active ? 'Active' : 'Paused'}
-                            </span>
-                          </td>
-                          <td className="py-2.5 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={couponBusy}
-                                onClick={() => void handleToggleCoupon(c)}
-                                className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                              >
-                                {c.active ? (
-                                  <ToggleRight className="h-3.5 w-3.5 text-emerald-600" />
-                                ) : (
-                                  <ToggleLeft className="h-3.5 w-3.5 text-slate-400" />
-                                )}
-                                {c.active ? 'Pause' : 'Enable'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={couponBusy}
-                                onClick={() => void handleDeleteCoupon(c)}
-                                className="rounded p-1 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600"
-                                aria-label={`Delete coupon ${c.code}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Notify Users About Coupon Composer */}
+                <form
+                  id="super-coupon-notify-form"
+                  onSubmit={handleNotifyUsersAboutCoupon}
+                  className="rounded-xl border border-violet-200 dark:border-violet-800/70 bg-violet-50/40 dark:bg-violet-950/25 p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Bell className="h-4 w-4 text-violet-700 dark:text-violet-400" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-violet-900 dark:text-violet-200">
+                        Notify Users About a Coupon
+                      </h3>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-700 dark:text-slate-300">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={notifyViaBell}
+                          onChange={(e) => setNotifyViaBell(e.target.checked)}
+                          className="accent-violet-600 rounded"
+                        />
+                        <span>Notification Bell Alert</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={notifyViaMail}
+                          onChange={(e) => setNotifyViaMail(e.target.checked)}
+                          className="accent-violet-600 rounded"
+                        />
+                        <span>Deliver via Tool Mail</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
+                    <div className="sm:col-span-4">
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        Select Coupon
+                      </label>
+                      <select
+                        value={notifyCouponId}
+                        onChange={(e) => setNotifyCouponId(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+                      >
+                        {coupons.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} · {c.discountType === 'percent' ? `${c.discountValue}% off` : `−${c.discountValue} pts`} ({c.active ? 'Active' : 'Paused'})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className={notifyAudience === 'specific' ? 'sm:col-span-4' : 'sm:col-span-4'}>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        Target Audience
+                      </label>
+                      <select
+                        value={notifyAudience}
+                        onChange={(e) =>
+                          setNotifyAudience(
+                            e.target.value as
+                              | 'all'
+                              | 'basic'
+                              | 'pro'
+                              | 'elite'
+                              | 'contributors'
+                              | 'specific'
+                          )
+                        }
+                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+                      >
+                        <option value="all">All Registered Users (Broadcast)</option>
+                        <option value="basic">Basic Plan Users Only</option>
+                        <option value="pro">Pro Plan Users Only</option>
+                        <option value="elite">Elite Plan Users Only</option>
+                        <option value="contributors">Approved Contributors</option>
+                        <option value="specific">Specific User (@username / UID / Email)</option>
+                      </select>
+                    </div>
+
+                    {notifyAudience === 'specific' ? (
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                          Recipient User
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          list="super-coupon-notify-users"
+                          value={notifyTargetRecipient}
+                          onChange={(e) => setNotifyTargetRecipient(e.target.value)}
+                          placeholder="@username, 5-char UID, or email..."
+                          className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                        />
+                        <datalist id="super-coupon-notify-users">
+                          {ledger.users.map((u) => (
+                            <option key={u.id} value={u.shortUid || `@${u.username}`}>
+                              {u.displayName} (@{u.username} · {u.email})
+                            </option>
+                          ))}
+                        </datalist>
+                      </div>
+                    ) : (
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                          Headline (Optional Override)
+                        </label>
+                        <input
+                          type="text"
+                          value={notifyTitle}
+                          onChange={(e) => setNotifyTitle(e.target.value)}
+                          placeholder="Auto-generated from coupon if left blank"
+                          maxLength={140}
+                          className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    )}
+
+                    {notifyAudience === 'specific' && (
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                          Headline (Optional Override)
+                        </label>
+                        <input
+                          type="text"
+                          value={notifyTitle}
+                          onChange={(e) => setNotifyTitle(e.target.value)}
+                          placeholder="Auto-generated from coupon if left blank"
+                          maxLength={140}
+                          className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    )}
+
+                    <div className={notifyAudience === 'specific' ? 'sm:col-span-5' : 'sm:col-span-9'}>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        Custom Note (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={notifyCustomMessage}
+                        onChange={(e) => setNotifyCustomMessage(e.target.value)}
+                        placeholder="e.g. Limited-time exam weekend offer — redeem under Subscriptions & Plans!"
+                        maxLength={400}
+                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <button
+                        type="submit"
+                        disabled={notifyingCoupon}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        {notifyingCoupon ? 'Sending Alerts...' : 'Send Coupon Notification'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </>
             )}
           </section>
 

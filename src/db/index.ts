@@ -218,6 +218,10 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           ALTER TABLE users ADD COLUMN IF NOT EXISTS elite_started_at TEXT NOT NULL DEFAULT '';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS elite_expires_at TEXT NOT NULL DEFAULT '';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS elite_visual_effects BOOLEAN NOT NULL DEFAULT true;
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS elite_ring_style TEXT NOT NULL DEFAULT 'default';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS visual_effect_color TEXT NOT NULL DEFAULT '';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS visual_effect_secondary_color TEXT NOT NULL DEFAULT '';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS last_daily_login_date TEXT NOT NULL DEFAULT '';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS active_pro_gifted BOOLEAN NOT NULL DEFAULT false;
 
           CREATE TABLE IF NOT EXISTS app_settings (

@@ -27,6 +27,8 @@ export interface StudioXMLPayload {
   isPlaying: boolean;
   zoomScale: number;
   showMotionCurves: boolean;
+  showReferenceFrames?: boolean;
+  hiddenFrameIds?: string[];
   customFrames?: ReferenceFrameSpec[];
   allObjects: SceneObjectSpec[];
 }

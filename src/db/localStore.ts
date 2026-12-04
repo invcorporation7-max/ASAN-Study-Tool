@@ -26,6 +26,10 @@ export interface StoreUser {
   eliteStartedAt?: string;
   eliteExpiresAt?: string;
   eliteVisualEffects?: boolean;
+  eliteRingStyle?: string;
+  visualEffectColor?: string;
+  visualEffectSecondaryColor?: string;
+  lastDailyLoginDate?: string;
   activeProGifted?: boolean;
   lastExpiryReminderFor: string;
   contributorApproved: boolean;
@@ -552,6 +556,10 @@ function reviveDates(data: LocalStoreData): LocalStoreData {
     if (u.shortUid === undefined) u.shortUid = '';
     if (u.passwordHash === undefined) u.passwordHash = '';
     if (!u.authMode) u.authMode = 'google';
+    if (!u.eliteRingStyle) u.eliteRingStyle = 'default';
+    if (u.visualEffectColor === undefined) u.visualEffectColor = '';
+    if (u.visualEffectSecondaryColor === undefined) u.visualEffectSecondaryColor = '';
+    if (u.lastDailyLoginDate === undefined) u.lastDailyLoginDate = '';
     if (u.email.toLowerCase() === ADMIN_OWNER_EMAIL) {
       u.role = 'super';
       u.adminAuthorized = true;

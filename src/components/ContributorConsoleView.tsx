@@ -61,6 +61,8 @@ export const ContributorConsoleView: React.FC = () => {
   const {
     dbUser,
     isApprovedContributor,
+    isRealApprovedContributor,
+    isDevAccount,
     isSuper,
     isWorkspaceEnabled,
     workspaceToken,
@@ -73,6 +75,7 @@ export const ContributorConsoleView: React.FC = () => {
 
   const [folders, setFolders] = useState<ContributorFolderItem[]>([]);
   const [files, setFiles] = useState<ContributorFileItem[]>([]);
+  const [sandboxMode, setSandboxMode] = useState(false);
   const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
@@ -101,11 +104,97 @@ export const ContributorConsoleView: React.FC = () => {
     }
   }, []);
 
+  const SANDBOX_STORAGE_KEY = 'asan_dev_contrib_sandbox_v1';
+
+  const readSandboxData = useCallback((): {
+    folders: ContributorFolderItem[];
+    files: ContributorFileItem[];
+  } => {
+    try {
+      const raw = sessionStorage.getItem(SANDBOX_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          folders?: ContributorFolderItem[];
+          files?: ContributorFileItem[];
+        };
+        if (Array.isArray(parsed.folders) && Array.isArray(parsed.files)) {
+          return { folders: parsed.folders, files: parsed.files };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    const now = new Date().toISOString();
+    const initial = {
+      folders: [
+        {
+          id: 1001,
+          userId: dbUser?.id || 1,
+          username: dbUser?.username || 'developer_test',
+          name: 'Physics Notes (Sample)',
+          parentId: null,
+          path: 'Physics Notes (Sample)',
+          driveFolderId: '',
+          masterDriveFolderId: '',
+          createdAt: now,
+        },
+      ],
+      files: [
+        {
+          id: 2001,
+          userId: dbUser?.id || 1,
+          username: dbUser?.username || 'developer_test',
+          folderId: 1001,
+          folderPath: 'Physics Notes (Sample)',
+          fileName: 'Mechanics_Kinematics_Summary.pdf',
+          storedFileName: 'sandbox-mechanics-summary.pdf',
+          mimeType: 'application/pdf',
+          fileSizeBytes: 245760,
+          driveFileId: '',
+          driveWebLink: '',
+          masterDriveFileId: '',
+          masterDriveWebLink: '',
+          createdAt: now,
+        },
+      ],
+    };
+    try {
+      sessionStorage.setItem(SANDBOX_STORAGE_KEY, JSON.stringify(initial));
+    } catch {
+      // ignore
+    }
+    return initial;
+  }, [dbUser?.id, dbUser?.username]);
+
+  const writeSandboxData = useCallback(
+    (nextFolders: ContributorFolderItem[], nextFiles: ContributorFileItem[]) => {
+      try {
+        sessionStorage.setItem(
+          SANDBOX_STORAGE_KEY,
+          JSON.stringify({ folders: nextFolders, files: nextFiles })
+        );
+      } catch {
+        // ignore
+      }
+    },
+    []
+  );
+
   const loadWorkspace = useCallback(async () => {
     if (!isApprovedContributor) {
       setLoading(false);
       return;
     }
+    if (isDevAccount && !isRealApprovedContributor) {
+      const sb = readSandboxData();
+      setSandboxMode(true);
+      setFolders(sb.folders);
+      setFiles(sb.files);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+    setSandboxMode(false);
     setLoading(true);
     setError(null);
     try {
@@ -116,11 +205,20 @@ export const ContributorConsoleView: React.FC = () => {
       setFolders(data.folders || []);
       setFiles(data.files || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load Contributors Console');
+      const msg = err instanceof Error ? err.message : 'Failed to load Contributors Console';
+      if (isDevAccount && /403|contributor|forbidden|approved/i.test(msg)) {
+        const sb = readSandboxData();
+        setSandboxMode(true);
+        setFolders(sb.folders);
+        setFiles(sb.files);
+        setError(null);
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
-  }, [isApprovedContributor]);
+  }, [isApprovedContributor, isDevAccount, isRealApprovedContributor, readSandboxData]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -171,6 +269,22 @@ export const ContributorConsoleView: React.FC = () => {
           parent = cached;
           continue;
         }
+        if (sandboxMode) {
+          const created: ContributorFolderItem = {
+            id: Date.now() + Math.floor(Math.random() * 10000),
+            userId: dbUser?.id || 1,
+            username: dbUser?.username || 'developer_test',
+            name: seg,
+            parentId: parent?.id ?? null,
+            path: fullPath,
+            driveFolderId: '',
+            masterDriveFolderId: '',
+            createdAt: new Date().toISOString(),
+          };
+          localFolderCache.set(fullPath.toLowerCase(), created);
+          parent = created;
+          continue;
+        }
         const created = await apiFetch<ContributorFolderItem>('/api/contributor-console/folders', {
           method: 'POST',
           body: JSON.stringify({
@@ -184,7 +298,7 @@ export const ContributorConsoleView: React.FC = () => {
       }
       return parent;
     },
-    []
+    [dbUser?.id, dbUser?.username, sandboxMode]
   );
 
   const handleCreateSubfolder = async (e: React.FormEvent) => {
@@ -196,6 +310,25 @@ export const ContributorConsoleView: React.FC = () => {
     setNotice(null);
     try {
       const folderPath = currentFolder ? `${currentFolder.path}/${trimmed}` : trimmed;
+      if (sandboxMode) {
+        const created: ContributorFolderItem = {
+          id: Date.now() + Math.floor(Math.random() * 1000),
+          userId: dbUser?.id || 1,
+          username: dbUser?.username || 'developer_test',
+          name: trimmed,
+          parentId: currentFolderId,
+          path: folderPath,
+          driveFolderId: '',
+          masterDriveFolderId: '',
+          createdAt: new Date().toISOString(),
+        };
+        const nextFolders = [...folders, created];
+        setFolders(nextFolders);
+        writeSandboxData(nextFolders, files);
+        setNewFolderName('');
+        setNotice(`Sandbox subfolder "${trimmed}" created.`);
+        return;
+      }
       await apiFetch<ContributorFolderItem>('/api/contributor-console/folders', {
         method: 'POST',
         body: JSON.stringify({
@@ -224,6 +357,54 @@ export const ContributorConsoleView: React.FC = () => {
     try {
       const folderCache = new Map<string, ContributorFolderItem>();
       folders.forEach((f) => folderCache.set(f.path.toLowerCase(), f));
+
+      if (sandboxMode) {
+        const addedFolders: ContributorFolderItem[] = [];
+        const addedFiles: ContributorFileItem[] = [];
+        const knownIds = new Set(folders.map((f) => f.id));
+        for (const file of selected) {
+          const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+          let targetFolder = currentFolder;
+          if (rel && rel.includes('/')) {
+            const parts = rel.split('/').filter(Boolean);
+            parts.pop();
+            if (parts.length > 0) {
+              targetFolder = await ensureFolderPathInDb(parts, folderCache, currentFolder);
+              for (const cached of folderCache.values()) {
+                if (!knownIds.has(cached.id)) {
+                  knownIds.add(cached.id);
+                  addedFolders.push(cached);
+                }
+              }
+            }
+          }
+          addedFiles.push({
+            id: Date.now() + Math.floor(Math.random() * 100000),
+            userId: dbUser?.id || 1,
+            username: dbUser?.username || 'developer_test',
+            folderId: targetFolder?.id ?? null,
+            folderPath: targetFolder?.path || '',
+            fileName: file.name,
+            storedFileName: `sandbox-${file.name}`,
+            mimeType: file.type || 'application/octet-stream',
+            fileSizeBytes: file.size,
+            driveFileId: '',
+            driveWebLink: '',
+            masterDriveFileId: '',
+            masterDriveWebLink: '',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        const nextFolders = [...folders, ...addedFolders];
+        const nextFiles = [...files, ...addedFiles];
+        setFolders(nextFolders);
+        setFiles(nextFiles);
+        writeSandboxData(nextFolders, nextFiles);
+        setNotice(
+          `Uploaded ${addedFiles.length} test file(s) into "${currentFolder?.path || 'Contributions Root'}" (Sandbox Mode).`
+        );
+        return;
+      }
 
       let uploadedCount = 0;
       for (const file of selected) {
@@ -374,6 +555,36 @@ export const ContributorConsoleView: React.FC = () => {
     if (!confirmDelete) return;
     setError(null);
     try {
+      if (sandboxMode) {
+        if (confirmDelete.kind === 'folder') {
+          const target = folders.find((f) => f.id === confirmDelete.id);
+          const prefix = target ? `${target.path}/` : '';
+          const removedFolderIds = new Set(
+            folders
+              .filter(
+                (f) =>
+                  f.id === confirmDelete.id ||
+                  (prefix && f.path.startsWith(prefix))
+              )
+              .map((f) => f.id)
+          );
+          const nextFolders = folders.filter((f) => !removedFolderIds.has(f.id));
+          const nextFiles = files.filter((f) => f.folderId == null || !removedFolderIds.has(f.folderId));
+          setFolders(nextFolders);
+          setFiles(nextFiles);
+          writeSandboxData(nextFolders, nextFiles);
+          if (currentFolderId && removedFolderIds.has(currentFolderId)) {
+            setCurrentFolderId(null);
+          }
+        } else {
+          const nextFiles = files.filter((f) => f.id !== confirmDelete.id);
+          setFiles(nextFiles);
+          writeSandboxData(folders, nextFiles);
+        }
+        setNotice(`Deleted sandbox ${confirmDelete.kind} "${confirmDelete.label}".`);
+        setConfirmDelete(null);
+        return;
+      }
       if (confirmDelete.kind === 'folder') {
         await apiFetch(`/api/contributor-console/folders/${confirmDelete.id}`, {
           method: 'DELETE',
@@ -531,7 +742,13 @@ export const ContributorConsoleView: React.FC = () => {
           </div>
         </div>
 
-        {!isWorkspaceEnabled && (
+        {sandboxMode && (
+          <div className="rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200">
+            Sandbox Contributor Workspace active — folder and upload operations are isolated in browser session storage for testing and do not modify production database records.
+          </div>
+        )}
+
+        {!isWorkspaceEnabled && !sandboxMode && (
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-3.5 py-2 text-xs text-slate-600 dark:text-slate-300">
             Logged in with Email &amp; Password: Google Drive sync is hidden. All subfolders and uploaded files are stored cleanly in ASAN storage and queued for Admin Master Folder sync.
           </div>
@@ -808,7 +1025,22 @@ export const ContributorConsoleView: React.FC = () => {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => void downloadContributorFile(f.id, f.fileName)}
+                              onClick={() => {
+                                if (sandboxMode) {
+                                  const blob = new Blob(
+                                    [`Sandbox preview file: ${f.fileName}\nFolder: ${f.folderPath || 'Root'}\nSize: ${f.fileSizeBytes} bytes`],
+                                    { type: 'text/plain;charset=utf-8' }
+                                  );
+                                  const url = URL.createObjectURL(blob);
+                                  const a = document.createElement('a');
+                                  a.href = url;
+                                  a.download = f.fileName;
+                                  a.click();
+                                  URL.revokeObjectURL(url);
+                                  return;
+                                }
+                                void downloadContributorFile(f.id, f.fileName);
+                              }}
                               className="rounded border border-slate-200 dark:border-slate-700 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                               title="Download file"
                             >

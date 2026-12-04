@@ -62,6 +62,24 @@ export function evalMathExpr(
     expr = expr.replace(/(?<![a-zA-Z0-9_$])(\d+(?:\.\d+)?)([a-zA-Z(])/g, '$1*$2');
     expr = expr.replace(/(\))(\d|[a-zA-Z(])/g, '$1*$2');
 
+    const reservedNames = new Set([
+      'Math', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2',
+      'sinh', 'cosh', 'tanh', 'abs', 'sqrt', 'cbrt', 'pow', 'log', 'ln', 'log10',
+      'exp', 'floor', 'ceil', 'round', 'rint', 'signum', 'hypot', 'min', 'max',
+      'random', 'toRadians', 'toDegrees', 'bxor', 'pi', 'PI', 'tau', 'e', 'E',
+      'true', 'false', 'time',
+      ...Object.keys(vars),
+      ...Object.keys(arrays),
+    ]);
+    expr = expr.replace(/\b([a-zA-Z]{2,3})\b/g, (tok) => {
+      if (reservedNames.has(tok)) return tok;
+      const chars = tok.split('');
+      if (chars.every((c) => Object.prototype.hasOwnProperty.call(vars, c))) {
+        return `(${chars.join('*')})`;
+      }
+      return tok;
+    });
+
     const safeVarEntries = Object.entries(vars).filter(([k]) => sanitizeVarIdentifier(k));
     const safeArrEntries = Object.entries(arrays).filter(
       ([k]) => sanitizeVarIdentifier(k) && !Object.prototype.hasOwnProperty.call(vars, k)

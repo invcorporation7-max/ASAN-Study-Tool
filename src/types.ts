@@ -66,6 +66,10 @@ export interface DbUser {
   eliteStartedAt?: string;
   eliteExpiresAt?: string;
   eliteVisualEffects?: boolean;
+  eliteRingStyle?: string;
+  visualEffectColor?: string;
+  visualEffectSecondaryColor?: string;
+  lastDailyLoginDate?: string;
   activeProGifted?: boolean;
   lastExpiryReminderFor?: string;
   contributorApproved: boolean;

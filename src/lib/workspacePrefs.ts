@@ -351,6 +351,7 @@ export function normalizeShortcutCombo(combo: string): string {
     else if (low === 'alt' || low === 'option') mods.add('Alt');
     else if (low === 'shift') mods.add('Shift');
     else if (low === 'meta' || low === 'cmd' || low === 'command' || low === 'win') mods.add('Meta');
+    else if (low === 'space' || part === ' ') mainKey = 'Space';
     else mainKey = part.length === 1 ? part.toUpperCase() : part;
   }
   if (!mainKey) return '';
@@ -358,7 +359,7 @@ export function normalizeShortcutCombo(combo: string): string {
   return [...orderedMods, mainKey].join('+');
 }
 
-function resolveKeyNameFromEvent(e: { code?: string; key: string }): string | null {
+export function resolveKeyNameFromEvent(e: { code?: string; key: string }): string | null {
   const code = e.code || '';
   if (/^Key([A-Z])$/.test(code)) {
     return code.slice(3);
@@ -369,6 +370,11 @@ function resolveKeyNameFromEvent(e: { code?: string; key: string }): string | nu
   if (/^Numpad([0-9])$/.test(code)) {
     return code.slice(6);
   }
+  if (code === 'Space') return 'Space';
+  if (code === 'ArrowUp') return 'ArrowUp';
+  if (code === 'ArrowDown') return 'ArrowDown';
+  if (code === 'ArrowLeft') return 'ArrowLeft';
+  if (code === 'ArrowRight') return 'ArrowRight';
   const key = e.key;
   if (!key) return null;
   if (
@@ -398,18 +404,21 @@ function resolveKeyNameFromEvent(e: { code?: string; key: string }): string | nu
   return key;
 }
 
-export function formatKeyboardEventCombo(e: {
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-  metaKey: boolean;
-  key: string;
-  code?: string;
-}): string | null {
+export function formatKeyboardEventCombo(
+  e: {
+    ctrlKey: boolean;
+    altKey: boolean;
+    shiftKey: boolean;
+    metaKey: boolean;
+    key: string;
+    code?: string;
+  },
+  options?: { allowSingleKey?: boolean }
+): string | null {
   const mainKey = resolveKeyNameFromEvent(e);
   if (!mainKey) return null;
   const isFnKey = /^F([1-9]|1[0-2])$/i.test(mainKey);
-  if (!e.ctrlKey && !e.altKey && !e.metaKey && !isFnKey) {
+  if (!options?.allowSingleKey && !e.ctrlKey && !e.altKey && !e.metaKey && !isFnKey) {
     return null;
   }
   const mods: string[] = [];
@@ -418,6 +427,46 @@ export function formatKeyboardEventCombo(e: {
   if (e.shiftKey) mods.push('Shift');
   if (e.metaKey) mods.push('Meta');
   return [...mods, mainKey].join('+');
+}
+
+export interface ParsedShortcutCombo {
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+  meta: boolean;
+  mainKey: string;
+}
+
+export function parseShortcutCombo(combo: string): ParsedShortcutCombo | null {
+  const normalized = normalizeShortcutCombo(combo);
+  if (!normalized) return null;
+  const parts = normalized.split('+');
+  const mainKey = parts[parts.length - 1];
+  const mods = new Set(parts.slice(0, -1));
+  return {
+    ctrl: mods.has('Ctrl'),
+    alt: mods.has('Alt'),
+    shift: mods.has('Shift'),
+    meta: mods.has('Meta'),
+    mainKey,
+  };
+}
+
+export function matchesShortcutCombo(
+  heldKeys: Set<string>,
+  mods: { ctrl: boolean; alt: boolean; shift: boolean; meta: boolean },
+  combo?: string
+): boolean {
+  if (!combo) return false;
+  const parsed = parseShortcutCombo(combo);
+  if (!parsed) return false;
+  return (
+    heldKeys.has(parsed.mainKey) &&
+    mods.ctrl === parsed.ctrl &&
+    mods.alt === parsed.alt &&
+    mods.shift === parsed.shift &&
+    mods.meta === parsed.meta
+  );
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {
@@ -454,6 +503,187 @@ export function saveAppShortcuts(userKey: string, map: AppShortcutMap): void {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent(SHORTCUT_UPDATED_EVENT, { detail: { userKey, map } })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+// --- GENERAL WORKSPACE ACTION SHORTCUTS ---
+export type GeneralActionShortcutId = 'toggleTheme' | 'toggleSidebar';
+export type GeneralActionShortcutMap = Partial<Record<GeneralActionShortcutId, string>>;
+
+export const GENERAL_ACTION_SHORTCUT_EVENT = 'asan-general-action-shortcuts-updated';
+
+export const DEFAULT_GENERAL_ACTION_SHORTCUTS: GeneralActionShortcutMap = {
+  toggleTheme: 'Alt+Shift+T',
+  toggleSidebar: 'Alt+Shift+B',
+};
+
+export interface GeneralActionShortcutCatalogEntry {
+  id: GeneralActionShortcutId;
+  label: string;
+  description: string;
+  category: string;
+}
+
+export const GENERAL_ACTION_SHORTCUT_CATALOG: GeneralActionShortcutCatalogEntry[] = [
+  {
+    id: 'toggleTheme',
+    label: 'Toggle Light / Dark Theme',
+    description: 'Switch workspace appearance between Light and Dark themes.',
+    category: 'General Workspace',
+  },
+  {
+    id: 'toggleSidebar',
+    label: 'Toggle Navigation Sidebar',
+    description: 'Show or collapse the left navigation sidebar.',
+    category: 'General Workspace',
+  },
+];
+
+const VALID_GENERAL_ACTION_IDS = new Set<GeneralActionShortcutId>(
+  GENERAL_ACTION_SHORTCUT_CATALOG.map((c) => c.id)
+);
+
+function generalActionPrefKey(userKey: string): string {
+  return `asan_general_action_shortcuts_v1_${userKey || 'guest'}`;
+}
+
+export function loadGeneralActionShortcuts(userKey: string): GeneralActionShortcutMap {
+  try {
+    const raw = localStorage.getItem(generalActionPrefKey(userKey));
+    if (!raw) return { ...DEFAULT_GENERAL_ACTION_SHORTCUTS };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_GENERAL_ACTION_SHORTCUTS };
+    const clean: GeneralActionShortcutMap = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (VALID_GENERAL_ACTION_IDS.has(k as GeneralActionShortcutId) && typeof v === 'string') {
+        const norm = normalizeShortcutCombo(v);
+        if (norm) clean[k as GeneralActionShortcutId] = norm;
+      }
+    }
+    return clean;
+  } catch {
+    return { ...DEFAULT_GENERAL_ACTION_SHORTCUTS };
+  }
+}
+
+export function saveGeneralActionShortcuts(userKey: string, map: GeneralActionShortcutMap): void {
+  try {
+    localStorage.setItem(generalActionPrefKey(userKey), JSON.stringify(map));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(GENERAL_ACTION_SHORTCUT_EVENT, { detail: { userKey, map } })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+// --- APP-SPECIFIC SHORTCUTS (3D MOTION VISUALIZER CAMERA & STUDIO ACTIONS) ---
+export type StudioShortcutId =
+  | 'cameraForward'
+  | 'cameraBackward'
+  | 'cameraLeft'
+  | 'cameraRight'
+  | 'cameraUp'
+  | 'cameraDown'
+  | 'cameraRotXCW'
+  | 'cameraRotXCCW'
+  | 'cameraRotYCW'
+  | 'cameraRotYCCW'
+  | 'cameraRotZCW'
+  | 'cameraRotZCCW'
+  | 'studioPlayPause'
+  | 'studioUndo'
+  | 'studioRedo'
+  | 'studioRestart';
+
+export type StudioShortcutMap = Partial<Record<StudioShortcutId, string>>;
+
+export const STUDIO_SHORTCUT_UPDATED_EVENT = 'asan-studio-shortcuts-updated';
+
+export const DEFAULT_STUDIO_SHORTCUTS: StudioShortcutMap = {
+  cameraForward: 'ArrowUp',
+  cameraBackward: 'ArrowDown',
+  cameraLeft: 'ArrowLeft',
+  cameraRight: 'ArrowRight',
+  cameraUp: 'O',
+  cameraDown: 'L',
+  cameraRotXCW: 'I',
+  cameraRotXCCW: 'Alt+I',
+  cameraRotYCW: 'J',
+  cameraRotYCCW: 'Alt+J',
+  cameraRotZCW: 'K',
+  cameraRotZCCW: 'Alt+K',
+  studioPlayPause: 'Space',
+  studioUndo: 'Ctrl+Z',
+  studioRedo: 'Ctrl+Y',
+  studioRestart: 'R',
+};
+
+export interface StudioShortcutCatalogEntry {
+  id: StudioShortcutId;
+  label: string;
+  group: 'Camera Movement (3D Visualizer)' | 'Camera Rotation (3D Visualizer)' | '3D Studio Actions';
+  app: '3D Motion Visualizer';
+}
+
+export const STUDIO_SHORTCUT_CATALOG: StudioShortcutCatalogEntry[] = [
+  { id: 'cameraForward', label: 'Move Camera Forward', group: 'Camera Movement (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraBackward', label: 'Move Camera Backward', group: 'Camera Movement (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraLeft', label: 'Move Camera Left', group: 'Camera Movement (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraRight', label: 'Move Camera Right', group: 'Camera Movement (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraUp', label: 'Move Camera Up (+Y)', group: 'Camera Movement (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraDown', label: 'Move Camera Down (-Y)', group: 'Camera Movement (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraRotXCW', label: 'Rotate Camera X-Axis (Clockwise)', group: 'Camera Rotation (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraRotXCCW', label: 'Rotate Camera X-Axis (Anticlockwise)', group: 'Camera Rotation (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraRotYCW', label: 'Rotate Camera Y-Axis (Clockwise)', group: 'Camera Rotation (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraRotYCCW', label: 'Rotate Camera Y-Axis (Anticlockwise)', group: 'Camera Rotation (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraRotZCW', label: 'Rotate Camera Z-Axis (Clockwise)', group: 'Camera Rotation (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'cameraRotZCCW', label: 'Rotate Camera Z-Axis (Anticlockwise)', group: 'Camera Rotation (3D Visualizer)', app: '3D Motion Visualizer' },
+  { id: 'studioPlayPause', label: 'Play / Pause 3D Simulation', group: '3D Studio Actions', app: '3D Motion Visualizer' },
+  { id: 'studioUndo', label: 'Undo Studio Change', group: '3D Studio Actions', app: '3D Motion Visualizer' },
+  { id: 'studioRedo', label: 'Redo Studio Change', group: '3D Studio Actions', app: '3D Motion Visualizer' },
+  { id: 'studioRestart', label: 'Restart Simulation (t = 0.00s)', group: '3D Studio Actions', app: '3D Motion Visualizer' },
+];
+
+const VALID_STUDIO_SHORTCUT_IDS = new Set<StudioShortcutId>(
+  STUDIO_SHORTCUT_CATALOG.map((c) => c.id)
+);
+
+function studioShortcutPrefKey(userKey: string): string {
+  return `asan_studio_shortcuts_v1_${userKey || 'guest'}`;
+}
+
+export function loadStudioShortcuts(userKey: string): StudioShortcutMap {
+  try {
+    const raw = localStorage.getItem(studioShortcutPrefKey(userKey));
+    if (!raw) return { ...DEFAULT_STUDIO_SHORTCUTS };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_STUDIO_SHORTCUTS };
+    const clean: StudioShortcutMap = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (VALID_STUDIO_SHORTCUT_IDS.has(k as StudioShortcutId) && typeof v === 'string') {
+        const norm = normalizeShortcutCombo(v);
+        if (norm) clean[k as StudioShortcutId] = norm;
+      }
+    }
+    return clean;
+  } catch {
+    return { ...DEFAULT_STUDIO_SHORTCUTS };
+  }
+}
+
+export function saveStudioShortcuts(userKey: string, map: StudioShortcutMap): void {
+  try {
+    localStorage.setItem(studioShortcutPrefKey(userKey), JSON.stringify(map));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(STUDIO_SHORTCUT_UPDATED_EVENT, { detail: { userKey, map } })
       );
     }
   } catch {

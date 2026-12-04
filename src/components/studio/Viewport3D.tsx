@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { evaluateObjectAtTime } from '../../engine/blockInterpreter';
+import {
+  evaluateObjectAtTime,
+  evaluateReferenceFrameAtTime,
+} from '../../engine/blockInterpreter';
 import {
   resolveMotionCurveColor,
   sampleObjectMotionCurve3D,
@@ -17,8 +20,16 @@ import {
 } from '../../engine/proceduralGeometry';
 import { computeObjectSlice2D, getPlaneBasis, planeUVToWorld } from '../../engine/sliceMath';
 import {
+  DEFAULT_STUDIO_SHORTCUTS,
+  type StudioShortcutMap,
+  isEditableTarget,
+  matchesShortcutCombo,
+  resolveKeyNameFromEvent,
+} from '../../lib/workspacePrefs';
+import {
   CameraPreset,
   ObjectOverride,
+  ReferenceFrameSpec,
   SceneObjectSpec,
   ShapeParams,
   SlicePlaneState,
@@ -39,15 +50,30 @@ interface Viewport3DProps {
   editingObjectId: string | null;
   showMotionCurves: boolean;
   allowDragRotate?: boolean;
+  solidifyGround?: boolean;
+  activeViewFrame?: ReferenceFrameSpec | null;
+  allFrames?: ReferenceFrameSpec[];
+  lockCameraToFrame?: boolean;
+  restartNonce?: number;
+  cameraShortcuts?: StudioShortcutMap;
+  showReferenceFrames?: boolean;
+  hiddenFrameIds?: string[];
 }
 
 const _scratchVec3 = new THREE.Vector3();
 const _scratchVec3B = new THREE.Vector3();
+const _scratchVec3C = new THREE.Vector3();
 const _scratchQuat = new THREE.Quaternion();
+const _scratchQuatB = new THREE.Quaternion();
 const _scratchEuler = new THREE.Euler(0, 0, 0, 'XYZ');
 const _scratchBox = new THREE.Box3();
 const _scratchSize = new THREE.Vector3();
 const _scratchCenter = new THREE.Vector3();
+const _camForward = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+const _camAxis = new THREE.Vector3();
+const _camRotQuat = new THREE.Quaternion();
 
 function detectSoftwareGl(): boolean {
   try {
@@ -88,7 +114,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   zoomScale,
   editingObjectId,
   showMotionCurves,
-  allowDragRotate = false,
+  allowDragRotate = true,
+  solidifyGround = false,
+  activeViewFrame = null,
+  allFrames = [],
+  lockCameraToFrame = true,
+  restartNonce = 0,
+  cameraShortcuts = DEFAULT_STUDIO_SHORTCUTS,
+  showReferenceFrames = true,
+  hiddenFrameIds = [],
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -106,6 +140,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     editingObjectId,
     showMotionCurves,
     allowDragRotate,
+    solidifyGround,
+    activeViewFrame,
+    allFrames,
+    lockCameraToFrame,
+    restartNonce,
+    cameraShortcuts,
+    showReferenceFrames,
+    hiddenFrameIds,
   });
   propsRef.current = {
     objects,
@@ -120,6 +162,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     editingObjectId,
     showMotionCurves,
     allowDragRotate,
+    solidifyGround,
+    activeViewFrame,
+    allFrames,
+    lockCameraToFrame,
+    restartNonce,
+    cameraShortcuts,
+    showReferenceFrames,
+    hiddenFrameIds,
   };
 
   const cameraTargetAnimRef = useRef<{
@@ -226,7 +276,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#060a14');
-    scene.fog = new THREE.FogExp2('#060a14', 0.022);
+    scene.fog = new THREE.FogExp2('#060a14', 0.0014);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -235,7 +285,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    const camera = new THREE.PerspectiveCamera(42, initW / initH, 0.1, 200);
+    const camera = new THREE.PerspectiveCamera(42, initW / initH, 0.1, 4000);
     camera.position.set(7.6, 5.4, 8.2);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -245,13 +295,180 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     controls.enableRotate = Boolean(propsRef.current.allowDragRotate);
     controls.enablePan = true;
     controls.enableZoom = true;
-    controls.minDistance = 2.2;
-    controls.maxDistance = 38;
-    controls.maxPolarAngle = Math.PI * 0.88;
+    controls.minDistance = 0.5;
+    controls.maxDistance = 1200;
+    controls.maxPolarAngle = Math.PI * 0.96;
+
+    // Frame-local camera & OrbitControls used when camera is fixed to a moving/rotating reference frame
+    const localFrameCamera = new THREE.PerspectiveCamera(42, initW / initH, 0.1, 4000);
+    localFrameCamera.position.set(7.2, 4.9, 7.8);
+    const localFrameControls = new OrbitControls(localFrameCamera, renderer.domElement);
+    localFrameControls.target.set(0, 1.0, 0);
+    localFrameControls.enableDamping = !isSoftwareGl;
+    localFrameControls.dampingFactor = 0.065;
+    localFrameControls.enableRotate = Boolean(propsRef.current.allowDragRotate);
+    localFrameControls.enablePan = true;
+    localFrameControls.enableZoom = true;
+    localFrameControls.minDistance = 0.5;
+    localFrameControls.maxDistance = 1200;
+    localFrameControls.maxPolarAngle = Math.PI * 0.96;
+    localFrameControls.enabled = false;
 
     controls.addEventListener('start', () => {
       cameraTargetAnimRef.current.active = false;
     });
+    localFrameControls.addEventListener('start', () => {
+      cameraTargetAnimRef.current.active = false;
+    });
+
+    const heldKeys = new Set<string>();
+    const keyMods = { ctrl: false, alt: false, shift: false, meta: false };
+
+    const syncModsFromEvent = (e: KeyboardEvent) => {
+      keyMods.ctrl = e.ctrlKey;
+      keyMods.alt = e.altKey;
+      keyMods.shift = e.shiftKey;
+      keyMods.meta = e.metaKey;
+    };
+
+    const isAnyCamShortcutMatched = (shortcuts: StudioShortcutMap): boolean => {
+      const bindings = [
+        shortcuts.cameraForward,
+        shortcuts.cameraBackward,
+        shortcuts.cameraLeft,
+        shortcuts.cameraRight,
+        shortcuts.cameraUp,
+        shortcuts.cameraDown,
+        shortcuts.cameraRotXCW,
+        shortcuts.cameraRotXCCW,
+        shortcuts.cameraRotYCW,
+        shortcuts.cameraRotYCCW,
+        shortcuts.cameraRotZCW,
+        shortcuts.cameraRotZCCW,
+      ];
+      return bindings.some((combo) => matchesShortcutCombo(heldKeys, keyMods, combo));
+    };
+
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (document.body?.dataset.recordingShortcut === '1') return;
+      if (isEditableTarget(e.target)) return;
+      syncModsFromEvent(e);
+      const k = resolveKeyNameFromEvent(e);
+      if (k) heldKeys.add(k);
+      const shortcuts = propsRef.current.cameraShortcuts || DEFAULT_STUDIO_SHORTCUTS;
+      if (isAnyCamShortcutMatched(shortcuts)) {
+        e.preventDefault();
+        cameraTargetAnimRef.current.active = false;
+      }
+    };
+
+    const onWindowKeyUp = (e: KeyboardEvent) => {
+      syncModsFromEvent(e);
+      const k = resolveKeyNameFromEvent(e);
+      if (k) heldKeys.delete(k);
+    };
+
+    const onWindowBlurOrHide = () => {
+      heldKeys.clear();
+      keyMods.ctrl = false;
+      keyMods.alt = false;
+      keyMods.shift = false;
+      keyMods.meta = false;
+    };
+
+    window.addEventListener('keydown', onWindowKeyDown);
+    window.addEventListener('keyup', onWindowKeyUp);
+    window.addEventListener('blur', onWindowBlurOrHide);
+    document.addEventListener('visibilitychange', onWindowBlurOrHide);
+
+    const applyCameraKeyboardControls = (
+      activeCam: THREE.PerspectiveCamera,
+      activeCtrl: OrbitControls,
+      dtSec: number,
+      shortcuts: StudioShortcutMap
+    ) => {
+      if (heldKeys.size === 0) return;
+      const moveFwd = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraForward);
+      const moveBwd = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraBackward);
+      const moveLeft = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraLeft);
+      const moveRight = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraRight);
+      const moveUp = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraUp);
+      const moveDown = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraDown);
+
+      const rotXCW = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraRotXCW);
+      const rotXCCW = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraRotXCCW);
+      const rotYCW = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraRotYCW);
+      const rotYCCW = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraRotYCCW);
+      const rotZCW = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraRotZCW);
+      const rotZCCW = matchesShortcutCombo(heldKeys, keyMods, shortcuts.cameraRotZCCW);
+
+      const hasMove = moveFwd || moveBwd || moveLeft || moveRight || moveUp || moveDown;
+      const hasRot = rotXCW || rotXCCW || rotYCW || rotYCCW || rotZCW || rotZCCW;
+      if (!hasMove && !hasRot) return;
+
+      const moveSpeed = 7.0 * dtSec;
+      const rotSpeed = THREE.MathUtils.degToRad(75) * dtSec;
+
+      _camForward.subVectors(activeCtrl.target, activeCam.position);
+      const dist = _camForward.length();
+      if (dist < 1e-4) _camForward.set(0, 0, -1);
+      else _camForward.divideScalar(dist);
+
+      _camRight.crossVectors(_camForward, activeCam.up);
+      if (_camRight.lengthSq() < 1e-6) _camRight.set(1, 0, 0);
+      else _camRight.normalize();
+
+      _camUp.crossVectors(_camRight, _camForward).normalize();
+
+      if (hasMove) {
+        _scratchVec3.set(0, 0, 0);
+        if (moveFwd) _scratchVec3.addScaledVector(_camForward, moveSpeed);
+        if (moveBwd) _scratchVec3.addScaledVector(_camForward, -moveSpeed);
+        if (moveRight) _scratchVec3.addScaledVector(_camRight, moveSpeed);
+        if (moveLeft) _scratchVec3.addScaledVector(_camRight, -moveSpeed);
+        if (moveUp) _scratchVec3.addScaledVector(_camUp, moveSpeed);
+        if (moveDown) _scratchVec3.addScaledVector(_camUp, -moveSpeed);
+
+        activeCam.position.add(_scratchVec3);
+        activeCtrl.target.add(_scratchVec3);
+      }
+
+      if (hasRot) {
+        _scratchVec3B.subVectors(activeCam.position, activeCtrl.target);
+
+        if (rotXCW || rotXCCW) {
+          const angle = (rotXCCW ? 1 : 0) * rotSpeed - (rotXCW ? 1 : 0) * rotSpeed;
+          if (angle !== 0) {
+            _camRotQuat.setFromAxisAngle(_camRight, angle);
+            const candidate = _scratchVec3.copy(_scratchVec3B).applyQuaternion(_camRotQuat);
+            const len = candidate.length();
+            if (len > 1e-4 && Math.abs(candidate.y / len) < 0.985) {
+              _scratchVec3B.copy(candidate);
+            }
+          }
+        }
+
+        if (rotYCW || rotYCCW) {
+          const angle = (rotYCCW ? 1 : 0) * rotSpeed - (rotYCW ? 1 : 0) * rotSpeed;
+          if (angle !== 0) {
+            _camRotQuat.setFromAxisAngle(_camUp, angle);
+            _scratchVec3B.applyQuaternion(_camRotQuat);
+          }
+        }
+
+        if (rotZCW || rotZCCW) {
+          const angle = (rotZCCW ? 1 : 0) * rotSpeed - (rotZCW ? 1 : 0) * rotSpeed;
+          if (angle !== 0) {
+            _camAxis.copy(_camForward).negate();
+            _camRotQuat.setFromAxisAngle(_camAxis, angle);
+            _scratchVec3B.applyQuaternion(_camRotQuat);
+            activeCam.up.applyQuaternion(_camRotQuat).normalize();
+          }
+        }
+
+        activeCam.position.copy(activeCtrl.target).add(_scratchVec3B);
+      }
+    };
 
     const hemiLight = new THREE.HemisphereLight('#8ec5fc', '#0b1220', 0.78);
     scene.add(hemiLight);
@@ -276,14 +493,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     scene.add(rimLight);
 
     const floorMat = new THREE.MeshStandardMaterial({
-      color: '#080e1c',
-      roughness: 0.86,
-      metalness: 0.12,
+      color: '#070d19',
+      roughness: 0.88,
+      metalness: 0.1,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
     });
-    const floorMesh = new THREE.Mesh(new THREE.CircleGeometry(28, 64), floorMat);
+    const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), floorMat);
     floorMesh.rotation.x = -Math.PI / 2;
     floorMesh.position.y = -0.02;
     floorMesh.receiveShadow = true;
@@ -302,31 +519,31 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     contactShadow.position.y = -0.005;
     scene.add(contactShadow);
 
-    const gridHelper = new THREE.GridHelper(24, 24, '#1e4268', '#0f213b');
+    const gridHelper = new THREE.GridHelper(320, 160, '#1e4268', '#0f213b');
     gridHelper.position.y = 0.002;
     (gridHelper.material as THREE.Material).transparent = true;
-    (gridHelper.material as THREE.Material).opacity = 0.68;
+    (gridHelper.material as THREE.Material).opacity = 0.62;
     scene.add(gridHelper);
 
     const axesGroup = new THREE.Group();
-    const makeAxis = (dir: THREE.Vector3, color: string, len = 5.5) => {
-      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.72 });
+    const makeAxis = (dir: THREE.Vector3, color: string, lineLen = 400, coneDist = 5.6) => {
+      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.58 });
       const geo = new THREE.BufferGeometry().setFromPoints([
-        dir.clone().multiplyScalar(-len * 0.45),
-        dir.clone().multiplyScalar(len),
+        dir.clone().multiplyScalar(-lineLen),
+        dir.clone().multiplyScalar(lineLen),
       ]);
       axesGroup.add(new THREE.Line(geo, mat));
       const cone = new THREE.Mesh(
         new THREE.ConeGeometry(0.11, 0.34, 12),
         new THREE.MeshBasicMaterial({ color })
       );
-      cone.position.copy(dir.clone().multiplyScalar(len + 0.12));
+      cone.position.copy(dir.clone().multiplyScalar(coneDist));
       cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       axesGroup.add(cone);
     };
-    makeAxis(new THREE.Vector3(1, 0, 0), '#f43f5e', 5.6);
-    makeAxis(new THREE.Vector3(0, 1, 0), '#34d399', 4.6);
-    makeAxis(new THREE.Vector3(0, 0, 1), '#38bdf8', 5.6);
+    makeAxis(new THREE.Vector3(1, 0, 0), '#f43f5e', 400, 5.6);
+    makeAxis(new THREE.Vector3(0, 1, 0), '#34d399', 400, 4.6);
+    makeAxis(new THREE.Vector3(0, 0, 1), '#38bdf8', 400, 5.6);
 
     const originHalo = new THREE.Mesh(
       new THREE.RingGeometry(0.16, 0.22, 32),
@@ -336,6 +553,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     originHalo.position.y = 0.015;
     axesGroup.add(originHalo);
     scene.add(axesGroup);
+
+    const frameAxesGroup = new THREE.Group();
+    scene.add(frameAxesGroup);
+    const frameTriadMap = new Map<string, THREE.Group>();
 
     const activeClippingPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 
@@ -465,6 +686,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const h = Math.max(container.clientHeight, 100);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      localFrameCamera.aspect = w / h;
+      localFrameCamera.updateProjectionMatrix();
       renderer.setSize(w, h);
     });
     resizeObserver.observe(container);
@@ -496,6 +719,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
+    let prevCamLockActive = false;
+    let prevCamLockFrameId: string | null = null;
+    let prevRestartNonce = propsRef.current.restartNonce;
+
     function reconcileAndUpdate(dt: number, nowMs: number) {
       const {
         objects: specs,
@@ -509,9 +736,37 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         editingObjectId: editId,
         showMotionCurves: showCurves,
         allowDragRotate: dragRot,
+        solidifyGround: solidGround,
+        activeViewFrame: viewFrame,
+        allFrames: sceneFrames,
+        lockCameraToFrame: lockCam,
+        restartNonce: curRestartNonce,
+        cameraShortcuts: camShortcuts,
+        showReferenceFrames: showRefFrames,
+        hiddenFrameIds: hiddenFrameList,
       } = propsRef.current;
 
+      const isCamLockedToFrame = Boolean(lockCam && viewFrame);
+
       controls.enableRotate = Boolean(dragRot);
+      localFrameControls.enableRotate = Boolean(dragRot);
+
+      if (Boolean(floorMesh.userData.solidGround) !== Boolean(solidGround)) {
+        floorMesh.userData.solidGround = Boolean(solidGround);
+        if (solidGround) {
+          floorMat.color.set('#0f1d34');
+          floorMat.roughness = 0.62;
+          floorMat.metalness = 0.18;
+          (gridHelper.material as THREE.Material).opacity = 0.85;
+          (contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.78;
+        } else {
+          floorMat.color.set('#070d19');
+          floorMat.roughness = 0.88;
+          floorMat.metalness = 0.1;
+          (gridHelper.material as THREE.Material).opacity = 0.62;
+          (contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.65;
+        }
+      }
 
       if (playing) {
         simTimeRef.current += dt * speed;
@@ -527,23 +782,174 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 8, dt);
         camera.updateProjectionMatrix();
+        localFrameCamera.fov = camera.fov;
+        localFrameCamera.updateProjectionMatrix();
       }
 
-      if (cameraTargetAnimRef.current.active) {
-        const lambda = 7.5;
-        camera.position.x = THREE.MathUtils.damp(camera.position.x, cameraTargetAnimRef.current.pos.x, lambda, dt);
-        camera.position.y = THREE.MathUtils.damp(camera.position.y, cameraTargetAnimRef.current.pos.y, lambda, dt);
-        camera.position.z = THREE.MathUtils.damp(camera.position.z, cameraTargetAnimRef.current.pos.z, lambda, dt);
-        controls.target.x = THREE.MathUtils.damp(controls.target.x, cameraTargetAnimRef.current.target.x, lambda, dt);
-        controls.target.y = THREE.MathUtils.damp(controls.target.y, cameraTargetAnimRef.current.target.y, lambda, dt);
-        controls.target.z = THREE.MathUtils.damp(controls.target.z, cameraTargetAnimRef.current.target.z, lambda, dt);
-        if (
-          camera.position.distanceTo(cameraTargetAnimRef.current.pos) < 0.04 &&
-          controls.target.distanceTo(cameraTargetAnimRef.current.target) < 0.04
-        ) {
-          cameraTargetAnimRef.current.active = false;
-        }
+      const restarted = curRestartNonce !== prevRestartNonce;
+      if (restarted) {
+        prevRestartNonce = curRestartNonce;
+        camera.up.set(0, 1, 0);
+        localFrameCamera.up.set(0, 1, 0);
       }
+
+      if (isCamLockedToFrame && viewFrame) {
+        const fs = evaluateReferenceFrameAtTime(viewFrame, simT);
+        _scratchVec3C.set(fs.origin[0], fs.origin[1], fs.origin[2]);
+        _scratchQuatB.copy(fs.quaternion).invert();
+
+        if (!prevCamLockActive || prevCamLockFrameId !== viewFrame.id || restarted) {
+          if (restarted || !prevCamLockActive || prevCamLockFrameId !== viewFrame.id) {
+            if (restarted) {
+              localFrameCamera.position.set(7.2, 4.9, 7.8);
+              localFrameControls.target.set(0, 1.0, 0);
+              localFrameCamera.up.set(0, 1, 0);
+            } else {
+              // Convert current camera vantage into frame-local coordinates so lock feels seamless
+              localFrameCamera.position
+                .copy(camera.position)
+                .sub(_scratchVec3C)
+                .applyQuaternion(_scratchQuatB);
+              localFrameControls.target
+                .copy(controls.target)
+                .sub(_scratchVec3C)
+                .applyQuaternion(_scratchQuatB);
+              localFrameCamera.up
+                .copy(camera.up)
+                .applyQuaternion(_scratchQuatB)
+                .normalize();
+              if (localFrameCamera.position.distanceTo(localFrameControls.target) < 0.8) {
+                localFrameCamera.position.set(7.2, 4.9, 7.8);
+                localFrameControls.target.set(0, 1.0, 0);
+                localFrameCamera.up.set(0, 1, 0);
+              }
+            }
+          }
+          localFrameCamera.lookAt(localFrameControls.target);
+          localFrameControls.update();
+          prevCamLockActive = true;
+          prevCamLockFrameId = viewFrame.id;
+        }
+
+        controls.enabled = false;
+        localFrameControls.enabled = true;
+
+        if (cameraTargetAnimRef.current.active) {
+          const lambda = 7.5;
+          localFrameCamera.up.lerp(_scratchVec3.set(0, 1, 0), Math.min(1, lambda * dt)).normalize();
+          localFrameCamera.position.x = THREE.MathUtils.damp(
+            localFrameCamera.position.x,
+            cameraTargetAnimRef.current.pos.x,
+            lambda,
+            dt
+          );
+          localFrameCamera.position.y = THREE.MathUtils.damp(
+            localFrameCamera.position.y,
+            cameraTargetAnimRef.current.pos.y,
+            lambda,
+            dt
+          );
+          localFrameCamera.position.z = THREE.MathUtils.damp(
+            localFrameCamera.position.z,
+            cameraTargetAnimRef.current.pos.z,
+            lambda,
+            dt
+          );
+          localFrameControls.target.x = THREE.MathUtils.damp(
+            localFrameControls.target.x,
+            cameraTargetAnimRef.current.target.x,
+            lambda,
+            dt
+          );
+          localFrameControls.target.y = THREE.MathUtils.damp(
+            localFrameControls.target.y,
+            cameraTargetAnimRef.current.target.y,
+            lambda,
+            dt
+          );
+          localFrameControls.target.z = THREE.MathUtils.damp(
+            localFrameControls.target.z,
+            cameraTargetAnimRef.current.target.z,
+            lambda,
+            dt
+          );
+          if (
+            localFrameCamera.position.distanceTo(cameraTargetAnimRef.current.pos) < 0.04 &&
+            localFrameControls.target.distanceTo(cameraTargetAnimRef.current.target) < 0.04
+          ) {
+            localFrameCamera.up.set(0, 1, 0);
+            cameraTargetAnimRef.current.active = false;
+          }
+        }
+
+        applyCameraKeyboardControls(
+          localFrameCamera,
+          localFrameControls,
+          dt,
+          camShortcuts || DEFAULT_STUDIO_SHORTCUTS
+        );
+        localFrameControls.update();
+        camera.position.copy(localFrameCamera.position).applyQuaternion(fs.quaternion).add(_scratchVec3C);
+        camera.quaternion.copy(fs.quaternion).multiply(localFrameCamera.quaternion);
+        camera.up.copy(localFrameCamera.up).applyQuaternion(fs.quaternion).normalize();
+      } else {
+        if (prevCamLockActive) {
+          if (prevCamLockFrameId) {
+            const lastFrame = sceneFrames.find((f) => f.id === prevCamLockFrameId);
+            if (lastFrame) {
+              const fs = evaluateReferenceFrameAtTime(lastFrame, simT);
+              controls.target
+                .copy(localFrameControls.target)
+                .applyQuaternion(fs.quaternion)
+                .add(_scratchVec3C.set(fs.origin[0], fs.origin[1], fs.origin[2]));
+              camera.up.copy(localFrameCamera.up).applyQuaternion(fs.quaternion).normalize();
+            } else {
+              camera.up.set(0, 1, 0);
+            }
+          } else {
+            camera.up.set(0, 1, 0);
+          }
+          prevCamLockActive = false;
+          prevCamLockFrameId = null;
+        }
+        localFrameControls.enabled = false;
+        controls.enabled = true;
+
+        if (cameraTargetAnimRef.current.active) {
+          const lambda = 7.5;
+          camera.up.lerp(_scratchVec3.set(0, 1, 0), Math.min(1, lambda * dt)).normalize();
+          camera.position.x = THREE.MathUtils.damp(camera.position.x, cameraTargetAnimRef.current.pos.x, lambda, dt);
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, cameraTargetAnimRef.current.pos.y, lambda, dt);
+          camera.position.z = THREE.MathUtils.damp(camera.position.z, cameraTargetAnimRef.current.pos.z, lambda, dt);
+          controls.target.x = THREE.MathUtils.damp(controls.target.x, cameraTargetAnimRef.current.target.x, lambda, dt);
+          controls.target.y = THREE.MathUtils.damp(controls.target.y, cameraTargetAnimRef.current.target.y, lambda, dt);
+          controls.target.z = THREE.MathUtils.damp(controls.target.z, cameraTargetAnimRef.current.target.z, lambda, dt);
+          if (
+            camera.position.distanceTo(cameraTargetAnimRef.current.pos) < 0.04 &&
+            controls.target.distanceTo(cameraTargetAnimRef.current.target) < 0.04
+          ) {
+            camera.up.set(0, 1, 0);
+            cameraTargetAnimRef.current.active = false;
+          }
+        }
+        applyCameraKeyboardControls(
+          camera,
+          controls,
+          dt,
+          camShortcuts || DEFAULT_STUDIO_SHORTCUTS
+        );
+        controls.update();
+      }
+
+      // Infinite work-area floor & grid snapping around active anchor
+      const anchorX = isCamLockedToFrame ? camera.position.x : controls.target.x;
+      const anchorZ = isCamLockedToFrame ? camera.position.z : controls.target.z;
+      const snapX = Math.round(anchorX / 2) * 2;
+      const snapZ = Math.round(anchorZ / 2) * 2;
+      gridHelper.position.x = snapX;
+      gridHelper.position.z = snapZ;
+      floorMesh.position.x = anchorX;
+      floorMesh.position.z = anchorZ;
 
       slicePlaneGroup.visible = sp.visible;
       slicePlaneGroup.position.set(sp.position[0], sp.position[1], sp.position[2]);
@@ -585,6 +991,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           .copy(_scratchVec3B)
           .addScaledVector(_scratchVec3, 3.4);
         lineDirCone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _scratchVec3);
+      }
+
+      // Render moving coordinate triads for visible/enabled reference frames in world space
+      const framesVisibleMaster = showRefFrames !== false;
+      const hiddenFrameSet = new Set(hiddenFrameList || []);
+      frameAxesGroup.visible = framesVisibleMaster;
+      const activeFrameIds = new Set<string>();
+      const candidateFrames = viewFrame
+        ? Array.from(new Map([...sceneFrames, viewFrame].map((rf) => [rf.id, rf])).values())
+        : sceneFrames;
+      const visibleFrames = framesVisibleMaster
+        ? candidateFrames.filter((rf) => rf.visible !== false && !hiddenFrameSet.has(rf.id))
+        : [];
+      if (visibleFrames.length > 0) {
+        for (const rf of visibleFrames) {
+          activeFrameIds.add(rf.id);
+          let triad = frameTriadMap.get(rf.id);
+          if (!triad) {
+            triad = new THREE.Group();
+            const addF = (dir: THREE.Vector3, color: string) => {
+              const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), dir.multiplyScalar(1.3)]);
+              triad!.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 })));
+            };
+            addF(new THREE.Vector3(1, 0, 0), '#fb7185');
+            addF(new THREE.Vector3(0, 1, 0), '#34d399');
+            addF(new THREE.Vector3(0, 0, 1), '#38bdf8');
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.18, 0.24, 24),
+              new THREE.MeshBasicMaterial({ color: '#a78bfa', side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            triad.add(ring);
+            frameAxesGroup.add(triad);
+            frameTriadMap.set(rf.id, triad);
+          }
+          const fs = evaluateReferenceFrameAtTime(rf, simT);
+          triad.position.set(fs.origin[0], fs.origin[1], fs.origin[2]);
+          triad.quaternion.copy(fs.quaternion);
+        }
+      }
+      for (const [fid, triad] of frameTriadMap.entries()) {
+        if (!activeFrameIds.has(fid)) {
+          frameAxesGroup.remove(triad);
+          disposeObject3DTree(triad);
+          frameTriadMap.delete(fid);
+        }
       }
 
       const visibleSpecs = editId ? specs.filter((s) => s.id === editId) : specs;
@@ -634,6 +1086,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         );
         entry.group.rotation.copy(_scratchEuler);
         entry.group.scale.set(ev.scale[0], ev.scale[1], ev.scale[2]);
+        if (solidGround) {
+          entry.group.updateMatrixWorld(true);
+          _scratchBox.setFromObject(entry.group);
+          if (!_scratchBox.isEmpty() && _scratchBox.min.y < 0) {
+            entry.group.position.y += -_scratchBox.min.y;
+          }
+        }
       }
 
       for (const [id, entry] of meshRegistry.entries()) {
@@ -650,7 +1109,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         const ov = ovMap[ev.id];
         const shouldShow =
           (editId ? true : ev.visible) &&
-          ev.motionTracks.length > 0 &&
+          (ev.motionTracks.length > 0 || Boolean(ev.spec.evalDynamicAtTime)) &&
           ((showCurves && ev.showMotionCurve) || ov?.showMotionCurve === true);
 
         if (!shouldShow) continue;
@@ -660,11 +1119,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         const isSel = ev.id === selId || ev.id === editId;
         const curveKey = JSON.stringify({
           bp: ev.spec.basePosition,
+          dynSample: ev.spec.evalDynamicAtTime ? ev.spec.evalDynamicAtTime(1.5).position : null,
           d: ev.spec.dimensions,
           s: ev.scale,
           abs: ov?.absolutePosition,
           off: ov?.positionOffset,
           tr: ev.motionTracks,
+          ts: ev.spec.timedSteps,
+          ots: ov?.timedSteps,
+          solid: Boolean(solidGround),
           c: curveColor,
           sel: isSel,
         });
@@ -808,7 +1271,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       lastNow = now;
 
       reconcileAndUpdate(dt, now);
-      controls.update();
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {
@@ -825,11 +1287,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       resizeObserver.disconnect();
+      window.removeEventListener('keydown', onWindowKeyDown);
+      window.removeEventListener('keyup', onWindowKeyUp);
+      window.removeEventListener('blur', onWindowBlurOrHide);
+      document.removeEventListener('visibilitychange', onWindowBlurOrHide);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
+      localFrameControls.dispose();
 
       for (const entry of meshRegistry.values()) {
         disposeObject3DTree(entry.group);
@@ -843,6 +1310,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         disposeObject3DTree(sliceContoursGroup.children.pop()!);
       }
       disposeObject3DTree(axesGroup);
+      disposeObject3DTree(frameAxesGroup);
       disposeObject3DTree(slicePlaneGroup);
       disposeObject3DTree(customLineGroup);
       selectionBoxGeo.dispose();

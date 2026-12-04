@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Check,
@@ -30,6 +30,7 @@ import {
 } from '../../engine/shapeEquations';
 import { applyLineRotationToEulerPose } from '../../engine/sliceMath';
 import {
+  CoordDisplayMode,
   createMaterialParams,
   EASING_LABELS,
   EasingKind,
@@ -64,6 +65,12 @@ interface ObjectSelectionPanelProps {
   onSnapSliceToObject: (pos: Vec3Tuple) => void;
   showMotionCurves: boolean;
   simTime: number;
+  compiledVars?: Record<string, number>;
+  compiledArrays?: Record<string, number[]>;
+  objectVariables?: Record<string, Record<string, number>>;
+  coordMode?: CoordDisplayMode;
+  onChangeCoordMode?: (mode: CoordDisplayMode) => void;
+  activeViewFrameName?: string;
 }
 
 const EASING_OPTIONS: EasingKind[] = ['linear', 'ease-in', 'ease-out', 'bounce'];
@@ -131,11 +138,28 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
   onSnapSliceToObject,
   showMotionCurves,
   simTime,
+  compiledVars = {},
+  compiledArrays = {},
+  objectVariables = {},
+  coordMode = 'cartesian',
+  onChangeCoordMode,
+  activeViewFrameName = 'World',
 }) => {
   const [query, setQuery] = useState('');
   const [showCreator, setShowCreator] = useState(false);
   const [showMotionSection, setShowMotionSection] = useState(true);
+  const [showObjectVarsSection, setShowObjectVarsSection] = useState(true);
   const [newTrackKind, setNewTrackKind] = useState<MotionTrack['kind']>('wave');
+
+  const objectRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const row = objectRowRefs.current[selectedId];
+    if (row) {
+      row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [selectedId]);
 
   // New Object Creator Form State
   const [newName, setNewName] = useState('');
@@ -379,9 +403,9 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
   const axisColors = ['text-rose-400', 'text-emerald-400', 'text-sky-400'];
 
   return (
-    <div className="flex flex-col h-full gap-2.5 text-slate-200">
+    <div className="flex flex-col h-full min-h-0 gap-2.5 text-slate-200">
       {/* Search + New Object Button + Restore */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 shrink-0">
         <div className="relative flex-1 min-w-0">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -421,7 +445,7 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
       {showCreator && (
         <form
           onSubmit={handleSubmitNewObject}
-          className="rounded-lg border border-sky-400/35 bg-[#070e1c] p-2.5 space-y-2.5 max-h-[340px] overflow-y-auto shrink-0"
+          className="rounded-lg border border-sky-400/35 bg-[#070e1c] p-2.5 space-y-2.5 max-h-[320px] overflow-y-auto studio-scroll shrink-0"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-sky-300">Create Regular / Equation Shape</span>
@@ -762,7 +786,7 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
       )}
 
       {/* Scene Objects List */}
-      <div className="max-h-[175px] overflow-y-auto rounded-lg border border-sky-500/20 bg-[#070d19] divide-y divide-sky-500/10 shrink-0">
+      <div className="max-h-[165px] sm:max-h-[190px] overflow-y-auto studio-scroll rounded-lg border border-sky-500/20 bg-[#070d19] divide-y divide-sky-500/10 shrink-0">
         {filtered.length === 0 ? (
           <div className="p-4 text-center text-xs text-slate-500">No matching 3D objects</div>
         ) : (
@@ -773,6 +797,9 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
             return (
               <div
                 key={ev.id}
+                ref={(el) => {
+                  objectRowRefs.current[ev.id] = el;
+                }}
                 onClick={() => onSelectObject(ev.id)}
                 className={`flex items-center gap-1.5 px-2 py-1.5 cursor-pointer transition-colors ${
                   isEditing
@@ -853,7 +880,7 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
 
       {/* Selected Object Inspector */}
       {selected ? (
-        <div className="flex-1 overflow-y-auto pr-1 space-y-3 border-t border-sky-500/15 pt-2.5">
+        <div className="flex-1 min-h-0 overflow-y-auto studio-scroll pr-1 space-y-3 border-t border-sky-500/15 pt-2.5 pb-4">
           {/* Selected Header & Quick Actions */}
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -1065,7 +1092,7 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
                   Clear All
                 </button>
               </div>
-              <div className="space-y-1 max-h-28 overflow-y-auto">
+              <div className="space-y-1 max-h-28 overflow-y-auto studio-scroll pr-0.5">
                 {selected.spec.attachments.map((att) => (
                   <div
                     key={att.id}
@@ -1092,9 +1119,194 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
             </div>
           )}
 
+          {/* Live Object View State & Object Variables */}
+          {(() => {
+            const pos = selected.position;
+            const rot = selected.rotation;
+            const rVal = Math.hypot(pos[0], pos[1], pos[2]);
+            const thetaDeg = (Math.atan2(pos[2], pos[0]) * 180) / Math.PI;
+            const phiDeg =
+              rVal > 1e-5
+                ? (Math.acos(Math.max(-1, Math.min(1, pos[1] / rVal))) * 180) / Math.PI
+                : 0;
+
+            const scopedVars = objectVariables[selected.id] || {};
+            const liveObjVars: Record<string, number> = {
+              t: Number(simTime.toFixed(3)),
+              x: Number(pos[0].toFixed(3)),
+              y: Number(pos[1].toFixed(3)),
+              z: Number(pos[2].toFixed(3)),
+              ...scopedVars,
+            };
+            // Ensure x,y,z reflect current animated/evaluated coordinates even at simTime > 0
+            liveObjVars.x = Number(pos[0].toFixed(3));
+            liveObjVars.y = Number(pos[1].toFixed(3));
+            liveObjVars.z = Number(pos[2].toFixed(3));
+
+            const scopedKeys = new Set(Object.keys(liveObjVars));
+            const sharedVars = Object.entries(compiledVars).filter(
+              ([k]) => !scopedKeys.has(k) && k !== 'time'
+            );
+            const sharedArrays = Object.entries(compiledArrays);
+
+            return (
+              <div className="pt-2 border-t border-sky-500/15 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setShowObjectVarsSection((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 text-left group"
+                  title="Toggle Object View State & Live Variables"
+                >
+                  <span className="text-[11px] font-semibold text-fuchsia-300 flex items-center gap-1.5">
+                    {showObjectVarsSection ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-fuchsia-400" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                    Object View State &amp; Variables
+                  </span>
+                  <span className="text-[10px] font-mono-tabular text-slate-400 group-hover:text-slate-200">
+                    {Object.keys(liveObjVars).length + sharedVars.length} vars ·{' '}
+                    {showObjectVarsSection ? 'Hide' : 'Show'}
+                  </span>
+                </button>
+
+                {showObjectVarsSection && (
+                  <div className="p-2.5 rounded-lg bg-[#080d1b] border border-fuchsia-500/25 space-y-2 text-[10.5px] font-mono-tabular">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[10px] text-slate-400">
+                        View Frame: <span className="text-violet-300">{activeViewFrameName}</span>
+                      </span>
+                      {onChangeCoordMode && (
+                        <div className="inline-flex items-center gap-0.5 p-0.5 rounded bg-[#050914] border border-white/10 text-[9.5px]">
+                          {(
+                            [
+                              { id: 'cartesian', label: 'x,y,z' },
+                              { id: 'vector', label: 'î,ĵ,k̂' },
+                              { id: 'polar', label: 'r,θ,φ' },
+                            ] as const
+                          ).map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => onChangeCoordMode(m.id)}
+                              className={`px-1.5 py-0.5 rounded font-semibold transition-colors ${
+                                coordMode === m.id
+                                  ? 'bg-sky-600 text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Explicit Formatted State Readouts */}
+                    <div className="space-y-1 bg-[#050913] rounded border border-sky-500/20 px-2 py-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Cartesian:</span>
+                        <span className="text-slate-100">
+                          <span className="text-rose-300">x:</span> {pos[0].toFixed(2)}m ·{' '}
+                          <span className="text-emerald-300">y:</span> {pos[1].toFixed(2)}m ·{' '}
+                          <span className="text-sky-300">z:</span> {pos[2].toFixed(2)}m
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Vector r⃗:</span>
+                        <span className="text-slate-100">
+                          {pos[0].toFixed(2)} <span className="text-rose-300">î</span>{' '}
+                          {pos[1] >= 0 ? '+' : '-'} {Math.abs(pos[1]).toFixed(2)}{' '}
+                          <span className="text-emerald-300">ĵ</span> {pos[2] >= 0 ? '+' : '-'}{' '}
+                          {Math.abs(pos[2]).toFixed(2)} <span className="text-sky-300">k̂</span>
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Polar:</span>
+                        <span className="text-slate-100">
+                          <span className="text-amber-300">r:</span> {rVal.toFixed(2)}m ·{' '}
+                          <span className="text-sky-300">θ:</span> {thetaDeg.toFixed(1)}° ·{' '}
+                          <span className="text-emerald-300">φ:</span> {phiDeg.toFixed(1)}°
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Euler °:</span>
+                        <span className="text-slate-200">
+                          <span className="text-rose-300">rx:</span>{' '}
+                          {(((rot[0] % 360) + 540) % 360 - 180).toFixed(1)}° ·{' '}
+                          <span className="text-emerald-300">ry:</span>{' '}
+                          {(((rot[1] % 360) + 540) % 360 - 180).toFixed(1)}° ·{' '}
+                          <span className="text-sky-300">rz:</span>{' '}
+                          {(((rot[2] % 360) + 540) % 360 - 180).toFixed(1)}°
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Object-Scoped & Captured Variables */}
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold text-fuchsia-300 font-sans">
+                        Object Variables
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {Object.entries(liveObjVars).map(([k, v]) => (
+                          <span
+                            key={`ov_${k}`}
+                            className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                              k === 't'
+                                ? 'bg-sky-950/70 border-sky-400/35 text-sky-200'
+                                : k === 'x' || k.endsWith('_x')
+                                  ? 'bg-rose-950/45 border-rose-400/35 text-rose-200'
+                                  : k === 'y' || k.endsWith('_y')
+                                    ? 'bg-emerald-950/45 border-emerald-400/35 text-emerald-200'
+                                    : k === 'z' || k.endsWith('_z')
+                                      ? 'bg-sky-950/55 border-sky-400/35 text-sky-200'
+                                      : 'bg-fuchsia-950/60 border-fuchsia-400/35 text-fuchsia-100'
+                            }`}
+                          >
+                            {k}: {Number.isFinite(v) ? Number(v.toFixed(3)) : String(v)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Shared Block Script Variables & Arrays */}
+                    {(sharedVars.length > 0 || sharedArrays.length > 0) && (
+                      <div className="space-y-1 pt-1 border-t border-white/10">
+                        <div className="text-[10px] font-semibold text-slate-400 font-sans">
+                          Shared Script Variables &amp; Arrays
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {sharedVars.map(([k, v]) => (
+                            <span
+                              key={`gv_${k}`}
+                              className="px-1.5 py-0.5 rounded bg-slate-900 border border-white/15 text-slate-200 text-[10px]"
+                            >
+                              {k}: {Number.isFinite(v) ? Number(v.toFixed(3)) : String(v)}
+                            </span>
+                          ))}
+                          {sharedArrays.map(([k, arr]) => (
+                            <span
+                              key={`ga_${k}`}
+                              className="px-1.5 py-0.5 rounded bg-sky-950/50 border border-sky-400/25 text-sky-200 text-[10px]"
+                            >
+                              {k} = [{arr.map((n) => Number(n.toFixed(2))).join(', ')}]
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Precise Transform: Position, Rotation, Scale */}
           <div className="space-y-2 pt-2 border-t border-sky-500/15">
-            <div className="text-[11px] font-semibold text-sky-300">Position (m)</div>
+            <div className="text-[11px] font-semibold text-sky-300">
+              Cartesian Position (x, y, z in m)
+            </div>
             <div className="grid grid-cols-3 gap-1.5">
               {([0, 1, 2] as const).map((idx) => (
                 <div
@@ -1102,7 +1314,7 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
                   className="flex items-center bg-[#070d19] border border-sky-500/20 rounded px-1.5 py-1"
                 >
                   <span className={`text-[10px] font-mono-tabular mr-1 ${axisColors[idx]}`}>
-                    {['X', 'Y', 'Z'][idx]}
+                    {['x:', 'y:', 'z:'][idx]}
                   </span>
                   <input
                     type="number"
@@ -1111,11 +1323,14 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
                     onChange={(e) => setExactPosition(idx, parseFloat(e.target.value) || 0)}
                     className="w-full bg-transparent text-xs font-mono-tabular text-right text-slate-100 focus:outline-none"
                   />
+                  <span className="text-[9.5px] font-mono-tabular text-slate-500 ml-0.5">m</span>
                 </div>
               ))}
             </div>
 
-            <div className="text-[11px] font-semibold text-sky-300 pt-1">Rotation State (°)</div>
+            <div className="text-[11px] font-semibold text-sky-300 pt-1">
+              Rotation State (rx, ry, rz in °)
+            </div>
             <div className="grid grid-cols-3 gap-1.5">
               {([0, 1, 2] as const).map((idx) => (
                 <div
@@ -1123,7 +1338,7 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
                   className="flex items-center bg-[#070d19] border border-sky-500/20 rounded px-1.5 py-1"
                 >
                   <span className={`text-[10px] font-mono-tabular mr-1 ${axisColors[idx]}`}>
-                    {['RX', 'RY', 'RZ'][idx]}
+                    {['rx:', 'ry:', 'rz:'][idx]}
                   </span>
                   <input
                     type="number"
@@ -1132,11 +1347,14 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
                     onChange={(e) => setRotationAxis(idx, parseFloat(e.target.value) || 0)}
                     className="w-full bg-transparent text-xs font-mono-tabular text-right text-slate-100 focus:outline-none"
                   />
+                  <span className="text-[9.5px] font-mono-tabular text-slate-500 ml-0.5">°</span>
                 </div>
               ))}
             </div>
 
-            <div className="text-[11px] font-semibold text-sky-300 pt-1">Scale Factor</div>
+            <div className="text-[11px] font-semibold text-sky-300 pt-1">
+              Scale Factor (sx, sy, sz)
+            </div>
             <div className="grid grid-cols-3 gap-1.5">
               {([0, 1, 2] as const).map((idx) => (
                 <div
@@ -1144,7 +1362,7 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
                   className="flex items-center bg-[#070d19] border border-sky-500/20 rounded px-1.5 py-1"
                 >
                   <span className={`text-[10px] font-mono-tabular mr-1 ${axisColors[idx]}`}>
-                    {['SX', 'SY', 'SZ'][idx]}
+                    {['sx:', 'sy:', 'sz:'][idx]}
                   </span>
                   <input
                     type="number"
@@ -1154,6 +1372,7 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
                     onChange={(e) => setScaleAxis(idx, Math.max(0.1, parseFloat(e.target.value) || 1))}
                     className="w-full bg-transparent text-xs font-mono-tabular text-right text-slate-100 focus:outline-none"
                   />
+                  <span className="text-[9.5px] font-mono-tabular text-slate-500 ml-0.5">×</span>
                 </div>
               ))}
             </div>

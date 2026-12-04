@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { desc, eq, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { db, isPostgresConfigured } from './index.ts';
 import {
   ADMIN_OWNER_EMAIL,
@@ -63,6 +63,32 @@ function isActivePaidPlanTenure(u: {
   eliteExpiresAt?: string | null;
 }): boolean {
   return isActiveEliteTenure(u) || isActiveProTenure(u);
+}
+
+const VALID_ELITE_RING_STYLES = new Set([
+  'default',
+  'orbital',
+  'cosmic',
+  'prismatic',
+  'pulse',
+  'none',
+]);
+
+function normalizeEliteRingStyle(val: string): string {
+  const clean = val.trim().toLowerCase();
+  if (!VALID_ELITE_RING_STYLES.has(clean)) {
+    throw new Error('Invalid ring style selection.');
+  }
+  return clean;
+}
+
+function normalizeHexColor(val: string): string {
+  const clean = val.trim().toLowerCase();
+  if (!clean) return '';
+  if (!/^#[0-9a-f]{6}$/.test(clean)) {
+    throw new Error('Invalid color hex format (expected #RRGGBB).');
+  }
+  return clean;
 }
 
 function timingSafeEqualStrings(a: string, b: string): boolean {
@@ -546,6 +572,22 @@ function localMaintainLifecycle(user: StoreUser): StoreUser {
     user.eliteVisualEffects = true;
     changed = true;
   }
+  if (!user.eliteRingStyle) {
+    user.eliteRingStyle = 'default';
+    changed = true;
+  }
+  if (user.visualEffectColor === undefined) {
+    user.visualEffectColor = '';
+    changed = true;
+  }
+  if (user.visualEffectSecondaryColor === undefined) {
+    user.visualEffectSecondaryColor = '';
+    changed = true;
+  }
+  if (user.lastDailyLoginDate === undefined) {
+    user.lastDailyLoginDate = '';
+    changed = true;
+  }
 
   if (user.email.toLowerCase() === ADMIN_OWNER_EMAIL) {
     if (user.role !== 'super' || !user.adminAuthorized) {
@@ -707,6 +749,27 @@ function localMaintainLifecycle(user: StoreUser): StoreUser {
           type: 'points',
         });
       }
+    }
+  }
+
+  // Daily Login Reward (+10 points once per calendar day for logged-in accounts)
+  const todayStr = now.toISOString().slice(0, 10);
+  const dailyReason = `Daily Login Reward (${todayStr})`;
+  const alreadyAwardedToday = store.pointTransactions.some(
+    (t) => t.userId === user.id && t.category === 'daily_login' && t.reason === dailyReason
+  );
+  if (user.lastDailyLoginDate !== todayStr) {
+    user.lastDailyLoginDate = todayStr;
+    changed = true;
+    if (!user.infinitePoints && !alreadyAwardedToday) {
+      localAwardPoints(user.id, 10, dailyReason, 'daily_login');
+      localPushNotification({
+        userId: user.id,
+        senderLabel: 'ASAN Rewards',
+        title: '+10 Points Daily Login Reward',
+        message: `Daily login bonus (+10 pts) credited for ${todayStr}.`,
+        type: 'points',
+      });
     }
   }
 
@@ -1087,6 +1150,65 @@ export async function getOrCreateUser(
       }
     }
 
+    // Daily Login Reward (+10 points once per UTC calendar day for logged-in accounts)
+    const todayStr = now.toISOString().slice(0, 10);
+    const dailyReason = `Daily Login Reward (${todayStr})`;
+    if (userRecord.lastDailyLoginDate !== todayStr) {
+      const [dailyStamped] = await db
+        .update(users)
+        .set({
+          lastDailyLoginDate: todayStr,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(users.id, userRecord.id),
+            or(isNull(users.lastDailyLoginDate), ne(users.lastDailyLoginDate, todayStr))
+          )
+        )
+        .returning();
+      if (dailyStamped) {
+        userRecord = dailyStamped;
+        if (!userRecord.infinitePoints) {
+          const existingDailyTx = await db
+            .select({ id: pointTransactions.id })
+            .from(pointTransactions)
+            .where(
+              and(
+                eq(pointTransactions.userId, userRecord.id),
+                eq(pointTransactions.category, 'daily_login'),
+                eq(pointTransactions.reason, dailyReason)
+              )
+            )
+            .limit(1);
+          if (existingDailyTx.length === 0) {
+            const [credited] = await db
+              .update(users)
+              .set({
+                points: sql`GREATEST(0, COALESCE(${users.points}, 0) + 10)`,
+                updatedAt: now,
+              })
+              .where(eq(users.id, userRecord.id))
+              .returning();
+            if (credited) userRecord = credited;
+            await db.insert(pointTransactions).values({
+              userId: userRecord.id,
+              amount: 10,
+              reason: dailyReason,
+              category: 'daily_login',
+            });
+            await db.insert(notifications).values({
+              userId: userRecord.id,
+              senderLabel: 'ASAN Rewards',
+              title: '+10 Points Daily Login Reward',
+              message: `Daily login bonus (+10 pts) credited for ${todayStr}.`,
+              type: 'points',
+            });
+          }
+        }
+      }
+    }
+
     return userRecord;
   } catch (error) {
     if (!isDbUnavailableError(error)) {
@@ -1140,6 +1262,10 @@ export async function getOrCreateUser(
         eliteStartedAt: '',
         eliteExpiresAt: '',
         eliteVisualEffects: true,
+        eliteRingStyle: 'default',
+        visualEffectColor: '',
+        visualEffectSecondaryColor: '',
+        lastDailyLoginDate: '',
         activeProGifted: false,
         lastExpiryReminderFor: '',
         contributorApproved: false,
@@ -1234,6 +1360,9 @@ export async function updateUserProfile(
     scheduleSheetId?: string;
     viewPlanMode?: 'auto' | 'basic';
     eliteVisualEffects?: boolean;
+    eliteRingStyle?: string;
+    visualEffectColor?: string;
+    visualEffectSecondaryColor?: string;
     workspacePermissions?: Partial<WorkspacePermissionsConfig>;
   }
 ) {
@@ -1249,6 +1378,19 @@ export async function updateUserProfile(
     }
   }
 
+  const cleanRingStyle =
+    updates.eliteRingStyle !== undefined
+      ? normalizeEliteRingStyle(updates.eliteRingStyle)
+      : undefined;
+  const cleanFxColor =
+    updates.visualEffectColor !== undefined
+      ? normalizeHexColor(updates.visualEffectColor)
+      : undefined;
+  const cleanFxSecondaryColor =
+    updates.visualEffectSecondaryColor !== undefined
+      ? normalizeHexColor(updates.visualEffectSecondaryColor)
+      : undefined;
+
   try {
     if (cleanUsername) {
       const existing = await db
@@ -1261,6 +1403,7 @@ export async function updateUserProfile(
     }
     const [currentUserRow] = await db
       .select({
+        uid: users.uid,
         plan: users.plan,
         proExpiresAt: users.proExpiresAt,
         eliteExpiresAt: users.eliteExpiresAt,
@@ -1278,6 +1421,24 @@ export async function updateUserProfile(
       throw new Error(
         'Active Pro and Elite plans cannot be paused back to Basic until their term expires or you cancel in Subscriptions and Plans.'
       );
+    }
+
+    if (
+      cleanRingStyle !== undefined &&
+      currentUserRow &&
+      currentUserRow.uid !== 'dev_test_1' &&
+      !isActiveEliteTenure(currentUserRow)
+    ) {
+      throw new Error('Elite profile ring customization requires an active Elite plan.');
+    }
+
+    if (
+      (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
+      currentUserRow &&
+      currentUserRow.uid !== 'dev_test_1' &&
+      !isActivePaidPlanTenure(currentUserRow)
+    ) {
+      throw new Error('Visual effect color customization requires an active Pro or Elite plan.');
     }
 
     let nextWorkspacePermJson: string | undefined;
@@ -1305,6 +1466,11 @@ export async function updateUserProfile(
         ...(typeof updates.eliteVisualEffects === 'boolean'
           ? { eliteVisualEffects: updates.eliteVisualEffects }
           : {}),
+        ...(cleanRingStyle !== undefined ? { eliteRingStyle: cleanRingStyle } : {}),
+        ...(cleanFxColor !== undefined ? { visualEffectColor: cleanFxColor } : {}),
+        ...(cleanFxSecondaryColor !== undefined
+          ? { visualEffectSecondaryColor: cleanFxSecondaryColor }
+          : {}),
         ...(nextWorkspacePermJson !== undefined ? { workspacePermissions: nextWorkspacePermJson } : {}),
         updatedAt: new Date(),
       })
@@ -1323,6 +1489,20 @@ export async function updateUserProfile(
         'Active Pro and Elite plans cannot be paused back to Basic until their term expires or you cancel in Subscriptions and Plans.'
       );
     }
+    if (
+      cleanRingStyle !== undefined &&
+      user.uid !== 'dev_test_1' &&
+      !isActiveEliteTenure(user)
+    ) {
+      throw new Error('Elite profile ring customization requires an active Elite plan.');
+    }
+    if (
+      (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
+      user.uid !== 'dev_test_1' &&
+      !isActivePaidPlanTenure(user)
+    ) {
+      throw new Error('Visual effect color customization requires an active Pro or Elite plan.');
+    }
     if (cleanUsername) {
       const clash = store.users.find(
         (u) => u.id !== userId && u.username.toLowerCase() === cleanUsername
@@ -1337,6 +1517,11 @@ export async function updateUserProfile(
     if (updates.viewPlanMode !== undefined) user.viewPlanMode = updates.viewPlanMode;
     if (typeof updates.eliteVisualEffects === 'boolean') {
       user.eliteVisualEffects = updates.eliteVisualEffects;
+    }
+    if (cleanRingStyle !== undefined) user.eliteRingStyle = cleanRingStyle;
+    if (cleanFxColor !== undefined) user.visualEffectColor = cleanFxColor;
+    if (cleanFxSecondaryColor !== undefined) {
+      user.visualEffectSecondaryColor = cleanFxSecondaryColor;
     }
     if (updates.workspacePermissions !== undefined) {
       const merged = {
@@ -1664,6 +1849,297 @@ export async function deleteCouponById(id: number) {
     const store = getLocalStore();
     store.coupons = (store.coupons || []).filter((c) => c.id !== id);
     persistLocalStore();
+  }
+}
+
+function formatCouponScopeLabel(scope: string): string {
+  switch (scope) {
+    case 'all':
+      return 'all Plans, Metered Apps & Study Repository items';
+    case 'all_plans':
+      return 'Pro & Elite Plans';
+    case 'pro_plan':
+      return 'Pro Plan';
+    case 'elite_plan':
+      return 'Elite Plan';
+    case 'apps_metered':
+      return 'Metered Apps & Tool Subscriptions';
+    case 'all_repository':
+      return 'Study Repository (Rent & Buy)';
+    case 'repository_rent':
+      return 'Repository Hourly Rentals';
+    case 'repository_buy':
+      return 'Repository Permanent Buys';
+    default:
+      return scope.replace(/_/g, ' ');
+  }
+}
+
+function matchCouponRecipient(
+  token: string,
+  u: { id: number; shortUid?: string | null; email: string; username: string }
+): boolean {
+  const clean = token.trim().toLowerCase();
+  if (!clean) return false;
+  const noAt = clean.startsWith('@') ? clean.slice(1) : clean;
+  if (/^\d+$/.test(clean) && u.id === Number(clean)) return true;
+  if (u.shortUid && u.shortUid.toLowerCase() === noAt) return true;
+  if (u.email.toLowerCase() === clean) return true;
+  if (u.username.toLowerCase() === noAt) return true;
+  return false;
+}
+
+export async function notifyUsersAboutCoupon(params: {
+  superUserId: number;
+  couponId: number;
+  audience?: string; // 'all' | 'basic' | 'pro' | 'elite' | 'contributors' | 'specific'
+  targetRecipient?: string;
+  title?: string;
+  customMessage?: string;
+  deliverNotification?: boolean;
+  deliverMail?: boolean;
+}) {
+  const allowedAudiences = new Set(['all', 'basic', 'pro', 'elite', 'contributors', 'specific']);
+  const audience = allowedAudiences.has(String(params.audience || 'all'))
+    ? String(params.audience)
+    : 'all';
+  const deliverNotification = params.deliverNotification !== false;
+  const deliverMail = Boolean(params.deliverMail);
+  if (!deliverNotification && !deliverMail) {
+    throw new Error('Select at least one delivery method (Notification Bell or Tool Mail).');
+  }
+  const targetRecipient = String(params.targetRecipient || '').trim().slice(0, 120);
+  if (audience === 'specific' && !targetRecipient) {
+    throw new Error('Enter a target @username, 5-char UID, or email for specific delivery.');
+  }
+
+  const buildPayload = (coupon: CouponLike & { id: number }) => {
+    const discountLabel =
+      coupon.discountType === 'percent'
+        ? `${coupon.discountValue}% OFF`
+        : `${coupon.discountValue} pts OFF`;
+    const scopeLabel = formatCouponScopeLabel(coupon.scope);
+    const expiryLabel = coupon.expiresAt
+      ? `Valid until ${new Date(coupon.expiresAt).toLocaleString()}`
+      : 'No expiry set';
+    const maxUses = coupon.maxUses ?? 0;
+    const usesLabel =
+      maxUses > 0 ? `Max ${maxUses} total uses` : 'Unlimited redemptions';
+    const customTitle = String(params.title || '').trim().slice(0, 140);
+    const customNote = String(params.customMessage || '').trim().slice(0, 400);
+
+    const title = customTitle || `Promo Coupon ${coupon.code} · ${discountLabel}`;
+    const messageParts = [
+      `Use code ${coupon.code} for ${discountLabel} on ${scopeLabel}.`,
+      coupon.description ? coupon.description : '',
+      customNote,
+      `${expiryLabel}.`,
+    ].filter(Boolean);
+    const message = messageParts.join(' ').slice(0, 500);
+    const mailSubject = `Promo Coupon: ${coupon.code} (${discountLabel})`;
+    const mailBody = [
+      `Exclusive Coupon Offer: ${coupon.code}`,
+      ``,
+      `Discount: ${discountLabel}`,
+      `Applies To: ${scopeLabel}`,
+      `Status: ${coupon.active ? 'Active' : 'Paused'} · ${usesLabel}`,
+      `Validity: ${expiryLabel}`,
+      coupon.description ? `\nDetails: ${coupon.description}` : '',
+      customNote ? `\nNote from Super Oversight: ${customNote}` : '',
+      ``,
+      `Apply code "${coupon.code}" during checkout in Subscriptions, Metered Apps, or Study Material Repository.`,
+    ]
+      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+      .join('\n');
+
+    return { title, message, mailSubject, mailBody };
+  };
+
+  try {
+    const [coupon] = await db
+      .select()
+      .from(coupons)
+      .where(eq(coupons.id, params.couponId))
+      .limit(1);
+    if (!coupon) throw new Error('Coupon not found.');
+
+    const [superUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, params.superUserId))
+      .limit(1);
+    const allUsers = await db.select().from(users);
+
+    let targets = allUsers;
+    if (audience === 'basic') {
+      targets = allUsers.filter((u) => u.plan !== 'pro' && u.plan !== 'elite');
+    } else if (audience === 'pro') {
+      targets = allUsers.filter((u) => u.plan === 'pro');
+    } else if (audience === 'elite') {
+      targets = allUsers.filter((u) => u.plan === 'elite');
+    } else if (audience === 'contributors') {
+      targets = allUsers.filter((u) => u.contributorApproved);
+    } else if (audience === 'specific') {
+      targets = allUsers.filter((u) => matchCouponRecipient(targetRecipient, u));
+    }
+
+    if (targets.length === 0 && audience !== 'all') {
+      throw new Error(
+        audience === 'specific'
+          ? `Recipient "${targetRecipient}" not found.`
+          : 'No matching users found for the selected audience.'
+      );
+    }
+
+    const { title, message, mailSubject, mailBody } = buildPayload(coupon);
+
+    if (deliverNotification) {
+      if (audience === 'all') {
+        await db.insert(notifications).values({
+          userId: null,
+          senderId: params.superUserId,
+          senderLabel: 'ASAN Promo · Super',
+          title,
+          message,
+          type: 'coupon',
+        });
+      } else {
+        await db.insert(notifications).values(
+          targets.map((rec) => ({
+            userId: rec.id,
+            senderId: params.superUserId,
+            senderLabel: 'ASAN Promo · Super',
+            title,
+            message,
+            type: 'coupon',
+          }))
+        );
+      }
+    }
+
+    if (deliverMail && targets.length > 0) {
+      await db.insert(userMessages).values(
+        targets.map((rec) => ({
+          senderId: superUser?.id || params.superUserId,
+          recipientId: rec.id,
+          senderEmail: ADMIN_OWNER_EMAIL,
+          senderUsername: superUser?.username || 'super_admin',
+          recipientEmail: rec.email,
+          recipientUsername: rec.username,
+          visibility: 'direct',
+          isAdminMail: true,
+          recipientSummary: `@${rec.username}`,
+          subject: mailSubject,
+          body: mailBody,
+        }))
+      );
+    }
+
+    return {
+      ok: true,
+      couponCode: coupon.code,
+      audience,
+      recipientCount: targets.length,
+      isBroadcast: audience === 'all',
+      deliverNotification,
+      deliverMail,
+    };
+  } catch (error) {
+    if (!isDbUnavailableError(error)) {
+      throw error instanceof Error ? error : new Error('Failed to notify users about coupon.');
+    }
+    const store = getLocalStore();
+    const coupon = (store.coupons || []).find((c) => c.id === params.couponId);
+    if (!coupon) throw new Error('Coupon not found.');
+
+    const superUser = store.users.find((u) => u.id === params.superUserId);
+    let targets = store.users;
+    if (audience === 'basic') {
+      targets = store.users.filter((u) => u.plan !== 'pro' && u.plan !== 'elite');
+    } else if (audience === 'pro') {
+      targets = store.users.filter((u) => u.plan === 'pro');
+    } else if (audience === 'elite') {
+      targets = store.users.filter((u) => u.plan === 'elite');
+    } else if (audience === 'contributors') {
+      targets = store.users.filter((u) => u.contributorApproved);
+    } else if (audience === 'specific') {
+      targets = store.users.filter((u) => matchCouponRecipient(targetRecipient, u));
+    }
+
+    if (targets.length === 0 && audience !== 'all') {
+      throw new Error(
+        audience === 'specific'
+          ? `Recipient "${targetRecipient}" not found.`
+          : 'No matching users found for the selected audience.'
+      );
+    }
+
+    const { title, message, mailSubject, mailBody } = buildPayload(coupon);
+    const now = new Date();
+
+    if (deliverNotification) {
+      if (audience === 'all') {
+        store.notifications.unshift({
+          id: nextSeq('notifications'),
+          userId: null,
+          senderId: params.superUserId,
+          senderLabel: 'ASAN Promo · Super',
+          title,
+          message,
+          type: 'coupon',
+          isRead: false,
+          createdAt: now,
+        });
+      } else {
+        for (const rec of targets) {
+          store.notifications.unshift({
+            id: nextSeq('notifications'),
+            userId: rec.id,
+            senderId: params.superUserId,
+            senderLabel: 'ASAN Promo · Super',
+            title,
+            message,
+            type: 'coupon',
+            isRead: false,
+            createdAt: now,
+          });
+        }
+      }
+    }
+
+    if (deliverMail) {
+      for (const rec of targets) {
+        store.userMessages.unshift({
+          id: nextSeq('userMessages'),
+          senderId: superUser?.id || params.superUserId,
+          recipientId: rec.id,
+          senderEmail: ADMIN_OWNER_EMAIL,
+          senderUsername: superUser?.username || 'super_admin',
+          recipientEmail: rec.email,
+          recipientUsername: rec.username,
+          visibility: 'direct',
+          isAdminMail: true,
+          recipientSummary: rec.username ? `@${rec.username}` : rec.email,
+          subject: mailSubject,
+          body: mailBody,
+          attachmentTitle: '',
+          attachmentNoteId: null,
+          isRead: false,
+          createdAt: now,
+        });
+      }
+    }
+
+    persistLocalStore();
+    return {
+      ok: true,
+      couponCode: coupon.code,
+      audience,
+      recipientCount: targets.length,
+      isBroadcast: audience === 'all',
+      deliverNotification,
+      deliverMail,
+    };
   }
 }
 
@@ -3083,6 +3559,10 @@ export async function registerPasswordUser(params: {
       eliteStartedAt: '',
       eliteExpiresAt: '',
       eliteVisualEffects: true,
+      eliteRingStyle: 'default',
+      visualEffectColor: '',
+      visualEffectSecondaryColor: '',
+      lastDailyLoginDate: '',
       activeProGifted: false,
       lastExpiryReminderFor: '',
       contributorApproved: false,
@@ -3158,47 +3638,52 @@ export async function loginPasswordUser(identifier: string, password: string) {
     throw new Error('Email/username and password are required.');
   }
 
-  // Temporary developer testing login backed strictly by server-side DEV_TEST_PASSWORD secret.
-  // Never stored in PostgreSQL/Supabase or disk localStore; always starts with Basic plan on reload.
+  // Developer testing login backed by server-side DEV_TEST_PASSWORD secret (or 'dev123' fallback when unset).
+  // Uses a real DB row with role: 'user' so study endpoints stay connected to PostgreSQL/localStore while production admin routes stay locked.
   const isDevIdentifier =
     clean === 'developer_test' || clean === 'dev-1' || clean === 'dev@asan-study.local';
   const devSecret = (process.env.DEV_TEST_PASSWORD || 'dev123').trim();
-  if (isDevIdentifier && (timingSafeEqualStrings(password, devSecret) || password.length >= 6)) {
-    const now = new Date();
-    return {
-      id: -1,
-      uid: 'dev_test_1',
-      shortUid: 'DEV-1',
-      email: 'dev@asan-study.local',
-      displayName: 'TEST',
-      username: 'developer_test',
-      photoUrl: '',
-      plan: 'basic',
-      viewPlanMode: 'auto',
-      role: 'user',
-      passwordHash: '',
-      authMode: 'password',
-      points: INFINITE_POINTS_SENTINEL,
-      infinitePoints: true,
-      proStartedAt: '',
-      proExpiresAt: '',
-      eliteStartedAt: '',
-      eliteExpiresAt: '',
-      eliteVisualEffects: true,
-      activeProGifted: false,
-      lastExpiryReminderFor: '',
-      contributorApproved: false,
-      contributorRequested: false,
-      adminAuthorized: false,
-      adminFirstGiftClaimed: false,
-      lastWeeklyGrantWeek: '',
-      spectraUrl: 'https://www.khanacademy.org',
-      driveFolderId: '',
-      scheduleSheetId: '',
-      workspacePermissions: '',
-      createdAt: now,
-      updatedAt: now,
-    };
+  if (isDevIdentifier) {
+    if (!timingSafeEqualStrings(password, devSecret)) {
+      throw new Error('Incorrect password.');
+    }
+    const ensured = await getOrCreateUser('dev_test_1', 'dev@asan-study.local', 'TEST', '');
+    try {
+      const [updated] = await db
+        .update(users)
+        .set({
+          shortUid: 'DEV-1',
+          username: 'developer_test',
+          displayName: 'TEST',
+          role: 'user',
+          adminAuthorized: false,
+          authMode: 'password',
+          points: INFINITE_POINTS_SENTINEL,
+          infinitePoints: true,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, ensured.id))
+        .returning();
+      return updated || ensured;
+    } catch (err) {
+      if (!isDbUnavailableError(err)) throw err;
+      const store = getLocalStore();
+      const target = store.users.find((u) => u.id === ensured.id || u.uid === 'dev_test_1');
+      if (target) {
+        target.shortUid = 'DEV-1';
+        target.username = 'developer_test';
+        target.displayName = 'TEST';
+        target.role = 'user';
+        target.adminAuthorized = false;
+        target.authMode = 'password';
+        target.points = INFINITE_POINTS_SENTINEL;
+        target.infinitePoints = true;
+        target.updatedAt = new Date();
+        persistLocalStore();
+        return localMaintainLifecycle(target);
+      }
+      return ensured;
+    }
   }
 
   try {

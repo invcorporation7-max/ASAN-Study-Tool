@@ -101,18 +101,18 @@ html.dark .asan-card-hover:hover {
 
 .asan-pro-card {
   position: relative;
-  border-color: rgba(99, 102, 241, 0.38);
+  border-color: var(--asan-fx-glow-soft, rgba(99, 102, 241, 0.38));
   background-image: radial-gradient(
       circle at 100% 0%,
-      rgba(99, 102, 241, 0.08),
+      var(--asan-fx-tint, rgba(99, 102, 241, 0.08)),
       transparent 48%
     ),
     radial-gradient(
       circle at 0% 100%,
-      rgba(14, 165, 233, 0.07),
+      var(--asan-fx-tint-2, rgba(14, 165, 233, 0.07)),
       transparent 44%
     );
-  box-shadow: 0 6px 20px -10px rgba(79, 70, 229, 0.22);
+  box-shadow: 0 6px 20px -10px var(--asan-fx-glow-soft, rgba(79, 70, 229, 0.22));
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 220ms ease,
     border-color 220ms ease;
@@ -120,34 +120,40 @@ html.dark .asan-card-hover:hover {
 
 .asan-pro-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(124, 58, 237, 0.62);
-  box-shadow: 0 14px 30px -12px rgba(79, 70, 229, 0.34),
-    0 0 18px -6px rgba(14, 165, 233, 0.28);
+  border-color: var(--asan-fx-primary, rgba(124, 58, 237, 0.62));
+  box-shadow: 0 14px 30px -12px var(--asan-fx-glow, rgba(79, 70, 229, 0.34)),
+    0 0 18px -6px var(--asan-fx-glow-soft, rgba(14, 165, 233, 0.28));
 }
 
 html.dark .asan-pro-card {
-  border-color: rgba(129, 140, 248, 0.38);
+  border-color: var(--asan-fx-glow-soft, rgba(129, 140, 248, 0.38));
   background-image: radial-gradient(
       circle at 100% 0%,
-      rgba(99, 102, 241, 0.14),
+      var(--asan-fx-tint, rgba(99, 102, 241, 0.14)),
       transparent 50%
     ),
     radial-gradient(
       circle at 0% 100%,
-      rgba(56, 189, 248, 0.1),
+      var(--asan-fx-tint-2, rgba(56, 189, 248, 0.1)),
       transparent 45%
     );
-  box-shadow: 0 8px 24px -12px rgba(56, 189, 248, 0.24);
+  box-shadow: 0 8px 24px -12px var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.24));
 }
 
 html.dark .asan-pro-card:hover {
-  border-color: rgba(167, 139, 250, 0.68);
-  box-shadow: 0 14px 32px -12px rgba(99, 102, 241, 0.45),
-    0 0 22px -6px rgba(56, 189, 248, 0.32);
+  border-color: var(--asan-fx-primary, rgba(167, 139, 250, 0.68));
+  box-shadow: 0 14px 32px -12px var(--asan-fx-glow, rgba(99, 102, 241, 0.45)),
+    0 0 22px -6px var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.32));
 }
 
 .asan-pro-badge {
-  background: linear-gradient(120deg, #2563eb, #7c3aed, #0284c7, #2563eb);
+  background: linear-gradient(
+    120deg,
+    var(--asan-fx-primary, #2563eb),
+    var(--asan-fx-secondary, #7c3aed),
+    var(--asan-fx-primary, #0284c7),
+    var(--asan-fx-secondary, #2563eb)
+  );
   background-size: 220% 220%;
   animation: asan-pro-shimmer 5s ease infinite;
   color: #ffffff;
@@ -155,23 +161,23 @@ html.dark .asan-pro-card:hover {
 
 @keyframes asan-elite-border-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 1.5px rgba(37, 99, 235, 0.75), 0 8px 24px -10px rgba(37, 99, 235, 0.4);
-    border-color: #2563eb;
+    box-shadow: 0 0 0 1.5px var(--asan-fx-glow, rgba(37, 99, 235, 0.75)), 0 8px 24px -10px var(--asan-fx-glow-soft, rgba(37, 99, 235, 0.4));
+    border-color: var(--asan-fx-primary, #2563eb);
   }
   50% {
-    box-shadow: 0 0 0 2.5px rgba(59, 130, 246, 0.95), 0 0 22px 2px rgba(37, 99, 235, 0.65);
-    border-color: #60a5fa;
+    box-shadow: 0 0 0 2.5px var(--asan-fx-glow, rgba(59, 130, 246, 0.95)), 0 0 22px 2px var(--asan-fx-glow-soft, rgba(37, 99, 235, 0.65));
+    border-color: var(--asan-fx-secondary, #60a5fa);
   }
 }
 
 @keyframes asan-elite-border-pulse-dark {
   0%, 100% {
-    box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.75), 0 8px 24px -10px rgba(56, 189, 248, 0.35);
-    border-color: #38bdf8;
+    box-shadow: 0 0 0 1.5px var(--asan-fx-glow, rgba(56, 189, 248, 0.75)), 0 8px 24px -10px var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.35));
+    border-color: var(--asan-fx-primary, #38bdf8);
   }
   50% {
-    box-shadow: 0 0 0 2.5px rgba(103, 232, 249, 0.98), 0 0 24px 3px rgba(56, 189, 248, 0.7);
-    border-color: #7dd3fc;
+    box-shadow: 0 0 0 2.5px var(--asan-fx-glow, rgba(103, 232, 249, 0.98)), 0 0 24px 3px var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.7));
+    border-color: var(--asan-fx-secondary, #7dd3fc);
   }
 }
 
@@ -189,19 +195,42 @@ html.dark .asan-pro-card:hover {
   }
 }
 
+@keyframes asan-ring-beacon {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.14);
+    opacity: 0.25;
+  }
+}
+
+.asan-ring-spin-slow {
+  animation: asan-spin-cw 8s linear infinite;
+}
+
+.asan-ring-spin-reverse {
+  animation: asan-spin-ccw 11s linear infinite;
+}
+
+.asan-ring-beacon {
+  animation: asan-ring-beacon 2.4s ease-in-out infinite;
+}
+
 .asan-elite-card {
   position: relative;
   overflow: hidden;
-  border-color: #2563eb;
+  border-color: var(--asan-fx-primary, #2563eb);
   border-width: 1.5px;
   background-image: radial-gradient(
       circle at 100% 0%,
-      rgba(37, 99, 235, 0.12),
+      var(--asan-fx-tint, rgba(37, 99, 235, 0.12)),
       transparent 52%
     ),
     radial-gradient(
       circle at 0% 100%,
-      rgba(59, 130, 246, 0.08),
+      var(--asan-fx-tint-2, rgba(59, 130, 246, 0.08)),
       transparent 48%
     );
   animation: asan-elite-border-pulse 4s ease-in-out infinite;
@@ -217,9 +246,9 @@ html.dark .asan-pro-card:hover {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(59, 130, 246, 0.45) 45%,
-    rgba(255, 255, 255, 0.75) 50%,
-    rgba(59, 130, 246, 0.45) 55%,
+    var(--asan-fx-glow-soft, rgba(59, 130, 246, 0.45)) 45%,
+    rgba(255, 255, 255, 0.72) 50%,
+    var(--asan-fx-glow-soft, rgba(59, 130, 246, 0.45)) 55%,
     transparent 100%
   );
   animation: asan-elite-shine-sweep 4.2s ease-in-out infinite;
@@ -227,20 +256,20 @@ html.dark .asan-pro-card:hover {
 
 .asan-elite-card:hover {
   transform: translateY(-3px);
-  border-color: #3b82f6 !important;
-  box-shadow: 0 0 26px 4px rgba(37, 99, 235, 0.55), 0 12px 28px -6px rgba(30, 58, 138, 0.35) !important;
+  border-color: var(--asan-fx-secondary, #3b82f6) !important;
+  box-shadow: 0 0 26px 4px var(--asan-fx-glow, rgba(37, 99, 235, 0.55)), 0 12px 28px -6px var(--asan-fx-glow-soft, rgba(30, 58, 138, 0.35)) !important;
 }
 
 html.dark .asan-elite-card {
-  border-color: #38bdf8;
+  border-color: var(--asan-fx-primary, #38bdf8);
   background-image: radial-gradient(
       circle at 100% 0%,
-      rgba(56, 189, 248, 0.16),
+      var(--asan-fx-tint, rgba(56, 189, 248, 0.16)),
       transparent 54%
     ),
     radial-gradient(
       circle at 0% 100%,
-      rgba(14, 165, 233, 0.12),
+      var(--asan-fx-tint-2, rgba(14, 165, 233, 0.12)),
       transparent 48%
     );
   animation: asan-elite-border-pulse-dark 4s ease-in-out infinite;
@@ -250,19 +279,19 @@ html.dark .asan-elite-card::after {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(56, 189, 248, 0.4) 45%,
+    var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.4)) 45%,
     rgba(224, 242, 254, 0.8) 50%,
-    rgba(56, 189, 248, 0.4) 55%,
+    var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.4)) 55%,
     transparent 100%
   );
 }
 
 html.dark .asan-elite-card:hover {
-  border-color: #7dd3fc !important;
-  box-shadow: 0 0 30px 6px rgba(56, 189, 248, 0.65), 0 0 14px 2px rgba(14, 165, 233, 0.75) !important;
+  border-color: var(--asan-fx-secondary, #7dd3fc) !important;
+  box-shadow: 0 0 30px 6px var(--asan-fx-glow, rgba(56, 189, 248, 0.65)), 0 0 14px 2px var(--asan-fx-glow-soft, rgba(14, 165, 233, 0.75)) !important;
 }
 
-/* Scoped Elite Active: Shine & blue borders on .asan-shine-zone cards + Stat number views + Tool top cards + User Info cards */
+/* Scoped Elite Active: Shine & custom/blue borders on .asan-shine-zone cards + Stat number views + Tool top cards + User Info cards */
 .asan-plan-elite .asan-shine-zone .asan-card-hover,
 .asan-plan-elite .asan-shine-zone .asan-app-card,
 .asan-plan-elite .asan-shine-zone .asan-card-tile,
@@ -272,7 +301,7 @@ html.dark .asan-elite-card:hover {
 .asan-plan-elite .asan-user-info-card {
   position: relative;
   overflow: hidden;
-  border-color: #2563eb;
+  border-color: var(--asan-fx-primary, #2563eb);
   border-width: 1.5px;
   animation: asan-elite-border-pulse 4.5s ease-in-out infinite;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease, border-color 240ms ease;
@@ -293,9 +322,9 @@ html.dark .asan-elite-card:hover {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(59, 130, 246, 0.45) 45%,
-    rgba(255, 255, 255, 0.75) 50%,
-    rgba(59, 130, 246, 0.45) 55%,
+    var(--asan-fx-glow-soft, rgba(59, 130, 246, 0.45)) 45%,
+    rgba(255, 255, 255, 0.72) 50%,
+    var(--asan-fx-glow-soft, rgba(59, 130, 246, 0.45)) 55%,
     transparent 100%
   );
   animation: asan-elite-shine-sweep 4.2s ease-in-out infinite;
@@ -309,8 +338,8 @@ html.dark .asan-elite-card:hover {
 .asan-plan-elite .asan-tool-top-card:hover,
 .asan-plan-elite .asan-user-info-card:hover {
   transform: translateY(-2px);
-  border-color: #3b82f6 !important;
-  box-shadow: 0 0 28px 4px rgba(37, 99, 235, 0.55), 0 12px 28px -6px rgba(30, 58, 138, 0.35) !important;
+  border-color: var(--asan-fx-secondary, #3b82f6) !important;
+  box-shadow: 0 0 28px 4px var(--asan-fx-glow, rgba(37, 99, 235, 0.55)), 0 12px 28px -6px var(--asan-fx-glow-soft, rgba(30, 58, 138, 0.35)) !important;
 }
 
 html.dark .asan-plan-elite .asan-shine-zone .asan-card-hover,
@@ -320,7 +349,7 @@ html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"],
 html.dark .asan-plan-elite .asan-stat-card,
 html.dark .asan-plan-elite .asan-tool-top-card,
 html.dark .asan-plan-elite .asan-user-info-card {
-  border-color: #38bdf8;
+  border-color: var(--asan-fx-primary, #38bdf8);
   animation: asan-elite-border-pulse-dark 4.5s ease-in-out infinite;
 }
 
@@ -334,9 +363,9 @@ html.dark .asan-plan-elite .asan-user-info-card::after {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(56, 189, 248, 0.4) 45%,
+    var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.4)) 45%,
     rgba(224, 242, 254, 0.8) 50%,
-    rgba(56, 189, 248, 0.4) 55%,
+    var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.4)) 55%,
     transparent 100%
   );
 }
@@ -348,8 +377,8 @@ html.dark .asan-plan-elite .asan-shine-zone [data-app-card="true"]:hover,
 html.dark .asan-plan-elite .asan-stat-card:hover,
 html.dark .asan-plan-elite .asan-tool-top-card:hover,
 html.dark .asan-plan-elite .asan-user-info-card:hover {
-  border-color: #7dd3fc !important;
-  box-shadow: 0 0 32px 6px rgba(56, 189, 248, 0.65), 0 0 14px 2px rgba(14, 165, 233, 0.75) !important;
+  border-color: var(--asan-fx-secondary, #7dd3fc) !important;
+  box-shadow: 0 0 32px 6px var(--asan-fx-glow, rgba(56, 189, 248, 0.65)), 0 0 14px 2px var(--asan-fx-glow-soft, rgba(14, 165, 233, 0.75)) !important;
 }
 
 /* Scoped Pro Active: Hover glow on .asan-shine-zone cards + Stat number views + Tool top cards + User Info cards */
@@ -361,9 +390,9 @@ html.dark .asan-plan-elite .asan-user-info-card:hover {
 .asan-plan-pro .asan-tool-top-card:hover,
 .asan-plan-pro .asan-user-info-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(124, 58, 237, 0.65);
-  box-shadow: 0 14px 30px -12px rgba(79, 70, 229, 0.4),
-    0 0 20px -4px rgba(14, 165, 233, 0.35);
+  border-color: var(--asan-fx-primary, rgba(124, 58, 237, 0.65));
+  box-shadow: 0 14px 30px -12px var(--asan-fx-glow, rgba(79, 70, 229, 0.4)),
+    0 0 20px -4px var(--asan-fx-glow-soft, rgba(14, 165, 233, 0.35));
 }
 
 html.dark .asan-plan-pro .asan-shine-zone .asan-card-hover:hover,
@@ -373,44 +402,56 @@ html.dark .asan-plan-pro .asan-shine-zone [data-app-card="true"]:hover,
 html.dark .asan-plan-pro .asan-stat-card:hover,
 html.dark .asan-plan-pro .asan-tool-top-card:hover,
 html.dark .asan-plan-pro .asan-user-info-card:hover {
-  border-color: rgba(167, 139, 250, 0.75);
-  box-shadow: 0 14px 32px -12px rgba(99, 102, 241, 0.52),
-    0 0 24px -4px rgba(56, 189, 248, 0.42);
+  border-color: var(--asan-fx-primary, rgba(167, 139, 250, 0.75));
+  box-shadow: 0 14px 32px -12px var(--asan-fx-glow, rgba(99, 102, 241, 0.52)),
+    0 0 24px -4px var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.42));
 }
 
 .asan-elite-shell {
   position: relative;
-  border: 2px solid #1e3a8a;
+  border: 2px solid var(--asan-fx-primary, #1e3a8a);
   animation: asan-elite-border-pulse 3.6s ease-in-out infinite;
 }
 
 html.dark .asan-elite-shell {
-  border-color: #22d3ee;
+  border-color: var(--asan-fx-primary, #22d3ee);
   animation: asan-elite-border-pulse-dark 3.6s ease-in-out infinite;
 }
 
 .asan-elite-badge {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(120deg, #1e3a8a, #2563eb, #1e40af, #1e3a8a);
+  background: linear-gradient(
+    120deg,
+    var(--asan-fx-primary, #1e3a8a),
+    var(--asan-fx-secondary, #2563eb),
+    var(--asan-fx-primary, #1e40af),
+    var(--asan-fx-secondary, #1e3a8a)
+  );
   background-size: 220% 220%;
   animation: asan-pro-shimmer 4s ease infinite;
   color: #ffffff;
 }
 
 html.dark .asan-elite-badge {
-  background: linear-gradient(120deg, #0891b2, #22d3ee, #0284c7, #0891b2);
+  background: linear-gradient(
+    120deg,
+    var(--asan-fx-primary, #0891b2),
+    var(--asan-fx-secondary, #22d3ee),
+    var(--asan-fx-primary, #0284c7),
+    var(--asan-fx-secondary, #0891b2)
+  );
   color: #082f49;
 }
 
 .asan-elite-ring {
   position: relative;
-  box-shadow: 0 0 0 2.5px #2563eb, 0 0 12px rgba(37, 99, 235, 0.6);
+  box-shadow: 0 0 0 2.5px var(--asan-fx-primary, #2563eb), 0 0 12px var(--asan-fx-glow, rgba(37, 99, 235, 0.6));
   animation: asan-elite-border-pulse 3s ease-in-out infinite;
 }
 
 html.dark .asan-elite-ring {
-  box-shadow: 0 0 0 2.5px #22d3ee, 0 0 14px rgba(34, 211, 238, 0.65);
+  box-shadow: 0 0 0 2.5px var(--asan-fx-primary, #22d3ee), 0 0 14px var(--asan-fx-glow, rgba(34, 211, 238, 0.65));
   animation: asan-elite-border-pulse-dark 3s ease-in-out infinite;
 }
 
@@ -420,6 +461,9 @@ html.dark .asan-elite-ring {
   .asan-elite-shell,
   .asan-elite-badge,
   .asan-elite-ring,
+  .asan-ring-spin-slow,
+  .asan-ring-spin-reverse,
+  .asan-ring-beacon,
   .asan-plan-elite .asan-stat-card,
   .asan-plan-elite .asan-stat-card::after,
   .asan-plan-elite .asan-tool-top-card,
@@ -526,6 +570,59 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 
 ::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* Dark Studio Scroll Views with overscroll containment & crisp contrast */
+.studio-scroll {
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.35) rgba(15, 23, 42, 0.4);
+}
+
+.studio-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.35);
+  border-radius: 9999px;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(56, 189, 248, 0.34);
+  border-radius: 9999px;
+  border: 1px solid rgba(6, 10, 20, 0.45);
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(56, 189, 248, 0.62);
+}
+
+.studio-scroll-x {
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.32) transparent;
+}
+
+.studio-scroll-x::-webkit-scrollbar {
+  height: 5px;
+}
+
+.studio-scroll-x::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll-x::-webkit-scrollbar-thumb {
+  background-color: rgba(56, 189, 248, 0.32);
+  border-radius: 9999px;
+}
+
+.studio-scroll-x::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(56, 189, 248, 0.6);
 }
 
 /* Studio utility classes for 3D Motion Visualizer & Slice Studio */

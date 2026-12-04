@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Calculator,
+  Clock,
   Code2,
   Copy,
   Eye,
@@ -12,6 +13,7 @@ import {
   Play,
   Plus,
   Repeat,
+  Square,
   Trash2,
   Variable,
 } from 'lucide-react';
@@ -34,6 +36,7 @@ export type LabBlockType =
   | 'chem_indicator'
   | 'chem_burner'
   | 'chem_titration'
+  | 'chem_divide_parts'
   | 'chem_custom_spec'
   | 'repeat'
   | 'for_loop'
@@ -41,6 +44,7 @@ export type LabBlockType =
   | 'do_while'
   | 'if_cond'
   | 'switch_case'
+  | 'delay_ms'
   | 'set_var'
   | 'unary_op'
   | 'create_array'
@@ -122,7 +126,15 @@ export interface ChemistryExecutionPayload {
   addIndicator?: string | null;
   burner?: { heating?: boolean; flame?: 'blue' | 'yellow' };
   titration?: { buretteVolumeMl?: number; stopcockOpen?: boolean; indicator?: string };
+  divideIntoParts?: number;
   customAppearance?: { customColor?: string; precipitate?: string; pptColor?: string };
+}
+
+export interface LabExecutionStep {
+  physicsPatch: PhysicsExecutionPayload;
+  chemistryPatch: ChemistryExecutionPayload;
+  delayAfterMs: number;
+  logs: string[];
 }
 
 export interface LabExecutionResult {
@@ -131,6 +143,7 @@ export interface LabExecutionResult {
   variables: Record<string, number>;
   arrays: Record<string, number[]>;
   logs: string[];
+  steps: LabExecutionStep[];
 }
 
 let labCounter = 300;
@@ -170,6 +183,8 @@ export function createDefaultLabBlock(type: LabBlockType): LabBlockNode {
       return { id, type, enabled: true, boolFlag: true, param1: 'blue' };
     case 'chem_titration':
       return { id, type, enabled: true, param1: '22.4', param2: 'phenolphthalein', boolFlag: true };
+    case 'chem_divide_parts':
+      return { id, type, enabled: true, param1: '3' };
     case 'chem_custom_spec':
       return { id, type, enabled: true, param1: '#38bdf8', param2: 'Deep Blue Complex' };
     case 'repeat':
@@ -203,6 +218,8 @@ export function createDefaultLabBlock(type: LabBlockType): LabBlockNode {
         ],
         defaultChildren: [],
       };
+    case 'delay_ms':
+      return { id, type, enabled: true, param1: '600' };
     case 'set_var':
       return { id, type, enabled: true, varName: 'len', expr: 'Math.pow(1.2, 2)' };
     case 'unary_op':
@@ -252,9 +269,38 @@ export function executeLabBlocks(blocks: LabBlockNode[]): LabExecutionResult {
   const physicsPatch: PhysicsExecutionPayload = {};
   const chemistryPatch: ChemistryExecutionPayload = { addReagents: [] };
 
+  const steps: LabExecutionStep[] = [];
+  let curStepPhys: PhysicsExecutionPayload = {};
+  let curStepChem: ChemistryExecutionPayload = { addReagents: [] };
+  let curStepLogs: string[] = [];
+
+  const flushStep = (delayAfterMs: number) => {
+    steps.push({
+      physicsPatch: { ...curStepPhys },
+      chemistryPatch: {
+        ...curStepChem,
+        addReagents: curStepChem.addReagents ? [...curStepChem.addReagents] : [],
+      },
+      delayAfterMs,
+      logs: [...curStepLogs],
+    });
+    curStepPhys = {};
+    curStepChem = { addReagents: [] };
+    curStepLogs = [];
+  };
+
   function runList(list: LabBlockNode[]) {
     for (const blk of list) {
       if (!blk.enabled) continue;
+
+      if (blk.type === 'delay_ms') {
+        const ms = Math.max(0, Math.round(evalMathExpr(blk.param1, vars, 600, arrays)));
+        const msg = `Delay(${ms} ms)`;
+        logs.push(msg);
+        curStepLogs.push(msg);
+        flushStep(ms);
+        continue;
+      }
 
       if (blk.type === 'set_var' || blk.type === 'math_eval') {
         const vn = (blk.varName || 'v').trim();
@@ -410,82 +456,170 @@ export function executeLabBlocks(blocks: LabBlockNode[]): LabExecutionResult {
         physicsPatch.pendulumLength = evalMathExpr(blk.param1, vars, 1.2, arrays);
         physicsPatch.pendulumGravity = evalMathExpr(blk.param2, vars, 9.81, arrays);
         physicsPatch.pendulumAmplitudeDeg = evalMathExpr(blk.param3, vars, 15, arrays);
-        logs.push(`Pendulum(L=${physicsPatch.pendulumLength.toFixed(2)}m, g=${physicsPatch.pendulumGravity.toFixed(2)})`);
+        Object.assign(curStepPhys, {
+          activeExp: physicsPatch.activeExp,
+          pendulumLength: physicsPatch.pendulumLength,
+          pendulumGravity: physicsPatch.pendulumGravity,
+          pendulumAmplitudeDeg: physicsPatch.pendulumAmplitudeDeg,
+        });
+        const m = `Pendulum(L=${physicsPatch.pendulumLength.toFixed(2)}m, g=${physicsPatch.pendulumGravity.toFixed(2)})`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'phys_vernier') {
         physicsPatch.activeExp = 'vernier';
         physicsPatch.mainScaleMm = evalMathExpr(blk.param1, vars, 2.4, arrays);
         physicsPatch.vernierCoincide = Math.round(evalMathExpr(blk.param2, vars, 4, arrays));
-        logs.push(`Vernier(MSR=${physicsPatch.mainScaleMm}mm, VSD=#${physicsPatch.vernierCoincide})`);
+        Object.assign(curStepPhys, {
+          activeExp: physicsPatch.activeExp,
+          mainScaleMm: physicsPatch.mainScaleMm,
+          vernierCoincide: physicsPatch.vernierCoincide,
+        });
+        const m = `Vernier(MSR=${physicsPatch.mainScaleMm}mm, VSD=#${physicsPatch.vernierCoincide})`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'phys_screw_gauge') {
         physicsPatch.activeExp = 'screw_gauge';
         physicsPatch.pitchScaleMm = evalMathExpr(blk.param1, vars, 5.5, arrays);
         physicsPatch.circularDiv = Math.round(evalMathExpr(blk.param2, vars, 28, arrays));
-        logs.push(`ScrewGauge(PSR=${physicsPatch.pitchScaleMm}mm, CSR=${physicsPatch.circularDiv})`);
+        Object.assign(curStepPhys, {
+          activeExp: physicsPatch.activeExp,
+          pitchScaleMm: physicsPatch.pitchScaleMm,
+          circularDiv: physicsPatch.circularDiv,
+        });
+        const m = `ScrewGauge(PSR=${physicsPatch.pitchScaleMm}mm, CSR=${physicsPatch.circularDiv})`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'phys_spherometer') {
         physicsPatch.activeExp = 'spherometer';
         physicsPatch.spherometerLegDist = evalMathExpr(blk.param1, vars, 4.0, arrays);
         physicsPatch.spherometerShedHeight = evalMathExpr(blk.param2, vars, 0.35, arrays);
-        logs.push(`Spherometer(l=${physicsPatch.spherometerLegDist}cm, h=${physicsPatch.spherometerShedHeight}cm)`);
+        Object.assign(curStepPhys, {
+          activeExp: physicsPatch.activeExp,
+          spherometerLegDist: physicsPatch.spherometerLegDist,
+          spherometerShedHeight: physicsPatch.spherometerShedHeight,
+        });
+        const m = `Spherometer(l=${physicsPatch.spherometerLegDist}cm, h=${physicsPatch.spherometerShedHeight}cm)`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'phys_hookes') {
         physicsPatch.activeExp = 'hookes_law';
         physicsPatch.springConstant = evalMathExpr(blk.param1, vars, 40, arrays);
         physicsPatch.appliedLoadKg = evalMathExpr(blk.param2, vars, 1.2, arrays);
-        logs.push(`HookesLaw(k=${physicsPatch.springConstant}N/m, m=${physicsPatch.appliedLoadKg}kg)`);
+        Object.assign(curStepPhys, {
+          activeExp: physicsPatch.activeExp,
+          springConstant: physicsPatch.springConstant,
+          appliedLoadKg: physicsPatch.appliedLoadKg,
+        });
+        const m = `HookesLaw(k=${physicsPatch.springConstant}N/m, m=${physicsPatch.appliedLoadKg}kg)`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'phys_stokes') {
         physicsPatch.activeExp = 'stokes_law';
         physicsPatch.ballRadiusMm = evalMathExpr(blk.param1, vars, 3.0, arrays);
-        logs.push(`StokesLaw(r=${physicsPatch.ballRadiusMm}mm)`);
+        Object.assign(curStepPhys, {
+          activeExp: physicsPatch.activeExp,
+          ballRadiusMm: physicsPatch.ballRadiusMm,
+        });
+        const m = `StokesLaw(r=${physicsPatch.ballRadiusMm}mm)`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'phys_resonance') {
         physicsPatch.activeExp = 'resonance_tube';
         physicsPatch.tuningFrequencyHz = evalMathExpr(blk.param1, vars, 512, arrays);
         physicsPatch.waterLevelCm = evalMathExpr(blk.param2, vars, 16.8, arrays);
-        logs.push(`ResonanceTube(f=${physicsPatch.tuningFrequencyHz}Hz, L=${physicsPatch.waterLevelCm}cm)`);
+        Object.assign(curStepPhys, {
+          activeExp: physicsPatch.activeExp,
+          tuningFrequencyHz: physicsPatch.tuningFrequencyHz,
+          waterLevelCm: physicsPatch.waterLevelCm,
+        });
+        const m = `ResonanceTube(f=${physicsPatch.tuningFrequencyHz}Hz, L=${physicsPatch.waterLevelCm}cm)`;
+        logs.push(m);
+        curStepLogs.push(m);
       }
 
       // Chemistry apparatus actions
       else if (blk.type === 'chem_tube_action') {
         chemistryPatch.tubeAction = (blk.param1 as 'take_empty' | 'mount_tube') || 'take_empty';
         chemistryPatch.slotId = Math.round(evalMathExpr(blk.param2, vars, 1, arrays));
-        logs.push(`Tube(${chemistryPatch.tubeAction}, slot=${chemistryPatch.slotId})`);
+        curStepChem.tubeAction = chemistryPatch.tubeAction;
+        curStepChem.slotId = chemistryPatch.slotId;
+        const m = `Tube(${chemistryPatch.tubeAction}, slot=${chemistryPatch.slotId})`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'chem_add_salt') {
         chemistryPatch.addSalt = blk.param1 || 'cu';
-        logs.push(`AddSample(${chemistryPatch.addSalt})`);
+        curStepChem.addSalt = chemistryPatch.addSalt;
+        const m = `AddSample(${chemistryPatch.addSalt})`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'chem_add_water') {
         chemistryPatch.waterMl = evalMathExpr(blk.param1, vars, 6, arrays);
-        logs.push(`AddWater(${chemistryPatch.waterMl}mL)`);
+        curStepChem.waterMl = chemistryPatch.waterMl;
+        const m = `AddWater(${chemistryPatch.waterMl}mL)`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'chem_add_reagent') {
         const reg = blk.param1 || 'nh4oh';
         chemistryPatch.addReagents = Array.from(new Set([...(chemistryPatch.addReagents || []), reg]));
-        logs.push(`AddReagent(${reg})`);
+        curStepChem.addReagents = Array.from(new Set([...(curStepChem.addReagents || []), reg]));
+        const m = `AddReagent(${reg})`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'chem_indicator') {
         chemistryPatch.addIndicator = blk.param1 || null;
-        logs.push(`Indicator(${blk.param1})`);
+        curStepChem.addIndicator = chemistryPatch.addIndicator;
+        const m = `Indicator(${blk.param1})`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'chem_burner') {
         chemistryPatch.burner = {
           heating: blk.boolFlag !== false,
           flame: (blk.param1 as 'blue' | 'yellow') || 'blue',
         };
-        logs.push(`Burner(heating=${chemistryPatch.burner.heating}, ${chemistryPatch.burner.flame})`);
+        curStepChem.burner = chemistryPatch.burner;
+        const m = `Burner(heating=${chemistryPatch.burner.heating}, ${chemistryPatch.burner.flame})`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'chem_titration') {
         chemistryPatch.titration = {
           buretteVolumeMl: evalMathExpr(blk.param1, vars, 22.4, arrays),
           indicator: blk.param2 || 'phenolphthalein',
           stopcockOpen: blk.boolFlag !== false,
         };
-        logs.push(`Titration(${chemistryPatch.titration.buretteVolumeMl}mL)`);
+        curStepChem.titration = chemistryPatch.titration;
+        const m = `Titration(${chemistryPatch.titration.buretteVolumeMl}mL)`;
+        logs.push(m);
+        curStepLogs.push(m);
+      } else if (blk.type === 'chem_divide_parts') {
+        const parts = Math.max(2, Math.min(10, Math.round(evalMathExpr(blk.param1, vars, 3, arrays))));
+        chemistryPatch.divideIntoParts = parts;
+        curStepChem.divideIntoParts = parts;
+        const m = `DivideIntoParts(n=${parts})`;
+        logs.push(m);
+        curStepLogs.push(m);
       } else if (blk.type === 'chem_custom_spec') {
         chemistryPatch.customAppearance = {
           customColor: blk.param1 || '#38bdf8',
           precipitate: blk.param2 || 'Custom Spec',
           pptColor: '#ffffff',
         };
-        logs.push(`CustomSpec(${blk.param2})`);
+        curStepChem.customAppearance = chemistryPatch.customAppearance;
+        const m = `CustomSpec(${blk.param2})`;
+        logs.push(m);
+        curStepLogs.push(m);
       }
     }
   }
 
   runList(blocks);
-  return { physicsPatch, chemistryPatch, variables: vars, arrays, logs };
+  if (
+    Object.keys(curStepPhys).length > 0 ||
+    Object.keys(curStepChem).some((k) => k !== 'addReagents' || (curStepChem.addReagents?.length ?? 0) > 0) ||
+    curStepLogs.length > 0
+  ) {
+    flushStep(0);
+  }
+  return { physicsPatch, chemistryPatch, variables: vars, arrays, logs, steps };
 }
 
 interface LabBlockWorkspaceProps {
@@ -531,6 +665,16 @@ export const LabBlockWorkspace: React.FC<LabBlockWorkspaceProps> = ({
   const [activeCategory, setActiveCategory] = useState<LabCategory>('apparatus');
   const [showJsonDrawer, setShowJsonDrawer] = useState(false);
   const [jsonInput, setJsonInput] = useState(jsonPreview || '');
+  const [runningStepMsg, setRunningStepMsg] = useState<string | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const cancelRunRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      cancelRunRef.current = true;
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const paletteItems: { type: LabBlockType; label: string; category: LabCategory }[] = [
     ...(mode === 'physics'
@@ -551,6 +695,7 @@ export const LabBlockWorkspace: React.FC<LabBlockWorkspaceProps> = ({
           { type: 'chem_indicator' as LabBlockType, label: 'Add Indicator', category: 'apparatus' as LabCategory },
           { type: 'chem_burner' as LabBlockType, label: 'Bunsen Burner', category: 'apparatus' as LabCategory },
           { type: 'chem_titration' as LabBlockType, label: 'Titration Burette', category: 'apparatus' as LabCategory },
+          { type: 'chem_divide_parts' as LabBlockType, label: 'Divide into n Parts', category: 'apparatus' as LabCategory },
           { type: 'chem_custom_spec' as LabBlockType, label: 'Custom Color / PPT', category: 'apparatus' as LabCategory },
         ]),
     { type: 'repeat', label: 'Repeat Loop', category: 'logic' },
@@ -559,6 +704,7 @@ export const LabBlockWorkspace: React.FC<LabBlockWorkspaceProps> = ({
     { type: 'do_while', label: 'Do-While Loop', category: 'logic' },
     { type: 'if_cond', label: 'If / Else-If Ladder', category: 'logic' },
     { type: 'switch_case', label: 'Switch-Case', category: 'logic' },
+    { type: 'delay_ms', label: 'Delay (ms)', category: 'logic' },
     { type: 'set_var', label: 'Set Variable', category: 'variables' },
     { type: 'unary_op', label: 'Unary / += Op', category: 'variables' },
     { type: 'create_array', label: 'Create Array []', category: 'variables' },
@@ -640,7 +786,7 @@ export const LabBlockWorkspace: React.FC<LabBlockWorkspaceProps> = ({
 
   const getCategoryForType = (t: LabBlockType): LabCategory => {
     if (t.startsWith('phys_') || t.startsWith('chem_')) return 'apparatus';
-    if (t === 'repeat' || t === 'for_loop' || t === 'while_loop' || t === 'do_while' || t === 'if_cond' || t === 'switch_case') return 'logic';
+    if (t === 'repeat' || t === 'for_loop' || t === 'while_loop' || t === 'do_while' || t === 'if_cond' || t === 'switch_case' || t === 'delay_ms') return 'logic';
     if (t === 'math_eval') return 'math';
     return 'variables';
   };
@@ -665,8 +811,8 @@ export const LabBlockWorkspace: React.FC<LabBlockWorkspaceProps> = ({
       )}
       <div className="flex flex-wrap gap-1 pt-1">
         {(mode === 'physics'
-          ? (['phys_pendulum', 'phys_hookes', 'set_var', 'if_cond'] as LabBlockType[])
-          : (['chem_add_salt', 'chem_add_reagent', 'chem_burner', 'if_cond'] as LabBlockType[])
+          ? (['phys_pendulum', 'phys_hookes', 'delay_ms', 'set_var', 'if_cond'] as LabBlockType[])
+          : (['chem_add_salt', 'chem_add_reagent', 'chem_burner', 'delay_ms', 'if_cond'] as LabBlockType[])
         ).map((t) => (
           <button
             key={t}
@@ -675,7 +821,7 @@ export const LabBlockWorkspace: React.FC<LabBlockWorkspaceProps> = ({
             className="px-1.5 py-0.5 rounded bg-[#101a2e] hover:bg-[#192845] border border-white/10 text-[10px] text-slate-300 flex items-center gap-0.5"
           >
             <Plus className="w-2.5 h-2.5" />
-            {t.replace('phys_', '').replace('chem_', '')}
+            {t === 'delay_ms' ? 'Delay ms' : t.replace('phys_', '').replace('chem_', '')}
           </button>
         ))}
       </div>
@@ -861,6 +1007,14 @@ export const LabBlockWorkspace: React.FC<LabBlockWorkspaceProps> = ({
               <span>Ind</span>{inlineInput(blk.param2, (v) => upd({ param2: v }), 'w-20', 'phenolphthalein')}
             </>
           )}
+          {blk.type === 'chem_divide_parts' && (
+            <>
+              <FlaskConical className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+              <span className="font-semibold text-teal-200">Divide Tube into</span>
+              {inlineInput(blk.param1, (v) => upd({ param1: v }), 'w-11', '3')}
+              <span>equal parts</span>
+            </>
+          )}
           {blk.type === 'chem_custom_spec' && (
             <>
               <FlaskConical className="w-3.5 h-3.5 text-teal-300 shrink-0" />
@@ -943,6 +1097,14 @@ export const LabBlockWorkspace: React.FC<LabBlockWorkspaceProps> = ({
               >
                 + Case
               </button>
+            </>
+          )}
+          {blk.type === 'delay_ms' && (
+            <>
+              <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="font-semibold text-amber-200">Delay</span>
+              {inlineInput(blk.param1, (v) => upd({ param1: v }), 'w-16', '600')}
+              <span className="text-amber-200/80 font-mono-tabular">ms</span>
             </>
           )}
           {(blk.type === 'set_var' || blk.type === 'math_eval') && (
@@ -1153,20 +1315,70 @@ export const LabBlockWorkspace: React.FC<LabBlockWorkspaceProps> = ({
               {showJsonDrawer ? 'Hide JSON' : 'JSON Import'}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => onExecute(compiled)}
-            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow"
-          >
-            <Play className="w-3.5 h-3.5" />
-            Run Blocks on Bench
-          </button>
+          {runningStepMsg ? (
+            <button
+              type="button"
+              onClick={() => {
+                cancelRunRef.current = true;
+                if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+                setRunningStepMsg(null);
+              }}
+              className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow"
+            >
+              <Square className="w-3.5 h-3.5" />
+              Stop Sequence
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                const hasDelays = compiled.steps.some((s) => s.delayAfterMs > 0);
+                if (!hasDelays || compiled.steps.length <= 1) {
+                  onExecute(compiled);
+                  return;
+                }
+                cancelRunRef.current = false;
+                const runStep = (idx: number) => {
+                  if (cancelRunRef.current || idx >= compiled.steps.length) {
+                    setRunningStepMsg(null);
+                    return;
+                  }
+                  const step = compiled.steps[idx];
+                  onExecute({
+                    ...compiled,
+                    physicsPatch: step.physicsPatch,
+                    chemistryPatch: step.chemistryPatch,
+                    logs: step.logs,
+                  });
+                  if (step.delayAfterMs > 0 && idx + 1 < compiled.steps.length) {
+                    setRunningStepMsg(
+                      `Step ${idx + 1}/${compiled.steps.length} complete — waiting ${step.delayAfterMs} ms...`
+                    );
+                    timerRef.current = window.setTimeout(() => runStep(idx + 1), step.delayAfterMs);
+                  } else {
+                    runStep(idx + 1);
+                  }
+                };
+                runStep(0);
+              }}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow"
+            >
+              <Play className="w-3.5 h-3.5" />
+              Run Blocks on Bench
+            </button>
+          )}
         </div>
       </div>
 
-      {statusMessage && (
-        <div className="px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-xs font-semibold text-emerald-200">
-          {statusMessage}
+      {(runningStepMsg || statusMessage) && (
+        <div
+          className={`px-3 py-2 rounded-lg border text-xs font-semibold ${
+            runningStepMsg
+              ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+              : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+          }`}
+        >
+          {runningStepMsg || statusMessage}
         </div>
       )}
 

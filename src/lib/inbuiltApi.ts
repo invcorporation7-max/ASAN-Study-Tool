@@ -185,6 +185,10 @@ interface InbuiltUser {
   activeProGifted?: boolean;
   infinitePoints?: boolean;
   eliteVisualEffects?: boolean;
+  eliteRingStyle?: string;
+  visualEffectColor?: string;
+  visualEffectSecondaryColor?: string;
+  lastDailyLoginDate?: string;
   lastExpiryReminderFor: string;
   contributorApproved: boolean;
   contributorRequested: boolean;
@@ -468,6 +472,10 @@ function sanitizeUser(u: InbuiltUser, authModeOverride?: string) {
     activeProGifted: Boolean(u.activeProGifted),
     infinitePoints: Boolean(u.infinitePoints),
     eliteVisualEffects: u.eliteVisualEffects !== false,
+    eliteRingStyle: u.eliteRingStyle || 'default',
+    visualEffectColor: u.visualEffectColor || '',
+    visualEffectSecondaryColor: u.visualEffectSecondaryColor || '',
+    lastDailyLoginDate: u.lastDailyLoginDate || '',
     authMode: authModeOverride || u.authMode || 'google',
     hasPassword: Boolean(passwordHash),
     workspacePermissions: parseWorkspacePerms(workspacePermissions),
@@ -715,6 +723,27 @@ function maintainLifecycle(store: InbuiltStore, user: InbuiltUser): InbuiltUser 
     }
   }
 
+  // Daily Login Reward (+10 points once per calendar day for logged-in accounts)
+  const todayStr = now.toISOString().slice(0, 10);
+  const dailyReason = `Daily Login Reward (${todayStr})`;
+  const alreadyAwardedToday = store.pointTransactions.some(
+    (t) => t.userId === user.id && t.category === 'daily_login' && t.reason === dailyReason
+  );
+  if (user.lastDailyLoginDate !== todayStr) {
+    user.lastDailyLoginDate = todayStr;
+    changed = true;
+    if (!user.infinitePoints && !alreadyAwardedToday) {
+      awardPointsLocal(store, user, 10, dailyReason, 'daily_login');
+      pushNotification(store, {
+        userId: user.id,
+        senderLabel: 'ASAN Rewards',
+        title: '+10 Points Daily Login Reward',
+        message: `Daily login bonus (+10 pts) credited for ${todayStr}.`,
+        type: 'points',
+      });
+    }
+  }
+
   if (changed) {
     user.updatedAt = now.toISOString();
     saveStore(store);
@@ -761,6 +790,11 @@ function getOrCreateUserFromClaims(
       points: 500,
       proStartedAt: '',
       proExpiresAt: '',
+      eliteVisualEffects: true,
+      eliteRingStyle: 'default',
+      visualEffectColor: '',
+      visualEffectSecondaryColor: '',
+      lastDailyLoginDate: '',
       lastExpiryReminderFor: '',
       contributorApproved: false,
       contributorRequested: false,
@@ -859,98 +893,52 @@ function decodeJwtPayload(token: string): {
   }
 }
 
-let devTestResetDoneThisLoad = false;
-let lastDevIssuedAt: number | null = null;
-
-function ensureDevTestUserInbuilt(store: InbuiltStore, tokenIssuedAt?: number): InbuiltUser {
+function ensureDevTestUserInbuilt(store: InbuiltStore): InbuiltUser {
   const now = new Date().toISOString();
   let devUser = store.users.find(
     (u) => u.uid === 'dev_test_1' || u.shortUid === 'DEV-1' || u.email.toLowerCase() === 'dev@asan-study.local'
   );
-  const isNewLoginToken =
-    typeof tokenIssuedAt === 'number' &&
-    Number.isFinite(tokenIssuedAt) &&
-    tokenIssuedAt !== lastDevIssuedAt;
-  if (!devTestResetDoneThisLoad || isNewLoginToken) {
-    devTestResetDoneThisLoad = true;
-    if (typeof tokenIssuedAt === 'number' && Number.isFinite(tokenIssuedAt)) {
-      lastDevIssuedAt = tokenIssuedAt;
-    }
-    const prevId = devUser?.id;
-    if (prevId != null) {
-      store.planSubscriptions = (store.planSubscriptions || []).filter((p) => p.userId !== prevId);
-      store.appSubscriptions = (store.appSubscriptions || []).filter((a) => a.userId !== prevId);
-      store.materialPurchases = (store.materialPurchases || []).filter((m) => m.userId !== prevId);
-      store.pointTransactions = (store.pointTransactions || []).filter((t) => t.userId !== prevId);
-      store.proRefundRequests = (store.proRefundRequests || []).filter((r) => r.userId !== prevId);
-      store.licenseKeys = (store.licenseKeys || []).filter(
-        (k) => k.issuedToUserId !== prevId && k.activatedByUserId !== prevId
-      );
-      store.userMessages = (store.userMessages || []).filter(
-        (m) => m.recipientId !== prevId && m.senderId !== prevId
-      );
-      store.notifications = (store.notifications || []).filter((n) => n.userId !== prevId);
-    }
-    if (!devUser) {
-      devUser = {
-        id: nextId(store, 'users'),
-        uid: 'dev_test_1',
-        shortUid: 'DEV-1',
-        email: 'dev@asan-study.local',
-        displayName: 'TEST',
-        username: 'developer_test',
-        photoUrl: '',
-        plan: 'basic',
-        viewPlanMode: 'auto',
-        role: 'user',
-        passwordHash: '',
-        authMode: 'password',
-        points: INFINITE_POINTS_SENTINEL,
-        infinitePoints: true,
-        proStartedAt: '',
-        proExpiresAt: '',
-        eliteStartedAt: '',
-        eliteExpiresAt: '',
-        eliteVisualEffects: true,
-        activeProGifted: false,
-        lastExpiryReminderFor: '',
-        contributorApproved: false,
-        contributorRequested: false,
-        adminAuthorized: false,
-        adminFirstGiftClaimed: false,
-        lastWeeklyGrantWeek: '',
-        spectraUrl: 'https://www.khanacademy.org',
-        driveFolderId: '',
-        scheduleSheetId: '',
-        workspacePermissions: '',
-        createdAt: now,
-        updatedAt: now,
-      };
-      store.users.push(devUser);
-    } else {
-      devUser.uid = 'dev_test_1';
-      devUser.shortUid = 'DEV-1';
-      devUser.email = 'dev@asan-study.local';
-      devUser.displayName = 'TEST';
-      devUser.username = 'developer_test';
-      devUser.plan = 'basic';
-      devUser.viewPlanMode = 'auto';
-      devUser.role = 'user';
-      devUser.authMode = 'password';
-      devUser.points = INFINITE_POINTS_SENTINEL;
-      devUser.infinitePoints = true;
-      devUser.proStartedAt = '';
-      devUser.proExpiresAt = '';
-      devUser.eliteStartedAt = '';
-      devUser.eliteExpiresAt = '';
-      devUser.eliteVisualEffects = true;
-      devUser.activeProGifted = false;
-      devUser.updatedAt = now;
-    }
+  if (!devUser) {
+    devUser = {
+      id: nextId(store, 'users'),
+      uid: 'dev_test_1',
+      shortUid: 'DEV-1',
+      email: 'dev@asan-study.local',
+      displayName: 'TEST',
+      username: 'developer_test',
+      photoUrl: '',
+      plan: 'basic',
+      viewPlanMode: 'auto',
+      role: 'user',
+      passwordHash: '',
+      authMode: 'password',
+      points: INFINITE_POINTS_SENTINEL,
+      infinitePoints: true,
+      proStartedAt: '',
+      proExpiresAt: '',
+      eliteStartedAt: '',
+      eliteExpiresAt: '',
+      eliteVisualEffects: true,
+      eliteRingStyle: 'default',
+      visualEffectColor: '',
+      visualEffectSecondaryColor: '',
+      lastDailyLoginDate: '',
+      activeProGifted: false,
+      lastExpiryReminderFor: '',
+      contributorApproved: false,
+      contributorRequested: false,
+      adminAuthorized: false,
+      adminFirstGiftClaimed: false,
+      lastWeeklyGrantWeek: '',
+      spectraUrl: 'https://www.khanacademy.org',
+      driveFolderId: '',
+      scheduleSheetId: '',
+      workspacePermissions: '',
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.users.push(devUser);
     saveStore(store);
-  } else if (!devUser) {
-    devTestResetDoneThisLoad = false;
-    return ensureDevTestUserInbuilt(store, tokenIssuedAt);
   }
   return devUser;
 }
@@ -977,7 +965,7 @@ function resolveUserFromToken(
         issuedAt?: number;
       };
       if (parsed.uid === 'dev_test_1' || parsed.isTestUser) {
-        const devUser = ensureDevTestUserInbuilt(store, parsed.issuedAt);
+        const devUser = ensureDevTestUserInbuilt(store);
         return { user: devUser, authMode: 'password' };
       }
       const found = store.users.find((u) => u.id === parsed.userId || u.uid === parsed.uid);
@@ -1109,6 +1097,11 @@ export async function handleInbuiltApiRequest<T>(
       points: 500,
       proStartedAt: '',
       proExpiresAt: '',
+      eliteVisualEffects: true,
+      eliteRingStyle: 'default',
+      visualEffectColor: '',
+      visualEffectSecondaryColor: '',
+      lastDailyLoginDate: '',
       lastExpiryReminderFor: '',
       contributorApproved: false,
       contributorRequested: false,
@@ -1185,6 +1178,17 @@ export async function handleInbuiltApiRequest<T>(
       .toLowerCase()
       .replace(/^@/, '');
     const password = String(body.password || '');
+    if (clean === 'developer_test' || clean === 'dev-1' || clean === 'dev@asan-study.local') {
+      if (password !== 'dev123') {
+        throw new Error('Incorrect password.');
+      }
+      const devUser = ensureDevTestUserInbuilt(store);
+      const refreshed = maintainLifecycle(store, devUser);
+      return {
+        token: makeInbuiltToken(refreshed),
+        user: sanitizeUser(refreshed, 'password'),
+      } as T;
+    }
     const found = store.users.find(
       (u) =>
         u.email.toLowerCase() === clean ||
@@ -1258,6 +1262,36 @@ export async function handleInbuiltApiRequest<T>(
       }
       if (typeof body.eliteVisualEffects === 'boolean') {
         user.eliteVisualEffects = body.eliteVisualEffects;
+      }
+      if (typeof body.eliteRingStyle === 'string') {
+        const cleanRing = body.eliteRingStyle.trim().toLowerCase();
+        if (!['default', 'orbital', 'cosmic', 'prismatic', 'pulse', 'none'].includes(cleanRing)) {
+          throw new Error('Invalid ring style selection.');
+        }
+        if (user.uid !== 'dev_test_1' && !isUserActiveElite(user)) {
+          throw new Error('Elite profile ring customization requires an active Elite plan.');
+        }
+        user.eliteRingStyle = cleanRing;
+      }
+      if (typeof body.visualEffectColor === 'string') {
+        const c = body.visualEffectColor.trim().toLowerCase();
+        if (c && !/^#[0-9a-f]{6}$/.test(c)) {
+          throw new Error('Invalid color hex format (expected #RRGGBB).');
+        }
+        if (user.uid !== 'dev_test_1' && !isUserActiveElite(user) && !isUserActivePro(user)) {
+          throw new Error('Visual effect color customization requires an active Pro or Elite plan.');
+        }
+        user.visualEffectColor = c;
+      }
+      if (typeof body.visualEffectSecondaryColor === 'string') {
+        const c2 = body.visualEffectSecondaryColor.trim().toLowerCase();
+        if (c2 && !/^#[0-9a-f]{6}$/.test(c2)) {
+          throw new Error('Invalid color hex format (expected #RRGGBB).');
+        }
+        if (user.uid !== 'dev_test_1' && !isUserActiveElite(user) && !isUserActivePro(user)) {
+          throw new Error('Visual effect color customization requires an active Pro or Elite plan.');
+        }
+        user.visualEffectSecondaryColor = c2;
       }
       if (body.workspacePermissions && typeof body.workspacePermissions === 'object') {
         const mergedPerms = {
@@ -2786,6 +2820,147 @@ export async function handleInbuiltApiRequest<T>(
     saveStore(store);
     return created as T;
   }
+  const couponNotifyMatch = path.match(/^\/api\/super\/coupons\/(\d+)\/notify$/);
+  if (couponNotifyMatch && method === 'POST') {
+    if (!isSuper) throw new Error(`Forbidden: Strictly restricted to ${ADMIN_OWNER_EMAIL}.`);
+    const cid = Number(couponNotifyMatch[1]);
+    const coupon = (store.coupons || []).find((c) => c.id === cid);
+    if (!coupon) throw new Error('Coupon not found.');
+
+    const allowedAudiences = new Set(['all', 'basic', 'pro', 'elite', 'contributors', 'specific']);
+    const audience = allowedAudiences.has(String(body.audience || 'all'))
+      ? String(body.audience)
+      : 'all';
+    const deliverNotification = body.deliverNotification !== false;
+    const deliverMail = Boolean(body.deliverMail);
+    if (!deliverNotification && !deliverMail) {
+      throw new Error('Select at least one delivery method (Notification Bell or Tool Mail).');
+    }
+    const targetRecipient = String(body.targetRecipient || '').trim();
+    if (audience === 'specific' && !targetRecipient) {
+      throw new Error('Enter a target @username, 5-char UID, or email for specific delivery.');
+    }
+
+    let targets = store.users;
+    if (audience === 'basic') {
+      targets = store.users.filter((u) => u.plan !== 'pro' && u.plan !== 'elite');
+    } else if (audience === 'pro') {
+      targets = store.users.filter((u) => u.plan === 'pro');
+    } else if (audience === 'elite') {
+      targets = store.users.filter((u) => u.plan === 'elite');
+    } else if (audience === 'contributors') {
+      targets = store.users.filter((u) => u.contributorApproved);
+    } else if (audience === 'specific') {
+      targets = store.users.filter((u) => matchRecipientToken(targetRecipient, u));
+    }
+
+    if (targets.length === 0 && audience !== 'all') {
+      throw new Error(
+        audience === 'specific'
+          ? `Recipient "${targetRecipient}" not found.`
+          : 'No matching users found for the selected audience.'
+      );
+    }
+
+    const discountLabel =
+      coupon.discountType === 'percent'
+        ? `${coupon.discountValue}% OFF`
+        : `${coupon.discountValue} pts OFF`;
+    const scopeLabel = coupon.scope.replace(/_/g, ' ');
+    const expiryLabel = coupon.expiresAt
+      ? `Valid until ${new Date(coupon.expiresAt).toLocaleString()}`
+      : 'No expiry set';
+    const customTitle = String(body.title || '').trim().slice(0, 140);
+    const customNote = String(body.customMessage || '').trim().slice(0, 400);
+    const title = customTitle || `Promo Coupon ${coupon.code} · ${discountLabel}`;
+    const message = [
+      `Use code ${coupon.code} for ${discountLabel} on ${scopeLabel}.`,
+      coupon.description ? coupon.description : '',
+      customNote,
+      `${expiryLabel}.`,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 500);
+    const mailSubject = `Promo Coupon: ${coupon.code} (${discountLabel})`;
+    const mailBody = [
+      `Exclusive Coupon Offer: ${coupon.code}`,
+      `Discount: ${discountLabel}`,
+      `Applies To: ${scopeLabel}`,
+      `Validity: ${expiryLabel}`,
+      coupon.description ? `Details: ${coupon.description}` : '',
+      customNote ? `Note: ${customNote}` : '',
+      `Apply code "${coupon.code}" at checkout.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const nowIso = new Date().toISOString();
+    if (deliverNotification) {
+      if (audience === 'all') {
+        store.notifications.unshift({
+          id: nextId(store, 'notifications'),
+          userId: null,
+          senderId: user.id,
+          senderLabel: 'ASAN Promo · Super',
+          title,
+          message,
+          type: 'coupon',
+          isRead: false,
+          createdAt: nowIso,
+        });
+      } else {
+        for (const rec of targets) {
+          store.notifications.unshift({
+            id: nextId(store, 'notifications'),
+            userId: rec.id,
+            senderId: user.id,
+            senderLabel: 'ASAN Promo · Super',
+            title,
+            message,
+            type: 'coupon',
+            isRead: false,
+            createdAt: nowIso,
+          });
+        }
+      }
+    }
+
+    if (deliverMail) {
+      for (const rec of targets) {
+        store.userMessages.unshift({
+          id: nextId(store, 'userMessages'),
+          senderId: user.id,
+          recipientId: rec.id,
+          senderEmail: ADMIN_OWNER_EMAIL,
+          senderUsername: user.username || 'super_admin',
+          recipientEmail: rec.email,
+          recipientUsername: rec.username,
+          visibility: 'direct',
+          isAdminMail: true,
+          recipientSummary: rec.username ? `@${rec.username}` : rec.email,
+          subject: mailSubject,
+          body: mailBody,
+          attachmentTitle: '',
+          attachmentNoteId: null,
+          isRead: false,
+          createdAt: nowIso,
+        });
+      }
+    }
+
+    saveStore(store);
+    return {
+      ok: true,
+      couponCode: coupon.code,
+      audience,
+      recipientCount: targets.length,
+      isBroadcast: audience === 'all',
+      deliverNotification,
+      deliverMail,
+    } as T;
+  }
+
   const couponMatch = path.match(/^\/api\/super\/coupons\/(\d+)$/);
   if (couponMatch && (method === 'PATCH' || method === 'DELETE')) {
     if (!isSuper) throw new Error(`Forbidden: Strictly restricted to ${ADMIN_OWNER_EMAIL}.`);

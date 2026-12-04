@@ -45,6 +45,7 @@ import {
   listRefundRequestsForAdmin,
   listToolUsers,
   loginPasswordUser,
+  notifyUsersAboutCoupon,
   purchasePlanWithPoints,
   purchaseProWithPoints,
   redeemLicenseKey,
@@ -182,7 +183,10 @@ function safeHeaderDecode(val: string | string[] | undefined, fallback = ''): st
 async function startServer() {
   await ensureDatabaseSchema();
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT =
+    process.env.NODE_ENV === 'production'
+      ? Number(process.env.PORT) || 3000
+      : 3000;
 
   // Enable CORS so split-origin Netlify / PWA Builder frontends can access /api/* routes
   app.use((req, res, next) => {
@@ -608,22 +612,6 @@ async function startServer() {
         String(identifier || email || ''),
         String(password || '')
       );
-      if (user.uid === 'dev_test_1') {
-        const payload = Buffer.from(
-          JSON.stringify({
-            userId: -1,
-            uid: 'dev_test_1',
-            email: 'dev@asan-study.local',
-            isTestUser: true,
-            issuedAt: Date.now(),
-            exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
-          })
-        ).toString('base64');
-        return res.json({
-          token: `inbuilt.${payload}`,
-          user: { ...sanitizeUserForClient(user), authMode: 'password' },
-        });
-      }
       const token = signLocalSessionToken({
         userId: user.id,
         uid: user.uid,
@@ -677,6 +665,9 @@ async function startServer() {
         viewPlanMode,
         workspacePermissions,
         eliteVisualEffects,
+        eliteRingStyle,
+        visualEffectColor,
+        visualEffectSecondaryColor,
       } = req.body || {};
       const parsedWorkspacePerms =
         workspacePermissions && typeof workspacePermissions === 'object'
@@ -711,6 +702,11 @@ async function startServer() {
           viewPlanMode === 'basic' || viewPlanMode === 'auto' ? viewPlanMode : undefined,
         workspacePermissions: parsedWorkspacePerms,
         ...(typeof eliteVisualEffects === 'boolean' ? { eliteVisualEffects } : {}),
+        ...(typeof eliteRingStyle === 'string' ? { eliteRingStyle } : {}),
+        ...(typeof visualEffectColor === 'string' ? { visualEffectColor } : {}),
+        ...(typeof visualEffectSecondaryColor === 'string'
+          ? { visualEffectSecondaryColor }
+          : {}),
       });
       res.json({
         ...sanitizeUserForClient(updated),
@@ -721,9 +717,13 @@ async function startServer() {
       const status =
         msg.includes('Pro users cannot') ||
         msg.includes('cannot pause') ||
-        msg.includes('Elite')
+        msg.includes('Elite') ||
+        msg.includes('Pro or Elite')
           ? 403
-          : msg.includes('already taken') || msg.includes('at least 3')
+          : msg.includes('already taken') ||
+              msg.includes('at least 3') ||
+              msg.includes('Invalid color') ||
+              msg.includes('Invalid ring')
             ? 400
             : 500;
       res.status(status).json({ error: msg });
@@ -2012,6 +2012,42 @@ async function startServer() {
       });
     }
   });
+
+  app.post(
+    '/api/super/coupons/:id/notify',
+    requireAuth,
+    requireSuper,
+    async (req: AuthRequest, res) => {
+      try {
+        const id = Number(req.params.id);
+        if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid coupon ID' });
+        const {
+          audience,
+          targetRecipient,
+          title,
+          customMessage,
+          deliverNotification,
+          deliverMail,
+        } = req.body || {};
+        const result = await notifyUsersAboutCoupon({
+          superUserId: req.dbUser!.id,
+          couponId: id,
+          audience: typeof audience === 'string' ? audience : 'all',
+          targetRecipient: typeof targetRecipient === 'string' ? targetRecipient : '',
+          title: typeof title === 'string' ? title : '',
+          customMessage: typeof customMessage === 'string' ? customMessage : '',
+          deliverNotification:
+            typeof deliverNotification === 'boolean' ? deliverNotification : true,
+          deliverMail: Boolean(deliverMail),
+        });
+        res.json(result);
+      } catch (error: unknown) {
+        const msg =
+          error instanceof Error ? error.message : 'Failed to notify users about coupon';
+        res.status(msg.includes('not found') ? 404 : 400).json({ error: msg });
+      }
+    }
+  );
 
   // Super / Developer Mode Endpoints (STRICTLY invcorporation7@gmail.com)
   app.post('/api/super/adjust-points', requireAuth, requireSuper, async (req: AuthRequest, res) => {

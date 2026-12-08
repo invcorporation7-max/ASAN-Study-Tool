@@ -161,22 +161,18 @@ html.dark .asan-pro-card:hover {
 
 @keyframes asan-elite-border-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 1.5px var(--asan-fx-glow, rgba(37, 99, 235, 0.75)), 0 8px 24px -10px var(--asan-fx-glow-soft, rgba(37, 99, 235, 0.4));
     border-color: var(--asan-fx-primary, #2563eb);
   }
   50% {
-    box-shadow: 0 0 0 2.5px var(--asan-fx-glow, rgba(59, 130, 246, 0.95)), 0 0 22px 2px var(--asan-fx-glow-soft, rgba(37, 99, 235, 0.65));
     border-color: var(--asan-fx-secondary, #60a5fa);
   }
 }
 
 @keyframes asan-elite-border-pulse-dark {
   0%, 100% {
-    box-shadow: 0 0 0 1.5px var(--asan-fx-glow, rgba(56, 189, 248, 0.75)), 0 8px 24px -10px var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.35));
     border-color: var(--asan-fx-primary, #38bdf8);
   }
   50% {
-    box-shadow: 0 0 0 2.5px var(--asan-fx-glow, rgba(103, 232, 249, 0.98)), 0 0 24px 3px var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.7));
     border-color: var(--asan-fx-secondary, #7dd3fc);
   }
 }
@@ -233,8 +229,9 @@ html.dark .asan-pro-card:hover {
       var(--asan-fx-tint-2, rgba(59, 130, 246, 0.08)),
       transparent 48%
     );
+  box-shadow: 0 6px 20px -8px var(--asan-fx-glow-soft, rgba(37, 99, 235, 0.35));
   animation: asan-elite-border-pulse 4s ease-in-out infinite;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease, border-color 240ms ease;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, border-color 180ms ease;
 }
 
 .asan-elite-card::after {
@@ -243,6 +240,7 @@ html.dark .asan-pro-card:hover {
   inset: 0;
   width: 50%;
   pointer-events: none;
+  will-change: transform, opacity;
   background: linear-gradient(
     90deg,
     transparent 0%,
@@ -504,6 +502,100 @@ html.dark .asan-card-fx-shine::after {
   animation: asan-elite-border-pulse 4.5s ease-in-out infinite, asan-aurora-shift 6.5s ease-in-out infinite;
 }
 
+@keyframes asan-shimmer-wave {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes asan-pulse-scale {
+  0%, 100% {
+    transform: scale(1) translateZ(0);
+  }
+  50% {
+    transform: scale(1.008) translateZ(0);
+  }
+}
+
+@keyframes asan-corner-spark-drift {
+  0%, 100% {
+    box-shadow: inset 1px 1px 0 0 var(--asan-fx-primary, rgba(59, 130, 246, 0.35)),
+      inset -1px -1px 0 0 var(--asan-fx-secondary, rgba(56, 189, 248, 0.2));
+  }
+  50% {
+    box-shadow: inset -1px -1px 0 0 var(--asan-fx-primary, rgba(59, 130, 246, 0.55)),
+      inset 1px 1px 0 0 var(--asan-fx-secondary, rgba(56, 189, 248, 0.45)),
+      0 6px 20px -10px var(--asan-fx-glow-soft, rgba(56, 189, 248, 0.35));
+  }
+}
+
+/* Silk Shimmer Wave */
+.asan-anim-shimmer .asan-shine-zone .asan-card-hover,
+.asan-anim-shimmer .asan-shine-zone .asan-app-card,
+.asan-anim-shimmer .asan-shine-zone .asan-card-tile,
+.asan-anim-shimmer .asan-shine-zone [data-app-card="true"],
+.asan-anim-shimmer .asan-stat-card,
+.asan-anim-shimmer .asan-tool-top-card,
+.asan-card-fx-shimmer {
+  background-image: linear-gradient(
+    115deg,
+    transparent 35%,
+    var(--asan-fx-tint, rgba(59, 130, 246, 0.08)) 50%,
+    transparent 65%
+  );
+  background-size: 220% 220%;
+  animation: asan-shimmer-wave 5s ease-in-out infinite;
+}
+
+/* Perspective Tactile Lift (Tilt) */
+.asan-anim-tilt .asan-shine-zone .asan-card-hover,
+.asan-anim-tilt .asan-shine-zone .asan-app-card,
+.asan-anim-tilt .asan-shine-zone .asan-card-tile,
+.asan-anim-tilt .asan-shine-zone [data-app-card="true"],
+.asan-anim-tilt .asan-stat-card,
+.asan-anim-tilt .asan-tool-top-card,
+.asan-card-fx-tilt {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+}
+
+.asan-anim-tilt .asan-shine-zone .asan-card-hover:hover,
+.asan-anim-tilt .asan-shine-zone .asan-app-card:hover,
+.asan-anim-tilt .asan-shine-zone .asan-card-tile:hover,
+.asan-anim-tilt .asan-shine-zone [data-app-card="true"]:hover,
+.asan-anim-tilt .asan-stat-card:hover,
+.asan-anim-tilt .asan-tool-top-card:hover,
+.asan-card-fx-tilt:hover {
+  transform: perspective(700px) rotateX(2.5deg) rotateY(-2deg) translateY(-3px);
+  box-shadow: 0 12px 24px -10px var(--asan-fx-glow-soft, rgba(37, 99, 235, 0.32));
+}
+
+/* Harmonic Pulse Scale (Breathe) */
+.asan-anim-breathe .asan-shine-zone .asan-app-card,
+.asan-anim-breathe .asan-shine-zone .asan-card-tile,
+.asan-anim-breathe .asan-shine-zone [data-app-card="true"],
+.asan-anim-breathe .asan-stat-card,
+.asan-anim-breathe .asan-tool-top-card,
+.asan-card-fx-breathe {
+  animation: asan-pulse-scale 4.2s ease-in-out infinite;
+}
+
+/* Corner Spark Tracer */
+.asan-anim-corner-spark .asan-shine-zone .asan-card-hover,
+.asan-anim-corner-spark .asan-shine-zone .asan-app-card,
+.asan-anim-corner-spark .asan-shine-zone .asan-card-tile,
+.asan-anim-corner-spark .asan-shine-zone [data-app-card="true"],
+.asan-anim-corner-spark .asan-stat-card,
+.asan-anim-corner-spark .asan-tool-top-card,
+.asan-card-fx-corner-spark {
+  animation: asan-corner-spark-drift 3.6s ease-in-out infinite;
+}
+
 /* Scoped Pro Active: Hover glow on .asan-shine-zone cards + Stat number views + Tool top cards + User Info cards */
 .asan-plan-pro .asan-shine-zone .asan-card-hover:hover,
 .asan-plan-pro .asan-shine-zone .asan-app-card:hover,
@@ -595,7 +687,10 @@ html.dark .asan-elite-ring {
   .asan-anim-shine .asan-user-info-card::after,
   .asan-anim-float .asan-stat-card,
   .asan-anim-prism .asan-stat-card,
-  .asan-anim-aurora .asan-stat-card {
+  .asan-anim-aurora .asan-stat-card,
+  .asan-anim-shimmer .asan-stat-card,
+  .asan-anim-breathe .asan-stat-card,
+  .asan-anim-corner-spark .asan-stat-card {
     animation: none !important;
   }
 }
@@ -804,6 +899,218 @@ html.dark .cad-slider {
 .cad-slider.amber::-moz-range-thumb {
   background: #f59e0b;
   border-color: #fffbeb;
+}
+
+/* Gateway Portal Zoom-In / Zoom-Out Transitions (GPU compositor-only transform + opacity) */
+@keyframes asan-page-zoom-out {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.94) translateZ(0);
+  }
+}
+
+@keyframes asan-page-zoom-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.05) translateZ(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+}
+
+@keyframes asan-page-iris-out {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9) translateZ(0);
+  }
+}
+
+@keyframes asan-page-iris-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.93) translateZ(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+}
+
+@keyframes asan-page-depth-out {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateY(0) translateZ(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95) translateY(10px) translateZ(0);
+  }
+}
+
+@keyframes asan-page-depth-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.97) translateY(-8px) translateZ(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0) translateZ(0);
+  }
+}
+
+@keyframes asan-page-focus-out {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.97) translateZ(0);
+  }
+}
+
+@keyframes asan-page-focus-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.025) translateZ(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+}
+
+@keyframes asan-gateway-reticle-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateZ(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+}
+
+@keyframes asan-gateway-reticle-open {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.24) translateZ(0);
+  }
+}
+
+.asan-stage-out-gateway-zoom {
+  animation: asan-page-zoom-out 115ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.asan-stage-in-gateway-zoom {
+  animation: asan-page-zoom-in 150ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.asan-stage-out-iris-warp {
+  animation: asan-page-iris-out 115ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.asan-stage-in-iris-warp {
+  animation: asan-page-iris-in 150ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.asan-stage-out-depth-slide {
+  animation: asan-page-depth-out 115ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.asan-stage-in-depth-slide {
+  animation: asan-page-depth-in 150ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.asan-stage-out-optical-focus {
+  animation: asan-page-focus-out 115ms ease-out forwards;
+  will-change: transform, opacity;
+}
+
+.asan-stage-in-optical-focus {
+  animation: asan-page-focus-in 150ms ease-out forwards;
+  will-change: transform, opacity;
+}
+
+.asan-gateway-portal-enter .asan-gateway-reticle {
+  animation: asan-gateway-reticle-enter 115ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.asan-gateway-portal-open {
+  animation: asan-gateway-reticle-open 145ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* Personalization Interface Modes: Compact Density, Font Style, Card Corner Geometry */
+.asan-density-compact main > div {
+  padding: 0.75rem 1rem !important;
+}
+
+@media (min-width: 1024px) {
+  .asan-density-compact main > div {
+    padding: 1rem 1.35rem !important;
+  }
+}
+
+.asan-font-serif,
+.asan-font-serif .font-display {
+  font-family: Georgia, Cambria, "Times New Roman", Times, serif;
+}
+
+.asan-font-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+.asan-radius-standard .asan-card-hover,
+.asan-radius-standard .asan-stat-card,
+.asan-radius-standard .asan-tool-top-card {
+  border-radius: 0.5rem !important;
+}
+
+.asan-radius-sharp .asan-card-hover,
+.asan-radius-sharp .asan-stat-card,
+.asan-radius-sharp .asan-tool-top-card {
+  border-radius: 0.18rem !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asan-stage-out-gateway-zoom,
+  .asan-stage-in-gateway-zoom,
+  .asan-stage-out-iris-warp,
+  .asan-stage-in-iris-warp,
+  .asan-stage-out-depth-slide,
+  .asan-stage-in-depth-slide,
+  .asan-stage-out-optical-focus,
+  .asan-stage-in-optical-focus,
+  .asan-gateway-portal-enter .asan-gateway-reticle,
+  .asan-gateway-portal-open {
+    animation: none !important;
+  }
 }
 
 /* Print Stylesheet for A4 Sheets (0.5cm Margins) */

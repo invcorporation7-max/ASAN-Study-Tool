@@ -482,21 +482,49 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
         }
       }
       const queue = await apiFetch<{
+        materials?: StudyMaterialItem[];
         folders: ContributorFolderItem[];
         files: ContributorFileItem[];
       }>('/api/super/master-sync-queue');
 
-      const masterRoot = await ensureNamedDriveFolder('ASAN-Master-Folder');
+      const ownerFolder = await ensureNamedDriveFolder('ASAN-user-content');
+      await apiFetch('/api/admin/master-drive/register', {
+        method: 'POST',
+        body: JSON.stringify({ folderId: ownerFolder.id }),
+      }).catch(() => null);
+
+      const repoRoot = await ensureSubfolderInDrive('Study-Material-Repository', ownerFolder.id);
+      const contribContainer = await ensureSubfolderInDrive('Contributors-Console', ownerFolder.id);
       const userRootCache = new Map<string, string>();
       const folderDriveCache = new Map<string, string>();
 
       const getUsernameFolderId = async (username: string) => {
         const key = username.toLowerCase();
         if (userRootCache.has(key)) return userRootCache.get(key)!;
-        const sub = await ensureSubfolderInDrive(username || 'contributor', masterRoot.id);
+        const sub = await ensureSubfolderInDrive(username || 'contributor', contribContainer.id);
         userRootCache.set(key, sub.id);
         return sub.id;
       };
+
+      let repoSyncedCount = 0;
+      for (const mat of queue.materials || []) {
+        if (mat.masterDriveFileId) continue;
+        const blob = await fetchStudyMaterialBlob(mat.id);
+        const fileObj = new File([blob], mat.fileName, {
+          type: mat.mimeType || 'application/octet-stream',
+        });
+        const uploaded = await uploadFileToDriveFolder(fileObj, repoRoot.id);
+        await apiFetch(`/api/study-materials/${mat.id}/drive`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            driveFileId: mat.driveFileId || uploaded.id,
+            driveWebLink: mat.driveWebLink || uploaded.webViewLink || '',
+            masterDriveFileId: uploaded.id,
+            masterDriveWebLink: uploaded.webViewLink || '',
+          }),
+        });
+        repoSyncedCount += 1;
+      }
 
       const sortedFolders = [...(queue.folders || [])].sort(
         (a, b) => a.path.split('/').length - b.path.split('/').length
@@ -567,7 +595,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
       }
 
       setStatusMsg(
-        `Synced ${syncedCount} contributor file(s) and subfolders into ASAN-Master-Folder/<username> in your Google Drive!`
+        `Synced ${repoSyncedCount} repository file(s) and ${syncedCount} contributor file(s) into ASAN-user-content in invcorporation7@gmail.com Google Drive!`
       );
       await loadOverview();
     } catch (err) {
@@ -591,17 +619,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
         if (!tok) return;
       }
       const folder = await ensureNamedDriveFolder('ASAN-user-content');
+      const repoFolder = await ensureSubfolderInDrive('Study-Material-Repository', folder.id);
       const blob = await fetchStudyMaterialBlob(item.id);
       const driveFile = new File([blob], item.fileName, { type: item.mimeType });
-      const uploaded = await uploadFileToDriveFolder(driveFile, folder.id);
+      const uploaded = await uploadFileToDriveFolder(driveFile, repoFolder.id);
       await apiFetch(`/api/study-materials/${item.id}/drive`, {
         method: 'PATCH',
         body: JSON.stringify({
           driveFileId: uploaded.id,
           driveWebLink: uploaded.webViewLink || '',
+          masterDriveFileId: uploaded.id,
+          masterDriveWebLink: uploaded.webViewLink || '',
         }),
       });
-      setStatusMsg(`Mirrored "${item.fileName}" into Drive folder ASAN-user-content.`);
+      setStatusMsg(`Mirrored "${item.fileName}" into Drive folder ASAN-user-content/Study-Material-Repository.`);
       await loadOverview();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to mirror file to Drive');
@@ -1014,7 +1045,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                       Super / Developer Mode Controls ({dbUser?.email})
                     </h2>
                     <p className="text-xs text-slate-600 dark:text-slate-300">
-                      Adjust any user&apos;s points with mandatory Tool Mail reason, terminate plans/approvals/keys, configure contributor weekly income, and sync contributors to <code className="rounded bg-white dark:bg-slate-800 px-1 py-0.5">ASAN-Master-Folder</code>.
+                      Adjust any user&apos;s points with mandatory Tool Mail reason, terminate plans/approvals/keys, configure contributor weekly income, and mirror all repository files &amp; contributor uploads into <code className="rounded bg-white dark:bg-slate-800 px-1 py-0.5">ASAN-user-content</code> (<span className="font-mono">invcorporation7@gmail.com</span>).
                     </p>
                   </div>
                 </div>
@@ -1028,8 +1059,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                   >
                     <CloudUpload className="h-3.5 w-3.5" />
                     {syncingMaster
-                      ? 'Syncing to ASAN-Master-Folder...'
-                      : 'Sync All Contributors → ASAN-Master-Folder'}
+                      ? 'Syncing to ASAN-user-content...'
+                      : 'Sync Repo & Contributors → ASAN-user-content'}
                   </button>
                 )}
               </div>

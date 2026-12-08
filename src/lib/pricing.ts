@@ -15,7 +15,16 @@ export const CARD_FREE_ANIMATION_LIMIT = 2;
 export const CARD_MAX_ANIMATION_LIMIT = 3;
 export const CARD_THIRD_ANIMATION_COST = 20;
 
-export type CardAnimationId = 'glow' | 'shine' | 'float' | 'prism' | 'aurora';
+export type CardAnimationId =
+  | 'glow'
+  | 'shine'
+  | 'float'
+  | 'prism'
+  | 'aurora'
+  | 'shimmer'
+  | 'tilt'
+  | 'breathe'
+  | 'corner-spark';
 
 export const CARD_ANIMATION_OPTIONS: {
   id: CardAnimationId;
@@ -52,6 +61,30 @@ export const CARD_ANIMATION_OPTIONS: {
     name: 'Corner Aura Bloom',
     tagline: 'Ambient Surface Wash',
     description: 'Gentle drifting radial color wash across card corners matched to your theme palette.',
+  },
+  {
+    id: 'shimmer',
+    name: 'Metallic Rim Sheen',
+    tagline: 'Precision Satin Outline',
+    description: 'Clean satin border highlight glaze orbiting subtly around card edges on focus.',
+  },
+  {
+    id: 'tilt',
+    name: '3D Kinetic Hover',
+    tagline: 'Responsive Tactile Lift',
+    description: 'Snappy 3D elevation spring with crisp layered depth when hovering over cards.',
+  },
+  {
+    id: 'breathe',
+    name: 'Soft Halo Pulse',
+    tagline: 'Rhythmic Tint Cadence',
+    description: 'Calm breathing surface luminance synced to your selected accent colors.',
+  },
+  {
+    id: 'corner-spark',
+    name: 'Dual Corner Accent',
+    tagline: 'Architectural Brackets',
+    description: 'Crisp illuminated corner highlights framing your active study cards.',
   },
 ];
 
@@ -96,6 +129,175 @@ export function parseCardAnimations(
   }
   return out;
 }
+
+export const LOADING_CUSTOMIZATION_COST = 30;
+export const DEFAULT_LOADING_SCREEN_STYLE = 'tech-circles' as const;
+export const DEFAULT_TRANSITION_EFFECT = 'gateway-zoom' as const;
+
+export function loadingStyleEffectKey(styleId: string): string {
+  return `style:${styleId.trim().toLowerCase()}`;
+}
+
+export function transitionEffectKey(effectId: string): string {
+  return `fx:${effectId.trim().toLowerCase()}`;
+}
+
+export function parseUnlockedLoadingEffects(raw: unknown): string[] {
+  let list: unknown[] | null = null;
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return [];
+    }
+  }
+  if (!list) return [];
+  const out: string[] = [];
+  for (const item of list) {
+    const key = String(item || '').trim().toLowerCase();
+    if ((key.startsWith('style:') || key.startsWith('fx:')) && !out.includes(key)) {
+      out.push(key);
+    }
+  }
+  return out;
+}
+
+export function isLoadingStyleUnlocked(
+  styleId: string,
+  legacyUnlockedAll?: boolean | null,
+  unlockedList?: string[] | null
+): boolean {
+  const clean = styleId.trim().toLowerCase();
+  if (clean === 'tech-circles') return true;
+  if (legacyUnlockedAll) return true;
+  return Boolean(unlockedList?.includes(loadingStyleEffectKey(clean)));
+}
+
+export function isTransitionEffectUnlocked(
+  effectId: string,
+  legacyUnlockedAll?: boolean | null,
+  unlockedList?: string[] | null
+): boolean {
+  const clean = effectId.trim().toLowerCase();
+  if (clean === 'gateway-zoom' || clean === 'none') return true;
+  if (legacyUnlockedAll) return true;
+  return Boolean(unlockedList?.includes(transitionEffectKey(clean)));
+}
+
+export const LOADING_SCREEN_OPTIONS: {
+  id: 'tech-circles' | 'quantum-lattice' | 'horizon-prism' | 'aurora-nebula' | 'minimal-crest';
+  name: string;
+  tagline: string;
+  description: string;
+  isDefault?: boolean;
+}[] = [
+  {
+    id: 'tech-circles',
+    name: 'Tech Circles Gateway',
+    tagline: 'Concentric Orbital Rings',
+    description: 'Default signature rotating concentric precision rings with glowing cyan/cobalt arc ticks.',
+    isDefault: true,
+  },
+  {
+    id: 'quantum-lattice',
+    name: 'Quantum Lattice Matrix',
+    tagline: 'Geometric Hex & Node Grid',
+    description: 'Crystalline rotating hexagon core with counter-orbiting nodal satellites and phase grid.',
+  },
+  {
+    id: 'horizon-prism',
+    name: 'Horizon Prism Scanner',
+    tagline: 'Telemetry Spectrum Sweep',
+    description: 'Precision horizontal scanline reticle paired with dual vertical phase bars.',
+  },
+  {
+    id: 'aurora-nebula',
+    name: 'Aurora Starlight Halo',
+    tagline: 'Soft Harmonic Eclipse',
+    description: 'Flowing dual-tone radial solar halo with crisp focal core ring and gentle starlight shimmer.',
+  },
+  {
+    id: 'minimal-crest',
+    name: 'Executive Minimal Crest',
+    tagline: 'Architectural Studio Emblem',
+    description: 'Clean Swiss-precision chamfered diamond reticle with ultra-crisp sweep progress.',
+  },
+];
+
+export const TRANSITION_EFFECT_OPTIONS: {
+  id: 'gateway-zoom' | 'iris-warp' | 'depth-slide' | 'optical-focus' | 'none';
+  name: string;
+  tagline: string;
+  description: string;
+  isDefault?: boolean;
+}[] = [
+  {
+    id: 'gateway-zoom',
+    name: 'Gateway Zoom Portal',
+    tagline: 'Zoom Out → Gateway → Zoom In',
+    description: 'Current page zooms back to reveal the loading gateway, then opens and zooms into the destination.',
+    isDefault: true,
+  },
+  {
+    id: 'iris-warp',
+    name: 'Iris Aperture Warp',
+    tagline: 'Radial Portal Iris',
+    description: 'Circular optical aperture contracts onto the gateway reticle and expands into the next view.',
+  },
+  {
+    id: 'depth-slide',
+    name: 'Depth Z-Parallax',
+    tagline: '3D Stage Recess & Rise',
+    description: 'Pages glide across depth planes around the central gateway portal with crisp inertia.',
+  },
+  {
+    id: 'optical-focus',
+    name: 'Optical Lens Dissolve',
+    tagline: 'Soft Focal Shift',
+    description: 'Smooth optical defocus into the illuminated gateway before snapping sharply into focus.',
+  },
+  {
+    id: 'none',
+    name: 'Instant Switch (Off)',
+    tagline: 'Zero Transition Delay',
+    description: 'Jump directly between pages without animated gateway transition pauses.',
+  },
+];
+
+export const FX_COLOR_PRESETS: { label: string; primary: string; secondary: string }[] = [
+  { label: 'Default Theme', primary: '', secondary: '' },
+  { label: 'Aqua Pulse', primary: '#06b6d4', secondary: '#3b82f6' },
+  { label: 'Royal Cobalt', primary: '#1e3a8a', secondary: '#6366f1' },
+  { label: 'Emerald Neon', primary: '#10b981', secondary: '#06b6d4' },
+  { label: 'Sunset Amber', primary: '#f59e0b', secondary: '#ec4899' },
+  { label: 'Rose Violet', primary: '#ec4899', secondary: '#8b5cf6' },
+  { label: 'Crimson Ruby', primary: '#e11d48', secondary: '#f97316' },
+  { label: 'Violet Aurora', primary: '#7c3aed', secondary: '#06b6d4' },
+  { label: 'Cyan Volt', primary: '#0284c7', secondary: '#22d3ee' },
+  { label: 'Jade Botanical', primary: '#059669', secondary: '#84cc16' },
+  { label: 'Coral Peach', primary: '#f43f5e', secondary: '#fbbf24' },
+  { label: 'Indigo Midnight', primary: '#312e81', secondary: '#38bdf8' },
+  { label: 'Magenta Plasma', primary: '#c026d3', secondary: '#6366f1' },
+  { label: 'Arctic Glacier', primary: '#0ea5e9', secondary: '#94a3b8' },
+  { label: 'Bronze Champagne', primary: '#b45309', secondary: '#eab308' },
+  { label: 'Electric Lime', primary: '#65a30d', secondary: '#14b8a6' },
+];
+
+export const PROFILE_STATUS_OPTIONS: {
+  id: 'studying' | 'focus' | 'exam' | 'available' | 'break';
+  label: string;
+}[] = [
+  { id: 'studying', label: 'Studying' },
+  { id: 'focus', label: 'Deep Focus' },
+  { id: 'exam', label: 'Exam Prep' },
+  { id: 'available', label: 'Available' },
+  { id: 'break', label: 'On Break' },
+];
 
 export type CouponScope =
   | 'all'

@@ -7,8 +7,10 @@ import {
   Globe,
   MonitorSmartphone,
   RefreshCw,
+  Send,
   Users,
 } from 'lucide-react';
+import { getGa4ClientStatus, initGoogleAnalytics, sendGa4DiagnosticPing } from '../lib/analytics';
 import { apiFetch } from '../lib/api';
 import type { GA4ReportResponse } from '../types';
 
@@ -30,16 +32,21 @@ export const GA4AnalyticsPanel: React.FC<{
   const [report, setReport] = useState<GA4ReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [clientStatus, setClientStatus] = useState(() => getGa4ClientStatus());
+  const [pingMessage, setPingMessage] = useState<string | null>(null);
+  const [pingBusy, setPingBusy] = useState(false);
 
   const loadGa4 = useCallback(
     async (selectedRange: '7d' | '28d' | '90d', forceRefresh = false) => {
       setLoading(true);
       setError(null);
       try {
+        await initGoogleAnalytics();
         const res = await apiFetch<GA4ReportResponse>(
           `/api/admin/google-analytics?range=${selectedRange}${forceRefresh ? '&refresh=1' : ''}`
         );
         setReport(res);
+        setClientStatus(getGa4ClientStatus());
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load Google Analytics report');
       } finally {
@@ -52,6 +59,17 @@ export const GA4AnalyticsPanel: React.FC<{
   useEffect(() => {
     void loadGa4(range, false);
   }, [loadGa4, range]);
+
+  const handleTestPing = async () => {
+    setPingBusy(true);
+    try {
+      const result = await sendGa4DiagnosticPing();
+      setPingMessage(result.message);
+      setClientStatus(getGa4ClientStatus());
+    } finally {
+      setPingBusy(false);
+    }
+  };
 
   const maxDailyViews =
     report && report.daily.length > 0
@@ -80,9 +98,9 @@ export const GA4AnalyticsPanel: React.FC<{
                   Setup Required
                 </span>
               )}
-              {report?.trackingConfigured && report.measurementId && (
+              {(report?.measurementId || clientStatus.measurementId) && (
                 <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-700 dark:text-slate-300">
-                  {report.measurementId}
+                  {report?.measurementId || clientStatus.measurementId}
                 </span>
               )}
             </div>
@@ -90,7 +108,7 @@ export const GA4AnalyticsPanel: React.FC<{
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-1 text-xs">
             {(['7d', '28d', '90d'] as const).map((r) => (
               <button
@@ -109,6 +127,15 @@ export const GA4AnalyticsPanel: React.FC<{
           </div>
           <button
             type="button"
+            disabled={pingBusy}
+            onClick={() => void handleTestPing()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 disabled:opacity-60"
+          >
+            <Send className="h-3.5 w-3.5" />
+            Send Test Event
+          </button>
+          <button
+            type="button"
             disabled={loading}
             onClick={() => void loadGa4(range, true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60"
@@ -118,6 +145,37 @@ export const GA4AnalyticsPanel: React.FC<{
           </button>
         </div>
       </div>
+
+      {/* Live Browser Tag & Queue Verification */}
+      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+        <div className="flex flex-wrap items-center gap-3 tabular-nums">
+          <span>
+            Browser gtag:{' '}
+            <strong className={clientStatus.measurementId ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>
+              {clientStatus.measurementId
+                ? `${clientStatus.measurementId} (${clientStatus.source})`
+                : 'Not Active'}
+            </strong>
+          </span>
+          <span>
+            Events Sent: <strong>{clientStatus.sentEventsCount}</strong>
+          </span>
+          <span>
+            DataLayer Entries: <strong>{clientStatus.dataLayerCount}</strong>
+          </span>
+        </div>
+        {report?.serviceAccountEmail && (
+          <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+            Service Account: {report.serviceAccountEmail}
+          </span>
+        )}
+      </div>
+
+      {pingMessage && (
+        <div className="rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/40 px-4 py-2 text-xs text-blue-800 dark:text-blue-300">
+          {pingMessage}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-700 dark:text-red-300">
@@ -147,7 +205,7 @@ export const GA4AnalyticsPanel: React.FC<{
             <li>GA4_MEASUREMENT_ID=G-XXXXXXXXXX (from GA4 Admin → Data Streams)</li>
             <li>GA4_PROPERTY_ID=123456789 (numeric Property ID from GA4 Admin → Property Settings)</li>
             <li>
-              GA4_SERVICE_ACCOUNT_JSON=&#123;&quot;client_email&quot;:...&#125; (grant Viewer role in GA4 Property Access Management)
+              GA4_SERVICE_ACCOUNT_JSON=&#123;&quot;client_email&quot;:...&#125; (grant Viewer role{report.serviceAccountEmail ? ` to ${report.serviceAccountEmail}` : ''} in GA4 Property Access Management)
             </li>
           </ul>
         </div>

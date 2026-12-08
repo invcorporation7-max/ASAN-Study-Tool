@@ -93,6 +93,13 @@ import { apiFetch, apiOptionalAuthFetch, getPasswordSessionToken } from './lib/a
 import { useForumSocket } from './lib/forumSocket';
 import { loadGuestWorkspace } from './lib/guestStore';
 import {
+  loadLocalStudySnapshot,
+  loadSessionStudySnapshot,
+  saveBootVisualPrefs,
+  saveLocalStudySnapshot,
+  saveSessionStudySnapshot,
+} from './lib/localWorkspaceStore';
+import {
   GENERAL_ACTION_SHORTCUT_EVENT,
   type GeneralActionShortcutMap,
   SHORTCUT_UPDATED_EVENT,
@@ -108,6 +115,7 @@ import type {
   ExamCountdownItem,
   ExamScheduleItem,
   InAppMessageItem,
+  LoadingScreenStyle,
   MaterialPurchaseItem,
   NavSection,
   NotificationItem,
@@ -117,6 +125,7 @@ import type {
   StudyNotePage,
   StudyTask,
   ToolUserSummary,
+  TransitionEffectStyle,
 } from './types';
 
 interface AppCatalogEntry {
@@ -335,7 +344,7 @@ const SECTION_LABELS: Record<NavSection, string> = {
   'motion-3d': '3D Motion Visualizer',
   workspace: 'Google Workspace',
   spectra: 'Spectra AI',
-  more: 'More Features',
+  more: 'More Features & Docs',
   plans: 'Settings',
   about: 'About the Creators',
   contact: 'Contact',
@@ -445,7 +454,26 @@ const MainShell: React.FC = () => {
   const hasSessionToken = Boolean(firebaseUser || dbUser || getPasswordSessionToken());
   const userKey = isGuest ? 'guest' : dbUser?.uid || 'user';
 
-  const [section, setSection] = useState<NavSection>('dashboard');
+  const ACTIVE_SECTION_STORAGE_KEY = 'asan_active_section_v1';
+  const [section, setSection] = useState<NavSection>(() => {
+    try {
+      const saved = sessionStorage.getItem(ACTIVE_SECTION_STORAGE_KEY) as NavSection | null;
+      if (saved && Object.prototype.hasOwnProperty.call(SECTION_LABELS, saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore sessionStorage errors
+    }
+    return 'dashboard';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(ACTIVE_SECTION_STORAGE_KEY, section);
+    } catch {
+      // ignore sessionStorage errors
+    }
+  }, [section]);
   const [pinnedAppIds, setPinnedAppIds] = useState<NavSection[]>(() => loadPinnedApps());
   const [appShortcuts, setAppShortcuts] = useState<AppShortcutMap>(() => loadAppShortcuts(userKey));
   const [generalActionShortcuts, setGeneralActionShortcuts] = useState<GeneralActionShortcutMap>(
@@ -597,6 +625,150 @@ const MainShell: React.FC = () => {
     return () => window.removeEventListener('keydown', handleDevToolsShortcut);
   }, [isDevAccount]);
 
+  const [navTransition, setNavTransition] = useState<{
+    phase: 'exiting' | 'entering';
+    targetLabel: string;
+    style: LoadingScreenStyle;
+    effect: TransitionEffectStyle;
+    primaryColor?: string;
+    secondaryColor?: string;
+  } | null>(null);
+  const transitionTimersRef = useRef<number[]>([]);
+
+  const clearTransitionTimers = useCallback(() => {
+    for (const tid of transitionTimersRef.current) {
+      window.clearTimeout(tid);
+    }
+    transitionTimersRef.current = [];
+  }, []);
+
+  useEffect(() => () => clearTransitionTimers(), [clearTransitionTimers]);
+
+  const activeLoadingStyle = ((dbUser?.loadingScreenStyle || 'tech-circles') as LoadingScreenStyle);
+  const activeTransitionEffect = (
+    dbUser?.gatewayTransitions === false
+      ? 'none'
+      : ((dbUser?.transitionEffect || 'gateway-zoom') as TransitionEffectStyle)
+  );
+  const activeLoadingPrimaryColor =
+    dbUser?.loadingEffectColor || dbUser?.visualEffectColor || '';
+  const activeLoadingSecondaryColor =
+    dbUser?.loadingEffectSecondaryColor || dbUser?.visualEffectSecondaryColor || '';
+
+  useEffect(() => {
+    if (!isGuest && dbUser) {
+      saveBootVisualPrefs({
+        loadingScreenStyle: dbUser.loadingScreenStyle || 'tech-circles',
+        transitionEffect: dbUser.transitionEffect || 'gateway-zoom',
+        gatewayTransitions: dbUser.gatewayTransitions !== false,
+        visualEffectColor: dbUser.visualEffectColor || '',
+        visualEffectSecondaryColor: dbUser.visualEffectSecondaryColor || '',
+        loadingEffectColor: dbUser.loadingEffectColor || '',
+        loadingEffectSecondaryColor: dbUser.loadingEffectSecondaryColor || '',
+      });
+    }
+  }, [
+    isGuest,
+    dbUser?.loadingScreenStyle,
+    dbUser?.transitionEffect,
+    dbUser?.gatewayTransitions,
+    dbUser?.visualEffectColor,
+    dbUser?.visualEffectSecondaryColor,
+    dbUser?.loadingEffectColor,
+    dbUser?.loadingEffectSecondaryColor,
+  ]);
+
+  const navigateWithGateway = useCallback(
+    (
+      id: NavSection,
+      forcePreviewOrOverride:
+        | boolean
+        | {
+            style?: LoadingScreenStyle;
+            effect?: TransitionEffectStyle;
+            primaryColor?: string;
+            secondaryColor?: string;
+            previewLabel?: string;
+          } = false
+    ) => {
+      setMobileMenuOpen(false);
+      setBellOpen(false);
+      setSearchOpen(false);
+
+      const override =
+        typeof forcePreviewOrOverride === 'object' && forcePreviewOrOverride !== null
+          ? forcePreviewOrOverride
+          : null;
+      const forcePreview = Boolean(forcePreviewOrOverride);
+      const resolvedStyle = override?.style || activeLoadingStyle;
+      const requestedEffect = override?.effect || activeTransitionEffect;
+
+      const effectToRun: TransitionEffectStyle = forcePreview
+        ? requestedEffect === 'none'
+          ? 'gateway-zoom'
+          : requestedEffect
+        : activeTransitionEffect;
+
+      const resolvedPrimary =
+        override?.primaryColor !== undefined ? override.primaryColor : activeLoadingPrimaryColor;
+      const resolvedSecondary =
+        override?.secondaryColor !== undefined
+          ? override.secondaryColor
+          : activeLoadingSecondaryColor;
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+      if (
+        (!forcePreview && id === section) ||
+        effectToRun === 'none' ||
+        prefersReducedMotion
+      ) {
+        clearTransitionTimers();
+        setNavTransition(null);
+        setSection(id);
+        return;
+      }
+
+      clearTransitionTimers();
+      setNavTransition({
+        phase: 'exiting',
+        targetLabel: override?.previewLabel || SECTION_LABELS[id] || 'Loading',
+        style: resolvedStyle,
+        effect: effectToRun,
+        primaryColor: resolvedPrimary,
+        secondaryColor: resolvedSecondary,
+      });
+
+      const t1 = window.setTimeout(() => {
+        setSection(id);
+        setNavTransition({
+          phase: 'entering',
+          targetLabel: override?.previewLabel || SECTION_LABELS[id] || 'Opening',
+          style: resolvedStyle,
+          effect: effectToRun,
+          primaryColor: resolvedPrimary,
+          secondaryColor: resolvedSecondary,
+        });
+      }, 115);
+
+      const t2 = window.setTimeout(() => {
+        setNavTransition(null);
+      }, 270);
+
+      transitionTimersRef.current = [t1, t2];
+    },
+    [
+      activeLoadingPrimaryColor,
+      activeLoadingSecondaryColor,
+      activeLoadingStyle,
+      activeTransitionEffect,
+      clearTransitionTimers,
+      section,
+    ]
+  );
+
   // Navbar Search & Bell Popover State
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCategory, setSearchCategory] = useState<SearchCategory>('all');
@@ -605,8 +777,9 @@ const MainShell: React.FC = () => {
   const searchRef = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLDivElement>(null);
 
-  // Guard inaccessible routes when auth mode or role changes
+  // Guard inaccessible routes only AFTER account profile or guest session finishes hydrating
   useEffect(() => {
+    if (loading || (!isGuest && !dbUser)) return;
     if (section === 'workspace' && !isWorkspaceEnabled) {
       setSection('dashboard');
     } else if (section === 'super' && !isSuper) {
@@ -616,7 +789,7 @@ const MainShell: React.FC = () => {
     } else if (section === 'contributor-console' && !isApprovedContributor) {
       setSection('dashboard');
     }
-  }, [section, isWorkspaceEnabled, isSuper, isAdmin, isApprovedContributor]);
+  }, [loading, isGuest, dbUser, section, isWorkspaceEnabled, isSuper, isAdmin, isApprovedContributor]);
 
   // Initialize Google Analytics 4 and record SPA section views
   const initialSectionRef = useRef(section);
@@ -672,10 +845,7 @@ const MainShell: React.FC = () => {
       if (matched === 'workspace' && !isWorkspaceEnabled) return;
 
       e.preventDefault();
-      setSection(matched);
-      setMobileMenuOpen(false);
-      setBellOpen(false);
-      setSearchOpen(false);
+      navigateWithGateway(matched);
     };
 
     window.addEventListener('keydown', onGlobalKeyDown);
@@ -690,6 +860,7 @@ const MainShell: React.FC = () => {
     isAdmin,
     isApprovedContributor,
     isWorkspaceEnabled,
+    navigateWithGateway,
   ]);
 
   const loadAllStudyData = useCallback(async () => {
@@ -764,14 +935,67 @@ const MainShell: React.FC = () => {
       setToolUsers(usersRes);
       setBlueprints(bpRes);
       setUnreadNotifCount(notifRes.filter((n) => !n.isRead).length);
+      saveSessionStudySnapshot(userKey, {
+        tasks: tasksRes,
+        events: eventsRes,
+        notebooks: nbRes.notebooks,
+        notePages: nbRes.pages,
+        exams: examsRes,
+        countdowns: countdownsRes,
+        studyLogs: logsRes,
+        blueprints: bpRes,
+      });
     } catch (err) {
+      const cached =
+        loadSessionStudySnapshot(userKey) || loadLocalStudySnapshot(userKey);
+      if (cached && tasks.length === 0 && notePages.length === 0) {
+        setTasks(cached.tasks || []);
+        setEvents(cached.events || []);
+        setNotebooks(cached.notebooks || []);
+        setNotePages(cached.notePages || []);
+        setExams(cached.exams || []);
+        setCountdowns(cached.countdowns || []);
+        setStudyLogs(cached.studyLogs || []);
+        setBlueprints(cached.blueprints || []);
+      }
       setDataError(
         err instanceof Error ? err.message : 'Unable to sync study data from database'
       );
     } finally {
       setDataLoading(false);
     }
-  }, [dbUser, isGuest]);
+  }, [dbUser, isGuest, userKey]);
+
+  const handleSaveAllStudyToLocal = useCallback(() => {
+    const payload = {
+      tasks,
+      events,
+      notebooks,
+      notePages,
+      exams,
+      countdowns,
+      studyLogs,
+      blueprints,
+    };
+    const okSession = saveSessionStudySnapshot(userKey, payload);
+    const okLocal = saveLocalStudySnapshot(userKey, payload);
+    return okSession || okLocal;
+  }, [userKey, tasks, events, notebooks, notePages, exams, countdowns, studyLogs, blueprints]);
+
+  useEffect(() => {
+    if (!isGuest && dbUser) {
+      saveSessionStudySnapshot(userKey, {
+        tasks,
+        events,
+        notebooks,
+        notePages,
+        exams,
+        countdowns,
+        studyLogs,
+        blueprints,
+      });
+    }
+  }, [isGuest, dbUser, userKey, tasks, events, notebooks, notePages, exams, countdowns, studyLogs, blueprints]);
 
   useEffect(() => {
     if (dbUser || isGuest) {
@@ -1054,7 +1278,11 @@ const MainShell: React.FC = () => {
 
   if (loading) {
     return (
-      <TechnicalLoadingScreen>
+      <TechnicalLoadingScreen
+        styleVariant={dbUser?.loadingScreenStyle}
+        primaryColor={activeLoadingPrimaryColor}
+        secondaryColor={activeLoadingSecondaryColor}
+      >
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-center space-y-3">
           <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
             Please wait while we load your account data.
@@ -1180,10 +1408,7 @@ const MainShell: React.FC = () => {
   }
 
   const handleNavClick = (id: NavSection) => {
-    setSection(id);
-    setMobileMenuOpen(false);
-    setBellOpen(false);
-    setSearchOpen(false);
+    navigateWithGateway(id);
   };
 
   const availableTools = ALL_TOOLS_CATALOG.filter(
@@ -1568,6 +1793,7 @@ const MainShell: React.FC = () => {
       effectivePlan === 'elite' ||
       isRealAdmin ||
       isRealSuper ||
+      Boolean(dbUser?.unlockedLoadingCustomization) ||
       Boolean(dbUser?.cardAnimations && dbUser.cardAnimations.length > 0)) &&
     Boolean(dbUser?.visualEffectColor);
   const shellFxStyle = canUseCustomFx
@@ -1586,6 +1812,21 @@ const MainShell: React.FC = () => {
     .map((id) => `asan-anim-${id}`)
     .join(' ');
 
+  const densityClass =
+    !isGuest && dbUser?.uiDensity === 'compact' ? 'asan-density-compact' : '';
+  const fontStyleClass =
+    !isGuest && dbUser?.fontStyle === 'serif'
+      ? 'asan-font-serif'
+      : !isGuest && dbUser?.fontStyle === 'mono'
+        ? 'asan-font-mono'
+        : '';
+  const radiusClass =
+    !isGuest && dbUser?.cardRadius === 'standard'
+      ? 'asan-radius-standard'
+      : !isGuest && dbUser?.cardRadius === 'sharp'
+        ? 'asan-radius-sharp'
+        : '';
+
   return (
     <div
       style={shellFxStyle}
@@ -1595,7 +1836,7 @@ const MainShell: React.FC = () => {
           : effectivePlan === 'pro'
           ? 'asan-plan-pro'
           : ''
-      } ${cardAnimClasses}`}
+      } ${cardAnimClasses} ${densityClass} ${fontStyleClass} ${radiusClass}`}
     >
       {/* Smooth Collapsible & Resizable Desktop Sidebar */}
       <aside
@@ -1931,9 +2172,17 @@ const MainShell: React.FC = () => {
 
         <main
           ref={mainScrollRef}
-          className="asan-main-scroll asan-scroll flex-1 min-h-0 overflow-y-auto overscroll-y-contain"
+          className="asan-main-scroll asan-scroll relative flex-1 min-h-0 overflow-y-auto overscroll-y-contain"
         >
-          <div className="p-3 sm:p-5 lg:p-8 max-w-[1440px] w-full mx-auto">
+          <div
+            className={`p-3 sm:p-5 lg:p-8 max-w-[1440px] w-full mx-auto ${
+              navTransition
+                ? navTransition.phase === 'exiting'
+                  ? `asan-stage-out-${navTransition.effect}`
+                  : `asan-stage-in-${navTransition.effect}`
+                : ''
+            }`}
+          >
           {availableAppUpdate && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-4 py-2.5 text-xs text-blue-900 dark:text-blue-100">
               <div className="flex items-center gap-2 min-w-0">
@@ -2022,7 +2271,7 @@ const MainShell: React.FC = () => {
                   studyLogs={studyLogs}
                   studyMaterials={studyMaterials}
                   materialPurchases={materialPurchases}
-                  onNavigate={setSection}
+                  onNavigate={navigateWithGateway}
                 />
               )}
               {section === 'all-apps' && (
@@ -2402,12 +2651,18 @@ const MainShell: React.FC = () => {
               {section === 'workspace' &&
                 isWorkspaceEnabled &&
                 (isProOrAdmin ? (
-                  <WorkspaceView tasks={tasks} events={events} exams={exams} />
+                  <WorkspaceView
+                    tasks={tasks}
+                    events={events}
+                    exams={exams}
+                    blueprints={blueprints}
+                    onSaveAllStudyToLocal={handleSaveAllStudyToLocal}
+                  />
                 ) : (
                   <ProGateCard
                     featureName="Google Workspace (Opt-In Drive Folder & Sheets Sync)"
                     description="Connect your dedicated ASAN-user-content Google Drive folder, maintain schedules in Google Sheets, export Google Docs, and launch Google Meet rooms. Excluded from Basic plan."
-                    onNavigate={setSection}
+                    onNavigate={navigateWithGateway}
                   />
                 ))}
               {section === 'spectra' &&
@@ -2417,11 +2672,19 @@ const MainShell: React.FC = () => {
                   <ProGateCard
                     featureName="Spectra AI (Under Development)"
                     description="Spectra AI is a Pro, Elite & Admin module currently under development."
-                    onNavigate={setSection}
+                    onNavigate={navigateWithGateway}
                   />
                 ))}
-              {section === 'more' && <MoreFeaturesView />}
-              {section === 'plans' && <PlansView onNavigate={setSection} />}
+              {section === 'more' && <MoreFeaturesView onNavigate={navigateWithGateway} />}
+              {section === 'plans' && (
+                <PlansView
+                  onNavigate={navigateWithGateway}
+                  onSaveAllToLocal={handleSaveAllStudyToLocal}
+                  onPreviewGateway={(override) =>
+                    navigateWithGateway(section, override ?? true)
+                  }
+                />
+              )}
               {section === 'about' && <AboutCreatorsView />}
               {section === 'contact' && <ContactView />}
             </>
@@ -2429,6 +2692,23 @@ const MainShell: React.FC = () => {
           </div>
         </main>
       </div>
+
+      {/* Tech-Circles / Custom Loading Screen Gateway Portal Overlay */}
+      {navTransition && (
+        <TechnicalLoadingScreen
+          gatewayMode
+          styleVariant={navTransition.style}
+          transitionEffect={navTransition.effect}
+          phase={navTransition.phase === 'exiting' ? 'entering' : 'opening'}
+          primaryColor={navTransition.primaryColor ?? activeLoadingPrimaryColor}
+          secondaryColor={navTransition.secondaryColor ?? activeLoadingSecondaryColor}
+          statusLabel={
+            navTransition.phase === 'exiting'
+              ? `Gateway → ${navTransition.targetLabel}`
+              : `Opening ${navTransition.targetLabel}`
+          }
+        />
+      )}
 
       {/* Sequential On-Login Permission Modal (One step at a time, singular site scope) */}
       {!isGuest && isWorkspaceEnabled && permissionStep && (

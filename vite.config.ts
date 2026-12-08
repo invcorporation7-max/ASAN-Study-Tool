@@ -24,7 +24,7 @@ export default defineConfig(({command}) => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: ['apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
@@ -62,7 +62,6 @@ export default defineConfig(({command}) => {
           ],
         },
         workbox: {
-          skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
@@ -116,8 +115,7 @@ export default defineConfig(({command}) => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
       {
@@ -134,7 +132,7 @@ export default defineConfig(({command}) => {
               JSON.stringify(
                 {
                   buildId: APP_BUILD_ID,
-                  version: 'v1.10',
+                  version: 'v1.11',
                   builtAt: new Date().toISOString(),
                 },
                 null,

@@ -26,6 +26,7 @@ import {
   ensureNamedDriveFolder,
   ensureSubfolderInDrive,
   fetchContributorFileBlob,
+  fetchStudyMaterialBlob,
   uploadFileToDriveFolder,
 } from '../lib/api';
 import {
@@ -40,6 +41,7 @@ import type {
   CouponItem,
   LicenseKeyItem,
   PointRewardsConfig,
+  StudyMaterialItem,
   SuperUserPointRow,
   SuperUsersPointsResponse,
 } from '../types';
@@ -541,10 +543,18 @@ export const SuperView: React.FC = () => {
         }
       }
       const queue = await apiFetch<{
+        materials?: StudyMaterialItem[];
         folders: ContributorFolderItem[];
         files: ContributorFileItem[];
       }>('/api/super/master-sync-queue');
-      const masterRoot = await ensureNamedDriveFolder('ASAN-Master-Folder');
+      const ownerFolder = await ensureNamedDriveFolder('ASAN-user-content');
+      await apiFetch('/api/admin/master-drive/register', {
+        method: 'POST',
+        body: JSON.stringify({ folderId: ownerFolder.id }),
+      }).catch(() => null);
+
+      const repoRoot = await ensureSubfolderInDrive('Study-Material-Repository', ownerFolder.id);
+      const contribContainer = await ensureSubfolderInDrive('Contributors-Console', ownerFolder.id);
       const usernameMap = new Map<string, string>();
       const folderDriveMap = new Map<string, string>();
 
@@ -552,10 +562,29 @@ export const SuperView: React.FC = () => {
         const clean = username || 'contributor';
         const existing = usernameMap.get(clean);
         if (existing) return existing;
-        const created = await ensureSubfolderInDrive(clean, masterRoot.id);
+        const created = await ensureSubfolderInDrive(clean, contribContainer.id);
         usernameMap.set(clean, created.id);
         return created.id;
       };
+
+      let repoSyncedCount = 0;
+      for (const m of (queue.materials || []).filter((x) => !x.masterDriveFileId)) {
+        const blob = await fetchStudyMaterialBlob(m.id);
+        const fileObj = new File([blob], m.fileName, {
+          type: m.mimeType || 'application/octet-stream',
+        });
+        const uploaded = await uploadFileToDriveFolder(fileObj, repoRoot.id);
+        await apiFetch(`/api/study-materials/${m.id}/drive`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            driveFileId: m.driveFileId || uploaded.id,
+            driveWebLink: m.driveWebLink || uploaded.webViewLink || '',
+            masterDriveFileId: uploaded.id,
+            masterDriveWebLink: uploaded.webViewLink || '',
+          }),
+        });
+        repoSyncedCount += 1;
+      }
 
       let syncedCount = 0;
       for (const f of queue.files.filter((x) => !x.masterDriveFileId)) {
@@ -590,14 +619,16 @@ export const SuperView: React.FC = () => {
         syncedCount += 1;
       }
       setStatusMsg(
-        syncedCount > 0
-          ? `Synced ${syncedCount} contributor file(s) into ASAN-Master-Folder/<username>.`
-          : 'All contributor files are already synced inside ASAN-Master-Folder.'
+        repoSyncedCount > 0 || syncedCount > 0
+          ? `Synced ${repoSyncedCount} repository file(s) and ${syncedCount} contributor file(s) into invcorporation7@gmail.com's ASAN-user-content Drive folder.`
+          : 'All repository & contributor files are already synced inside ASAN-user-content.'
       );
       await loadSuperData();
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to sync contributor files to ASAN-Master-Folder'
+        err instanceof Error
+          ? err.message
+          : 'Failed to sync repository & contributor files to ASAN-user-content'
       );
     } finally {
       setSyncingMaster(false);
@@ -683,7 +714,7 @@ export const SuperView: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
             >
               <CloudUpload className="h-3.5 w-3.5" />
-              {syncingMaster ? 'Syncing...' : 'Sync All → ASAN-Master-Folder'}
+              {syncingMaster ? 'Syncing...' : 'Sync Repo & Contributors → ASAN-user-content'}
             </button>
           )}
           <button

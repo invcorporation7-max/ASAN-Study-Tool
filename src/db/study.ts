@@ -33,6 +33,7 @@ import {
 } from './schema.ts';
 import {
   awardPoints,
+  decryptUserRow,
   getContributorWeeklyPoints,
   getPointRewardsConfig,
   incrementCouponUsage,
@@ -44,6 +45,117 @@ import {
   calculateRepoOrAppQuote,
   REPO_PLATFORM_FEE,
 } from '../lib/pricing.ts';
+import {
+  decryptJsonBox,
+  decryptText,
+  encryptJsonBox,
+  encryptNullableJsonBox,
+  encryptText,
+} from '../lib/cryptoDb.ts';
+
+function decryptTaskRow<T extends { title: string; description: string; subject: string }>(row: T): T {
+  return {
+    ...row,
+    title: decryptText(row.title),
+    description: decryptText(row.description),
+    subject: decryptText(row.subject) || 'General',
+  };
+}
+
+function decryptCalendarEventRow<T extends { title: string; notes: string; meetLink: string }>(row: T): T {
+  return {
+    ...row,
+    title: decryptText(row.title),
+    notes: decryptText(row.notes),
+    meetLink: decryptText(row.meetLink),
+  };
+}
+
+function decryptNotebookRow<T extends { title: string; subject: string }>(row: T): T {
+  return {
+    ...row,
+    title: decryptText(row.title),
+    subject: decryptText(row.subject) || 'General',
+  };
+}
+
+function decryptNotePageRow<
+  T extends { sectionName: string; title: string; pagesData: unknown }
+>(row: T): Omit<T, 'pagesData'> & { pagesData: A4PageContent[] } {
+  return {
+    ...row,
+    sectionName: decryptText(row.sectionName) || 'General',
+    title: decryptText(row.title),
+    pagesData: decryptJsonBox<A4PageContent[]>(row.pagesData, []),
+  };
+}
+
+function decryptExamScheduleRow<
+  T extends { subject: string; paperName: string; customExamType: string }
+>(row: T): T {
+  return {
+    ...row,
+    subject: decryptText(row.subject),
+    paperName: decryptText(row.paperName),
+    customExamType: decryptText(row.customExamType),
+  };
+}
+
+function decryptStudyLogRow<T extends { label: string }>(row: T): T {
+  return {
+    ...row,
+    label: decryptText(row.label),
+  };
+}
+
+function decryptContactMessageRow<
+  T extends { name: string; email: string; subject: string; message: string }
+>(row: T): T {
+  return {
+    ...row,
+    name: decryptText(row.name),
+    email: decryptText(row.email),
+    subject: decryptText(row.subject),
+    message: decryptText(row.message),
+  };
+}
+
+function decryptNotificationRow<T extends { title: string; message: string }>(row: T): T {
+  return {
+    ...row,
+    title: decryptText(row.title),
+    message: decryptText(row.message),
+  };
+}
+
+function decryptBlueprintRow<
+  T extends {
+    paperCode: string;
+    subject: string;
+    syllabus: unknown;
+    questionPaperUrl: string;
+    answerSheetUrl: string;
+    correctedAnswerSheetUrl: string;
+  }
+>(row: T): Omit<T, 'syllabus'> & { syllabus: string[] } {
+  return {
+    ...row,
+    paperCode: decryptText(row.paperCode),
+    subject: decryptText(row.subject),
+    syllabus: decryptJsonBox<string[]>(row.syllabus, []),
+    questionPaperUrl: decryptText(row.questionPaperUrl),
+    answerSheetUrl: decryptText(row.answerSheetUrl),
+    correctedAnswerSheetUrl: decryptText(row.correctedAnswerSheetUrl),
+  };
+}
+
+function decryptCountdownRow<T extends { title: string; category: string }>(row: T): T {
+  return {
+    ...row,
+    title: decryptText(row.title),
+    category: decryptText(row.category),
+  };
+}
 
 const STUDY_KEYWORDS = [
   'study',
@@ -133,11 +245,12 @@ export function isStudyRelatedEvent(
 // --- TASKS ---
 export async function getUserTasks(userId: number) {
   try {
-    return await db
+    const rows = await db
       .select()
       .from(tasks)
       .where(eq(tasks.userId, userId))
       .orderBy(desc(tasks.createdAt));
+    return rows.map((r) => decryptTaskRow(r));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     return getLocalStore().tasks.filter((t) => t.userId === userId);
@@ -160,16 +273,16 @@ export async function createTask(
       .insert(tasks)
       .values({
         userId,
-        title: data.title,
-        description: data.description || '',
-        subject: data.subject || 'General',
+        title: encryptText(data.title),
+        description: encryptText(data.description || ''),
+        subject: encryptText(data.subject || 'General'),
         priority: data.priority || 'medium',
         status: 'todo',
         dueDate: data.dueDate || '',
         dueTime: data.dueTime || '',
       })
       .returning();
-    return created;
+    return decryptTaskRow(created);
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -207,12 +320,19 @@ export async function updateTask(
   }
 ) {
   try {
+    const encryptedUpdates = {
+      ...updates,
+      ...(updates.title !== undefined ? { title: encryptText(updates.title) } : {}),
+      ...(updates.description !== undefined ? { description: encryptText(updates.description) } : {}),
+      ...(updates.subject !== undefined ? { subject: encryptText(updates.subject) } : {}),
+      updatedAt: new Date(),
+    };
     const [updated] = await db
       .update(tasks)
-      .set({ ...updates, updatedAt: new Date() })
+      .set(encryptedUpdates)
       .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)))
       .returning();
-    return updated;
+    return updated ? decryptTaskRow(updated) : undefined;
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -238,11 +358,12 @@ export async function deleteTask(userId: number, taskId: number) {
 // --- CALENDAR EVENTS ---
 export async function getUserCalendarEvents(userId: number) {
   try {
-    return await db
+    const rows = await db
       .select()
       .from(calendarEvents)
       .where(eq(calendarEvents.userId, userId))
       .orderBy(calendarEvents.eventDate, calendarEvents.eventTime);
+    return rows.map((r) => decryptCalendarEventRow(r));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     return getLocalStore()
@@ -271,12 +392,12 @@ export async function createCalendarEvent(
       .insert(calendarEvents)
       .values({
         userId,
-        title: data.title,
+        title: encryptText(data.title),
         eventDate: data.eventDate,
         eventTime: data.eventTime || '09:00',
         category: data.category || 'study',
-        notes: data.notes || '',
-        meetLink: data.meetLink || '',
+        notes: encryptText(data.notes || ''),
+        meetLink: encryptText(data.meetLink || ''),
       })
       .returning();
 
@@ -288,7 +409,7 @@ export async function createCalendarEvent(
         'calendar_study'
       );
     }
-    return { event: created, pointsAwarded, studyVerified };
+    return { event: decryptCalendarEventRow(created), pointsAwarded, studyVerified };
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -356,12 +477,12 @@ export async function createCalendarEventsBulk(
       .values(
         uniqueDates.map((eventDate) => ({
           userId,
-          title: data.title,
+          title: encryptText(data.title),
           eventDate,
           eventTime,
           category,
-          notes,
-          meetLink,
+          notes: encryptText(notes),
+          meetLink: encryptText(meetLink),
         }))
       )
       .returning();
@@ -374,7 +495,12 @@ export async function createCalendarEventsBulk(
         'calendar_study'
       );
     }
-    return { events: rows, count: rows.length, pointsAwarded, studyVerified };
+    return {
+      events: rows.map((r) => decryptCalendarEventRow(r)),
+      count: rows.length,
+      pointsAwarded,
+      studyVerified,
+    };
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -424,11 +550,12 @@ export async function deleteCalendarEvent(userId: number, eventId: number) {
 // --- NOTEBOOKS & A4 NOTE PAGES ---
 export async function getUserNotebooks(userId: number) {
   try {
-    return await db
+    const rows = await db
       .select()
       .from(notebooks)
       .where(eq(notebooks.userId, userId))
       .orderBy(desc(notebooks.updatedAt));
+    return rows.map((r) => decryptNotebookRow(r));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     return getLocalStore().notebooks.filter((n) => n.userId === userId);
@@ -444,12 +571,12 @@ export async function createNotebook(
       .insert(notebooks)
       .values({
         userId,
-        title: data.title,
-        subject: data.subject || 'General',
+        title: encryptText(data.title),
+        subject: encryptText(data.subject || 'General'),
         color: data.color || '#2563EB',
       })
       .returning();
-    return created;
+    return decryptNotebookRow(created);
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -489,11 +616,12 @@ export async function deleteNotebook(userId: number, notebookId: number) {
 
 export async function getUserNotePages(userId: number) {
   try {
-    return await db
+    const rows = await db
       .select()
       .from(notePages)
       .where(eq(notePages.userId, userId))
       .orderBy(desc(notePages.updatedAt));
+    return rows.map((r) => decryptNotePageRow(r));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     return getLocalStore().notePages.filter((p) => p.userId === userId);
@@ -519,9 +647,9 @@ export async function createNotePage(
       .values({
         userId,
         notebookId: data.notebookId,
-        sectionName: data.sectionName || 'General',
-        title: data.title,
-        pagesData: data.pagesData,
+        sectionName: encryptText(data.sectionName || 'General'),
+        title: encryptText(data.title),
+        pagesData: encryptJsonBox(data.pagesData) as unknown as A4PageContent[],
       })
       .returning();
     if (pointsAwarded > 0) {
@@ -532,7 +660,7 @@ export async function createNotePage(
         'note_create'
       );
     }
-    return { ...created, pointsAwarded };
+    return { ...decryptNotePageRow(created), pointsAwarded };
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -573,10 +701,19 @@ export async function updateNotePage(
   try {
     const [updated] = await db
       .update(notePages)
-      .set({ ...updates, updatedAt: new Date() })
+      .set({
+        ...(updates.sectionName !== undefined
+          ? { sectionName: encryptText(updates.sectionName) }
+          : {}),
+        ...(updates.title !== undefined ? { title: encryptText(updates.title) } : {}),
+        ...(updates.pagesData !== undefined
+          ? { pagesData: encryptJsonBox(updates.pagesData) as unknown as A4PageContent[] }
+          : {}),
+        updatedAt: new Date(),
+      })
       .where(and(eq(notePages.id, pageId), eq(notePages.userId, userId)))
       .returning();
-    return updated;
+    return updated ? decryptNotePageRow(updated) : undefined;
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -606,11 +743,12 @@ export async function deleteNotePage(userId: number, pageId: number) {
 // --- EXAM SCHEDULES ---
 export async function getUserExams(userId: number) {
   try {
-    return await db
+    const rows = await db
       .select()
       .from(examSchedules)
       .where(eq(examSchedules.userId, userId))
       .orderBy(desc(examSchedules.createdAt));
+    return rows.map((r) => decryptExamScheduleRow(r));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     return getLocalStore().examSchedules.filter((ex) => ex.userId === userId);
@@ -637,10 +775,10 @@ export async function createExamSchedule(
       .insert(examSchedules)
       .values({
         userId,
-        subject: data.subject,
-        paperName: data.paperName || '',
+        subject: encryptText(data.subject),
+        paperName: encryptText(data.paperName || ''),
         examType: data.examType,
-        customExamType: data.customExamType || '',
+        customExamType: encryptText(data.customExamType || ''),
         readingMinutes: data.readingMinutes,
         writingMinutes: data.writingMinutes,
         seatingTime: data.seatingTime || '',
@@ -649,7 +787,7 @@ export async function createExamSchedule(
         status: data.status || 'scheduled',
       })
       .returning();
-    return created;
+    return decryptExamScheduleRow(created);
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -681,7 +819,7 @@ export async function updateExamStatus(userId: number, examId: number, status: s
       .set({ status })
       .where(and(eq(examSchedules.id, examId), eq(examSchedules.userId, userId)))
       .returning();
-    return updated;
+    return updated ? decryptExamScheduleRow(updated) : undefined;
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -711,11 +849,12 @@ export async function deleteExamSchedule(userId: number, examId: number) {
 // --- STUDY LOGS & EXAM TIMER POINTS (+10 pts per 30 minutes) ---
 export async function getUserStudyLogs(userId: number) {
   try {
-    return await db
+    const rows = await db
       .select()
       .from(studyLogs)
       .where(eq(studyLogs.userId, userId))
       .orderBy(desc(studyLogs.createdAt));
+    return rows.map((r) => decryptStudyLogRow(r));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     return getLocalStore().studyLogs.filter((l) => l.userId === userId);
@@ -737,7 +876,7 @@ export async function createStudyLog(
       .values({
         userId,
         mode: data.mode,
-        label: data.label,
+        label: encryptText(data.label),
         durationSeconds: data.durationSeconds,
       })
       .returning();
@@ -750,7 +889,7 @@ export async function createStudyLog(
         'exam_timer'
       );
     }
-    return { log: created, pointsAwarded };
+    return { log: decryptStudyLogRow(created), pointsAwarded };
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -789,13 +928,13 @@ export async function createContactMessage(data: {
       .insert(contactMessages)
       .values({
         userId: data.userId ?? null,
-        name: data.name,
-        email: data.email,
-        subject: data.subject,
-        message: data.message,
+        name: encryptText(data.name),
+        email: encryptText(data.email),
+        subject: encryptText(data.subject),
+        message: encryptText(data.message),
       })
       .returning();
-    return created;
+    return decryptContactMessageRow(created);
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -816,17 +955,17 @@ export async function createContactMessage(data: {
 
 export async function getContactMessages(userId: number, isAdmin: boolean) {
   try {
-    if (isAdmin) {
-      return await db
-        .select()
-        .from(contactMessages)
-        .orderBy(desc(contactMessages.createdAt));
-    }
-    return await db
-      .select()
-      .from(contactMessages)
-      .where(eq(contactMessages.userId, userId))
-      .orderBy(desc(contactMessages.createdAt));
+    const rows = isAdmin
+      ? await db
+          .select()
+          .from(contactMessages)
+          .orderBy(desc(contactMessages.createdAt))
+      : await db
+          .select()
+          .from(contactMessages)
+          .where(eq(contactMessages.userId, userId))
+          .orderBy(desc(contactMessages.createdAt));
+    return rows.map((r) => decryptContactMessageRow(r));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const all = getLocalStore().contactMessages;
@@ -858,17 +997,26 @@ function matchRecipientToken(
 
 export async function getUserMessages(userId: number) {
   const formatMsg = (m: typeof userMessages.$inferSelect | (typeof getLocalStore extends () => infer S ? S extends { userMessages: (infer U)[] } ? U : never : never)) => {
-    const rawAttachments = Array.isArray((m as { attachmentsJson?: unknown }).attachmentsJson)
-      ? ((m as { attachmentsJson?: Record<string, unknown>[] }).attachmentsJson || [])
+    const decAttachments = decryptJsonBox<unknown>((m as { attachmentsJson?: unknown }).attachmentsJson, []);
+    const rawAttachments = Array.isArray(decAttachments)
+      ? (decAttachments as Record<string, unknown>[])
       : [];
+    const decQuestionSpec = decryptJsonBox<Record<string, unknown> | null>(
+      (m as { questionSpecJson?: unknown }).questionSpecJson,
+      null
+    );
     return {
       ...m,
-      bodyHtml: (m as { bodyHtml?: string }).bodyHtml || '',
+      subject: decryptText(m.subject),
+      body: decryptText(m.body),
+      bodyHtml: decryptText((m as { bodyHtml?: string }).bodyHtml || ''),
+      recipientSummary: decryptText(m.recipientSummary),
+      attachmentTitle: decryptText(m.attachmentTitle),
       attachments: rawAttachments.map((att) => ({
         ...att,
         url: typeof att.url === 'string' && att.url ? att.url : `/api/forum/attachments/${att.id}/file`,
       })),
-      questionSpec: (m as { questionSpecJson?: Record<string, unknown> | null }).questionSpecJson || null,
+      questionSpec: decQuestionSpec,
     };
   };
 
@@ -1089,15 +1237,34 @@ export async function sendToolUserMessage(params: {
     return await sendWithList(
       allUsers,
       async (row) => {
-        const [inserted] = await db.insert(userMessages).values(row).returning();
+        const encryptedRow = {
+          ...row,
+          recipientSummary: encryptText(row.recipientSummary),
+          subject: encryptText(row.subject),
+          body: encryptText(row.body),
+          bodyHtml: encryptText(row.bodyHtml),
+          attachmentTitle: encryptText(row.attachmentTitle),
+          attachmentsJson: encryptJsonBox(row.attachmentsJson) as unknown as Record<string, unknown>[],
+          questionSpecJson: encryptNullableJsonBox(row.questionSpecJson) as unknown as Record<string, unknown> | null,
+        };
+        const [inserted] = await db.insert(userMessages).values(encryptedRow).returning();
         return {
           ...inserted,
-          attachments: inserted.attachmentsJson || [],
-          questionSpec: inserted.questionSpecJson || null,
+          recipientSummary: row.recipientSummary,
+          subject: row.subject,
+          body: row.body,
+          bodyHtml: row.bodyHtml,
+          attachmentTitle: row.attachmentTitle,
+          attachments: row.attachmentsJson || [],
+          questionSpec: row.questionSpecJson || null,
         };
       },
       async (n) => {
-        await db.insert(notifications).values(n);
+        await db.insert(notifications).values({
+          ...n,
+          title: encryptText(n.title),
+          message: encryptText(n.message),
+        });
       }
     );
   } catch (error) {
@@ -1181,11 +1348,12 @@ export async function deleteToolMessage(userId: number, messageId: number) {
 // --- NOTIFICATIONS ---
 export async function getNotificationsForUser(userId: number) {
   try {
-    return await db
+    const rows = await db
       .select()
       .from(notifications)
       .where(or(eq(notifications.userId, userId), isNull(notifications.userId)))
       .orderBy(desc(notifications.createdAt));
+    return rows.map((r) => decryptNotificationRow(r));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     return getLocalStore().notifications.filter(
@@ -1217,12 +1385,12 @@ export async function sendNotification(params: {
           userId: null,
           senderId: params.senderId,
           senderLabel: params.senderLabel,
-          title: params.title,
-          message: params.message,
+          title: encryptText(params.title),
+          message: encryptText(params.message),
           type: params.type || 'broadcast',
         })
         .returning();
-      return created;
+      return decryptNotificationRow(created);
     }
 
     const allUsers = await db.select().from(users);
@@ -1235,12 +1403,12 @@ export async function sendNotification(params: {
         userId: rec.id,
         senderId: params.senderId,
         senderLabel: params.senderLabel,
-        title: params.title,
-        message: params.message,
+        title: encryptText(params.title),
+        message: encryptText(params.message),
         type: params.type || 'ping',
       })
       .returning();
-    return created;
+    return decryptNotificationRow(created);
   } catch (error) {
     if (!isDbUnavailableError(error)) {
       throw error instanceof Error ? error : new Error('Failed to send notification.');
@@ -1489,6 +1657,8 @@ export async function createStudyMaterial(data: {
       buyCost,
       driveFileId: '',
       driveWebLink: '',
+      masterDriveFileId: '',
+      masterDriveWebLink: '',
       status: 'approved',
       createdAt: new Date(),
     };
@@ -1577,7 +1747,8 @@ export async function acquireStudyMaterial(
     accessType === 'rent' ? new Date(Date.now() + hours * 3600 * 1000).toISOString() : '';
 
   try {
-    const [buyer] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const [rawBuyer] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const buyer = rawBuyer ? decryptUserRow(rawBuyer) : undefined;
     if (!buyer) throw new Error('User not found.');
     const effectivePlan = resolveBuyerEffectivePlan(buyer);
     const quote = calculateRepoOrAppQuote({
@@ -1641,15 +1812,18 @@ export async function acquireStudyMaterial(
       })
       .returning();
 
+    const notifTitle =
+      accessType === 'buy' ? `Purchased: ${item.title}` : `Rented (${hours}h): ${item.title}`;
+    const notifMessage = `${quote.finalCost} pts deducted (incl. ${quote.platformFee} non-refundable fee${
+      quote.tierDiscountPercent > 0 ? `, ${quote.tierDiscountPercent}% off` : ''
+    }${quote.appliedCouponCode ? `, coupon ${quote.appliedCouponCode}` : ''}).${
+      expiresAt ? ` Access until ${new Date(expiresAt).toLocaleString()}.` : ' Permanent access unlocked.'
+    }`;
     await db.insert(notifications).values({
       userId: buyer.id,
       senderLabel: 'Study Material Repository',
-      title: accessType === 'buy' ? `Purchased: ${item.title}` : `Rented (${hours}h): ${item.title}`,
-      message: `${quote.finalCost} pts deducted (incl. ${quote.platformFee} non-refundable fee${
-        quote.tierDiscountPercent > 0 ? `, ${quote.tierDiscountPercent}% off` : ''
-      }${quote.appliedCouponCode ? `, coupon ${quote.appliedCouponCode}` : ''}).${
-        expiresAt ? ` Access until ${new Date(expiresAt).toLocaleString()}.` : ' Permanent access unlocked.'
-      }`,
+      title: encryptText(notifTitle),
+      message: encryptText(notifMessage),
       type: 'material_access',
     });
 
@@ -1771,7 +1945,8 @@ export async function cancelMaterialPurchase(
     if (!purchase) throw new Error('Repository purchase not found.');
     if (purchase.status === 'cancelled') throw new Error('Purchase is already cancelled.');
 
-    const [buyer] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const [rawBuyer] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const buyer = rawBuyer ? decryptUserRow(rawBuyer) : undefined;
     if (!buyer) throw new Error('User not found.');
 
     const startedIso =
@@ -1922,7 +2097,8 @@ export async function extendMaterialPurchase(
     if (purchase.status === 'cancelled') {
       throw new Error('Cancelled purchases cannot be extended.');
     }
-    const [buyer] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const [rawBuyer] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const buyer = rawBuyer ? decryptUserRow(rawBuyer) : undefined;
     if (!buyer) throw new Error('User not found.');
 
     const item = await getStudyMaterialById(purchase.materialId);
@@ -2053,13 +2229,37 @@ export async function extendMaterialPurchase(
 
 export async function updateStudyMaterialDriveInfo(
   id: number,
-  driveFileId: string,
-  driveWebLink: string
+  driveFileIdOrUpdates:
+    | string
+    | {
+        driveFileId?: string;
+        driveWebLink?: string;
+        masterDriveFileId?: string;
+        masterDriveWebLink?: string;
+      },
+  driveWebLink?: string
 ) {
+  const updates =
+    typeof driveFileIdOrUpdates === 'string'
+      ? {
+          driveFileId: driveFileIdOrUpdates,
+          driveWebLink: driveWebLink ?? '',
+        }
+      : driveFileIdOrUpdates;
+
   try {
     const [updated] = await db
       .update(studyMaterials)
-      .set({ driveFileId, driveWebLink })
+      .set({
+        ...(updates.driveFileId !== undefined ? { driveFileId: updates.driveFileId } : {}),
+        ...(updates.driveWebLink !== undefined ? { driveWebLink: updates.driveWebLink } : {}),
+        ...(updates.masterDriveFileId !== undefined
+          ? { masterDriveFileId: updates.masterDriveFileId }
+          : {}),
+        ...(updates.masterDriveWebLink !== undefined
+          ? { masterDriveWebLink: updates.masterDriveWebLink }
+          : {}),
+      })
       .where(eq(studyMaterials.id, id))
       .returning();
     return updated;
@@ -2068,8 +2268,12 @@ export async function updateStudyMaterialDriveInfo(
     const store = getLocalStore();
     const item = store.studyMaterials.find((m) => m.id === id);
     if (!item) return undefined;
-    item.driveFileId = driveFileId;
-    item.driveWebLink = driveWebLink;
+    if (updates.driveFileId !== undefined) item.driveFileId = updates.driveFileId;
+    if (updates.driveWebLink !== undefined) item.driveWebLink = updates.driveWebLink;
+    if (updates.masterDriveFileId !== undefined) item.masterDriveFileId = updates.masterDriveFileId;
+    if (updates.masterDriveWebLink !== undefined) {
+      item.masterDriveWebLink = updates.masterDriveWebLink;
+    }
     persistLocalStore();
     return item;
   }
@@ -2505,11 +2709,12 @@ export async function reviewPointTransaction(params: {
       return { transaction: updated, reversedDelta: 0 };
     }
 
-    const [targetUser] = await db
+    const [rawTargetUser] = await db
       .select()
       .from(users)
       .where(eq(users.id, tx.userId))
       .limit(1);
+    const targetUser = rawTargetUser ? decryptUserRow(rawTargetUser) : undefined;
     if (!targetUser) throw new Error('Associated user account not found.');
 
     const currentBalance = targetUser.points || 0;
@@ -2566,16 +2771,16 @@ export async function reviewPointTransaction(params: {
         recipientUsername: targetUser.username,
         visibility: 'direct',
         isAdminMail: true,
-        recipientSummary: `@${targetUser.username || targetUser.email}`,
-        subject: mailSubject,
-        body: mailBody,
+        recipientSummary: encryptText(`@${targetUser.username || targetUser.email}`),
+        subject: encryptText(mailSubject),
+        body: encryptText(mailBody),
       }),
       db.insert(notifications).values({
         userId: targetUser.id,
         senderId: params.reviewerId,
         senderLabel: reviewerLabel,
-        title: mailSubject,
-        message: `${signDelta} pts adjustment (${cleanNote})`,
+        title: encryptText(mailSubject),
+        message: encryptText(`${signDelta} pts adjustment (${cleanNote})`),
         type: 'points',
       }),
     ]);
@@ -2719,15 +2924,17 @@ export async function listContributorWorkspace(userId: number) {
 
 export async function listAllContributorAssetsForMasterSync() {
   try {
-    const [folders, files] = await Promise.all([
+    const [materials, folders, files] = await Promise.all([
+      db.select().from(studyMaterials).orderBy(desc(studyMaterials.createdAt)),
       db.select().from(contributorFolders).orderBy(contributorFolders.path),
       db.select().from(contributorFiles).orderBy(desc(contributorFiles.createdAt)),
     ]);
-    return { folders, files };
+    return { materials, folders, files };
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
     return {
+      materials: store.studyMaterials || [],
       folders: [...(store.contributorFolders || [])].sort((a, b) => a.path.localeCompare(b.path)),
       files: store.contributorFiles || [],
     };
@@ -2788,6 +2995,20 @@ export async function createContributorFolder(params: {
     store.contributorFolders.push(created);
     persistLocalStore();
     return created;
+  }
+}
+
+export async function getContributorFolderById(folderId: number) {
+  try {
+    const [row] = await db
+      .select()
+      .from(contributorFolders)
+      .where(eq(contributorFolders.id, folderId))
+      .limit(1);
+    return row || null;
+  } catch (error) {
+    if (!isDbUnavailableError(error)) throw error;
+    return getLocalStore().contributorFolders.find((f) => f.id === folderId) || null;
   }
 }
 
@@ -3029,11 +3250,12 @@ export async function deleteContributorFile(
 // --- EXAM MASTER BLUEPRINTS ("master" -> "test_dates" Google Sheet layout) ---
 export async function getUserExamBlueprints(userId: number) {
   try {
-    return await db
+    const rows = await db
       .select()
       .from(examBlueprints)
       .where(eq(examBlueprints.userId, userId))
       .orderBy(desc(examBlueprints.examDate), desc(examBlueprints.createdAt));
+    return rows.map((r) => decryptBlueprintRow(r));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     return getLocalStore()
@@ -3074,21 +3296,21 @@ export async function createExamBlueprint(
       .insert(examBlueprints)
       .values({
         userId,
-        paperCode: data.paperCode.toUpperCase(),
-        subject: data.subject,
+        paperCode: encryptText(data.paperCode.toUpperCase()),
+        subject: encryptText(data.subject),
         examType: data.examType || 'JEE Main',
         examDate: data.examDate,
         examTime: data.examTime || '09:00',
         totalMarks,
         marksScored,
         percentage: computedPct,
-        syllabus: data.syllabus,
-        questionPaperUrl: data.questionPaperUrl || '',
-        answerSheetUrl: data.answerSheetUrl || '',
-        correctedAnswerSheetUrl: data.correctedAnswerSheetUrl || '',
+        syllabus: encryptJsonBox(data.syllabus) as unknown as string[],
+        questionPaperUrl: encryptText(data.questionPaperUrl || ''),
+        answerSheetUrl: encryptText(data.answerSheetUrl || ''),
+        correctedAnswerSheetUrl: encryptText(data.correctedAnswerSheetUrl || ''),
       })
       .returning();
-    return created;
+    return decryptBlueprintRow(created);
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -3156,18 +3378,34 @@ export async function updateExamBlueprint(
           ? updates.percentage
           : '';
 
+    const encryptedUpdates = {
+      ...updates,
+      ...(updates.paperCode !== undefined ? { paperCode: encryptText(updates.paperCode.toUpperCase()) } : {}),
+      ...(updates.subject !== undefined ? { subject: encryptText(updates.subject) } : {}),
+      ...(updates.syllabus !== undefined
+        ? { syllabus: encryptJsonBox(updates.syllabus) as unknown as string[] }
+        : {}),
+      ...(updates.questionPaperUrl !== undefined
+        ? { questionPaperUrl: encryptText(updates.questionPaperUrl) }
+        : {}),
+      ...(updates.answerSheetUrl !== undefined
+        ? { answerSheetUrl: encryptText(updates.answerSheetUrl) }
+        : {}),
+      ...(updates.correctedAnswerSheetUrl !== undefined
+        ? { correctedAnswerSheetUrl: encryptText(updates.correctedAnswerSheetUrl) }
+        : {}),
+      totalMarks,
+      marksScored,
+      percentage,
+      updatedAt: new Date(),
+    };
+
     const [updated] = await db
       .update(examBlueprints)
-      .set({
-        ...updates,
-        totalMarks,
-        marksScored,
-        percentage,
-        updatedAt: new Date(),
-      })
+      .set(encryptedUpdates)
       .where(and(eq(examBlueprints.id, blueprintId), eq(examBlueprints.userId, userId)))
       .returning();
-    return updated;
+    return updated ? decryptBlueprintRow(updated) : undefined;
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -3222,7 +3460,7 @@ export async function listExamCountdowns(userId?: number) {
           .select()
           .from(examCountdowns)
           .where(eq(examCountdowns.scope, 'admin'));
-    return sortCountdowns(rows);
+    return sortCountdowns(rows.map((r) => decryptCountdownRow(r)));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -3254,21 +3492,22 @@ export async function createExamCountdown(data: {
     throw new Error('Optional target time must be in HH:mm format.');
   }
 
+  const cleanCategory = (data.category || '').trim().slice(0, 60);
   try {
     const [created] = await db
       .insert(examCountdowns)
       .values({
         userId: data.scope === 'admin' ? null : data.userId,
         scope: data.scope,
-        title: cleanTitle,
-        category: (data.category || '').trim().slice(0, 60),
+        title: data.scope === 'user' ? encryptText(cleanTitle) : cleanTitle,
+        category: data.scope === 'user' ? encryptText(cleanCategory) : cleanCategory,
         targetDate: cleanDate,
         targetTime: cleanTime,
         pinnedByDefault: Boolean(data.pinnedByDefault),
         createdByLabel: (data.createdByLabel || '').trim().slice(0, 80),
       })
       .returning();
-    return created;
+    return decryptCountdownRow(created);
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();

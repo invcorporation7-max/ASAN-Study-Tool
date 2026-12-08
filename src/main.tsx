@@ -14,6 +14,8 @@ interface AppVersionPayload {
 const CLIENT_BUILD_ID =
   typeof __APP_BUILD_ID__ !== 'undefined' ? String(__APP_BUILD_ID__) : '';
 const RELOAD_GUARD_KEY = 'asan_update_reload_for';
+const RELOAD_COOLDOWN_KEY = 'asan_last_update_reload_at';
+const RELOAD_COOLDOWN_MS = 90_000;
 const UPDATE_PARAM = '_asan_v';
 
 function cleanTemporaryUpdateParam(): void {
@@ -66,6 +68,7 @@ export async function purgeCachesAndReloadToLatest(targetBuildId?: string): Prom
     if (targetBuildId) {
       sessionStorage.setItem(RELOAD_GUARD_KEY, targetBuildId);
     }
+    sessionStorage.setItem(RELOAD_COOLDOWN_KEY, String(Date.now()));
   } catch {
     // ignore sessionStorage errors
   }
@@ -120,11 +123,45 @@ function renderUpdatingSplash(versionLabel?: string): void {
   root.appendChild(wrap);
 }
 
+async function cleanupDevServiceWorkersSilently(): Promise<void> {
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
 async function ensureLatestVersionBeforeLoad(): Promise<boolean> {
   cleanTemporaryUpdateParam();
 
+  const isProdBuild =
+    Boolean(CLIENT_BUILD_ID) && CLIENT_BUILD_ID !== 'dev-session';
+
+  // Never reload in dev mode; silently clear any leftover SW registrations from prior builds.
+  if (!isProdBuild) {
+    void cleanupDevServiceWorkersSilently();
+    return false;
+  }
+
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return false;
+  }
+
+  // Hard anti-loop guard: never perform more than 1 automatic reload within 90 seconds.
+  try {
+    const lastReloadAt = Number(sessionStorage.getItem(RELOAD_COOLDOWN_KEY) || '0');
+    if (Number.isFinite(lastReloadAt) && lastReloadAt > 0 && Date.now() - lastReloadAt < RELOAD_COOLDOWN_MS) {
+      return false;
+    }
+  } catch {
+    // ignore sessionStorage errors
   }
 
   const swWaitingPromise = (async (): Promise<ServiceWorker | null> => {
@@ -134,7 +171,7 @@ async function ensureLatestVersionBeforeLoad(): Promise<boolean> {
       if (!reg) return null;
       await Promise.race([
         reg.update().catch(() => undefined),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 1000)),
       ]);
       return reg.waiting || null;
     } catch {
@@ -143,28 +180,28 @@ async function ensureLatestVersionBeforeLoad(): Promise<boolean> {
   })();
 
   const [latestInfo, waitingSw] = await Promise.all([
-    fetchLatestBuildInfo(1500),
+    fetchLatestBuildInfo(1200),
     swWaitingPromise,
   ]);
 
   const serverBuildId = latestInfo?.buildId?.trim() || '';
-  const isProdBuild =
-    Boolean(CLIENT_BUILD_ID) && CLIENT_BUILD_ID !== 'dev-session';
+  const hasNewerServerBuild =
+    Boolean(serverBuildId) && serverBuildId !== CLIENT_BUILD_ID;
+  const candidateTargetId =
+    serverBuildId || (waitingSw?.scriptURL ? `sw:${waitingSw.scriptURL}` : '');
 
   let alreadyReloadedForBuild = false;
   try {
+    const storedGuard = sessionStorage.getItem(RELOAD_GUARD_KEY) || '';
     alreadyReloadedForBuild =
-      Boolean(serverBuildId) &&
-      sessionStorage.getItem(RELOAD_GUARD_KEY) === serverBuildId;
+      Boolean(storedGuard) &&
+      (storedGuard === serverBuildId || storedGuard === candidateTargetId);
   } catch {
     alreadyReloadedForBuild = false;
   }
 
-  const hasNewerServerBuild =
-    isProdBuild && Boolean(serverBuildId) && serverBuildId !== CLIENT_BUILD_ID;
-
   if ((hasNewerServerBuild || waitingSw) && !alreadyReloadedForBuild) {
-    const targetId = serverBuildId || `sw-${Date.now().toString(36)}`;
+    const targetId = candidateTargetId || `sw-${Date.now().toString(36)}`;
     renderUpdatingSplash(latestInfo?.version);
     if (waitingSw) {
       try {
@@ -192,32 +229,32 @@ function setupRuntimeUpdateWatcher(): void {
   const isProdBuild =
     Boolean(CLIENT_BUILD_ID) && CLIENT_BUILD_ID !== 'dev-session';
 
+  if (!isProdBuild) {
+    return;
+  }
+
+  const notifyUpdate = (buildId: string, version: string) => {
+    window.dispatchEvent(
+      new CustomEvent('asan:update-available', {
+        detail: { buildId, version },
+      })
+    );
+  };
+
   const checkRuntimeUpdate = async () => {
-    if (!isProdBuild) return;
     const latest = await fetchLatestBuildInfo(2500);
     if (latest?.buildId && latest.buildId !== CLIENT_BUILD_ID) {
-      window.dispatchEvent(
-        new CustomEvent('asan:update-available', {
-          detail: {
-            buildId: latest.buildId,
-            version: latest.version || 'latest',
-          },
-        })
-      );
+      notifyUpdate(latest.buildId, latest.version || 'latest');
     }
   };
 
   registerSW({
     immediate: true,
     onNeedRefresh() {
-      window.dispatchEvent(
-        new CustomEvent('asan:update-available', {
-          detail: {
-            buildId: `sw-${Date.now().toString(36)}`,
-            version: 'latest',
-          },
-        })
-      );
+      notifyUpdate(`sw-${Date.now().toString(36)}`, 'latest');
+    },
+    onNeedReload() {
+      notifyUpdate(`sw-${Date.now().toString(36)}`, 'latest');
     },
     onRegisteredSW(_swUrl, registration) {
       if (!registration) return;

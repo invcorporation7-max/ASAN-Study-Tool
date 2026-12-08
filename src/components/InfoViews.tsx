@@ -1,11 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  BookOpen,
   Check,
   ChevronDown,
   CloudUpload,
+  Download,
   ExternalLink,
+  Eye,
+  Gauge,
   Gift,
   Globe,
+  HardDrive,
   KeyRound,
   Keyboard,
   Layers,
@@ -13,9 +18,12 @@ import {
   Mail,
   Moon,
   Palette,
+  Play,
   RotateCcw,
+  Search,
   Send,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Sun,
   UserCog,
@@ -31,9 +39,18 @@ import {
   CARD_THIRD_ANIMATION_COST,
   ELITE_ANNUAL_TOTAL,
   ELITE_MONTHLY_TOTAL,
+  FX_COLOR_PRESETS,
+  isLoadingStyleUnlocked,
+  isTransitionEffectUnlocked,
+  LOADING_CUSTOMIZATION_COST,
+  LOADING_SCREEN_OPTIONS,
+  loadingStyleEffectKey,
   parseCardAnimations,
   PRO_ANNUAL_TOTAL,
   PRO_MONTHLY_TOTAL,
+  PROFILE_STATUS_OPTIONS,
+  TRANSITION_EFFECT_OPTIONS,
+  transitionEffectKey,
 } from '../lib/pricing';
 import {
   apiFetch,
@@ -49,6 +66,7 @@ import {
   SHEETS_SCOPE,
   WORKSPACE_SCOPES,
 } from '../lib/firebase';
+import { buildAllLocalBackupBundle } from '../lib/localWorkspaceStore';
 import {
   APP_SHORTCUT_CATALOG,
   DEFAULT_GENERAL_ACTION_SHORTCUTS,
@@ -58,25 +76,36 @@ import {
   SUGGESTED_APP_SHORTCUTS,
   type GeneralActionShortcutId,
   type GeneralActionShortcutMap,
+  type StopwatchPrefs,
   type StudioShortcutId,
   type StudioShortcutMap,
   formatKeyboardEventCombo,
+  formatLeastCountLabel,
   loadAppShortcuts,
   loadGeneralActionShortcuts,
+  loadStopwatchPrefs,
   loadStudioShortcuts,
+  remeasureComputerStopwatchLeastCount,
   saveAppShortcuts,
   saveGeneralActionShortcuts,
   saveStudioShortcuts,
 } from '../lib/workspacePrefs';
 import type {
   AppShortcutMap,
+  CardRadiusOption,
   ContactMessageItem,
   CreditContributorItem,
+  FontStyleOption,
+  LoadingScreenStyle,
   NavSection,
   PointRewardsConfig,
+  ProfileStatusOption,
+  TransitionEffectStyle,
+  UiDensityOption,
   WorkspacePermissionsConfig,
 } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { TechnicalLoadingScreen } from './TechnicalLoadingScreen';
 import { ELITE_RING_STYLE_OPTIONS, UserAvatarBadge } from './UserAvatarBadge';
 
 export const SpectraView: React.FC = () => {
@@ -116,7 +145,367 @@ export const SpectraView: React.FC = () => {
   );
 };
 
-export const MoreFeaturesView: React.FC = () => {
+interface MoreFeaturesViewProps {
+  onNavigate?: (section: NavSection) => void;
+}
+
+interface AppDocGuide {
+  id: NavSection;
+  title: string;
+  category:
+    | 'Core Study'
+    | 'STEM & Labs'
+    | 'Community & Notes'
+    | 'Workspace & Storage'
+    | 'Account & Customization';
+  tier: 'All Users' | 'Pro / Elite' | 'Elite' | 'Admin / Super';
+  summary: string;
+  steps: string[];
+  features: string[];
+}
+
+const APP_DOCS_CATALOG: AppDocGuide[] = [
+  {
+    id: 'dashboard',
+    title: 'Dashboard & Smart Global Bar',
+    category: 'Core Study',
+    tier: 'All Users',
+    summary:
+      'Your command center showing daily login points, pending tasks, upcoming exams, notebooks, and live global search across all study items and @users.',
+    steps: [
+      'Sign in daily to automatically receive your +10 daily login reward points (credited strictly once per UTC calendar day).',
+      'Use the top search bar to filter Notes, Tasks, Calendar events, Mail, Notifications, and @usernames or short UIDs.',
+      'Click any stat tile or recent item to jump directly into that module through the ASAN Gateway transition.',
+    ],
+    features: [
+      'Automatic newest-build detection banner when a new release deploys',
+      'Unread notification bell popover & live point balance badge',
+      'Theme-aware card animations & plan visual styling',
+    ],
+  },
+  {
+    id: 'all-apps',
+    title: 'All Apps & Custom Sidebar Pins',
+    category: 'Core Study',
+    tier: 'All Users',
+    summary:
+      'Browse every study module, pin/unpin favorite apps to the left sidebar, and drag-and-drop or arrow-reorder their exact sequence.',
+    steps: [
+      'Open All Apps from the top of the sidebar.',
+      'Toggle Pin to Sidebar on the modules you use most (or click Pin All / Reset Default).',
+      'Drag chips in the Sidebar Order strip (or click the up/down arrows) to match your ideal study workflow.',
+    ],
+    features: [
+      'Persistent sidebar order saved locally',
+      'Clear tier indicators (All Users, Pro, Elite)',
+      'Instant keyboard shortcut link to bind hotkeys',
+    ],
+  },
+  {
+    id: 'calendar',
+    title: 'Infinite Monthly Calendar & Study Events',
+    category: 'Core Study',
+    tier: 'All Users',
+    summary:
+      'Navigate any month indefinitely, schedule single or multi-day study sessions, view exam dates alongside daily plans, and earn verified study-event points.',
+    steps: [
+      'Click any calendar day or use Add Event / Bulk Add to schedule revision blocks, deadlines, or mock exams.',
+      'Verify study-related titles (e.g., Physics revision, JEE mock) to qualify for daily study event reward points.',
+      'Sync schedules directly to Google Sheets inside Google Workspace or save snapshots locally.',
+    ],
+    features: [
+      'Color-coded Study, Exam, Deadline, and General events',
+      'Linked exam dates and task deadlines on date cells',
+      'Session & Local backup preservation',
+    ],
+  },
+  {
+    id: 'tasks',
+    title: 'My Tasks & Priority Tracker',
+    category: 'Core Study',
+    tier: 'All Users',
+    summary:
+      'Organize subject-tagged assignments and revision goals with Low/Medium/High priority, due dates/times, and fast status filtering.',
+    steps: [
+      'Create a task with title, subject tag, priority level, and optional due date & time.',
+      'Advance status from To-Do -> In Progress -> Done to track completion.',
+      'Back up or export tasks as JSON locally or export snapshots into Workspace.',
+    ],
+    features: [
+      'Subject & priority filtering',
+      'Automatic sessionStorage anti-data-loss protection',
+      'Instant global search indexing',
+    ],
+  },
+  {
+    id: 'notes',
+    title: 'A4 Structured Notebooks & Pages',
+    category: 'Community & Notes',
+    tier: 'All Users',
+    summary:
+      'OneNote-style subject notebooks paired with ISO 210 x 297 mm print-ready A4 pages supporting headings, rich text, checklists, formula blocks, and images.',
+    steps: [
+      'Create a Notebook (by subject) and add structured Sections/Pages.',
+      'Compose with Heading, Body Text, Checklist, Formula, and Image blocks formatted directly to A4 proportions.',
+      'Click Print / Save PDF (uses 0.5 cm A4 margins) or click Share via Tool Mail to attach a note for a peer.',
+    ],
+    features: [
+      'Strict A4 pagination with clean print stylesheet',
+      'Checklist checkboxes and formula styling',
+      'Instant peer sharing in Tool Mail',
+    ],
+  },
+  {
+    id: 'timers',
+    title: 'Test Timer, Countdowns & Stopwatch',
+    category: 'Core Study',
+    tier: 'All Users',
+    summary:
+      'Distraction-free fullscreen exam hall countdown timer, shared & personal exam countdowns, and a precision microsecond lap stopwatch.',
+    steps: [
+      'Pick a duration preset or custom exam length and enter Fullscreen Mode for realistic exam conditions.',
+      'Complete verified 30+ minute study timer sessions to record study logs and earn reward points.',
+      'Track upcoming board/competitive exam countdowns set by Admins or add personal milestones.',
+    ],
+    features: [
+      'Fullscreen focus overlay with clean typography',
+      'Microsecond-precision lap & split stopwatch',
+      'Study log history saved in session/local backups',
+    ],
+  },
+  {
+    id: 'calculator',
+    title: 'Casio fx-82MS Scientific Calculator',
+    category: 'STEM & Labs',
+    tier: 'All Users',
+    summary:
+      'Familiar fx-82MS key layout supporting trigonometric functions, logarithms, exponents, factorials, combinations/permutations, fractions, and degree/radian modes.',
+    steps: [
+      'Use SHIFT and ALPHA modifiers just like a physical fx-82MS scientific calculator.',
+      'Toggle DEG/RAD angle modes and recall previous expressions or memory registers (M+, STO).',
+    ],
+    features: [
+      'Dual-line dot-matrix style expression & result display',
+      'Zero external network dependency — works 100% offline',
+      'Full keyboard number-pad friendly buttons',
+    ],
+  },
+  {
+    id: 'formula-calculator',
+    title: 'Auto-Detect Formula Calculator',
+    category: 'STEM & Labs',
+    tier: 'All Users',
+    summary:
+      'Enter Physics, Chemistry, or Mathematics equations and let ASAN auto-detect matching standard formulas, solve unknown variables, and show clean step-by-step substitution.',
+    steps: [
+      'Select a subject or enter known variables (e.g., u, a, t or P, V, n, T).',
+      'Review auto-matched formulas, switch target variable to solve for, and read the unit-verified output.',
+    ],
+    features: [
+      'Deterministic formula matching with zero guesswork',
+      'Case-based equation variants across mechanics, electrostatics, thermo, and kinematics',
+    ],
+  },
+  {
+    id: 'specialized-calculators',
+    title: 'Specialized STEM Calculators Suite',
+    category: 'STEM & Labs',
+    tier: 'Pro / Elite',
+    summary:
+      'Five dedicated deterministic math engines for Calculus, Coordinate Geometry, Algebra, Vectors & 3D Geometry, and Trigonometry.',
+    steps: [
+      'Choose a branch tab (Calculus, Co-ordinate Geometry, Algebra, Vectors & 3D, or Trigonometry).',
+      'Input coefficients, functions, points, or matrices to compute exact roots, derivatives, integrals, dot/cross products, and conic properties.',
+    ],
+    features: [
+      'Calculus: limits, symbolic derivatives, definite integrals',
+      'Coordinate Geometry: line intersections, circles, parabolas, ellipses',
+      'Vectors & 3D: magnitude, angles, planes, shortest skew-line distance',
+    ],
+  },
+  {
+    id: 'chemistry-lab',
+    title: 'Virtual Chemistry Lab & 3D Code Blocks',
+    category: 'STEM & Labs',
+    tier: 'Elite',
+    summary:
+      'Interactive qualitative salt & volumetric analysis workbench with 10-slot test tube rack, C-10 salts, reagents, indicators, Bunsen burner, and 3D Studio Code Blocks.',
+    steps: [
+      'Select a known or unknown C-10 salt, dispense into numbered test tubes, and add reagents or heat over the Bunsen burner.',
+      'Observe precipitate colors, effervescence, flame colors, and gas tests, or switch to the 3D Code Blocks workspace to script pouring/reaction animations with millisecond delays and XML autosave.',
+    ],
+    features: [
+      '10-slot rack, burette, pipette, & reagent shelf',
+      'Per-object Studio code blocks with Undo/Redo & XML local autosave',
+      'Divide-into-N-parts vessel splitting & liquid level telemetry',
+    ],
+  },
+  {
+    id: 'physics-lab',
+    title: 'Virtual Physics Lab & Experiments',
+    category: 'STEM & Labs',
+    tier: 'Elite',
+    summary:
+      'Visual interactive instruments for Simple Pendulum, Vernier Callipers, Screw Gauge, Spherometer, Hooke’s Law, Stokes’ Law, and Resonance Tube plus programmable Studio blocks.',
+    steps: [
+      'Pick any of the 7 apparatus tabs and adjust physical parameters (length, mass, vernier pitch, frequency, viscosity).',
+      'Read direct scale / micrometer readings, plot real-time graphs, or customize objects via Studio Code Blocks.',
+    ],
+    features: [
+      'Authentic vernier & circular scale zero-error visualization',
+      'Harmonic oscillation, terminal velocity, and resonance column graphs',
+      'Unified block programming & model templates',
+    ],
+  },
+  {
+    id: 'motion-3d',
+    title: '3D Motion Visualizer & Reference Frames',
+    category: 'STEM & Labs',
+    tier: 'Elite',
+    summary:
+      'Full 3D WebGL kinematics arena featuring translational, rotational, non-inertial gravity, curvilinear, and custom code-block reference frames plus a 2D Slice Plane.',
+    steps: [
+      'Select an example trajectory or add custom objects with x(t), y(t), z(t) equations and Solidify Ground physics.',
+      'Move the camera with Arrow keys / WASD, O (up), L (down), and rotate axes with I / Alt+I (X), J / Alt+J (Y), K / Alt+K (Z) — all customizable in Settings -> Keyboard Shortcuts.',
+      'Toggle Reference Frames visibility in the top bar, pinch/wheel zoom the isolated 2D Slice Plane, or click Restart to reset cleanly from t = 0.00s.',
+    ],
+    features: [
+      'Camera-mounted non-inertial & rotating reference frames',
+      'Animated velocity/acceleration/net-force vector arrows',
+      'Collapsible launcher, resizable side studio pane, and XML local/session autosave',
+    ],
+  },
+  {
+    id: 'pdf-tool',
+    title: 'PDF Tool · A4 Booklet & Imposition Studio',
+    category: 'Workspace & Storage',
+    tier: 'Pro / Elite',
+    summary:
+      'Design printable Full, Half, and Quarter A4 imposed duplex booklets with clipboard image pasting, 10pt text blocks, Autocorrect, fold guides, and direct PDF/PNG export.',
+    steps: [
+      'Choose imposition layout (Full A4, Half-A4 2-up, or Quarter-A4 4-up booklet).',
+      'Paste images or type crisp 10pt text placeholders, toggle fold/cut lines, and export print-ready PDF or PNG sheets.',
+    ],
+    features: [
+      'Automatic duplex booklet page reordering',
+      'Smart autocorrect & fold/cut alignment guides',
+      'Immediate browser PDF print & PNG export',
+    ],
+  },
+  {
+    id: 'forum',
+    title: 'Real-Time Study Forum',
+    category: 'Community & Notes',
+    tier: 'All Users',
+    summary:
+      'Collaborate live across subject rooms over Socket.IO with rich question templates and moderator-awarded satisfactory answer points.',
+    steps: [
+      'Join a subject room, post doubts with structured competitive exam context, or answer peers.',
+      'Earn +25 points when an Admin or Super marks your explanation as a Satisfactory Answer.',
+    ],
+    features: [
+      'Real-time WebSocket message delivery',
+      'Animated Elite/Admin avatar rings on member replies',
+      'Direct peer doubt resolution',
+    ],
+  },
+  {
+    id: 'study-materials',
+    title: 'Study Material Repository & Contributors',
+    category: 'Community & Notes',
+    tier: 'All Users',
+    summary:
+      'Browse multi-format curated study materials (PDFs, images, videos, audio, office docs, notes), rent hourly or buy lifetime with coupons, or manage uploads in the Contributors’ Console.',
+    steps: [
+      'Filter materials by subject or media format and preview details before renting hourly or buying permanently.',
+      'Apply for Contributor access to upload structured subject folders and earn weekly contributor rewards & royalties.',
+      'All repository uploads and contributor files mirror automatically into the owner’s centralized ASAN-user-content Google Drive archive.',
+    ],
+    features: [
+      'Hourly rent & lifetime unlock with Super Console coupons',
+      'Tier discounts (50% Elite, 5% Admin/Super) on paid packs',
+      'Server + centralized Google Drive backup sync',
+    ],
+  },
+  {
+    id: 'messages',
+    title: 'Tool Mail & Instant Notifications',
+    category: 'Community & Notes',
+    tier: 'All Users',
+    summary:
+      'Send rich HTML internal study messages with attached A4 notes, view Elite animated rings when composing to Elite/Admin recipients, and track coupon/reward alerts.',
+    steps: [
+      'Search any user by @username or UID in Tool Mail, compose formatted HTML notes, and optionally attach a notebook page.',
+      'Check Notifications for Admin/Super coupon announcements, weekly contributor grants, and plan updates.',
+    ],
+    features: [
+      'Rich Summernote-style formatting & competitive question attachments',
+      'Live recipient Elite/Admin ring preview before sending',
+      'Real-time unread bell alerts',
+    ],
+  },
+  {
+    id: 'workspace',
+    title: 'Google Workspace + Offline/Session Storage',
+    category: 'Workspace & Storage',
+    tier: 'Pro / Elite',
+    summary:
+      'Connect your personal opt-in ASAN-user-content Drive folder, save/open files, export Docs & Sheets, launch Meet — now reinforced with sessionStorage anti-data-loss and full localStorage backup.',
+    steps: [
+      'Opt in only to the Workspace permissions you want (Drive Sync, Docs Export, Sheets Sync, Meet Rooms). Zero OAuth tokens are ever written to browser storage.',
+      'Every study task, event, notebook, exam blueprint, and Workspace draft auto-saves continuously to sessionStorage so sudden refreshes never lose work.',
+      'Use Save All to Local Storage or Download JSON Backup anytime inside Google Workspace or Settings -> Offline & Local Backup.',
+    ],
+    features: [
+      'Single-scope drive.file privacy protection',
+      'Local Docs draft archive, Drive file cache, and JSON export',
+      'Full offline resilience across all Workspace & Study tools',
+    ],
+  },
+  {
+    id: 'plans',
+    title: 'Settings, Colors, Shortcuts & 30-Pt Loading Studio',
+    category: 'Account & Customization',
+    tier: 'All Users',
+    summary:
+      'Customize display name, @username, password, bio, study goal, UI density, typography, 16+ visual color palettes, card animations, keyboard shortcuts, and the 30-pt Loading Screen Studio.',
+    steps: [
+      'In Personalize Account, set your Profile Bio, Study Goal, Status, UI Density (Comfortable/Compact), Font (Sans/Serif/Mono), and Card Radius.',
+      'Select up to 2 free Card Animations (Glow & Shine are separate!) or unlock a 3rd simultaneous slot for 20 points.',
+      'Page Gateway Transitions (tech-circles zoom-out -> gateway open -> zoom-in) are on by default; pay 30 points once to unlock 5 Loading Screen styles, 5 Transition Effects, and custom loading colors.',
+      'Use Keyboard Shortcuts -> General & App-Specific (plus 3D Studio motion keys) to rebind any hotkey.',
+    ],
+    features: [
+      '16 curated dual-tone color palettes + custom hex pickers',
+      'Optional animated profile rings for Elite, Admin & Super',
+      '30-Pt Loading Screen & Gateway Transition Studio with live preview',
+    ],
+  },
+  {
+    id: 'subscriptions',
+    title: 'Subscriptions, Points, Coupons & Consoles',
+    category: 'Account & Customization',
+    tier: 'All Users',
+    summary:
+      'Upgrade to Pro or Elite (Monthly or Annual) using earned points and coupons, redeem 8/12-character license keys, or manage users/analytics in Admin & Super Consoles.',
+    steps: [
+      'View your full Points Ledger, claim Pro/Elite terms, and enter Super Console coupon codes to discount plans.',
+      'Admins review repository items, view live Google Analytics 4 metrics & user theme colors, and run centralized Drive syncs.',
+      'Super Console broadcasts coupon notifications, adjusts points, and oversees platform settings.',
+    ],
+    features: [
+      'Transparent itemized point breakdown & cancellation refund rules',
+      'Live GA4 diagnostic ping & telemetry dashboard for Admins',
+      'Centralized ASAN-user-content Drive sync status checks',
+    ],
+  },
+];
+
+export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }) => {
+  const [docSearch, setDocSearch] = useState('');
+  const [docCategory, setDocCategory] = useState<string>('All');
+  const [expandedIds, setExpandedIds] = useState<string[]>(['dashboard', 'motion-3d', 'workspace', 'plans']);
+
   const upcoming = [
     {
       title: 'Shared Classrooms & Peer Notebooks',
@@ -138,54 +527,257 @@ export const MoreFeaturesView: React.FC = () => {
     },
   ];
 
+  const docCategories = [
+    'All',
+    'Core Study',
+    'STEM & Labs',
+    'Community & Notes',
+    'Workspace & Storage',
+    'Account & Customization',
+  ];
+
+  const filteredDocs = useMemo(() => {
+    const q = docSearch.trim().toLowerCase();
+    return APP_DOCS_CATALOG.filter((item) => {
+      if (docCategory !== 'All' && item.category !== docCategory) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.summary.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.steps.some((s) => s.toLowerCase().includes(q)) ||
+        item.features.some((f) => f.toLowerCase().includes(q))
+      );
+    });
+  }, [docSearch, docCategory]);
+
+  const toggleExpandedDoc = (id: string) => {
+    setExpandedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 asan-shine-zone">
       <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-          More Features
-        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+            More Features &amp; Complete App Documentation
+          </h1>
+          <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700 dark:text-cyan-400">
+            ASAN v1.11 Guide
+          </span>
+        </div>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Additional study modules planned for upcoming releases of ASAN-Study_tool.
+          Complete how-to documentation covering every app and individual feature inside ASAN-Study_tool, plus upcoming roadmap modules.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {upcoming.map((item) => (
-          <div
-            key={item.title}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-2 asan-card-hover"
-          >
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-medium text-blue-600 dark:text-blue-400">{item.tier} Roadmap</span>
-              <Layers className="h-4 w-4 text-slate-400" />
+      {/* Interactive App-by-App Documentation */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400">
+              <BookOpen className="h-5 w-5" />
             </div>
-            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-              {item.title}
-            </h2>
-            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              {item.description}
-            </p>
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                App Documentation &amp; Feature Reference ({filteredDocs.length}/{APP_DOCS_CATALOG.length} Apps)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Search any tool, shortcut, lab apparatus, or customization setting to read exact step-by-step instructions.
+              </p>
+            </div>
           </div>
-        ))}
-      </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[230px] flex-1 sm:flex-initial">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={docSearch}
+                onChange={(e) => setDocSearch(e.target.value)}
+                placeholder="Search app or feature..."
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedIds(
+                  expandedIds.length === filteredDocs.length
+                    ? []
+                    : filteredDocs.map((d) => d.id)
+                )
+              }
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              {expandedIds.length === filteredDocs.length ? 'Collapse All' : 'Expand All'}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {docCategories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setDocCategory(cat)}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                docCategory === cat
+                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        {filteredDocs.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+            No documentation entries match &ldquo;{docSearch}&rdquo;. Try clearing your search filter.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {filteredDocs.map((doc) => {
+              const isOpen = expandedIds.includes(doc.id) || docSearch.trim().length > 0;
+              return (
+                <div
+                  key={doc.id}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50 p-4 space-y-3 asan-card-hover"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider">
+                        <span className="text-blue-700 dark:text-cyan-400">{doc.category}</span>
+                        <span className="text-slate-400">·</span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 border ${
+                            doc.tier === 'Elite'
+                              ? 'border-blue-300 dark:border-cyan-700 bg-blue-50 dark:bg-cyan-950/60 text-blue-800 dark:text-cyan-300'
+                              : doc.tier === 'Pro / Elite'
+                                ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {doc.tier}
+                        </span>
+                      </div>
+                      <h3 className="mt-1 font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {doc.title}
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onNavigate && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(doc.id)}
+                          className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-cyan-800 bg-blue-50 dark:bg-cyan-950/50 px-2 py-1 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 hover:bg-blue-100 dark:hover:bg-cyan-900/50"
+                        >
+                          Open
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleExpandedDoc(doc.id)}
+                        aria-expanded={isOpen}
+                        className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                        aria-label={isOpen ? `Collapse ${doc.title}` : `Expand ${doc.title}`}
+                      >
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                    {doc.summary}
+                  </p>
+
+                  {isOpen && (
+                    <div className="space-y-3 border-t border-slate-200/80 dark:border-slate-700 pt-3 text-xs">
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
+                          How to Use
+                        </div>
+                        <ol className="list-decimal pl-4 space-y-1 text-slate-700 dark:text-slate-200 leading-relaxed">
+                          {doc.steps.map((step) => (
+                            <li key={step}>{step}</li>
+                          ))}
+                        </ol>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
+                          Key Capabilities
+                        </div>
+                        <ul className="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {doc.features.map((feat) => (
+                            <li key={feat}>{feat}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Upcoming Modules Roadmap */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+            Upcoming Roadmap Modules
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Additional collaborative and analytics modules scheduled for upcoming releases.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {upcoming.map((item) => (
+            <div
+              key={item.title}
+              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-2 asan-card-hover"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span className="font-medium text-blue-600 dark:text-blue-400">{item.tier} Roadmap</span>
+                <Layers className="h-4 w-4 text-slate-400" />
+              </div>
+              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                {item.title}
+              </h3>
+              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {item.description}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };
 
 interface PlansViewProps {
   onNavigate?: (section: NavSection) => void;
+  onSaveAllToLocal?: () => boolean;
+  onPreviewGateway?: (override?: {
+    style?: LoadingScreenStyle;
+    effect?: TransitionEffectStyle;
+    primaryColor?: string;
+    secondaryColor?: string;
+    previewLabel?: string;
+  }) => void;
 }
 
-const FX_COLOR_PRESETS: { label: string; primary: string; secondary: string }[] = [
-  { label: 'Default Theme', primary: '', secondary: '' },
-  { label: 'Aqua Pulse', primary: '#06b6d4', secondary: '#3b82f6' },
-  { label: 'Royal Cobalt', primary: '#1e3a8a', secondary: '#6366f1' },
-  { label: 'Emerald Neon', primary: '#10b981', secondary: '#06b6d4' },
-  { label: 'Sunset Amber', primary: '#f59e0b', secondary: '#ec4899' },
-  { label: 'Rose Violet', primary: '#ec4899', secondary: '#8b5cf6' },
-];
-
-export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
+export const PlansView: React.FC<PlansViewProps> = ({
+  onNavigate,
+  onSaveAllToLocal,
+  onPreviewGateway,
+}) => {
   const {
     dbUser,
     isGuest,
@@ -218,8 +810,19 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     dbUser?.plan === 'elite' &&
     (!dbUser.eliteExpiresAt || new Date(dbUser.eliteExpiresAt).getTime() > Date.now());
   const isActivePaid = isActivePro || isActiveElite;
+  const loadingStudioUnlocked = Boolean(dbUser?.unlockedLoadingCustomization);
+  const unlockedLoadingEffects = useMemo(
+    () => (Array.isArray(dbUser?.unlockedLoadingEffects) ? dbUser.unlockedLoadingEffects : []),
+    [dbUser?.unlockedLoadingEffects]
+  );
+  const hasAnyLoadingUnlock = loadingStudioUnlocked || unlockedLoadingEffects.length > 0;
   const canCustomizeColors =
-    !isGuest && (currentPlan === 'pro' || currentPlan === 'elite' || isAdmin || isDevAccount);
+    !isGuest &&
+    (currentPlan === 'pro' ||
+      currentPlan === 'elite' ||
+      isAdmin ||
+      isDevAccount ||
+      hasAnyLoadingUnlock);
   const canCustomizeEliteRing = !isGuest && (currentPlan === 'elite' || isAdmin || isDevAccount);
   const canToggleAnimatedFx = !isGuest && (currentPlan === 'elite' || isAdmin || isDevAccount);
   const canPreviewBasic = !isGuest && !isActivePaid && isAdmin;
@@ -239,9 +842,28 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     | null
   >(null);
 
-  // Personalize Account state (Display Name, Username, Password, Visual FX Colors, Card Animations, Profile Ring)
+  // Personalize Account state (Display Name, Username, Password, Bio/Goal/Status/UI, Visual FX Colors, Card Animations, Profile Ring, Loading Studio)
   const [editDisplayName, setEditDisplayName] = useState(dbUser?.displayName || '');
   const [editUsername, setEditUsername] = useState(dbUser?.username || '');
+  const [editBio, setEditBio] = useState(dbUser?.bio || '');
+  const [editStudyGoal, setEditStudyGoal] = useState(dbUser?.studyGoal || '');
+  const [editProfileStatus, setEditProfileStatus] = useState<ProfileStatusOption>(
+    ((dbUser?.profileStatus || 'studying') as ProfileStatusOption)
+  );
+  const [editUiDensity, setEditUiDensity] = useState<UiDensityOption>(
+    ((dbUser?.uiDensity || 'comfortable') as UiDensityOption)
+  );
+  const [editFontStyle, setEditFontStyle] = useState<FontStyleOption>(
+    ((dbUser?.fontStyle || 'sans') as FontStyleOption)
+  );
+  const [editCardRadius, setEditCardRadius] = useState<CardRadiusOption>(
+    ((dbUser?.cardRadius || 'rounded') as CardRadiusOption)
+  );
+  const [extrasSaving, setExtrasSaving] = useState(false);
+  const [extrasNotice, setExtrasNotice] = useState<string | null>(null);
+  const [extrasError, setExtrasError] = useState<string | null>(null);
+  const [localSaveNotice, setLocalSaveNotice] = useState<string | null>(null);
+
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -258,6 +880,35 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
   const [cardAnimNotice, setCardAnimNotice] = useState<string | null>(null);
   const [cardAnimError, setCardAnimError] = useState<string | null>(null);
   const [pendingThirdAnimId, setPendingThirdAnimId] = useState<string | null>(null);
+
+  // Loading Screen & Transition Customization Studio (30 Pts per single effect)
+  const [loadingStudioSaving, setLoadingStudioSaving] = useState(false);
+  const [loadingStudioNotice, setLoadingStudioNotice] = useState<string | null>(null);
+  const [loadingStudioError, setLoadingStudioError] = useState<string | null>(null);
+  const [loadingPrimaryColor, setLoadingPrimaryColor] = useState(dbUser?.loadingEffectColor || '');
+  const [loadingSecondaryColor, setLoadingSecondaryColor] = useState(
+    dbUser?.loadingEffectSecondaryColor || ''
+  );
+  const [loadingColorBusy, setLoadingColorBusy] = useState(false);
+  const [loadingColorNotice, setLoadingColorNotice] = useState<string | null>(null);
+  const [previewEffectState, setPreviewEffectState] = useState<{
+    style?: LoadingScreenStyle;
+    transition?: TransitionEffectStyle;
+    label?: string;
+  } | null>(null);
+  const [pendingLoadingUnlock, setPendingLoadingUnlock] = useState<{
+    style?: LoadingScreenStyle;
+    transition?: TransitionEffectStyle;
+    key: string;
+    name: string;
+  } | null>(null);
+
+  // Stopwatch Calibration Preferences
+  const [stopwatchPrefs, setStopwatchPrefs] = useState<StopwatchPrefs>(() =>
+    loadStopwatchPrefs(userKey)
+  );
+  const [stopwatchCalibrating, setStopwatchCalibrating] = useState(false);
+  const [stopwatchNotice, setStopwatchNotice] = useState<string | null>(null);
 
   // Keyboard Shortcuts state (General vs. App-Specific)
   const [shortcutCategoryTab, setShortcutCategoryTab] = useState<'general' | 'app-specific'>('general');
@@ -290,12 +941,34 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     setEditUsername(dbUser?.username || '');
     setFxPrimaryColor(dbUser?.visualEffectColor || '');
     setFxSecondaryColor(dbUser?.visualEffectSecondaryColor || '');
-  }, [dbUser?.displayName, dbUser?.username, dbUser?.visualEffectColor, dbUser?.visualEffectSecondaryColor]);
+    setLoadingPrimaryColor(dbUser?.loadingEffectColor || '');
+    setLoadingSecondaryColor(dbUser?.loadingEffectSecondaryColor || '');
+    setEditBio(dbUser?.bio || '');
+    setEditStudyGoal(dbUser?.studyGoal || '');
+    setEditProfileStatus(((dbUser?.profileStatus || 'studying') as ProfileStatusOption));
+    setEditUiDensity(((dbUser?.uiDensity || 'comfortable') as UiDensityOption));
+    setEditFontStyle(((dbUser?.fontStyle || 'sans') as FontStyleOption));
+    setEditCardRadius(((dbUser?.cardRadius || 'rounded') as CardRadiusOption));
+  }, [
+    dbUser?.displayName,
+    dbUser?.username,
+    dbUser?.visualEffectColor,
+    dbUser?.visualEffectSecondaryColor,
+    dbUser?.loadingEffectColor,
+    dbUser?.loadingEffectSecondaryColor,
+    dbUser?.bio,
+    dbUser?.studyGoal,
+    dbUser?.profileStatus,
+    dbUser?.uiDensity,
+    dbUser?.fontStyle,
+    dbUser?.cardRadius,
+  ]);
 
   useEffect(() => {
     setShortcutMap(loadAppShortcuts(userKey));
     setGeneralActionMap(loadGeneralActionShortcuts(userKey));
     setStudioShortcutMap(loadStudioShortcuts(userKey));
+    setStopwatchPrefs(loadStopwatchPrefs(userKey));
   }, [userKey]);
 
   useEffect(() => {
@@ -801,6 +1474,217 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
     }
   };
 
+  const handleSaveExtras = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isGuest || !dbUser) return;
+    setExtrasNotice(null);
+    setExtrasError(null);
+    setExtrasSaving(true);
+    try {
+      await updateProfile({
+        bio: editBio.trim(),
+        studyGoal: editStudyGoal.trim(),
+        profileStatus: editProfileStatus,
+        uiDensity: editUiDensity,
+        fontStyle: editFontStyle,
+        cardRadius: editCardRadius,
+      });
+      setExtrasNotice('Bio, study goal, status & interface style saved.');
+    } catch (err) {
+      setExtrasError(err instanceof Error ? err.message : 'Failed to save interface & profile preferences.');
+    } finally {
+      setExtrasSaving(false);
+    }
+  };
+
+  const handleToggleGatewayEnabled = async () => {
+    if (isGuest || !dbUser) return;
+    setLoadingStudioError(null);
+    setLoadingStudioNotice(null);
+    setLoadingStudioSaving(true);
+    try {
+      const next = dbUser.gatewayTransitions === false;
+      await updateProfile({ gatewayTransitions: next });
+      setLoadingStudioNotice(
+        next ? 'Gateway page transitions enabled.' : 'Gateway page transitions turned off (instant page switches).'
+      );
+    } catch (err) {
+      setLoadingStudioError(err instanceof Error ? err.message : 'Failed to toggle gateway transitions.');
+    } finally {
+      setLoadingStudioSaving(false);
+    }
+  };
+
+  const effectiveLoadingPrimaryPreview =
+    loadingPrimaryColor || fxPrimaryColor || dbUser?.loadingEffectColor || dbUser?.visualEffectColor || '';
+  const effectiveLoadingSecondaryPreview =
+    loadingSecondaryColor ||
+    fxSecondaryColor ||
+    dbUser?.loadingEffectSecondaryColor ||
+    dbUser?.visualEffectSecondaryColor ||
+    '';
+
+  const handleSaveLoadingColors = async (primary: string, secondary: string) => {
+    if (isGuest || !dbUser) return;
+    setLoadingColorBusy(true);
+    setLoadingColorNotice(null);
+    setLoadingStudioError(null);
+    try {
+      setLoadingPrimaryColor(primary);
+      setLoadingSecondaryColor(secondary);
+      await updateProfile({
+        loadingEffectColor: primary,
+        loadingEffectSecondaryColor: secondary,
+      });
+      setLoadingColorNotice(
+        primary
+          ? 'Applied separate Loading Screen color palette.'
+          : 'Loading Screen now matches your Visual Effect Colors.'
+      );
+    } catch (err) {
+      setLoadingStudioError(
+        err instanceof Error ? err.message : 'Failed to update loading screen colors.'
+      );
+    } finally {
+      setLoadingColorBusy(false);
+    }
+  };
+
+  const handlePreviewLoadingOption = (opts: {
+    style?: LoadingScreenStyle;
+    transition?: TransitionEffectStyle;
+    label: string;
+  }) => {
+    setPreviewEffectState({
+      style: opts.style || previewEffectState?.style,
+      transition: opts.transition || previewEffectState?.transition,
+      label: opts.label,
+    });
+    onPreviewGateway?.({
+      style: opts.style || previewEffectState?.style || ((dbUser?.loadingScreenStyle || 'tech-circles') as LoadingScreenStyle),
+      effect:
+        opts.transition && opts.transition !== 'none'
+          ? opts.transition
+          : ((dbUser?.transitionEffect && dbUser.transitionEffect !== 'none'
+              ? dbUser.transitionEffect
+              : 'gateway-zoom') as TransitionEffectStyle),
+      primaryColor: effectiveLoadingPrimaryPreview,
+      secondaryColor: effectiveLoadingSecondaryPreview,
+      previewLabel: `Preview · ${opts.label}`,
+    });
+  };
+
+  const handleSelectLoadingStyle = async (styleId: LoadingScreenStyle) => {
+    if (isGuest || !dbUser) return;
+    setLoadingStudioError(null);
+    setLoadingStudioNotice(null);
+    const unlocked = isLoadingStyleUnlocked(styleId, loadingStudioUnlocked, unlockedLoadingEffects);
+    const optMeta = LOADING_SCREEN_OPTIONS.find((o) => o.id === styleId);
+    if (!unlocked) {
+      setPreviewEffectState((prev) => ({
+        style: styleId,
+        transition: prev?.transition,
+        label: optMeta?.name || styleId,
+      }));
+      setPendingLoadingUnlock({
+        style: styleId,
+        key: loadingStyleEffectKey(styleId),
+        name: optMeta?.name || styleId,
+      });
+      return;
+    }
+    setPendingLoadingUnlock(null);
+    setPreviewEffectState(null);
+    setLoadingStudioSaving(true);
+    try {
+      await updateProfile({ loadingScreenStyle: styleId });
+      setLoadingStudioNotice(`Applied ${optMeta?.name || styleId}.`);
+    } catch (err) {
+      setLoadingStudioError(err instanceof Error ? err.message : 'Failed to apply loading screen style.');
+    } finally {
+      setLoadingStudioSaving(false);
+    }
+  };
+
+  const handleSelectTransitionEffect = async (effectId: TransitionEffectStyle) => {
+    if (isGuest || !dbUser) return;
+    setLoadingStudioError(null);
+    setLoadingStudioNotice(null);
+    const unlocked = isTransitionEffectUnlocked(
+      effectId,
+      loadingStudioUnlocked,
+      unlockedLoadingEffects
+    );
+    const optMeta = TRANSITION_EFFECT_OPTIONS.find((o) => o.id === effectId);
+    if (!unlocked) {
+      setPreviewEffectState((prev) => ({
+        style: prev?.style,
+        transition: effectId,
+        label: optMeta?.name || effectId,
+      }));
+      setPendingLoadingUnlock({
+        transition: effectId,
+        key: transitionEffectKey(effectId),
+        name: optMeta?.name || effectId,
+      });
+      return;
+    }
+    setPendingLoadingUnlock(null);
+    setPreviewEffectState(null);
+    setLoadingStudioSaving(true);
+    try {
+      await updateProfile({
+        transitionEffect: effectId,
+        ...(effectId === 'none' ? { gatewayTransitions: false } : { gatewayTransitions: true }),
+      });
+      setLoadingStudioNotice(`Applied ${optMeta?.name || effectId}.`);
+    } catch (err) {
+      setLoadingStudioError(err instanceof Error ? err.message : 'Failed to apply transition effect.');
+    } finally {
+      setLoadingStudioSaving(false);
+    }
+  };
+
+  const handleUnlockLoadingStudio = async () => {
+    if (isGuest || !dbUser || !pendingLoadingUnlock) return;
+    setLoadingStudioError(null);
+    setLoadingStudioNotice(null);
+    setLoadingStudioSaving(true);
+    try {
+      await updateProfile({
+        unlockLoadingCustomization: true,
+        unlockEffectKey: pendingLoadingUnlock.key,
+        ...(pendingLoadingUnlock.style ? { loadingScreenStyle: pendingLoadingUnlock.style } : {}),
+        ...(pendingLoadingUnlock.transition
+          ? { transitionEffect: pendingLoadingUnlock.transition, gatewayTransitions: true }
+          : {}),
+      });
+      const boughtName = pendingLoadingUnlock.name;
+      setPendingLoadingUnlock(null);
+      setPreviewEffectState(null);
+      setLoadingStudioNotice(
+        `Unlocked "${boughtName}" (-${LOADING_CUSTOMIZATION_COST} pts) and applied it to your gateway!`
+      );
+    } catch (err) {
+      setLoadingStudioError(err instanceof Error ? err.message : 'Failed to unlock effect.');
+    } finally {
+      setLoadingStudioSaving(false);
+    }
+  };
+
+  const handleDownloadFullLocalBackup = () => {
+    onSaveAllToLocal?.();
+    const bundle = buildAllLocalBackupBundle(userKey);
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `asan-full-local-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setLocalSaveNotice('Saved snapshot to localStorage & downloaded full JSON backup.');
+  };
+
   const todayUtcDate = new Date().toISOString().slice(0, 10);
   const dailyRewardCreditedToday = !isGuest && dbUser?.lastDailyLoginDate === todayUtcDate;
 
@@ -1153,8 +2037,8 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                     {canCustomizeColors
-                      ? 'Customize primary and secondary glow colors applied to your card animations, badges, and profile ring.'
-                      : 'Upgrade to Pro or Elite to customize the primary and secondary colors of your visual effects.'}
+                      ? 'Customize primary and secondary glow colors applied to your card animations, badges, loading gateway, and profile ring (16 palettes + custom pickers).'
+                      : `Upgrade to Pro/Elite — or unlock the Loading Screen Studio (${LOADING_CUSTOMIZATION_COST} pts) — to unlock 16 dual-tone color palettes and custom hex accents.`}
                   </p>
                 </div>
                 {canCustomizeColors && (fxPrimaryColor || fxSecondaryColor) && (
@@ -1463,6 +2347,646 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
                 })}
               </div>
             </div>
+
+            {/* Bio, Study Goal, Status & Interface Layout Personalization */}
+            <form
+              onSubmit={handleSaveExtras}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <Sliders className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                  <span>Profile Identity, Study Status &amp; Interface Layout</span>
+                </div>
+                <span className="rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
+                  INCLUDED FOR ALL ACCOUNTS
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <label className="space-y-1">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Short Bio ({editBio.length}/240)
+                  </span>
+                  <input
+                    type="text"
+                    value={editBio}
+                    onChange={(e) => setEditBio(e.target.value)}
+                    maxLength={240}
+                    placeholder="Class 12 · JEE & Board Prep..."
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Active Study Goal ({editStudyGoal.length}/140)
+                  </span>
+                  <input
+                    type="text"
+                    value={editStudyGoal}
+                    onChange={(e) => setEditStudyGoal(e.target.value)}
+                    maxLength={140}
+                    placeholder="Complete Rotational Mechanics & 2 Mock Tests..."
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 block">
+                  Study Presence Status
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {PROFILE_STATUS_OPTIONS.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setEditProfileStatus(st.id)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        editProfileStatus === st.id
+                          ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 block">
+                    Workspace Density
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['comfortable', 'compact'] as const).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setEditUiDensity(d)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium capitalize ${
+                          editUiDensity === d
+                            ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {d}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 block">
+                    Typography Style
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'sans', label: 'Sans' },
+                        { id: 'serif', label: 'Serif' },
+                        { id: 'mono', label: 'Mono' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setEditFontStyle(f.id)}
+                        className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium ${
+                          editFontStyle === f.id
+                            ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 block">
+                    Card Corner Geometry
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'rounded', label: 'Rounded' },
+                        { id: 'standard', label: 'Standard' },
+                        { id: 'sharp', label: 'Sharp' },
+                      ] as const
+                    ).map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setEditCardRadius(r.id)}
+                        className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium ${
+                          editCardRadius === r.id
+                            ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div>
+                  {extrasNotice && (
+                    <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      {extrasNotice}
+                    </span>
+                  )}
+                  {extrasError && (
+                    <span className="text-[11px] font-medium text-red-600 dark:text-red-400">
+                      {extrasError}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="submit"
+                  disabled={extrasSaving}
+                  className="rounded-lg bg-slate-900 dark:bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {extrasSaving ? 'Saving...' : 'Save Personalization'}
+                </button>
+              </div>
+            </form>
+
+            {/* Loading Screen & Gateway Transition Studio (Default Free · 30 Pts per specific effect · Preview before purchase) */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <Eye className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                    <span>Loading Screen &amp; Gateway Transition Studio</span>
+                    <span className="rounded px-1.5 py-0.5 text-[9px] font-bold border bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
+                      {loadingStudioUnlocked
+                        ? 'All Effects Unlocked'
+                        : `Tech Circles Free · ${LOADING_CUSTOMIZATION_COST} Pts / Effect (${unlockedLoadingEffects.length} Unlocked)`}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Preview any loading style or gateway transition live before buying. Paying <strong>{LOADING_CUSTOMIZATION_COST} points</strong> unlocks <strong>one specific effect</strong> permanently, and you can optionally set a separate Loading Screen color palette below.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onPreviewGateway && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onPreviewGateway({
+                          style:
+                            previewEffectState?.style ||
+                            ((dbUser.loadingScreenStyle || 'tech-circles') as LoadingScreenStyle),
+                          effect:
+                            previewEffectState?.transition && previewEffectState.transition !== 'none'
+                              ? previewEffectState.transition
+                              : ((dbUser.transitionEffect && dbUser.transitionEffect !== 'none'
+                                  ? dbUser.transitionEffect
+                                  : 'gateway-zoom') as TransitionEffectStyle),
+                          primaryColor: effectiveLoadingPrimaryPreview,
+                          secondaryColor: effectiveLoadingSecondaryPreview,
+                          previewLabel: previewEffectState?.label
+                            ? `Preview · ${previewEffectState.label}`
+                            : 'Preview Gateway',
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-cyan-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 hover:bg-blue-50 dark:hover:bg-slate-800"
+                    >
+                      <Play className="h-3 w-3" />
+                      Preview Gateway
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={dbUser.gatewayTransitions !== false}
+                    disabled={loadingStudioSaving}
+                    onClick={() => void handleToggleGatewayEnabled()}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                      dbUser.gatewayTransitions !== false
+                        ? 'border-blue-700 dark:border-cyan-400 bg-blue-700 dark:bg-cyan-500'
+                        : 'border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700'
+                    }`}
+                    title="Enable or disable page gateway transitions"
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                        dbUser.gatewayTransitions !== false ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      {previewEffectState?.style || previewEffectState?.transition
+                        ? 'Live Pre-Purchase Preview'
+                        : 'Live Loader Preview'}
+                    </span>
+                    {previewEffectState && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewEffectState(null)}
+                        className="text-[10px] font-semibold text-blue-600 dark:text-cyan-400 hover:underline"
+                      >
+                        Reset to Active
+                      </button>
+                    )}
+                  </div>
+                  <TechnicalLoadingScreen
+                    compactPreview
+                    styleVariant={
+                      previewEffectState?.style ||
+                      pendingLoadingUnlock?.style ||
+                      ((dbUser.loadingScreenStyle || 'tech-circles') as LoadingScreenStyle)
+                    }
+                    primaryColor={effectiveLoadingPrimaryPreview}
+                    secondaryColor={effectiveLoadingSecondaryPreview}
+                    statusLabel={
+                      previewEffectState?.label
+                        ? `Preview: ${previewEffectState.label}`
+                        : LOADING_SCREEN_OPTIONS.find(
+                            (o) =>
+                              o.id ===
+                              (pendingLoadingUnlock?.style || dbUser.loadingScreenStyle || 'tech-circles')
+                          )?.name || 'Tech Circles Gateway'
+                    }
+                  />
+                </div>
+
+                <div className="lg:col-span-2 space-y-4">
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Loading Screen Style
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {LOADING_SCREEN_OPTIONS.map((opt) => {
+                        const active = (dbUser.loadingScreenStyle || 'tech-circles') === opt.id;
+                        const unlocked = isLoadingStyleUnlocked(
+                          opt.id,
+                          loadingStudioUnlocked,
+                          unlockedLoadingEffects
+                        );
+                        const previewingThis = previewEffectState?.style === opt.id;
+                        return (
+                          <div
+                            key={opt.id}
+                            className={`rounded-xl border p-2.5 transition-all flex flex-col justify-between gap-2 ${
+                              active
+                                ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
+                                : previewingThis
+                                  ? 'border-indigo-500 dark:border-cyan-500 bg-indigo-50/60 dark:bg-slate-800/80'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                  {opt.name}
+                                </span>
+                                {active ? (
+                                  <span className="rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
+                                    ACTIVE
+                                  </span>
+                                ) : unlocked ? (
+                                  <span className="rounded bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                    {opt.isDefault ? 'Default' : 'Unlocked'}
+                                  </span>
+                                ) : (
+                                  <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                                    {LOADING_CUSTOMIZATION_COST} Pts
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                                {opt.description}
+                              </p>
+                            </div>
+                            <div className="flex items-center justify-end gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handlePreviewLoadingOption({ style: opt.id, label: opt.name })
+                                }
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                              >
+                                <Eye className="h-3 w-3" />
+                                Preview
+                              </button>
+                              <button
+                                type="button"
+                                disabled={loadingStudioSaving || active}
+                                onClick={() => void handleSelectLoadingStyle(opt.id)}
+                                className={`rounded-md px-2.5 py-1 text-[10px] font-semibold disabled:opacity-50 ${
+                                  unlocked
+                                    ? 'bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
+                                    : 'bg-amber-600 text-white hover:bg-amber-700'
+                                }`}
+                              >
+                                {active
+                                  ? 'Applied'
+                                  : unlocked
+                                    ? 'Apply'
+                                    : `Buy (${LOADING_CUSTOMIZATION_COST} Pts)`}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Page Transition Effect
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {TRANSITION_EFFECT_OPTIONS.map((tr) => {
+                        const active = (dbUser.transitionEffect || 'gateway-zoom') === tr.id;
+                        const isFree = tr.isDefault || tr.id === 'none';
+                        const unlocked = isTransitionEffectUnlocked(
+                          tr.id,
+                          loadingStudioUnlocked,
+                          unlockedLoadingEffects
+                        );
+                        const previewingThis = previewEffectState?.transition === tr.id;
+                        return (
+                          <div
+                            key={tr.id}
+                            className={`rounded-xl border p-2.5 transition-all flex flex-col justify-between gap-2 ${
+                              active
+                                ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
+                                : previewingThis
+                                  ? 'border-indigo-500 dark:border-cyan-500 bg-indigo-50/60 dark:bg-slate-800/80'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                  {tr.name}
+                                </span>
+                                {active ? (
+                                  <span className="rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
+                                    ACTIVE
+                                  </span>
+                                ) : unlocked ? (
+                                  <span className="rounded bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                    {isFree ? 'Free' : 'Unlocked'}
+                                  </span>
+                                ) : (
+                                  <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                                    {LOADING_CUSTOMIZATION_COST} Pts
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                                {tr.description}
+                              </p>
+                            </div>
+                            <div className="flex items-center justify-end gap-1.5 pt-1">
+                              {tr.id !== 'none' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handlePreviewLoadingOption({ transition: tr.id, label: tr.name })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                                >
+                                  <Play className="h-3 w-3" />
+                                  Preview
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={loadingStudioSaving || active}
+                                onClick={() => void handleSelectTransitionEffect(tr.id)}
+                                className={`rounded-md px-2.5 py-1 text-[10px] font-semibold disabled:opacity-50 ${
+                                  unlocked
+                                    ? 'bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
+                                    : 'bg-amber-600 text-white hover:bg-amber-700'
+                                }`}
+                              >
+                                {active
+                                  ? 'Applied'
+                                  : unlocked
+                                    ? 'Apply'
+                                    : `Buy (${LOADING_CUSTOMIZATION_COST} Pts)`}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Optional Separate Color Set for Loading Screen (independent of Visual Effect Colors) */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/70 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      <Palette className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
+                      <span>Loading Screen Colour Set (Optional)</span>
+                      <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600 dark:text-slate-300">
+                        {loadingPrimaryColor ? 'Custom Loading Palette' : 'Matching Visual Effect Colors'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      Optionally set a separate Primary and Secondary color palette strictly for the Loading Screen &amp; Gateway Portal, independent from Visual Effect Colors.
+                    </p>
+                  </div>
+                  {(loadingPrimaryColor || loadingSecondaryColor) && (
+                    <button
+                      type="button"
+                      disabled={loadingColorBusy}
+                      onClick={() => void handleSaveLoadingColors('', '')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Match Visual Effect Colors
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {FX_COLOR_PRESETS.slice(0, 9).map((preset) => {
+                    const active =
+                      (loadingPrimaryColor || '').toLowerCase() === preset.primary.toLowerCase() &&
+                      (loadingSecondaryColor || '').toLowerCase() === preset.secondary.toLowerCase();
+                    return (
+                      <button
+                        key={`ld-${preset.label}`}
+                        type="button"
+                        disabled={loadingColorBusy}
+                        onClick={() => void handleSaveLoadingColors(preset.primary, preset.secondary)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {preset.primary ? (
+                          <span
+                            className="h-2.5 w-2.5 rounded-full border border-white/50"
+                            style={{
+                              background: `linear-gradient(135deg, ${preset.primary}, ${preset.secondary || preset.primary})`,
+                            }}
+                          />
+                        ) : (
+                          <Sparkles className="h-2.5 w-2.5 text-slate-400" />
+                        )}
+                        {preset.primary ? preset.label : 'Match Visual FX'}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                  <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                    <span>Loader Primary</span>
+                    <input
+                      type="color"
+                      disabled={loadingColorBusy}
+                      value={loadingPrimaryColor || (theme === 'dark' ? '#38bdf8' : '#1e3a8a')}
+                      onChange={(e) => setLoadingPrimaryColor(e.target.value)}
+                      className="h-7 w-10 cursor-pointer rounded border border-slate-300 dark:border-slate-600 bg-transparent p-0.5"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                    <span>Loader Secondary</span>
+                    <input
+                      type="color"
+                      disabled={loadingColorBusy}
+                      value={loadingSecondaryColor || (theme === 'dark' ? '#7dd3fc' : '#3b82f6')}
+                      onChange={(e) => setLoadingSecondaryColor(e.target.value)}
+                      className="h-7 w-10 cursor-pointer rounded border border-slate-300 dark:border-slate-600 bg-transparent p-0.5"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={loadingColorBusy}
+                    onClick={() =>
+                      void handleSaveLoadingColors(
+                        loadingPrimaryColor || (theme === 'dark' ? '#38bdf8' : '#1e3a8a'),
+                        loadingSecondaryColor || (theme === 'dark' ? '#7dd3fc' : '#3b82f6')
+                      )
+                    }
+                    className="rounded-lg bg-indigo-600 dark:bg-cyan-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 dark:hover:bg-cyan-500 disabled:opacity-50"
+                  >
+                    Apply Loader Colors
+                  </button>
+                  {loadingColorNotice && (
+                    <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      {loadingColorNotice}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {pendingLoadingUnlock && (
+                <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/50 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-xs font-bold text-amber-950 dark:text-amber-200">
+                      Unlock &ldquo;{pendingLoadingUnlock.name}&rdquo; ({LOADING_CUSTOMIZATION_COST} Pts)
+                    </div>
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                      Pay <strong>{LOADING_CUSTOMIZATION_COST} points</strong> to permanently unlock{' '}
+                      <strong>{pendingLoadingUnlock.name}</strong> (this single effect only). Preview it above or click Preview Gateway before purchasing. Balance:{' '}
+                      <strong>{dbUser.infinitePoints ? '∞' : dbUser.points} pts</strong>.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={loadingStudioSaving}
+                      onClick={() => setPendingLoadingUnlock(null)}
+                      className="rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        loadingStudioSaving ||
+                        (!dbUser.infinitePoints && dbUser.points < LOADING_CUSTOMIZATION_COST)
+                      }
+                      onClick={() => void handleUnlockLoadingStudio()}
+                      className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      {loadingStudioSaving
+                        ? 'Unlocking...'
+                        : `Pay ${LOADING_CUSTOMIZATION_COST} Pts & Apply`}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {loadingStudioNotice && (
+                <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                  {loadingStudioNotice}
+                </p>
+              )}
+              {loadingStudioError && (
+                <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {loadingStudioError}
+                </p>
+              )}
+            </div>
+
+            {/* Session Anti-Data-Loss & Full Local Storage Backup */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <HardDrive className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Session Anti-Data-Loss &amp; Full Local Storage Save</span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Your active tasks, calendar events, notebooks, exams, study logs, and Workspace drafts auto-save to <code className="font-mono">sessionStorage</code> automatically. Save an offline copy to <code className="font-mono">localStorage</code> or download a JSON archive anytime (tokens never stored).
+                </p>
+                {localSaveNotice && (
+                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    {localSaveNotice}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ok = onSaveAllToLocal?.();
+                    setLocalSaveNotice(
+                      ok
+                        ? 'Saved all Study & Workspace data to localStorage!'
+                        : 'Saved available session snapshots locally.'
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
+                >
+                  <HardDrive className="h-3.5 w-3.5" />
+                  Save All Locally
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadFullLocalBackup}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export JSON
+                </button>
+              </div>
+            </div>
           </>
         )}
       </div>
@@ -1743,6 +3267,70 @@ export const PlansView: React.FC<PlansViewProps> = ({ onNavigate }) => {
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* Stopwatch Settings (Computer Hardware Least Count) */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 asan-card-hover">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-3.5">
+          <div>
+            <div className="flex items-center gap-2">
+              <Gauge className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                Stopwatch Settings
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Your Stopwatch locks its precision to the smallest non-zero time interval reliably captured by your computer&apos;s high-resolution hardware clock.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={stopwatchCalibrating}
+            onClick={() => {
+              setStopwatchCalibrating(true);
+              setStopwatchNotice(null);
+              window.setTimeout(() => {
+                const updated = remeasureComputerStopwatchLeastCount(userKey);
+                setStopwatchPrefs(updated);
+                setStopwatchCalibrating(false);
+                setStopwatchNotice(
+                  `Calibrated least count to ${formatLeastCountLabel(updated.measuredMinUs)}.`
+                );
+              }, 30);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 disabled:opacity-60"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            {stopwatchCalibrating ? 'Measuring...' : 'Re-measure Computer Least Count'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3.5">
+            <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Least Count of Stopwatch
+            </div>
+            <div className="mt-1 font-mono text-lg font-bold text-blue-700 dark:text-cyan-300 tabular-nums">
+              {formatLeastCountLabel(stopwatchPrefs.measuredMinUs)}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              Active tick quantum: {stopwatchPrefs.measuredMinUs} µs (calibrated from your device timer).
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 flex flex-col justify-center">
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              Last Calibrated
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              {new Date(stopwatchPrefs.lastMeasuredAt).toLocaleString()}
+            </p>
+            {stopwatchNotice && (
+              <p className="mt-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                {stopwatchNotice}
+              </p>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2337,39 +3925,39 @@ export const AboutCreatorsView: React.FC = () => {
         )}
       </div>
 
-      {/* About Site & Release Tag v1.10 */}
+      {/* About Site & Release Tag v1.11 */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 asan-card-hover asan-elite-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.10</span>
+              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.11</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Current production release highlights for ASAN-Study_tool.
             </p>
           </div>
           <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-400 px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800">
-            Release v1.10
+            ASAN v1.11
           </span>
         </div>
 
         <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-5">
           <li>
-            <strong>Camera-Mounted Reference Frames:</strong> Select translational, rotational, non-inertial gravity, curvilinear, or custom code-block reference frames to drive the 3D camera&apos;s motion and view orientation without distorting objects or altering their true motion paths.
+            <strong>Tech-Circles Gateway Zoom Transitions &amp; 30-Pt Loading Studio:</strong> Entering or leaving a section smoothly zooms out to reveal the concentric gateway opening into the destination view. Unlock 5 custom Loading Screen styles, 5 transition effects, and custom accents once for <strong>30 points</strong>.
           </li>
           <li>
-            <strong>Resizable Panels, Restart &amp; Collapsible Launcher:</strong> Non-destructive 3D viewer Restart from <span className="font-mono">t = 0.00s</span>, collapsible Examples &amp; Saved Models launcher, drag-resizable and collapsible navigation sidebar &amp; 3D studio side pane, and refined smooth scroll views across tabs.
+            <strong>Session Anti-Data-Loss &amp; Full LocalStorage Persistence:</strong> Active study tasks, events, notebooks, exams, study logs, and all Google Workspace modules (Drive list, Docs drafts, Schedule Sheets, Tasks/Blueprints, Meet) save automatically to <code className="font-mono">sessionStorage</code> with one-click <code className="font-mono">localStorage</code> &amp; JSON export backups.
           </li>
           <li>
-            <strong>Per-Object Code Blocks &amp; Isolated 2D Slice Zoom:</strong> Separate object-scoped code blocks with Java-style math/loops/conditionals/arrays, <span className="font-mono">x(t), y(t), z(t)</span> kinematics graphing with default <span className="font-mono">time (t)</span> variable, <span className="font-mono">Solidify Ground</span>, and isolated 2D Slice canvas pinch/wheel zoom.
+            <strong>Centralized Repository &amp; Contributor Drive Archive:</strong> Study Material uploads and Contributor Console folders/files automatically mirror into the owner&apos;s <code className="font-mono">ASAN-user-content</code> Google Drive archive (<code className="font-mono">invcorporation7@gmail.com</code>) with automatic fallback restore.
           </li>
           <li>
-            <strong>Unified Physics &amp; Chemistry Lab Code Blocks:</strong> Matching 3D Studio block workspaces across both labs with pouring beaker/test tube animations, divide-into-n-parts tools, millisecond delays, XML session/local autosave, Undo/Redo, and model templates.
+            <strong>Google Analytics 4 Diagnostics, 16 Color Palettes &amp; App Docs:</strong> Queued beacon GA4 tracking with Admin live test pings, 16 dual-tone color presets, Bio / Study Goal / UI Density / Typography / Card Corner personalization, and complete per-app documentation inside <strong>More Features &amp; Docs</strong>.
           </li>
         </ul>
       </div>
 
-      {/* Previous Releases Accordion (v1.9, v1.8, v1.7 & v1.6) */}
+      {/* Previous Releases Accordion (v1.10, v1.9, v1.8, v1.7 & v1.6) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 asan-card-hover">
         <button
           type="button"
@@ -2379,10 +3967,10 @@ export const AboutCreatorsView: React.FC = () => {
         >
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.9, v1.8, v1.7 &amp; v1.6</span>
+              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.10, v1.9, v1.8, v1.7 &amp; v1.6</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click to {olderVersionsOpen ? 'collapse' : 'expand'} update headings from earlier releases v1.9, v1.8, v1.7 and v1.6.
+              Click to {olderVersionsOpen ? 'collapse' : 'expand'} update headings from earlier releases v1.10, v1.9, v1.8, v1.7 and v1.6.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -2399,6 +3987,17 @@ export const AboutCreatorsView: React.FC = () => {
 
         {olderVersionsOpen && (
           <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-4 text-xs text-slate-700 dark:text-slate-300">
+            <div>
+              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
+                Release v1.10
+              </div>
+              <ul className="space-y-1.5 font-medium list-disc pl-5">
+                <li>Camera-Mounted Reference Frames (togglable) driving the 3D camera&apos;s motion and orientation without distorting objects</li>
+                <li>Resizable navigation sidebar &amp; 3D Studio side pane, non-destructive Restart from t = 0.00s, and collapsible Examples launcher</li>
+                <li>Per-object code blocks with x(t), y(t), z(t) kinematics graphing, Solidify Ground, and isolated 2D Slice canvas pinch/wheel zoom</li>
+                <li>Unified Physics &amp; Chemistry Lab Code Blocks with pouring animations, divide-into-n-parts, millisecond delays, and XML autosave</li>
+              </ul>
+            </div>
             <div>
               <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
                 Release v1.9

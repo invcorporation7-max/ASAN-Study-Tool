@@ -4,8 +4,10 @@ import {
   CalendarClock,
   ClipboardCheck,
   Flag,
+  Gauge,
   Lock,
   Maximize2,
+  Monitor,
   Pause,
   Pin,
   PinOff,
@@ -13,8 +15,10 @@ import {
   Plus,
   RotateCcw,
   ShieldAlert,
+  Square,
   Timer,
   Trash2,
+  Upload,
   Volume2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -28,18 +32,31 @@ import {
 } from '../lib/guestStore';
 import {
   CountdownPinState,
+  STOPWATCH_PREFS_UPDATED_EVENT,
+  StopwatchPrefs,
+  formatLeastCountLabel,
   getCountdownRemaining,
   isCountdownPinned,
   loadCountdownPins,
+  loadStopwatchPrefs,
+  quantizeUsToLeastCount,
   toggleCountdownPin,
 } from '../lib/workspacePrefs';
 import {
+  type CustomAlarmMetadata,
+  TEST_ALARM_PRESETS,
+  type TestAlarmPresetId,
+  clearCustomAlarmAudio,
+  loadCustomAlarmAudioInfo,
   playBasicTimerChime,
   playExamEndBell,
   playFiveMinWarningAlarm,
   playHourlyIntervalChime,
   playPhaseStartBell,
   playPreStartWarningAlarm,
+  playSelectedTestAlarm,
+  saveCustomAlarmAudio,
+  stopActiveTestAlarm,
 } from '../lib/audioAlarms';
 import type {
   ExamCountdownItem,
@@ -119,6 +136,86 @@ function formatMicrosecondStopwatch(totalUs: number): {
   };
 }
 
+function useScreenWakeLock(shouldHold: boolean) {
+  const [isActive, setIsActive] = useState(false);
+  const sentinelRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const supported =
+    typeof navigator !== 'undefined' &&
+    'wakeLock' in navigator &&
+    typeof (navigator as unknown as { wakeLock?: { request?: unknown } }).wakeLock?.request ===
+      'function';
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const releaseCurrent = async () => {
+      const s = sentinelRef.current;
+      sentinelRef.current = null;
+      if (s) {
+        try {
+          await s.release();
+        } catch {
+          // ignore release errors
+        }
+      }
+      if (!cancelled) setIsActive(false);
+    };
+
+    const requestCurrent = async () => {
+      if (!shouldHold || !supported || document.visibilityState !== 'visible') return;
+      if (sentinelRef.current) return;
+      try {
+        const nav = navigator as unknown as {
+          wakeLock: {
+            request: (type: 'screen') => Promise<{
+              release: () => Promise<void>;
+              addEventListener?: (evt: string, cb: () => void) => void;
+            }>;
+          };
+        };
+        const sentinel = await nav.wakeLock.request('screen');
+        if (cancelled) {
+          sentinel.release().catch(() => {});
+          return;
+        }
+        sentinelRef.current = sentinel;
+        sentinel.addEventListener?.('release', () => {
+          sentinelRef.current = null;
+          if (!cancelled) setIsActive(false);
+        });
+        setIsActive(true);
+      } catch {
+        if (!cancelled) setIsActive(false);
+      }
+    };
+
+    if (shouldHold) {
+      void requestCurrent();
+    } else {
+      void releaseCurrent();
+    }
+
+    const onVisChange = () => {
+      if (shouldHold && document.visibilityState === 'visible') {
+        void requestCurrent();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisChange);
+      void releaseCurrent();
+    };
+  }, [shouldHold, supported]);
+
+  return { isActive, supported };
+}
+
+function testAlarmPrefKey(userKey: string): string {
+  return `asan_test_alarm_prefs_v1_${userKey || 'guest'}`;
+}
+
 export const TimersView: React.FC<TimersViewProps> = ({
   exams,
   countdowns,
@@ -168,8 +265,80 @@ export const TimersView: React.FC<TimersViewProps> = ({
   const [seatingTime, setSeatingTime] = useState<string>('');
   const [alarmEnabled, setAlarmEnabled] = useState(true);
   const [hourlyAlarm, setHourlyAlarm] = useState(true);
+  const [examWakeLock, setExamWakeLock] = useState(true);
+  const [testAlarmSound, setTestAlarmSound] = useState<TestAlarmPresetId>(() => {
+    try {
+      const raw = localStorage.getItem(testAlarmPrefKey(userKey));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.soundId) return parsed.soundId as TestAlarmPresetId;
+      }
+    } catch {
+      // ignore
+    }
+    return 'classic-bell';
+  });
+  const [customAlarmPersistSec, setCustomAlarmPersistSec] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem(testAlarmPrefKey(userKey));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.customPersistSec === 'number') {
+          return Math.max(1, Math.min(300, Math.round(parsed.customPersistSec)));
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return 10;
+  });
+  const [customAlarmMeta, setCustomAlarmMeta] = useState<CustomAlarmMetadata | null>(null);
+  const [alarmUploadStatus, setAlarmUploadStatus] = useState<string | null>(null);
+  const [testSoundPlaying, setTestSoundPlaying] = useState(false);
   const [examLogBanner, setExamLogBanner] = useState<string | null>(null);
   const [deleteExamTarget, setDeleteExamTarget] = useState<ExamScheduleItem | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    try {
+      const raw = localStorage.getItem(testAlarmPrefKey(userKey));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.soundId) setTestAlarmSound(parsed.soundId as TestAlarmPresetId);
+        if (typeof parsed?.customPersistSec === 'number') {
+          setCustomAlarmPersistSec(Math.max(1, Math.min(300, Math.round(parsed.customPersistSec))));
+        }
+        if (typeof parsed?.wakeLock === 'boolean') {
+          setExamWakeLock(parsed.wakeLock);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    void loadCustomAlarmAudioInfo(userKey).then((meta) => {
+      if (active) setCustomAlarmMeta(meta);
+    });
+    return () => {
+      active = false;
+    };
+  }, [userKey]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        testAlarmPrefKey(userKey),
+        JSON.stringify({
+          soundId: testAlarmSound,
+          customPersistSec: customAlarmPersistSec,
+          wakeLock: examWakeLock,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [userKey, testAlarmSound, customAlarmPersistSec, examWakeLock]);
+
+  useEffect(() => () => stopActiveTestAlarm(), []);
 
   // Fullscreen Lock State
   const examConsoleRef = useRef<HTMLDivElement | null>(null);
@@ -193,56 +362,85 @@ export const TimersView: React.FC<TimersViewProps> = ({
   });
   const [examDisplaySec, setExamDisplaySec] = useState<number>(0);
 
-  // --- BASIC TIMER STATE (wall-clock persisted) ---
-  const [basicLabel, setBasicLabel] = useState(() => {
+  // --- BASIC TIMER STATE (wall-clock persisted with Hours : Minutes : Seconds + Wake Lock) ---
+  const initialBasicParsed = useMemo(() => {
     try {
       const raw = localStorage.getItem(BASIC_PERSIST_KEY);
-      return raw ? JSON.parse(raw).label || 'Deep Study Block' : 'Deep Study Block';
-    } catch {
-      return 'Deep Study Block';
-    }
-  });
-  const [basicMinutes, setBasicMinutes] = useState<number>(() => {
-    try {
-      const raw = localStorage.getItem(BASIC_PERSIST_KEY);
-      return raw ? JSON.parse(raw).minutes || 25 : 25;
-    } catch {
-      return 25;
-    }
-  });
-  const [basicTargetEndMs, setBasicTargetEndMs] = useState<number | null>(() => {
-    try {
-      const raw = localStorage.getItem(BASIC_PERSIST_KEY);
-      return raw ? JSON.parse(raw).targetEndMs ?? null : null;
+      return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
-  });
-  const [basicRunning, setBasicRunning] = useState<boolean>(() => {
-    try {
-      const raw = localStorage.getItem(BASIC_PERSIST_KEY);
-      if (!raw) return false;
-      const parsed = JSON.parse(raw);
-      return Boolean(parsed.running && parsed.targetEndMs && parsed.targetEndMs > Date.now());
-    } catch {
-      return false;
+  }, []);
+
+  const [basicLabel, setBasicLabel] = useState<string>(
+    () => initialBasicParsed?.label || 'Deep Study Block'
+  );
+  const [basicHours, setBasicHours] = useState<number>(() => {
+    if (typeof initialBasicParsed?.hours === 'number') {
+      return Math.max(0, Math.min(99, Math.floor(initialBasicParsed.hours)));
     }
+    const mins = typeof initialBasicParsed?.minutes === 'number' ? initialBasicParsed.minutes : 25;
+    return Math.floor(mins / 60);
   });
+  const [basicMinutes, setBasicMinutes] = useState<number>(() => {
+    if (typeof initialBasicParsed?.hours === 'number') {
+      return Math.max(0, Math.min(59, Math.floor(initialBasicParsed?.minutes ?? 25)));
+    }
+    const mins = typeof initialBasicParsed?.minutes === 'number' ? initialBasicParsed.minutes : 25;
+    return mins % 60;
+  });
+  const [basicSeconds, setBasicSeconds] = useState<number>(() =>
+    typeof initialBasicParsed?.seconds === 'number'
+      ? Math.max(0, Math.min(59, Math.floor(initialBasicParsed.seconds)))
+      : 0
+  );
+  const [basicWakeLock, setBasicWakeLock] = useState<boolean>(() =>
+    typeof initialBasicParsed?.wakeLock === 'boolean' ? initialBasicParsed.wakeLock : true
+  );
+  const basicConfiguredTotalSec = Math.max(
+    1,
+    basicHours * 3600 + basicMinutes * 60 + basicSeconds
+  );
+  const [basicTargetEndMs, setBasicTargetEndMs] = useState<number | null>(
+    () => initialBasicParsed?.targetEndMs ?? null
+  );
+  const [basicRunning, setBasicRunning] = useState<boolean>(() =>
+    Boolean(
+      initialBasicParsed?.running &&
+        initialBasicParsed?.targetEndMs &&
+        initialBasicParsed.targetEndMs > Date.now()
+    )
+  );
   const [basicRemainingSec, setBasicRemainingSec] = useState<number>(() => {
-    try {
-      const raw = localStorage.getItem(BASIC_PERSIST_KEY);
-      if (!raw) return 25 * 60;
-      const parsed = JSON.parse(raw);
-      if (parsed.running && parsed.targetEndMs) {
-        return Math.max(0, Math.ceil((parsed.targetEndMs - Date.now()) / 1000));
-      }
-      return typeof parsed.remainingSec === 'number' ? parsed.remainingSec : 25 * 60;
-    } catch {
-      return 25 * 60;
+    if (!initialBasicParsed) return 25 * 60;
+    if (initialBasicParsed.running && initialBasicParsed.targetEndMs) {
+      return Math.max(0, Math.ceil((initialBasicParsed.targetEndMs - Date.now()) / 1000));
     }
+    return typeof initialBasicParsed.remainingSec === 'number'
+      ? initialBasicParsed.remainingSec
+      : 25 * 60;
   });
 
-  // --- MICROSECOND STOPWATCH STATE (wall-clock persisted) ---
+  // --- MICROSECOND STOPWATCH STATE (wall-clock persisted + Least Count calibrated + Wake Lock) ---
+  const [stopwatchPrefs, setStopwatchPrefs] = useState<StopwatchPrefs>(() =>
+    loadStopwatchPrefs(userKey)
+  );
+  const [swWakeLock, setSwWakeLock] = useState(true);
+
+  useEffect(() => {
+    setStopwatchPrefs(loadStopwatchPrefs(userKey));
+    const onSwPrefsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ userKey?: string; prefs?: StopwatchPrefs }>).detail;
+      if (detail?.prefs) {
+        setStopwatchPrefs(detail.prefs);
+      } else {
+        setStopwatchPrefs(loadStopwatchPrefs(userKey));
+      }
+    };
+    window.addEventListener(STOPWATCH_PREFS_UPDATED_EVENT, onSwPrefsUpdated);
+    return () => window.removeEventListener(STOPWATCH_PREFS_UPDATED_EVENT, onSwPrefsUpdated);
+  }, [userKey]);
+
   const initialSw = useMemo(() => {
     try {
       const raw = localStorage.getItem(SW_PERSIST_KEY);
@@ -277,6 +475,19 @@ export const TimersView: React.FC<TimersViewProps> = ({
       : initialSw?.accumulatedUs || 0
   );
   const swRafRef = useRef<number | null>(null);
+
+  const isExamWakeActive = Boolean(
+    examWakeLock &&
+      activeExam &&
+      !activeExam.isPaused &&
+      (activeExam.phase === 'waiting_seating' ||
+        activeExam.phase === 'reading' ||
+        activeExam.phase === 'writing')
+  );
+  const shouldKeepWakeLock =
+    isExamWakeActive || (basicWakeLock && basicRunning) || (swWakeLock && swRunning);
+  const { isActive: wakeLockActive, supported: wakeLockSupported } =
+    useScreenWakeLock(shouldKeepWakeLock);
 
   // --- PRO STUDY TIME LOGGER STATE (In/Out + -2.5% deduction + Optional Sleep) ---
   const [punchInMs, setPunchInMs] = useState<number | null>(() => {
@@ -384,6 +595,21 @@ export const TimersView: React.FC<TimersViewProps> = ({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const triggerExamAlarmCue = useCallback(
+    (fallbackFn: () => void) => {
+      if (testAlarmSound === 'classic-bell') {
+        fallbackFn();
+      } else {
+        void playSelectedTestAlarm({
+          soundId: testAlarmSound,
+          userKey,
+          customPersistSeconds: customAlarmPersistSec,
+        });
+      }
+    },
+    [testAlarmSound, userKey, customAlarmPersistSec]
+  );
+
   // --- TEST TIMER ENGINE ---
   useEffect(() => {
     if (!activeExam) {
@@ -406,7 +632,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
         if (!fired.has(key)) {
           fired.add(key);
           setExamLogBanner(msg);
-          if (activeExam.alarmEnabled) soundFn();
+          if (activeExam.alarmEnabled) triggerExamAlarmCue(soundFn);
         }
       };
 
@@ -550,7 +776,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
     }, 250);
 
     return () => window.clearInterval(interval);
-  }, [activeExam, examTimer30MinPts, isGuest, onRefresh, refreshProfile]);
+  }, [activeExam, examTimer30MinPts, isGuest, onRefresh, refreshProfile, triggerExamAlarmCue]);
 
   const startExamSession = (params: {
     id?: number;
@@ -578,7 +804,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
         : 'writing';
 
     if (params.alarm && !isFutureSeating) {
-      playPhaseStartBell();
+      triggerExamAlarmCue(playPhaseStartBell);
     }
 
     setExamLogBanner(
@@ -668,7 +894,10 @@ export const TimersView: React.FC<TimersViewProps> = ({
         BASIC_PERSIST_KEY,
         JSON.stringify({
           label: basicLabel,
+          hours: basicHours,
           minutes: basicMinutes,
+          seconds: basicSeconds,
+          wakeLock: basicWakeLock,
           running: basicRunning,
           targetEndMs: basicTargetEndMs,
           remainingSec: basicRemainingSec,
@@ -677,7 +906,16 @@ export const TimersView: React.FC<TimersViewProps> = ({
     } catch {
       // ignore
     }
-  }, [basicLabel, basicMinutes, basicRunning, basicTargetEndMs, basicRemainingSec]);
+  }, [
+    basicLabel,
+    basicHours,
+    basicMinutes,
+    basicSeconds,
+    basicWakeLock,
+    basicRunning,
+    basicTargetEndMs,
+    basicRemainingSec,
+  ]);
 
   useEffect(() => {
     if (!basicRunning || !basicTargetEndMs) return;
@@ -691,7 +929,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
         const payload = {
           mode: 'basic_timer',
           label: basicLabel || 'Study Timer',
-          durationSeconds: basicMinutes * 60,
+          durationSeconds: basicConfiguredTotalSec,
         };
         if (isGuest) {
           guestCreateStudyLog(payload);
@@ -707,7 +945,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
       }
     }, 250);
     return () => window.clearInterval(id);
-  }, [basicRunning, basicTargetEndMs, basicLabel, basicMinutes, isGuest, onRefresh]);
+  }, [basicRunning, basicTargetEndMs, basicLabel, basicConfiguredTotalSec, isGuest, onRefresh]);
 
   // --- MICROSECOND STOPWATCH ENGINE (wall-clock persisted) ---
   useEffect(() => {
@@ -774,15 +1012,16 @@ export const TimersView: React.FC<TimersViewProps> = ({
   };
 
   const handleSwLap = () => {
-    const currentUs = swRunning
+    const rawUs = swRunning
       ? swAccumulatedUsRef.current + (performance.now() - swStartPerfRef.current) * 1000
       : swElapsedUs;
+    const currentUs = quantizeUsToLeastCount(rawUs, stopwatchPrefs.measuredMinUs);
     const prevTotal = laps[0]?.totalUs ?? 0;
     setLaps((prev) => [
       {
         index: prev.length + 1,
         totalUs: currentUs,
-        splitUs: currentUs - prevTotal,
+        splitUs: Math.max(0, currentUs - prevTotal),
       },
       ...prev,
     ]);
@@ -863,7 +1102,11 @@ export const TimersView: React.FC<TimersViewProps> = ({
     }
   };
 
-  const swFormatted = formatMicrosecondStopwatch(swElapsedUs);
+  const swQuantizedElapsedUs = quantizeUsToLeastCount(
+    swElapsedUs,
+    stopwatchPrefs.measuredMinUs
+  );
+  const swFormatted = formatMicrosecondStopwatch(swQuantizedElapsedUs);
 
   const handleCreateCustomCountdown = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1312,7 +1555,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-3">
               <label className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
                 <span className="flex items-center gap-2">
                   <Bell className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
@@ -1334,15 +1577,160 @@ export const TimersView: React.FC<TimersViewProps> = ({
                   className="h-4 w-4 rounded border-slate-300 text-blue-600"
                 />
               </label>
+              <label className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                <span className="flex items-center gap-2">
+                  <Monitor className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  Prevent Screen Sleep During Exam (Wake Lock)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={examWakeLock}
+                  onChange={(e) => setExamWakeLock(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                />
+              </label>
 
-              <button
-                type="button"
-                onClick={playPhaseStartBell}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-                Test Exam Bell Sound
-              </button>
+              {/* Alarm Sound Preset & Custom Sound Selection */}
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    Exam Alarm Sound
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (testSoundPlaying) {
+                        stopActiveTestAlarm();
+                        setTestSoundPlaying(false);
+                      } else {
+                        setTestSoundPlaying(true);
+                        void playSelectedTestAlarm({
+                          soundId: testAlarmSound,
+                          userKey,
+                          customPersistSeconds: customAlarmPersistSec,
+                          onEnded: () => setTestSoundPlaying(false),
+                        });
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      testSoundPlaying
+                        ? 'bg-red-600 text-white hover:bg-red-700'
+                        : 'bg-blue-50 dark:bg-cyan-950/60 border border-blue-200 dark:border-cyan-700 text-blue-700 dark:text-cyan-300 hover:bg-blue-100'
+                    }`}
+                  >
+                    {testSoundPlaying ? (
+                      <>
+                        <Square className="h-3 w-3" />
+                        Stop Sound
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3.5 w-3.5" />
+                        Test Play Sound
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <select
+                  value={testAlarmSound}
+                  onChange={(e) => {
+                    stopActiveTestAlarm();
+                    setTestSoundPlaying(false);
+                    setAlarmUploadStatus(null);
+                    setTestAlarmSound(e.target.value as TestAlarmPresetId);
+                  }}
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                >
+                  {TEST_ALARM_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {TEST_ALARM_PRESETS.find((p) => p.id === testAlarmSound)?.description}
+                </p>
+
+                {testAlarmSound === 'custom' && (
+                  <div className="space-y-2.5 border-t border-slate-200/80 dark:border-slate-700 pt-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+                        <Upload className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+                        {customAlarmMeta ? 'Replace Custom Audio' : 'Upload Custom Audio'}
+                        <input
+                          type="file"
+                          accept="audio/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            setAlarmUploadStatus(null);
+                            void saveCustomAlarmAudio(userKey, file)
+                              .then((meta) => {
+                                setCustomAlarmMeta(meta);
+                                setAlarmUploadStatus(`Saved "${meta.name}" locally for alarms.`);
+                              })
+                              .catch(() => {
+                                setAlarmUploadStatus('Could not store audio file in browser storage.');
+                              });
+                          }}
+                        />
+                      </label>
+                      {customAlarmMeta && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopActiveTestAlarm();
+                            setTestSoundPlaying(false);
+                            void clearCustomAlarmAudio(userKey).then(() => {
+                              setCustomAlarmMeta(null);
+                              setAlarmUploadStatus('Removed custom alarm audio.');
+                            });
+                          }}
+                          className="text-[11px] font-medium text-red-600 dark:text-red-400 hover:underline"
+                        >
+                          Remove File
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                      {customAlarmMeta ? (
+                        <span>
+                          Loaded: <strong>{customAlarmMeta.name}</strong>
+                        </span>
+                      ) : (
+                        <span className="text-amber-700 dark:text-amber-400">
+                          No custom audio uploaded yet (defaults to Classic Exam Bell until uploaded).
+                        </span>
+                      )}
+                    </div>
+
+                    <label className="flex items-center justify-between gap-3 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                      <span>Custom Sound Persist Duration (Seconds)</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={300}
+                        value={customAlarmPersistSec}
+                        onChange={(e) =>
+                          setCustomAlarmPersistSec(
+                            Math.max(1, Math.min(300, Math.round(Number(e.target.value) || 1)))
+                          )
+                        }
+                        className="w-20 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-900 dark:text-slate-100 tabular-nums focus:border-blue-500 focus:outline-none"
+                      />
+                    </label>
+                    {alarmUploadStatus && (
+                      <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                        {alarmUploadStatus}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 space-y-1">
@@ -1395,6 +1783,11 @@ export const TimersView: React.FC<TimersViewProps> = ({
                   <p className="text-xs text-slate-400">
                     Runs continuously even if closed. Active exams enter fullscreen &amp; pause if exited.
                   </p>
+                  {examWakeLock && (
+                    <p className="text-[11px] text-emerald-400">
+                      Screen Wake Lock enabled during active exam phases
+                    </p>
+                  )}
                   <p className="pt-2 text-[11px] text-amber-300/90 tabular-nums">
                     Signed-in users earn +{examTimer30MinPts} points per 30 minutes completed in Exam Timer.
                   </p>
@@ -1593,10 +1986,10 @@ export const TimersView: React.FC<TimersViewProps> = ({
           <div className="asan-card-hover lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 flex flex-col items-center justify-center space-y-6">
             <div className="flex flex-wrap items-center justify-center gap-2">
               {[
-                { label: 'Pomodoro (25m)', min: 25 },
-                { label: 'Deep Focus (50m)', min: 50 },
-                { label: 'Revision Sprint (15m)', min: 15 },
-                { label: 'Short Break (5m)', min: 5 },
+                { label: 'Pomodoro (25m)', h: 0, m: 25, s: 0 },
+                { label: 'Deep Focus (50m)', h: 0, m: 50, s: 0 },
+                { label: 'Full Mock (1h 30m)', h: 1, m: 30, s: 0 },
+                { label: 'Short Break (5m)', h: 0, m: 5, s: 0 },
               ].map((preset) => (
                 <button
                   key={preset.label}
@@ -1605,8 +1998,10 @@ export const TimersView: React.FC<TimersViewProps> = ({
                     setBasicRunning(false);
                     setBasicTargetEndMs(null);
                     setBasicLabel(preset.label);
-                    setBasicMinutes(preset.min);
-                    setBasicRemainingSec(preset.min * 60);
+                    setBasicHours(preset.h);
+                    setBasicMinutes(preset.m);
+                    setBasicSeconds(preset.s);
+                    setBasicRemainingSec(preset.h * 3600 + preset.m * 60 + preset.s);
                   }}
                   className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
@@ -1619,28 +2014,94 @@ export const TimersView: React.FC<TimersViewProps> = ({
               {formatHMS(basicRemainingSec)}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 w-full max-w-md">
+            <div className="w-full max-w-md space-y-3">
               <input
                 type="text"
                 value={basicLabel}
                 onChange={(e) => setBasicLabel(e.target.value)}
                 placeholder="Session Label"
-                className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
               />
-              <input
-                type="number"
-                min={1}
-                max={300}
-                value={basicMinutes}
-                onChange={(e) => {
-                  const m = Math.max(1, Number(e.target.value) || 1);
-                  setBasicRunning(false);
-                  setBasicTargetEndMs(null);
-                  setBasicMinutes(m);
-                  setBasicRemainingSec(m * 60);
-                }}
-                className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 tabular-nums focus:border-blue-500 focus:outline-none"
-              />
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Hours
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={basicHours}
+                    onChange={(e) => {
+                      const h = Math.max(0, Math.min(99, Math.floor(Number(e.target.value) || 0)));
+                      setBasicRunning(false);
+                      setBasicTargetEndMs(null);
+                      setBasicHours(h);
+                      setBasicRemainingSec(Math.max(1, h * 3600 + basicMinutes * 60 + basicSeconds));
+                    }}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 tabular-nums focus:border-blue-500 focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Minutes
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={59}
+                    value={basicMinutes}
+                    onChange={(e) => {
+                      const m = Math.max(0, Math.min(59, Math.floor(Number(e.target.value) || 0)));
+                      setBasicRunning(false);
+                      setBasicTargetEndMs(null);
+                      setBasicMinutes(m);
+                      setBasicRemainingSec(Math.max(1, basicHours * 3600 + m * 60 + basicSeconds));
+                    }}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 tabular-nums focus:border-blue-500 focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Seconds
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={59}
+                    value={basicSeconds}
+                    onChange={(e) => {
+                      const s = Math.max(0, Math.min(59, Math.floor(Number(e.target.value) || 0)));
+                      setBasicRunning(false);
+                      setBasicTargetEndMs(null);
+                      setBasicSeconds(s);
+                      setBasicRemainingSec(Math.max(1, basicHours * 3600 + basicMinutes * 60 + s));
+                    }}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 tabular-nums focus:border-blue-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                <span className="flex items-center gap-2">
+                  <Monitor className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  Prevent Screen Sleep (Wake Lock)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={basicWakeLock}
+                  onChange={(e) => setBasicWakeLock(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                />
+              </label>
+              {basicWakeLock && basicRunning && wakeLockSupported && (
+                <p className="text-center text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                  {wakeLockActive
+                    ? 'Screen Wake Lock active — display will stay awake.'
+                    : 'Wake Lock armed for this timer session.'}
+                </p>
+              )}
             </div>
 
             <div className="flex items-center gap-3">
@@ -1651,7 +2112,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
                     setBasicRunning(false);
                     setBasicTargetEndMs(null);
                   } else {
-                    const sec = basicRemainingSec > 0 ? basicRemainingSec : basicMinutes * 60;
+                    const sec = basicRemainingSec > 0 ? basicRemainingSec : basicConfiguredTotalSec;
                     setBasicRemainingSec(sec);
                     setBasicTargetEndMs(Date.now() + sec * 1000);
                     setBasicRunning(true);
@@ -1676,7 +2137,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
                 onClick={() => {
                   setBasicRunning(false);
                   setBasicTargetEndMs(null);
-                  setBasicRemainingSec(basicMinutes * 60);
+                  setBasicRemainingSec(basicConfiguredTotalSec);
                 }}
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
               >
@@ -1740,7 +2201,24 @@ export const TimersView: React.FC<TimersViewProps> = ({
               <span className="ml-1 text-sm text-slate-400">µs</span>
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1 font-mono tabular-nums">
+                <Gauge className="h-3.5 w-3.5 text-cyan-400" />
+                Least Count: {formatLeastCountLabel(stopwatchPrefs.measuredMinUs)}
+              </span>
+              <label className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1 cursor-pointer">
+                <Monitor className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Prevent Screen Sleep</span>
+                <input
+                  type="checkbox"
+                  checked={swWakeLock}
+                  onChange={(e) => setSwWakeLock(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-500 text-blue-500"
+                />
+              </label>
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={handleSwToggle}

@@ -99,9 +99,13 @@ import {
   CARD_THIRD_ANIMATION_COST,
   INFINITE_POINTS_SENTINEL,
   isCouponCurrentlyValid,
+  LOADING_CUSTOMIZATION_COST,
+  LOADING_SCREEN_OPTIONS,
   parseCardAnimations,
   PLAN_PLATFORM_FEE,
+  PROFILE_STATUS_OPTIONS,
   REPO_PLATFORM_FEE,
+  TRANSITION_EFFECT_OPTIONS,
   type PricingTargetScope,
 } from './pricing';
 
@@ -195,6 +199,16 @@ interface InbuiltUser {
   visualEffectSecondaryColor?: string;
   cardAnimations?: string;
   cardThirdAnimUnlocked?: boolean;
+  bio?: string;
+  studyGoal?: string;
+  profileStatus?: string;
+  uiDensity?: string;
+  fontStyle?: string;
+  cardRadius?: string;
+  gatewayTransitions?: boolean;
+  loadingScreenStyle?: string;
+  transitionEffect?: string;
+  unlockedLoadingCustomization?: boolean;
   lastDailyLoginDate?: string;
   lastExpiryReminderFor: string;
   contributorApproved: boolean;
@@ -215,6 +229,7 @@ interface InbuiltStore {
   settings: {
     contributorWeeklyPoints: number;
     pointRewards?: PointRewardsConfig;
+    masterDriveFolderId?: string;
   };
   users: InbuiltUser[];
   tasks: any[];
@@ -484,6 +499,16 @@ function sanitizeUser(u: InbuiltUser, authModeOverride?: string) {
     visualEffectSecondaryColor: u.visualEffectSecondaryColor || '',
     cardAnimations: parseCardAnimations(u.cardAnimations, u.plan, u.role),
     cardThirdAnimUnlocked: Boolean(u.cardThirdAnimUnlocked),
+    bio: u.bio || '',
+    studyGoal: u.studyGoal || '',
+    profileStatus: u.profileStatus || 'studying',
+    uiDensity: u.uiDensity || 'comfortable',
+    fontStyle: u.fontStyle || 'sans',
+    cardRadius: u.cardRadius || 'rounded',
+    gatewayTransitions: u.gatewayTransitions !== false,
+    loadingScreenStyle: u.loadingScreenStyle || 'tech-circles',
+    transitionEffect: u.transitionEffect || 'gateway-zoom',
+    unlockedLoadingCustomization: Boolean(u.unlockedLoadingCustomization),
     lastDailyLoginDate: u.lastDailyLoginDate || '',
     authMode: authModeOverride || u.authMode || 'google',
     hasPassword: Boolean(passwordHash),
@@ -1283,14 +1308,95 @@ export async function handleInbuiltApiRequest<T>(
         }
         user.eliteRingStyle = cleanRing;
       }
+      if (typeof body.loadingScreenStyle === 'string' || typeof body.transitionEffect === 'string' || body.unlockLoadingCustomization) {
+        const allowedStyles = new Set<string>(LOADING_SCREEN_OPTIONS.map((o) => o.id));
+        const allowedTrans = new Set<string>(TRANSITION_EFFECT_OPTIONS.map((o) => o.id));
+        const nextStyle =
+          typeof body.loadingScreenStyle === 'string'
+            ? body.loadingScreenStyle.trim().toLowerCase()
+            : undefined;
+        const nextTrans =
+          typeof body.transitionEffect === 'string'
+            ? body.transitionEffect.trim().toLowerCase()
+            : undefined;
+        if (nextStyle !== undefined && !allowedStyles.has(nextStyle)) {
+          throw new Error('Invalid loading screen style selection.');
+        }
+        if (nextTrans !== undefined && !allowedTrans.has(nextTrans)) {
+          throw new Error('Invalid transition effect selection.');
+        }
+        const needsUnlock =
+          (nextStyle !== undefined && nextStyle !== 'tech-circles') ||
+          (nextTrans !== undefined && nextTrans !== 'gateway-zoom' && nextTrans !== 'none') ||
+          Boolean(body.unlockLoadingCustomization);
+        if (needsUnlock && !user.unlockedLoadingCustomization) {
+          if (!body.unlockLoadingCustomization) {
+            throw new Error(
+              `Custom loading screens and transition effects cost ${LOADING_CUSTOMIZATION_COST} points to unlock.`
+            );
+          }
+          if (!user.infinitePoints && user.points < LOADING_CUSTOMIZATION_COST) {
+            throw new Error(
+              `Insufficient points (${user.points} pts available). Unlocking Loading Screen & Transition customization costs ${LOADING_CUSTOMIZATION_COST} points.`
+            );
+          }
+          if (!user.infinitePoints) {
+            user.points = Math.max(0, user.points - LOADING_CUSTOMIZATION_COST);
+            store.pointTransactions.unshift({
+              id: nextId(store, 'pointTransactions'),
+              userId: user.id,
+              amount: -LOADING_CUSTOMIZATION_COST,
+              reason: `Unlocked Loading Screen & Transition Studio (-${LOADING_CUSTOMIZATION_COST} pts)`,
+              category: 'customization',
+              createdAt: new Date().toISOString(),
+            });
+          }
+          user.unlockedLoadingCustomization = true;
+        }
+        if (nextStyle !== undefined) user.loadingScreenStyle = nextStyle;
+        if (nextTrans !== undefined) user.transitionEffect = nextTrans;
+      }
+      if (typeof body.gatewayTransitions === 'boolean') {
+        user.gatewayTransitions = body.gatewayTransitions;
+      }
+      if (typeof body.bio === 'string') user.bio = body.bio.trim().slice(0, 240);
+      if (typeof body.studyGoal === 'string') user.studyGoal = body.studyGoal.trim().slice(0, 140);
+      if (typeof body.profileStatus === 'string') {
+        const s = body.profileStatus.trim().toLowerCase();
+        if (!PROFILE_STATUS_OPTIONS.some((o) => o.id === s)) {
+          throw new Error('Invalid profile status selection.');
+        }
+        user.profileStatus = s;
+      }
+      if (typeof body.uiDensity === 'string') {
+        const s = body.uiDensity.trim().toLowerCase();
+        if (!['comfortable', 'compact'].includes(s)) throw new Error('Invalid UI density selection.');
+        user.uiDensity = s;
+      }
+      if (typeof body.fontStyle === 'string') {
+        const s = body.fontStyle.trim().toLowerCase();
+        if (!['sans', 'serif', 'mono'].includes(s)) throw new Error('Invalid font style selection.');
+        user.fontStyle = s;
+      }
+      if (typeof body.cardRadius === 'string') {
+        const s = body.cardRadius.trim().toLowerCase();
+        if (!['rounded', 'standard', 'sharp'].includes(s)) throw new Error('Invalid card radius selection.');
+        user.cardRadius = s;
+      }
       if (typeof body.visualEffectColor === 'string') {
         const c = body.visualEffectColor.trim().toLowerCase();
         if (c && !/^#[0-9a-f]{6}$/.test(c)) {
           throw new Error('Invalid color hex format (expected #RRGGBB).');
         }
         const isElevatedRole = user.role === 'admin' || user.role === 'super';
-        if (user.uid !== 'dev_test_1' && !isElevatedRole && !isUserActiveElite(user) && !isUserActivePro(user)) {
-          throw new Error('Visual effect color customization requires Pro, Elite, Admin, or Super role.');
+        if (
+          user.uid !== 'dev_test_1' &&
+          !isElevatedRole &&
+          !isUserActiveElite(user) &&
+          !isUserActivePro(user) &&
+          !user.unlockedLoadingCustomization
+        ) {
+          throw new Error('Visual effect color customization requires Pro, Elite, Admin, Super role, or Loading Studio unlock.');
         }
         user.visualEffectColor = c;
       }
@@ -1300,8 +1406,14 @@ export async function handleInbuiltApiRequest<T>(
           throw new Error('Invalid color hex format (expected #RRGGBB).');
         }
         const isElevatedRole = user.role === 'admin' || user.role === 'super';
-        if (user.uid !== 'dev_test_1' && !isElevatedRole && !isUserActiveElite(user) && !isUserActivePro(user)) {
-          throw new Error('Visual effect color customization requires Pro, Elite, Admin, or Super role.');
+        if (
+          user.uid !== 'dev_test_1' &&
+          !isElevatedRole &&
+          !isUserActiveElite(user) &&
+          !isUserActivePro(user) &&
+          !user.unlockedLoadingCustomization
+        ) {
+          throw new Error('Visual effect color customization requires Pro, Elite, Admin, Super role, or Loading Studio unlock.');
         }
         user.visualEffectSecondaryColor = c2;
       }
@@ -2508,8 +2620,10 @@ export async function handleInbuiltApiRequest<T>(
     const id = Number(path.split('/')[3]);
     const item = store.studyMaterials.find((m) => m.id === id);
     if (item) {
-      item.driveFileId = String(body.driveFileId || '');
-      item.driveWebLink = String(body.driveWebLink || '');
+      if (typeof body.driveFileId === 'string') item.driveFileId = body.driveFileId;
+      if (typeof body.driveWebLink === 'string') item.driveWebLink = body.driveWebLink;
+      if (typeof body.masterDriveFileId === 'string') item.masterDriveFileId = body.masterDriveFileId;
+      if (typeof body.masterDriveWebLink === 'string') item.masterDriveWebLink = body.masterDriveWebLink;
       saveStore(store);
     }
     return item as T;
@@ -3375,11 +3489,33 @@ export async function handleInbuiltApiRequest<T>(
   }
 
   if (path === '/api/super/master-sync-queue' && method === 'GET') {
-    if (!isSuper) throw new Error('Forbidden');
+    if (!isSuper && !isElevated) throw new Error('Forbidden');
     return {
+      materials: store.studyMaterials,
       folders: store.contributorFolders,
       files: store.contributorFiles,
     } as T;
+  }
+
+  if (path === '/api/admin/master-drive/status' && method === 'GET') {
+    if (!isElevated) throw new Error('Forbidden');
+    return {
+      ownerEmail: 'invcorporation7@gmail.com',
+      folderIdConfigured: Boolean(store.settings?.masterDriveFolderId),
+      folderId: String(store.settings?.masterDriveFolderId || ''),
+      serviceAccountConfigured: false,
+      serviceAccountEmail: '',
+      autoServerMirrorReady: false,
+    } as T;
+  }
+
+  if (path === '/api/admin/master-drive/register' && method === 'POST') {
+    if (!isElevated) throw new Error('Forbidden');
+    const fid = String(body.folderId || '').trim();
+    if (!fid) throw new Error('folderId is required');
+    (store.settings as Record<string, unknown>).masterDriveFolderId = fid;
+    saveStore(store);
+    return { ok: true, folderId: fid, ownerEmail: 'invcorporation7@gmail.com' } as T;
   }
 
   // --- EXAM BLUEPRINTS ---

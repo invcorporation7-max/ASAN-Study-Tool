@@ -691,3 +691,110 @@ export function saveStudioShortcuts(userKey: string, map: StudioShortcutMap): vo
   }
 }
 
+// --- STOPWATCH RESOLUTION (LEAST COUNT CALIBRATED TO COMPUTER CAPABILITY) ---
+export const STOPWATCH_PREFS_UPDATED_EVENT = 'asan-stopwatch-prefs-updated';
+
+export interface StopwatchPrefs {
+  mode: 'computer-min';
+  measuredMinUs: number;
+  lastMeasuredAt: string;
+}
+
+function stopwatchPrefKey(userKey: string): string {
+  return `asan_stopwatch_prefs_v1_${userKey || 'guest'}`;
+}
+
+export function detectComputerMinTimerResolutionUs(): number {
+  if (typeof performance === 'undefined' || typeof performance.now !== 'function') {
+    return 1000;
+  }
+  let minPositiveMs = Number.POSITIVE_INFINITY;
+  let prev = performance.now();
+  let transitions = 0;
+  for (let i = 0; i < 6000 && transitions < 40; i++) {
+    const cur = performance.now();
+    const diff = cur - prev;
+    if (diff > 0) {
+      if (diff < minPositiveMs) {
+        minPositiveMs = diff;
+      }
+      prev = cur;
+      transitions += 1;
+    }
+  }
+  if (!Number.isFinite(minPositiveMs) || minPositiveMs <= 0) {
+    return 100;
+  }
+  // Convert milliseconds to integer microseconds (min 1 us)
+  const measuredUs = Math.max(1, Math.round(minPositiveMs * 1000));
+  return Math.min(100_000, measuredUs);
+}
+
+export function formatLeastCountLabel(leastCountUs: number): string {
+  const safe = Math.max(1, Math.round(leastCountUs || 1));
+  if (safe >= 1000) {
+    return `${safe.toLocaleString()} µs (${(safe / 1000).toFixed(3)} ms)`;
+  }
+  return `${safe} µs (0.${String(safe).padStart(3, '0')} ms)`;
+}
+
+export function quantizeUsToLeastCount(totalUs: number, leastCountUs: number): number {
+  const lc = Math.max(1, Math.round(leastCountUs || 1));
+  const safe = Math.max(0, Math.floor(totalUs));
+  return Math.floor(safe / lc) * lc;
+}
+
+export function loadStopwatchPrefs(userKey: string): StopwatchPrefs {
+  try {
+    const raw = localStorage.getItem(stopwatchPrefKey(userKey));
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StopwatchPrefs>;
+      if (
+        typeof parsed.measuredMinUs === 'number' &&
+        Number.isFinite(parsed.measuredMinUs) &&
+        parsed.measuredMinUs >= 1
+      ) {
+        return {
+          mode: 'computer-min',
+          measuredMinUs: Math.round(parsed.measuredMinUs),
+          lastMeasuredAt: parsed.lastMeasuredAt || new Date().toISOString(),
+        };
+      }
+    }
+  } catch {
+    // fall through to fresh detection
+  }
+  const detected = detectComputerMinTimerResolutionUs();
+  const initial: StopwatchPrefs = {
+    mode: 'computer-min',
+    measuredMinUs: detected,
+    lastMeasuredAt: new Date().toISOString(),
+  };
+  saveStopwatchPrefs(userKey, initial);
+  return initial;
+}
+
+export function saveStopwatchPrefs(userKey: string, prefs: StopwatchPrefs): void {
+  try {
+    localStorage.setItem(stopwatchPrefKey(userKey), JSON.stringify(prefs));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(STOPWATCH_PREFS_UPDATED_EVENT, { detail: { userKey, prefs } })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function remeasureComputerStopwatchLeastCount(userKey: string): StopwatchPrefs {
+  const measuredMinUs = detectComputerMinTimerResolutionUs();
+  const next: StopwatchPrefs = {
+    mode: 'computer-min',
+    measuredMinUs,
+    lastMeasuredAt: new Date().toISOString(),
+  };
+  saveStopwatchPrefs(userKey, next);
+  return next;
+}
+

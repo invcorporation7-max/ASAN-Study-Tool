@@ -197,6 +197,19 @@ interface AuthContextValue {
     visualEffectSecondaryColor?: string;
     cardAnimations?: string[];
     unlockThirdCardAnimation?: boolean;
+    bio?: string;
+    studyGoal?: string;
+    profileStatus?: string;
+    uiDensity?: string;
+    fontStyle?: string;
+    cardRadius?: string;
+    gatewayTransitions?: boolean;
+    loadingScreenStyle?: string;
+    transitionEffect?: string;
+    loadingEffectColor?: string;
+    loadingEffectSecondaryColor?: string;
+    unlockLoadingCustomization?: boolean;
+    unlockEffectKey?: string;
     workspacePermissions?: WorkspacePermissionsConfig;
   }) => Promise<void>;
   workspacePermissions: WorkspacePermissionsConfig;
@@ -303,23 +316,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const maybePromptSequentialPermissions = useCallback(
-    (profile: DbUser, mode: 'google' | 'password') => {
-      if (mode !== 'google') {
-        setPermissionStep(null);
-        return;
-      }
-      if (profile.driveFolderId) {
-        setPermissionStep(null);
-        return;
-      }
-      try {
-        const dismissed =
-          localStorage.getItem(`${PERM_PROMPT_DISMISSED_PREFIX}${profile.uid}`) === '1';
-        if (dismissed) return;
-      } catch {
-        // ignore
-      }
-      setPermissionStep('drive');
+    (_profile: DbUser, _mode: 'google' | 'password') => {
+      // Never auto-prompt new or returning users for Google Drive access on sign-in.
+      // Google Workspace & Drive remain optional inside Settings when explicitly chosen.
+      setPermissionStep(null);
     },
     []
   );
@@ -829,6 +829,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       visualEffectSecondaryColor?: string;
       cardAnimations?: string[];
       unlockThirdCardAnimation?: boolean;
+      bio?: string;
+      studyGoal?: string;
+      profileStatus?: string;
+      uiDensity?: string;
+      fontStyle?: string;
+      cardRadius?: string;
+      gatewayTransitions?: boolean;
+      loadingScreenStyle?: string;
+      transitionEffect?: string;
+      loadingEffectColor?: string;
+      loadingEffectSecondaryColor?: string;
+      unlockLoadingCustomization?: boolean;
+      unlockEffectKey?: string;
       workspacePermissions?: WorkspacePermissionsConfig;
     }) => {
       try {

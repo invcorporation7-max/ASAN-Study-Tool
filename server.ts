@@ -22,6 +22,13 @@ import {
 } from './src/db/index.ts';
 import { CONSTANT_ADMIN_LICENSE_KEY, UPLOADS_DIR } from './src/db/localStore.ts';
 import { fetchGa4Report, getPublicMeasurementId } from './src/lib/ga4.ts';
+import {
+  downloadFileFromMasterDrive,
+  getMasterDriveStatus,
+  getOwnerDriveEmail,
+  mirrorLocalFileToMasterDrive,
+  saveConfiguredMasterDriveFolderId,
+} from './src/lib/masterDrive.ts';
 import { richHtmlToPlainText, sanitizeRichHtmlServer } from './src/lib/htmlSanitizer.ts';
 import {
   calculatePlanQuote,
@@ -97,6 +104,7 @@ import {
   getAdminAnalytics,
   getContactMessages,
   getContributorFileById,
+  getContributorFolderById,
   getNotificationsForUser,
   getStudyMaterialById,
   getSuperUsersAndPointsLedger,
@@ -220,7 +228,7 @@ async function startServer() {
 
   const SERVER_BOOT_BUILD = {
     buildId: `srv-${Date.now().toString(36)}`,
-    version: 'v1.10',
+    version: 'v1.11',
     builtAt: new Date().toISOString(),
   };
 
@@ -233,7 +241,7 @@ async function startServer() {
           if (parsed && typeof parsed.buildId === 'string' && parsed.buildId.trim()) {
             return {
               buildId: parsed.buildId.trim(),
-              version: typeof parsed.version === 'string' ? parsed.version : 'v1.10',
+              version: typeof parsed.version === 'string' ? parsed.version : 'v1.11',
               builtAt: typeof parsed.builtAt === 'string' ? parsed.builtAt : SERVER_BOOT_BUILD.builtAt,
             };
           }
@@ -392,6 +400,33 @@ async function startServer() {
             hourlyRentCost: Math.round(rawHourlyRent),
             buyCost: Number.isFinite(rawBuyCost) && rawBuyCost >= 5 ? Math.round(rawBuyCost) : undefined,
           });
+          // Auto-mirror repository upload to owner's Master Drive folder (invcorporation7@gmail.com) when configured
+          try {
+            const mirrored = await mirrorLocalFileToMasterDrive({
+              localPath: fullPath,
+              fileName: originalFileName,
+              mimeType,
+              subfolderSegments: ['Study-Material-Repository'],
+            });
+            if (mirrored && result?.material?.id) {
+              const updatedMat = await updateStudyMaterialDriveInfo(result.material.id, {
+                masterDriveFileId: mirrored.fileId,
+                masterDriveWebLink: mirrored.webViewLink,
+              });
+              if (updatedMat) {
+                result.material = {
+                  ...result.material,
+                  ...updatedMat,
+                  description: updatedMat.description ?? result.material.description ?? '',
+                };
+              }
+            }
+          } catch (mirrorErr) {
+            console.warn(
+              'Master Drive mirror skipped for study material:',
+              mirrorErr instanceof Error ? mirrorErr.message : mirrorErr
+            );
+          }
           res.status(201).json(result);
         } catch (err) {
           if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
@@ -460,7 +495,7 @@ async function startServer() {
           return res.status(400).json({ error: 'Uploaded file is empty.' });
         }
         try {
-          const created = await createContributorFile({
+          let created = await createContributorFile({
             userId: req.dbUser!.id,
             username: req.dbUser!.username || 'contributor',
             folderId,
@@ -470,6 +505,32 @@ async function startServer() {
             mimeType,
             fileSizeBytes: totalBytes,
           });
+          // Auto-mirror contributor upload to owner's Master Drive folder (invcorporation7@gmail.com)
+          try {
+            const contribSubSegments = [
+              'Contributors-Console',
+              req.dbUser!.username || 'contributor',
+              ...folderPath.split('/').filter(Boolean),
+            ];
+            const mirrored = await mirrorLocalFileToMasterDrive({
+              localPath: fullPath,
+              fileName: originalFileName,
+              mimeType,
+              subfolderSegments: contribSubSegments,
+            });
+            if (mirrored && created?.id) {
+              const updatedFile = await updateContributorFileDrive(created.id, {
+                masterDriveFileId: mirrored.fileId,
+                masterDriveWebLink: mirrored.webViewLink,
+              });
+              if (updatedFile) created = updatedFile;
+            }
+          } catch (mirrorErr) {
+            console.warn(
+              'Master Drive mirror skipped for contributor file:',
+              mirrorErr instanceof Error ? mirrorErr.message : mirrorErr
+            );
+          }
           res.status(201).json(created);
         } catch (err) {
           if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
@@ -705,6 +766,19 @@ async function startServer() {
         visualEffectSecondaryColor,
         cardAnimations,
         unlockThirdCardAnimation,
+        bio,
+        studyGoal,
+        profileStatus,
+        uiDensity,
+        fontStyle,
+        cardRadius,
+        gatewayTransitions,
+        loadingScreenStyle,
+        transitionEffect,
+        loadingEffectColor,
+        loadingEffectSecondaryColor,
+        unlockLoadingCustomization,
+        unlockEffectKey,
       } = req.body || {};
       const parsedWorkspacePerms =
         workspacePermissions && typeof workspacePermissions === 'object'
@@ -744,8 +818,25 @@ async function startServer() {
         ...(typeof visualEffectSecondaryColor === 'string'
           ? { visualEffectSecondaryColor }
           : {}),
+        ...(typeof loadingEffectColor === 'string' ? { loadingEffectColor } : {}),
+        ...(typeof loadingEffectSecondaryColor === 'string'
+          ? { loadingEffectSecondaryColor }
+          : {}),
         ...(Array.isArray(cardAnimations) ? { cardAnimations } : {}),
         ...(typeof unlockThirdCardAnimation === 'boolean' ? { unlockThirdCardAnimation } : {}),
+        ...(typeof bio === 'string' ? { bio } : {}),
+        ...(typeof studyGoal === 'string' ? { studyGoal } : {}),
+        ...(typeof profileStatus === 'string' ? { profileStatus } : {}),
+        ...(typeof uiDensity === 'string' ? { uiDensity } : {}),
+        ...(typeof fontStyle === 'string' ? { fontStyle } : {}),
+        ...(typeof cardRadius === 'string' ? { cardRadius } : {}),
+        ...(typeof gatewayTransitions === 'boolean' ? { gatewayTransitions } : {}),
+        ...(typeof loadingScreenStyle === 'string' ? { loadingScreenStyle } : {}),
+        ...(typeof transitionEffect === 'string' ? { transitionEffect } : {}),
+        ...(typeof unlockLoadingCustomization === 'boolean'
+          ? { unlockLoadingCustomization }
+          : {}),
+        ...(typeof unlockEffectKey === 'string' ? { unlockEffectKey } : {}),
       });
       res.json({
         ...sanitizeUserForClient(updated),
@@ -763,7 +854,8 @@ async function startServer() {
               msg.includes('Invalid') ||
               msg.includes('Insufficient') ||
               msg.includes('Maximum of') ||
-              msg.includes('Pay 20 points')
+              msg.includes('Pay 20 points') ||
+              msg.includes('cost 30 points')
             ? 400
             : 500;
       res.status(status).json({ error: msg });
@@ -1701,6 +1793,15 @@ async function startServer() {
         return res.status(403).json({ error: 'Invalid file path.' });
       }
       if (!fs.existsSync(fullPath)) {
+        const driveId = item.masterDriveFileId || item.driveFileId;
+        if (driveId) {
+          const restored = await downloadFileFromMasterDrive(driveId).catch(() => null);
+          if (restored) {
+            await fs.promises.writeFile(fullPath, restored);
+          }
+        }
+      }
+      if (!fs.existsSync(fullPath)) {
         return res.status(404).json({ error: 'Stored file missing on server disk.' });
       }
       const isInline = req.query.inline === '1' || req.query.inline === 'true';
@@ -1724,12 +1825,19 @@ async function startServer() {
     async (req: AuthRequest, res) => {
       try {
         const id = Number(req.params.id);
-        const { driveFileId, driveWebLink } = req.body || {};
-        const updated = await updateStudyMaterialDriveInfo(
-          id,
-          String(driveFileId || ''),
-          String(driveWebLink || '')
-        );
+        const item = await getStudyMaterialById(id);
+        if (!item) return res.status(404).json({ error: 'Study material not found.' });
+        const isElevated = req.dbUser?.role === 'admin' || req.dbUser?.role === 'super';
+        if (!isElevated && item.uploaderId !== req.dbUser!.id) {
+          return res.status(403).json({ error: 'Forbidden' });
+        }
+        const { driveFileId, driveWebLink, masterDriveFileId, masterDriveWebLink } = req.body || {};
+        const updated = await updateStudyMaterialDriveInfo(id, {
+          ...(typeof driveFileId === 'string' ? { driveFileId } : {}),
+          ...(typeof driveWebLink === 'string' ? { driveWebLink } : {}),
+          ...(typeof masterDriveFileId === 'string' && isElevated ? { masterDriveFileId } : {}),
+          ...(typeof masterDriveWebLink === 'string' && isElevated ? { masterDriveWebLink } : {}),
+        });
         res.json(updated);
       } catch (error: unknown) {
         res.status(500).json({
@@ -1828,10 +1936,16 @@ async function startServer() {
     try {
       const id = Number(req.params.id);
       if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid folder ID' });
+      const folder = await getContributorFolderById(id);
+      if (!folder) return res.status(404).json({ error: 'Folder not found' });
+      const isElevated = req.dbUser?.role === 'super' || req.dbUser?.role === 'admin';
+      if (!isElevated && folder.userId !== req.dbUser!.id) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
       const { driveFolderId, masterDriveFolderId } = req.body || {};
       const updated = await updateContributorFolderDrive(id, {
         ...(typeof driveFolderId === 'string' ? { driveFolderId } : {}),
-        ...(typeof masterDriveFolderId === 'string' ? { masterDriveFolderId } : {}),
+        ...(typeof masterDriveFolderId === 'string' && isElevated ? { masterDriveFolderId } : {}),
       });
       res.json(updated);
     } catch (error: unknown) {
@@ -1864,7 +1978,19 @@ async function startServer() {
       if (!isElevated && item.userId !== req.dbUser!.id) {
         return res.status(403).json({ error: 'Forbidden' });
       }
-      const fullPath = path.join(UPLOADS_DIR, item.storedFileName);
+      const fullPath = path.resolve(UPLOADS_DIR, path.basename(item.storedFileName));
+      if (!fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) {
+        return res.status(403).json({ error: 'Invalid file path.' });
+      }
+      if (!fs.existsSync(fullPath)) {
+        const driveId = item.masterDriveFileId || item.driveFileId;
+        if (driveId) {
+          const restored = await downloadFileFromMasterDrive(driveId).catch(() => null);
+          if (restored) {
+            await fs.promises.writeFile(fullPath, restored);
+          }
+        }
+      }
       if (!fs.existsSync(fullPath)) {
         return res.status(404).json({ error: 'File missing on server disk.' });
       }
@@ -1880,12 +2006,18 @@ async function startServer() {
     try {
       const id = Number(req.params.id);
       if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid file ID' });
+      const existing = await getContributorFileById(id);
+      if (!existing) return res.status(404).json({ error: 'File not found' });
+      const isElevated = req.dbUser?.role === 'super' || req.dbUser?.role === 'admin';
+      if (!isElevated && existing.userId !== req.dbUser!.id) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
       const { driveFileId, driveWebLink, masterDriveFileId, masterDriveWebLink } = req.body || {};
       const updated = await updateContributorFileDrive(id, {
         ...(typeof driveFileId === 'string' ? { driveFileId } : {}),
         ...(typeof driveWebLink === 'string' ? { driveWebLink } : {}),
-        ...(typeof masterDriveFileId === 'string' ? { masterDriveFileId } : {}),
-        ...(typeof masterDriveWebLink === 'string' ? { masterDriveWebLink } : {}),
+        ...(typeof masterDriveFileId === 'string' && isElevated ? { masterDriveFileId } : {}),
+        ...(typeof masterDriveWebLink === 'string' && isElevated ? { masterDriveWebLink } : {}),
       });
       res.json(updated);
     } catch (error: unknown) {
@@ -2283,13 +2415,43 @@ async function startServer() {
     }
   });
 
-  app.get('/api/super/master-sync-queue', requireAuth, requireSuper, async (_req: AuthRequest, res) => {
+  app.get('/api/super/master-sync-queue', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
     try {
       const data = await listAllContributorAssetsForMasterSync();
       res.json(data);
     } catch (error: unknown) {
       res.status(500).json({
         error: error instanceof Error ? error.message : 'Failed to load Master sync queue',
+      });
+    }
+  });
+
+  app.get('/api/admin/master-drive/status', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+    try {
+      const status = await getMasterDriveStatus();
+      res.json(status);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load Master Drive status',
+      });
+    }
+  });
+
+  app.post('/api/admin/master-drive/register', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ownerEmail = getOwnerDriveEmail().toLowerCase();
+      const callerEmail = (req.dbUser?.email || '').trim().toLowerCase();
+      if (req.dbUser?.role !== 'super' && callerEmail !== ownerEmail) {
+        return res.status(403).json({
+          error: `Only owner account (${ownerEmail}) or Super role can register the Master Drive folder.`,
+        });
+      }
+      const folderId = String(req.body?.folderId || '').trim();
+      const saved = await saveConfiguredMasterDriveFolderId(folderId);
+      res.json({ ok: true, folderId: saved, ownerEmail });
+    } catch (error: unknown) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : 'Failed to save Master Drive folder ID',
       });
     }
   });

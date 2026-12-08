@@ -36,15 +36,72 @@ import {
   ELITE_MONTHLY_TOTAL,
   INFINITE_POINTS_SENTINEL,
   isCouponCurrentlyValid,
+  isLoadingStyleUnlocked,
+  isTransitionEffectUnlocked,
+  LOADING_CUSTOMIZATION_COST,
+  LOADING_SCREEN_OPTIONS,
+  loadingStyleEffectKey,
   parseCardAnimations,
+  parseUnlockedLoadingEffects,
   PLAN_PLATFORM_FEE,
   PRO_ANNUAL_TOTAL,
   PRO_MONTHLY_TOTAL,
+  PROFILE_STATUS_OPTIONS,
+  TRANSITION_EFFECT_OPTIONS,
+  transitionEffectKey,
   type CouponLike,
   type PricingTargetScope,
 } from '../lib/pricing.ts';
 
 import type { PointRewardsConfig, WorkspacePermissionsConfig } from '../types.ts';
+import { decryptText, encryptJsonBox, encryptText } from '../lib/cryptoDb.ts';
+
+export function decryptUserRow<
+  T extends {
+    displayName?: string | null;
+    photoUrl?: string | null;
+    bio?: string | null;
+    studyGoal?: string | null;
+    spectraUrl?: string | null;
+    driveFolderId?: string | null;
+    scheduleSheetId?: string | null;
+    workspacePermissions?: string | WorkspacePermissionsConfig | null;
+  }
+>(user: T): T {
+  if (!user) return user;
+  const decDisplayName =
+    typeof user.displayName === 'string' ? decryptText(user.displayName) : user.displayName;
+  const decPhotoUrl =
+    typeof user.photoUrl === 'string' ? decryptText(user.photoUrl) : user.photoUrl;
+  const decBio = typeof user.bio === 'string' ? decryptText(user.bio) : user.bio;
+  const decStudyGoal =
+    typeof user.studyGoal === 'string' ? decryptText(user.studyGoal) : user.studyGoal;
+  const decSpectraUrl =
+    typeof user.spectraUrl === 'string'
+      ? decryptText(user.spectraUrl) || 'https://www.khanacademy.org'
+      : user.spectraUrl;
+  const decDriveFolderId =
+    typeof user.driveFolderId === 'string' ? decryptText(user.driveFolderId) : user.driveFolderId;
+  const decScheduleSheetId =
+    typeof user.scheduleSheetId === 'string'
+      ? decryptText(user.scheduleSheetId)
+      : user.scheduleSheetId;
+  const decWorkspacePerms =
+    typeof user.workspacePermissions === 'string'
+      ? decryptText(user.workspacePermissions)
+      : user.workspacePermissions;
+  return {
+    ...user,
+    displayName: decDisplayName || 'Student',
+    photoUrl: decPhotoUrl || '',
+    bio: decBio || '',
+    studyGoal: decStudyGoal || '',
+    spectraUrl: decSpectraUrl,
+    driveFolderId: decDriveFolderId || '',
+    scheduleSheetId: decScheduleSheetId || '',
+    workspacePermissions: decWorkspacePerms,
+  };
+}
 
 function isValidFutureIso(iso?: string | null): boolean {
   if (!iso) return false;
@@ -76,6 +133,10 @@ const VALID_ELITE_RING_STYLES = new Set([
   'cosmic',
   'prismatic',
   'pulse',
+  'eclipse',
+  'cyber',
+  'aurora-spin',
+  'double-halo',
   'none',
 ]);
 
@@ -97,6 +158,59 @@ function normalizeHexColor(val: string): string {
 }
 
 const ALLOWED_CARD_ANIM_IDS = new Set<string>(CARD_ANIMATION_OPTIONS.map((o) => o.id));
+const ALLOWED_LOADING_STYLE_IDS = new Set<string>(LOADING_SCREEN_OPTIONS.map((o) => o.id));
+const ALLOWED_TRANSITION_IDS = new Set<string>(TRANSITION_EFFECT_OPTIONS.map((o) => o.id));
+const ALLOWED_PROFILE_STATUSES = new Set<string>(PROFILE_STATUS_OPTIONS.map((o) => o.id));
+const ALLOWED_UI_DENSITIES = new Set(['comfortable', 'compact']);
+const ALLOWED_FONT_STYLES = new Set(['sans', 'serif', 'mono']);
+const ALLOWED_CARD_RADII = new Set(['rounded', 'standard', 'sharp']);
+
+function normalizeLoadingScreenStyle(val: string): string {
+  const clean = val.trim().toLowerCase();
+  if (!ALLOWED_LOADING_STYLE_IDS.has(clean)) {
+    throw new Error('Invalid loading screen style selection.');
+  }
+  return clean;
+}
+
+function normalizeTransitionEffect(val: string): string {
+  const clean = val.trim().toLowerCase();
+  if (!ALLOWED_TRANSITION_IDS.has(clean)) {
+    throw new Error('Invalid transition effect selection.');
+  }
+  return clean;
+}
+
+function normalizeUnlockEffectKey(val: string): string {
+  const clean = val.trim().toLowerCase();
+  if (clean.startsWith('style:')) {
+    const id = clean.slice('style:'.length);
+    if (!ALLOWED_LOADING_STYLE_IDS.has(id) || id === 'tech-circles') {
+      throw new Error('Invalid loading style unlock key.');
+    }
+    return clean;
+  }
+  if (clean.startsWith('fx:')) {
+    const id = clean.slice('fx:'.length);
+    if (!ALLOWED_TRANSITION_IDS.has(id) || id === 'gateway-zoom' || id === 'none') {
+      throw new Error('Invalid transition effect unlock key.');
+    }
+    return clean;
+  }
+  throw new Error('Invalid unlock effect key.');
+}
+
+function formatUnlockEffectLabel(key: string): string {
+  if (key.startsWith('style:')) {
+    const id = key.slice('style:'.length);
+    return LOADING_SCREEN_OPTIONS.find((o) => o.id === id)?.name || id;
+  }
+  if (key.startsWith('fx:')) {
+    const id = key.slice('fx:'.length);
+    return TRANSITION_EFFECT_OPTIONS.find((o) => o.id === id)?.name || id;
+  }
+  return key;
+}
 
 function normalizeCardAnimationInput(list: unknown[]): string[] {
   const out: string[] = [];
@@ -155,7 +269,8 @@ export function parseWorkspacePermissions(
     };
   }
   try {
-    const parsed = JSON.parse(raw) as Partial<WorkspacePermissionsConfig>;
+    const plain = decryptText(raw);
+    const parsed = JSON.parse(plain) as Partial<WorkspacePermissionsConfig>;
     return {
       driveSync: parsed.driveSync === true,
       docsExport: parsed.docsExport === true,
@@ -172,27 +287,81 @@ export function sanitizeUserForClient<
     id: number;
     plan?: string | null;
     role?: string | null;
+    displayName?: string | null;
+    photoUrl?: string | null;
     passwordHash?: string | null;
     hasPassword?: boolean;
+    spectraUrl?: string | null;
+    driveFolderId?: string | null;
+    scheduleSheetId?: string | null;
     workspacePermissions?: string | WorkspacePermissionsConfig | null;
     cardAnimations?: string | string[] | null;
     cardThirdAnimUnlocked?: boolean | null;
+    bio?: string | null;
+    studyGoal?: string | null;
+    profileStatus?: string | null;
+    uiDensity?: string | null;
+    fontStyle?: string | null;
+    cardRadius?: string | null;
+    gatewayTransitions?: boolean | null;
+    loadingScreenStyle?: string | null;
+    transitionEffect?: string | null;
+    loadingEffectColor?: string | null;
+    loadingEffectSecondaryColor?: string | null;
+    unlockedLoadingCustomization?: boolean | null;
+    unlockedLoadingEffects?: string | string[] | null;
   }
 >(
   user: T
-): Omit<T, 'passwordHash' | 'workspacePermissions' | 'cardAnimations'> & {
+): Omit<
+  T,
+  'passwordHash' | 'workspacePermissions' | 'cardAnimations' | 'unlockedLoadingEffects'
+> & {
   hasPassword: boolean;
   workspacePermissions: WorkspacePermissionsConfig;
   cardAnimations: string[];
   cardThirdAnimUnlocked: boolean;
+  bio: string;
+  studyGoal: string;
+  profileStatus: string;
+  uiDensity: string;
+  fontStyle: string;
+  cardRadius: string;
+  gatewayTransitions: boolean;
+  loadingScreenStyle: string;
+  transitionEffect: string;
+  loadingEffectColor: string;
+  loadingEffectSecondaryColor: string;
+  unlockedLoadingCustomization: boolean;
+  unlockedLoadingEffects: string[];
 } {
-  const { passwordHash, workspacePermissions, cardAnimations, ...rest } = user;
+  const dec = decryptUserRow(user);
+  const {
+    passwordHash,
+    workspacePermissions,
+    cardAnimations,
+    unlockedLoadingEffects,
+    ...rest
+  } = dec;
   return {
     ...rest,
-    hasPassword: Boolean(user.hasPassword || (passwordHash && passwordHash.length > 0)),
+    hasPassword: Boolean(dec.hasPassword || (passwordHash && passwordHash.length > 0)),
     workspacePermissions: parseWorkspacePermissions(workspacePermissions),
-    cardAnimations: parseCardAnimations(cardAnimations, user.plan, user.role),
-    cardThirdAnimUnlocked: Boolean(user.cardThirdAnimUnlocked),
+    cardAnimations: parseCardAnimations(cardAnimations, dec.plan, dec.role),
+    cardThirdAnimUnlocked: Boolean(dec.cardThirdAnimUnlocked),
+    bio: dec.bio || '',
+    studyGoal: dec.studyGoal || '',
+    profileStatus: dec.profileStatus || 'studying',
+    uiDensity: dec.uiDensity || 'comfortable',
+    fontStyle: dec.fontStyle || 'sans',
+    cardRadius: dec.cardRadius || 'rounded',
+    gatewayTransitions: dec.gatewayTransitions !== false,
+    loadingScreenStyle: dec.loadingScreenStyle || 'tech-circles',
+    transitionEffect: dec.transitionEffect || 'gateway-zoom',
+    loadingEffectColor: dec.loadingEffectColor || '',
+    loadingEffectSecondaryColor: dec.loadingEffectSecondaryColor || '',
+    unlockedLoadingCustomization: Boolean(dec.unlockedLoadingCustomization),
+    unlockedLoadingEffects: parseUnlockedLoadingEffects(unlockedLoadingEffects),
   };
 }
 
@@ -857,15 +1026,17 @@ export async function getOrCreateUser(
       }
       const shortUid = generate5CharUid(takenShortUids);
 
+      const cleanDisplayName = displayName || normalizedEmail.split('@')[0] || 'Student';
       const [inserted] = await db
         .insert(users)
         .values({
           uid,
           shortUid,
           email: normalizedEmail,
-          displayName: displayName || normalizedEmail.split('@')[0] || 'Student',
+          displayName: encryptText(cleanDisplayName),
           username: candidate,
-          photoUrl: photoUrl || '',
+          photoUrl: encryptText(photoUrl || ''),
+          spectraUrl: encryptText('https://www.khanacademy.org'),
           plan: 'basic',
           viewPlanMode: 'auto',
           role: isOwner ? 'super' : 'user',
@@ -874,7 +1045,7 @@ export async function getOrCreateUser(
           adminAuthorized: isOwner,
         })
         .returning();
-      userRecord = inserted;
+      userRecord = decryptUserRow(inserted);
 
       await db.insert(pointTransactions).values({
         userId: userRecord.id,
@@ -887,63 +1058,67 @@ export async function getOrCreateUser(
         .insert(notebooks)
         .values({
           userId: userRecord.id,
-          title: 'Academic Study Notebook',
-          subject: 'Physics & Calculus',
+          title: encryptText('Academic Study Notebook'),
+          subject: encryptText('Physics & Calculus'),
           color: '#2563EB',
         })
         .returning();
 
       if (starterNotebook) {
+        const starterPages = [
+          {
+            id: 'page-1',
+            pageNumber: 1,
+            title: 'Page 1 — A4 Structured Notes',
+            blocks: [
+              {
+                id: 'b-1',
+                type: 'heading' as const,
+                content: 'Welcome to ASAN-Study_tool A4 Notebooks',
+                fontSize: 16,
+              },
+              {
+                id: 'b-2',
+                type: 'text' as const,
+                content:
+                  'Write, paste images, add formulas, and distribute your notes across clean A4 pages. Export directly as a multi-page PDF or back up unlimited notes & tasks to your ASAN-user-content Google Drive folder.',
+                fontSize: 10,
+              },
+            ],
+          },
+        ];
         await db.insert(notePages).values({
           notebookId: starterNotebook.id,
           userId: userRecord.id,
-          sectionName: 'Quick Start',
-          title: 'A4 Study Document Guide',
-          pagesData: [
-            {
-              id: 'page-1',
-              pageNumber: 1,
-              title: 'Page 1 — A4 Structured Notes',
-              blocks: [
-                {
-                  id: 'b-1',
-                  type: 'heading',
-                  content: 'Welcome to ASAN-Study_tool A4 Notebooks',
-                  fontSize: 16,
-                },
-                {
-                  id: 'b-2',
-                  type: 'text',
-                  content:
-                    'Write, paste images, add formulas, and distribute your notes across clean A4 pages. Export directly as a multi-page PDF or back up unlimited notes & tasks to your ASAN-user-content Google Drive folder.',
-                  fontSize: 10,
-                },
-              ],
-            },
-          ],
+          sectionName: encryptText('Quick Start'),
+          title: encryptText('A4 Study Document Guide'),
+          pagesData: encryptJsonBox(starterPages) as unknown as typeof starterPages,
         });
       }
     } else {
+      userRecord = decryptUserRow(userRecord);
       let shortUid = userRecord.shortUid;
       if (!shortUid || shortUid.length !== 5) {
         const allU = await db.select({ shortUid: users.shortUid }).from(users);
         shortUid = generate5CharUid(new Set(allU.map((x) => x.shortUid).filter(Boolean)));
       }
       const shouldLinkGoogleUid = !uid.startsWith('pwd_') && userRecord.uid.startsWith('pwd_');
+      const nextDisplayName = displayName || userRecord.displayName || 'Student';
+      const nextPhotoUrl = photoUrl || userRecord.photoUrl || '';
       const [updated] = await db
         .update(users)
         .set({
           ...(shouldLinkGoogleUid ? { uid } : {}),
           shortUid,
           email: normalizedEmail || userRecord.email,
-          displayName: displayName || userRecord.displayName || 'Student',
-          photoUrl: photoUrl || userRecord.photoUrl || '',
+          displayName: encryptText(nextDisplayName),
+          photoUrl: encryptText(nextPhotoUrl),
           ...(isOwner ? { role: 'super', adminAuthorized: true } : userRecord.role === 'super' ? { role: 'admin' } : {}),
           updatedAt: new Date(),
         })
         .where(eq(users.id, userRecord.id))
         .returning();
-      userRecord = updated;
+      userRecord = decryptUserRow(updated);
     }
 
     // Check lifecycle (Elite & Pro expiration, 3-day reminder, admin first gift, weekly stipend) in SQL
@@ -1242,7 +1417,7 @@ export async function getOrCreateUser(
       }
     }
 
-    return userRecord;
+    return decryptUserRow(userRecord);
   } catch (error) {
     if (!isDbUnavailableError(error)) {
       console.error('getOrCreateUser failed:', error);
@@ -1398,6 +1573,19 @@ export async function updateUserProfile(
     visualEffectSecondaryColor?: string;
     cardAnimations?: string[];
     unlockThirdCardAnimation?: boolean;
+    bio?: string;
+    studyGoal?: string;
+    profileStatus?: string;
+    uiDensity?: string;
+    fontStyle?: string;
+    cardRadius?: string;
+    gatewayTransitions?: boolean;
+    loadingScreenStyle?: string;
+    transitionEffect?: string;
+    loadingEffectColor?: string;
+    loadingEffectSecondaryColor?: string;
+    unlockLoadingCustomization?: boolean;
+    unlockEffectKey?: string;
     workspacePermissions?: Partial<WorkspacePermissionsConfig>;
   }
 ) {
@@ -1425,9 +1613,102 @@ export async function updateUserProfile(
     updates.visualEffectSecondaryColor !== undefined
       ? normalizeHexColor(updates.visualEffectSecondaryColor)
       : undefined;
+  const cleanLoadingColor =
+    updates.loadingEffectColor !== undefined
+      ? normalizeHexColor(updates.loadingEffectColor)
+      : undefined;
+  const cleanLoadingSecondaryColor =
+    updates.loadingEffectSecondaryColor !== undefined
+      ? normalizeHexColor(updates.loadingEffectSecondaryColor)
+      : undefined;
   const cleanCardAnims = Array.isArray(updates.cardAnimations)
     ? normalizeCardAnimationInput(updates.cardAnimations)
     : undefined;
+  const cleanBio = updates.bio !== undefined ? updates.bio.trim().slice(0, 240) : undefined;
+  const cleanStudyGoal =
+    updates.studyGoal !== undefined ? updates.studyGoal.trim().slice(0, 140) : undefined;
+  const cleanProfileStatus =
+    updates.profileStatus !== undefined
+      ? (() => {
+          const s = updates.profileStatus.trim().toLowerCase();
+          if (!ALLOWED_PROFILE_STATUSES.has(s)) {
+            throw new Error('Invalid profile status selection.');
+          }
+          return s;
+        })()
+      : undefined;
+  const cleanUiDensity =
+    updates.uiDensity !== undefined
+      ? (() => {
+          const s = updates.uiDensity.trim().toLowerCase();
+          if (!ALLOWED_UI_DENSITIES.has(s)) {
+            throw new Error('Invalid UI density selection.');
+          }
+          return s;
+        })()
+      : undefined;
+  const cleanFontStyle =
+    updates.fontStyle !== undefined
+      ? (() => {
+          const s = updates.fontStyle.trim().toLowerCase();
+          if (!ALLOWED_FONT_STYLES.has(s)) {
+            throw new Error('Invalid font style selection.');
+          }
+          return s;
+        })()
+      : undefined;
+  const cleanCardRadius =
+    updates.cardRadius !== undefined
+      ? (() => {
+          const s = updates.cardRadius.trim().toLowerCase();
+          if (!ALLOWED_CARD_RADII.has(s)) {
+            throw new Error('Invalid card radius selection.');
+          }
+          return s;
+        })()
+      : undefined;
+  const cleanLoadingStyle =
+    updates.loadingScreenStyle !== undefined
+      ? normalizeLoadingScreenStyle(updates.loadingScreenStyle)
+      : undefined;
+  const cleanTransitionEffect =
+    updates.transitionEffect !== undefined
+      ? normalizeTransitionEffect(updates.transitionEffect)
+      : undefined;
+  const explicitUnlockKey =
+    updates.unlockEffectKey !== undefined && updates.unlockEffectKey.trim()
+      ? normalizeUnlockEffectKey(updates.unlockEffectKey)
+      : undefined;
+
+  const collectNeededUnlockKeys = (
+    legacyUnlockedAll: boolean | null | undefined,
+    existingList: string[]
+  ): string[] => {
+    const needed: string[] = [];
+    if (
+      cleanLoadingStyle !== undefined &&
+      !isLoadingStyleUnlocked(cleanLoadingStyle, legacyUnlockedAll, existingList)
+    ) {
+      const k = loadingStyleEffectKey(cleanLoadingStyle);
+      if (!needed.includes(k)) needed.push(k);
+    }
+    if (
+      cleanTransitionEffect !== undefined &&
+      !isTransitionEffectUnlocked(cleanTransitionEffect, legacyUnlockedAll, existingList)
+    ) {
+      const k = transitionEffectKey(cleanTransitionEffect);
+      if (!needed.includes(k)) needed.push(k);
+    }
+    if (
+      explicitUnlockKey &&
+      !legacyUnlockedAll &&
+      !existingList.includes(explicitUnlockKey) &&
+      !needed.includes(explicitUnlockKey)
+    ) {
+      needed.push(explicitUnlockKey);
+    }
+    return needed;
+  };
 
   try {
     if (cleanUsername) {
@@ -1449,6 +1730,8 @@ export async function updateUserProfile(
         proExpiresAt: users.proExpiresAt,
         eliteExpiresAt: users.eliteExpiresAt,
         cardThirdAnimUnlocked: users.cardThirdAnimUnlocked,
+        unlockedLoadingCustomization: users.unlockedLoadingCustomization,
+        unlockedLoadingEffects: users.unlockedLoadingEffects,
         workspacePermissions: users.workspacePermissions,
       })
       .from(users)
@@ -1478,18 +1761,50 @@ export async function updateUserProfile(
       throw new Error('Profile ring customization requires Elite plan, Admin, or Super role.');
     }
 
+    const existingEffects = parseUnlockedLoadingEffects(currentUserRow?.unlockedLoadingEffects);
+    const neededUnlockKeys = currentUserRow
+      ? collectNeededUnlockKeys(currentUserRow.unlockedLoadingCustomization, existingEffects)
+      : [];
+    let chargePointsForLoading = 0;
+    let nextUnlockedEffectsJson: string | undefined;
+    if (neededUnlockKeys.length > 0 && currentUserRow) {
+      const effectNames = neededUnlockKeys.map(formatUnlockEffectLabel).join(', ');
+      const requiredCost = neededUnlockKeys.length * LOADING_CUSTOMIZATION_COST;
+      if (!updates.unlockLoadingCustomization) {
+        throw new Error(
+          `Unlocking "${effectNames}" costs ${requiredCost} points (${LOADING_CUSTOMIZATION_COST} pts per effect). Preview it before buying.`
+        );
+      }
+      if (!currentUserRow.infinitePoints && currentUserRow.points < requiredCost) {
+        throw new Error(
+          `Insufficient points (${currentUserRow.points} pts available). Unlocking "${effectNames}" costs ${requiredCost} points.`
+        );
+      }
+      chargePointsForLoading = currentUserRow.infinitePoints ? 0 : requiredCost;
+      nextUnlockedEffectsJson = JSON.stringify([...existingEffects, ...neededUnlockKeys]);
+    }
+
+    const hasAnyLoadingUnlock =
+      Boolean(currentUserRow?.unlockedLoadingCustomization) ||
+      existingEffects.length > 0 ||
+      neededUnlockKeys.length > 0;
+
     if (
       (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
       currentUserRow &&
       currentUserRow.uid !== 'dev_test_1' &&
       !isElevatedRole &&
-      !isActivePaidPlanTenure(currentUserRow)
+      !isActivePaidPlanTenure(currentUserRow) &&
+      !hasAnyLoadingUnlock
     ) {
-      throw new Error('Visual effect color customization requires Pro, Elite, Admin, or Super role.');
+      throw new Error(
+        'Visual effect color customization requires Pro, Elite, Admin, Super role, or unlocking a Loading Studio effect.'
+      );
     }
 
     let chargePointsForThirdSlot = 0;
     let nextThirdUnlocked = Boolean(currentUserRow?.cardThirdAnimUnlocked);
+    const availablePointsAfterLoading = Math.max(0, (currentUserRow?.points ?? 0) - chargePointsForLoading);
     if (
       cleanCardAnims !== undefined &&
       cleanCardAnims.length > CARD_FREE_ANIMATION_LIMIT &&
@@ -1501,22 +1816,24 @@ export async function updateUserProfile(
           `Up to ${CARD_FREE_ANIMATION_LIMIT} card animations can be applied for free. Pay ${CARD_THIRD_ANIMATION_COST} points to unlock and apply a 3rd card animation.`
         );
       }
-      if (!currentUserRow.infinitePoints && currentUserRow.points < CARD_THIRD_ANIMATION_COST) {
+      if (!currentUserRow.infinitePoints && availablePointsAfterLoading < CARD_THIRD_ANIMATION_COST) {
         throw new Error(
-          `Insufficient points (${currentUserRow.points} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
+          `Insufficient points (${availablePointsAfterLoading} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
         );
       }
       chargePointsForThirdSlot = currentUserRow.infinitePoints ? 0 : CARD_THIRD_ANIMATION_COST;
       nextThirdUnlocked = true;
     } else if (updates.unlockThirdCardAnimation && currentUserRow && !currentUserRow.cardThirdAnimUnlocked) {
-      if (!currentUserRow.infinitePoints && currentUserRow.points < CARD_THIRD_ANIMATION_COST) {
+      if (!currentUserRow.infinitePoints && availablePointsAfterLoading < CARD_THIRD_ANIMATION_COST) {
         throw new Error(
-          `Insufficient points (${currentUserRow.points} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
+          `Insufficient points (${availablePointsAfterLoading} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
         );
       }
       chargePointsForThirdSlot = currentUserRow.infinitePoints ? 0 : CARD_THIRD_ANIMATION_COST;
       nextThirdUnlocked = true;
     }
+
+    const totalPointsCharge = chargePointsForThirdSlot + chargePointsForLoading;
 
     let nextWorkspacePermJson: string | undefined;
     if (updates.workspacePermissions !== undefined) {
@@ -1534,11 +1851,11 @@ export async function updateUserProfile(
     const [updated] = await db
       .update(users)
       .set({
-        ...(updates.displayName !== undefined ? { displayName: updates.displayName } : {}),
+        ...(updates.displayName !== undefined ? { displayName: encryptText(updates.displayName) } : {}),
         ...(cleanUsername !== undefined ? { username: cleanUsername } : {}),
-        ...(updates.spectraUrl !== undefined ? { spectraUrl: updates.spectraUrl } : {}),
-        ...(updates.driveFolderId !== undefined ? { driveFolderId: updates.driveFolderId } : {}),
-        ...(updates.scheduleSheetId !== undefined ? { scheduleSheetId: updates.scheduleSheetId } : {}),
+        ...(updates.spectraUrl !== undefined ? { spectraUrl: encryptText(updates.spectraUrl) } : {}),
+        ...(updates.driveFolderId !== undefined ? { driveFolderId: encryptText(updates.driveFolderId) } : {}),
+        ...(updates.scheduleSheetId !== undefined ? { scheduleSheetId: encryptText(updates.scheduleSheetId) } : {}),
         ...(updates.viewPlanMode !== undefined ? { viewPlanMode: updates.viewPlanMode } : {}),
         ...(typeof updates.eliteVisualEffects === 'boolean'
           ? { eliteVisualEffects: updates.eliteVisualEffects }
@@ -1548,16 +1865,34 @@ export async function updateUserProfile(
         ...(cleanFxSecondaryColor !== undefined
           ? { visualEffectSecondaryColor: cleanFxSecondaryColor }
           : {}),
-        ...(cleanCardAnims !== undefined ? { cardAnimations: JSON.stringify(cleanCardAnims) } : {}),
-        ...(nextThirdUnlocked && !currentUserRow?.cardThirdAnimUnlocked
-          ? {
-              cardThirdAnimUnlocked: true,
-              ...(chargePointsForThirdSlot > 0
-                ? { points: Math.max(0, (currentUserRow?.points ?? 0) - chargePointsForThirdSlot) }
-                : {}),
-            }
+        ...(cleanLoadingColor !== undefined ? { loadingEffectColor: cleanLoadingColor } : {}),
+        ...(cleanLoadingSecondaryColor !== undefined
+          ? { loadingEffectSecondaryColor: cleanLoadingSecondaryColor }
           : {}),
-        ...(nextWorkspacePermJson !== undefined ? { workspacePermissions: nextWorkspacePermJson } : {}),
+        ...(cleanCardAnims !== undefined ? { cardAnimations: JSON.stringify(cleanCardAnims) } : {}),
+        ...(cleanBio !== undefined ? { bio: encryptText(cleanBio) } : {}),
+        ...(cleanStudyGoal !== undefined ? { studyGoal: encryptText(cleanStudyGoal) } : {}),
+        ...(cleanProfileStatus !== undefined ? { profileStatus: cleanProfileStatus } : {}),
+        ...(cleanUiDensity !== undefined ? { uiDensity: cleanUiDensity } : {}),
+        ...(cleanFontStyle !== undefined ? { fontStyle: cleanFontStyle } : {}),
+        ...(cleanCardRadius !== undefined ? { cardRadius: cleanCardRadius } : {}),
+        ...(typeof updates.gatewayTransitions === 'boolean'
+          ? { gatewayTransitions: updates.gatewayTransitions }
+          : {}),
+        ...(cleanLoadingStyle !== undefined ? { loadingScreenStyle: cleanLoadingStyle } : {}),
+        ...(cleanTransitionEffect !== undefined ? { transitionEffect: cleanTransitionEffect } : {}),
+        ...(nextUnlockedEffectsJson !== undefined
+          ? { unlockedLoadingEffects: nextUnlockedEffectsJson }
+          : {}),
+        ...(nextThirdUnlocked && !currentUserRow?.cardThirdAnimUnlocked
+          ? { cardThirdAnimUnlocked: true }
+          : {}),
+        ...(totalPointsCharge > 0
+          ? { points: Math.max(0, (currentUserRow?.points ?? 0) - totalPointsCharge) }
+          : {}),
+        ...(nextWorkspacePermJson !== undefined
+          ? { workspacePermissions: encryptText(nextWorkspacePermJson) }
+          : {}),
         updatedAt: new Date(),
       })
       .where(eq(users.id, userId))
@@ -1571,7 +1906,16 @@ export async function updateUserProfile(
         category: 'customization',
       });
     }
-    return updated;
+    if (chargePointsForLoading > 0) {
+      const effectNames = neededUnlockKeys.map(formatUnlockEffectLabel).join(', ');
+      await db.insert(pointTransactions).values({
+        userId,
+        amount: -chargePointsForLoading,
+        reason: `Unlocked Loading Effect: ${effectNames} (-${chargePointsForLoading} pts)`,
+        category: 'customization',
+      });
+    }
+    return decryptUserRow(updated);
   } catch (error) {
     if (!isDbUnavailableError(error)) {
       throw error instanceof Error ? error : new Error('Failed to update profile.', { cause: error });
@@ -1593,13 +1937,51 @@ export async function updateUserProfile(
     ) {
       throw new Error('Profile ring customization requires Elite plan, Admin, or Super role.');
     }
+    const existingEffects = parseUnlockedLoadingEffects(user.unlockedLoadingEffects);
+    const neededUnlockKeys = collectNeededUnlockKeys(
+      user.unlockedLoadingCustomization,
+      existingEffects
+    );
+    if (neededUnlockKeys.length > 0) {
+      const effectNames = neededUnlockKeys.map(formatUnlockEffectLabel).join(', ');
+      const requiredCost = neededUnlockKeys.length * LOADING_CUSTOMIZATION_COST;
+      if (!updates.unlockLoadingCustomization) {
+        throw new Error(
+          `Unlocking "${effectNames}" costs ${requiredCost} points (${LOADING_CUSTOMIZATION_COST} pts per effect). Preview it before buying.`
+        );
+      }
+      if (!user.infinitePoints && user.points < requiredCost) {
+        throw new Error(
+          `Insufficient points (${user.points} pts available). Unlocking "${effectNames}" costs ${requiredCost} points.`
+        );
+      }
+      if (!user.infinitePoints) {
+        user.points = Math.max(0, user.points - requiredCost);
+        store.pointTransactions.unshift({
+          id: nextSeq('pointTransactions'),
+          userId: user.id,
+          amount: -requiredCost,
+          reason: `Unlocked Loading Effect: ${effectNames} (-${requiredCost} pts)`,
+          category: 'customization',
+          createdAt: new Date(),
+        });
+      }
+      user.unlockedLoadingEffects = JSON.stringify([...existingEffects, ...neededUnlockKeys]);
+    }
+    const hasAnyLoadingUnlock =
+      Boolean(user.unlockedLoadingCustomization) ||
+      existingEffects.length > 0 ||
+      neededUnlockKeys.length > 0;
     if (
       (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
       user.uid !== 'dev_test_1' &&
       !isElevatedRole &&
-      !isActivePaidPlanTenure(user)
+      !isActivePaidPlanTenure(user) &&
+      !hasAnyLoadingUnlock
     ) {
-      throw new Error('Visual effect color customization requires Pro, Elite, Admin, or Super role.');
+      throw new Error(
+        'Visual effect color customization requires Pro, Elite, Admin, Super role, or unlocking a Loading Studio effect.'
+      );
     }
     if (
       ((cleanCardAnims !== undefined && cleanCardAnims.length > CARD_FREE_ANIMATION_LIMIT) ||
@@ -1649,9 +2031,24 @@ export async function updateUserProfile(
     if (cleanFxSecondaryColor !== undefined) {
       user.visualEffectSecondaryColor = cleanFxSecondaryColor;
     }
+    if (cleanLoadingColor !== undefined) user.loadingEffectColor = cleanLoadingColor;
+    if (cleanLoadingSecondaryColor !== undefined) {
+      user.loadingEffectSecondaryColor = cleanLoadingSecondaryColor;
+    }
     if (cleanCardAnims !== undefined) {
       user.cardAnimations = JSON.stringify(cleanCardAnims);
     }
+    if (cleanBio !== undefined) user.bio = cleanBio;
+    if (cleanStudyGoal !== undefined) user.studyGoal = cleanStudyGoal;
+    if (cleanProfileStatus !== undefined) user.profileStatus = cleanProfileStatus;
+    if (cleanUiDensity !== undefined) user.uiDensity = cleanUiDensity;
+    if (cleanFontStyle !== undefined) user.fontStyle = cleanFontStyle;
+    if (cleanCardRadius !== undefined) user.cardRadius = cleanCardRadius;
+    if (typeof updates.gatewayTransitions === 'boolean') {
+      user.gatewayTransitions = updates.gatewayTransitions;
+    }
+    if (cleanLoadingStyle !== undefined) user.loadingScreenStyle = cleanLoadingStyle;
+    if (cleanTransitionEffect !== undefined) user.transitionEffect = cleanTransitionEffect;
     if (updates.workspacePermissions !== undefined) {
       const merged = {
         ...parseWorkspacePermissions(user.workspacePermissions),
@@ -1696,7 +2093,7 @@ export async function updateUserPlan(userId: number, plan: 'basic' | 'pro') {
       .set({ plan, viewPlanMode: 'auto', proStartedAt, proExpiresAt, updatedAt: now })
       .where(eq(users.id, userId))
       .returning();
-    return updated;
+    return decryptUserRow(updated);
   } catch (error) {
     if (!isDbUnavailableError(error)) {
       throw error instanceof Error ? error : new Error('Failed to update plan.', { cause: error });
@@ -1739,10 +2136,13 @@ export async function listToolUsers() {
         cardAnimations: users.cardAnimations,
       })
       .from(users);
-    return rows.map((u) => ({
-      ...u,
-      cardAnimations: parseCardAnimations(u.cardAnimations, u.plan, u.role),
-    }));
+    return rows.map((u) => {
+      const dec = decryptUserRow(u);
+      return {
+        ...dec,
+        cardAnimations: parseCardAnimations(dec.cardAnimations, dec.plan, dec.role),
+      };
+    });
   } catch (error) {
     if (!isDbUnavailableError(error)) {
       throw new Error('Failed to load tool users.', { cause: error });
@@ -1795,7 +2195,7 @@ export async function listPublicCreditsContributors() {
         visualEffectSecondaryColor: users.visualEffectSecondaryColor,
       })
       .from(users);
-    return rows.filter((u) => Boolean(u.contributorApproved));
+    return rows.filter((u) => Boolean(u.contributorApproved)).map((u) => decryptUserRow(u));
   } catch (error) {
     if (!isDbUnavailableError(error)) {
       throw new Error('Failed to load contributors list.', { cause: error });
@@ -3530,7 +3930,8 @@ export async function authorizeAdminEmail(targetEmail: string, authorize: boolea
 
 export async function listAllUsersForAdmin() {
   try {
-    return await db.select().from(users).orderBy(desc(users.createdAt));
+    const rows = await db.select().from(users).orderBy(desc(users.createdAt));
+    return rows.map((u) => decryptUserRow(u));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();
@@ -3551,7 +3952,7 @@ export async function listAllUsersForAdmin() {
 export async function getUserById(userId: number) {
   try {
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-    return u || null;
+    return u ? decryptUserRow(u) : null;
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     if (isPostgresConfigured()) {
@@ -3609,9 +4010,10 @@ export async function registerPasswordUser(params: {
         uid,
         shortUid,
         email,
-        displayName,
+        displayName: encryptText(displayName),
         username: candidate,
         photoUrl: '',
+        spectraUrl: encryptText('https://www.khanacademy.org'),
         plan: 'basic',
         viewPlanMode: 'auto',
         role: isOwner ? 'super' : 'user',
@@ -3633,44 +4035,45 @@ export async function registerPasswordUser(params: {
       .insert(notebooks)
       .values({
         userId: created.id,
-        title: 'Academic Study Notebook',
-        subject: 'General Studies',
+        title: encryptText('Academic Study Notebook'),
+        subject: encryptText('General Studies'),
         color: '#2563EB',
       })
       .returning();
 
     if (starterNotebook) {
+      const starterPages = [
+        {
+          id: 'page-1',
+          pageNumber: 1,
+          title: 'Page 1 — A4 Structured Notes',
+          blocks: [
+            {
+              id: 'b-1',
+              type: 'heading' as const,
+              content: 'Welcome to ASAN-Study_tool (Standard Password Account)',
+              fontSize: 16,
+            },
+            {
+              id: 'b-2',
+              type: 'text' as const,
+              content:
+                'Your workspace is active without Google OAuth or Drive permissions. All A4 notes, PDF exports, tasks, calendar events, and Tool Mail work privately here.',
+              fontSize: 10,
+            },
+          ],
+        },
+      ];
       await db.insert(notePages).values({
         notebookId: starterNotebook.id,
         userId: created.id,
-        sectionName: 'Quick Start',
-        title: 'A4 Study Document Guide',
-        pagesData: [
-          {
-            id: 'page-1',
-            pageNumber: 1,
-            title: 'Page 1 — A4 Structured Notes',
-            blocks: [
-              {
-                id: 'b-1',
-                type: 'heading',
-                content: 'Welcome to ASAN-Study_tool (Standard Password Account)',
-                fontSize: 16,
-              },
-              {
-                id: 'b-2',
-                type: 'text',
-                content:
-                  'Your workspace is active without Google OAuth or Drive permissions. All A4 notes, PDF exports, tasks, calendar events, and Tool Mail work privately here.',
-                fontSize: 10,
-              },
-            ],
-          },
-        ],
+        sectionName: encryptText('Quick Start'),
+        title: encryptText('A4 Study Document Guide'),
+        pagesData: encryptJsonBox(starterPages) as unknown as typeof starterPages,
       });
     }
 
-    return await getOrCreateUser(created.uid, created.email, created.displayName, created.photoUrl);
+    return await getOrCreateUser(created.uid, created.email, displayName, '');
   } catch (error) {
     if (!isDbUnavailableError(error)) {
       throw error instanceof Error ? error : new Error('Registration failed.');
@@ -3816,7 +4219,7 @@ export async function loginPasswordUser(identifier: string, password: string) {
         })
         .where(eq(users.id, ensured.id))
         .returning();
-      return updated || ensured;
+      return decryptUserRow(updated || ensured);
     } catch (err) {
       if (!isDbUnavailableError(err)) throw err;
       const store = getLocalStore();
@@ -3855,7 +4258,8 @@ export async function loginPasswordUser(identifier: string, password: string) {
     if (!verifyPassword(password, user.passwordHash)) {
       throw new Error('Incorrect password.');
     }
-    return await getOrCreateUser(user.uid, user.email, user.displayName, user.photoUrl);
+    const dec = decryptUserRow(user);
+    return await getOrCreateUser(dec.uid, dec.email, dec.displayName, dec.photoUrl);
   } catch (error) {
     if (!isDbUnavailableError(error)) {
       throw error instanceof Error ? error : new Error('Password login failed.');
@@ -3892,7 +4296,7 @@ export async function setPasswordForUser(userId: number, newPassword: string) {
       .where(eq(users.id, userId))
       .returning();
     if (!updated) throw new Error('User not found.');
-    return updated;
+    return decryptUserRow(updated);
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
     const store = getLocalStore();

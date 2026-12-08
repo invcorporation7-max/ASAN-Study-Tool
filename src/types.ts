@@ -46,6 +46,25 @@ export interface PointRewardsConfig {
   forumSatisfactoryAnswer: number;
 }
 
+export type LoadingScreenStyle =
+  | 'tech-circles'
+  | 'quantum-lattice'
+  | 'horizon-prism'
+  | 'aurora-nebula'
+  | 'minimal-crest';
+
+export type TransitionEffectStyle =
+  | 'gateway-zoom'
+  | 'iris-warp'
+  | 'depth-slide'
+  | 'optical-focus'
+  | 'none';
+
+export type ProfileStatusOption = 'studying' | 'focus' | 'exam' | 'available' | 'break';
+export type UiDensityOption = 'comfortable' | 'compact';
+export type FontStyleOption = 'sans' | 'serif' | 'mono';
+export type CardRadiusOption = 'rounded' | 'standard' | 'sharp';
+
 export interface DbUser {
   id: number;
   uid: string;
@@ -71,6 +90,19 @@ export interface DbUser {
   visualEffectSecondaryColor?: string;
   cardAnimations?: string[];
   cardThirdAnimUnlocked?: boolean;
+  bio?: string;
+  studyGoal?: string;
+  profileStatus?: ProfileStatusOption | string;
+  uiDensity?: UiDensityOption | string;
+  fontStyle?: FontStyleOption | string;
+  cardRadius?: CardRadiusOption | string;
+  gatewayTransitions?: boolean;
+  loadingScreenStyle?: LoadingScreenStyle | string;
+  transitionEffect?: TransitionEffectStyle | string;
+  unlockedLoadingCustomization?: boolean;
+  loadingEffectColor?: string;
+  loadingEffectSecondaryColor?: string;
+  unlockedLoadingEffects?: string[];
   lastDailyLoginDate?: string;
   activeProGifted?: boolean;
   lastExpiryReminderFor?: string;
@@ -465,6 +497,8 @@ export interface StudyMaterialItem {
   buyCost: number;
   driveFileId: string;
   driveWebLink: string;
+  masterDriveFileId?: string;
+  masterDriveWebLink?: string;
   status: string;
   createdAt: string;
 }
@@ -650,6 +684,7 @@ export interface GA4ReportResponse {
   trackingConfigured: boolean;
   measurementId: string;
   propertyId?: string;
+  serviceAccountEmail?: string;
   range: '7d' | '28d' | '90d';
   fetchedAt: string;
   cached?: boolean;

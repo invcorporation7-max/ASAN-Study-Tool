@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { decryptText, encryptText, isEncryptedValue } from '../lib/cryptoDb.ts';
 import type { A4PageContent } from './schema.ts';
 import type { PointRewardsConfig } from '../types.ts';
 
@@ -31,6 +32,19 @@ export interface StoreUser {
   visualEffectSecondaryColor?: string;
   cardAnimations?: string;
   cardThirdAnimUnlocked?: boolean;
+  bio?: string;
+  studyGoal?: string;
+  profileStatus?: string;
+  uiDensity?: string;
+  fontStyle?: string;
+  cardRadius?: string;
+  gatewayTransitions?: boolean;
+  loadingScreenStyle?: string;
+  transitionEffect?: string;
+  unlockedLoadingCustomization?: boolean;
+  loadingEffectColor?: string;
+  loadingEffectSecondaryColor?: string;
+  unlockedLoadingEffects?: string;
   lastDailyLoginDate?: string;
   activeProGifted?: boolean;
   lastExpiryReminderFor: string;
@@ -220,6 +234,8 @@ export interface StoreStudyMaterial {
   buyCost: number;
   driveFileId: string;
   driveWebLink: string;
+  masterDriveFileId?: string;
+  masterDriveWebLink?: string;
   status: string;
   createdAt: Date;
 }
@@ -478,6 +494,7 @@ interface LocalStoreData {
   settings: {
     contributorWeeklyPoints: number;
     pointRewards?: PointRewardsConfig;
+    master_drive_folder_id?: string;
   };
   users: StoreUser[];
   tasks: StoreTask[];
@@ -563,6 +580,9 @@ function reviveDates(data: LocalStoreData): LocalStoreData {
     if (u.visualEffectSecondaryColor === undefined) u.visualEffectSecondaryColor = '';
     if (u.cardAnimations === undefined) u.cardAnimations = '';
     if (u.cardThirdAnimUnlocked === undefined) u.cardThirdAnimUnlocked = false;
+    if (u.loadingEffectColor === undefined) u.loadingEffectColor = '';
+    if (u.loadingEffectSecondaryColor === undefined) u.loadingEffectSecondaryColor = '';
+    if (u.unlockedLoadingEffects === undefined) u.unlockedLoadingEffects = '';
     if (u.lastDailyLoginDate === undefined) u.lastDailyLoginDate = '';
     if (u.email.toLowerCase() === ADMIN_OWNER_EMAIL) {
       u.role = 'super';
@@ -694,7 +714,8 @@ export function getLocalStore(): LocalStoreData {
   ensureDirs();
   if (fs.existsSync(STORE_PATH)) {
     try {
-      const raw = fs.readFileSync(STORE_PATH, 'utf8');
+      const rawDisk = fs.readFileSync(STORE_PATH, 'utf8');
+      const raw = isEncryptedValue(rawDisk) ? decryptText(rawDisk) : rawDisk;
       const parsed = JSON.parse(raw) as Partial<LocalStoreData>;
       cachedStore = reviveDates({
         seq: parsed.seq || {},
@@ -779,7 +800,8 @@ export function persistLocalStore() {
   try {
     ensureDirs();
     if (!cachedStore) return;
-    fs.writeFileSync(STORE_PATH, JSON.stringify(cachedStore, null, 2), 'utf8');
+    const encrypted = encryptText(JSON.stringify(cachedStore));
+    fs.writeFileSync(STORE_PATH, encrypted, 'utf8');
   } catch (err) {
     console.warn('Local store persist warning:', err instanceof Error ? err.message : err);
   }

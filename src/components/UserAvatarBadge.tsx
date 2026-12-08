@@ -6,6 +6,10 @@ export type EliteRingStyleId =
   | 'cosmic'
   | 'prismatic'
   | 'pulse'
+  | 'eclipse'
+  | 'cyber'
+  | 'aurora-spin'
+  | 'double-halo'
   | 'none';
 
 export const ELITE_RING_STYLE_OPTIONS: {
@@ -37,6 +41,26 @@ export const ELITE_RING_STYLE_OPTIONS: {
     id: 'pulse',
     name: 'Beacon Pulse',
     description: 'Expanding sonar pulse halo radiating from the inner tier ring.',
+  },
+  {
+    id: 'eclipse',
+    name: 'Solar Eclipse Arc',
+    description: 'Twin golden-edge crescent corona arcs orbiting opposite poles.',
+  },
+  {
+    id: 'cyber',
+    name: 'Cyber Telemetry Grid',
+    description: 'Precision micro-ticked circuit dial with dual corner nodes.',
+  },
+  {
+    id: 'aurora-spin',
+    name: 'Aurora Vortex',
+    description: 'Silky rotating dual-tone conic aurora halo with soft outer bloom.',
+  },
+  {
+    id: 'double-halo',
+    name: 'Dual Resonance Halo',
+    description: 'Concentric inner and outer counter-rotating harmonic frames.',
   },
   {
     id: 'none',
@@ -229,6 +253,54 @@ export const UserAvatarBadge: React.FC<UserAvatarBadgeProps> = ({
           ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]'
           : '';
       badgeTitle = `${rolePrefix} · Beacon Pulse Ring`;
+    } else if (cleanRingStyle === 'eclipse') {
+      ringClass = '';
+      ringBgStyle = {
+        ...cssColorVars,
+        background: `linear-gradient(155deg, ${fxPrimary}, #0f172a 52%, ${fxSecondary})`,
+        ...(staticGlowShadow ? { boxShadow: staticGlowShadow } : { boxShadow: `0 0 12px ${fxSecondary}55` }),
+      };
+      glowClass =
+        isAdmin || isContributor
+          ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]'
+          : '';
+      badgeTitle = `${rolePrefix} · Solar Eclipse Arc Ring`;
+    } else if (cleanRingStyle === 'cyber') {
+      ringClass = '';
+      ringBgStyle = {
+        ...cssColorVars,
+        background: defaultRoleGradient,
+        ...(staticGlowShadow ? { boxShadow: staticGlowShadow } : {}),
+      };
+      glowClass =
+        isAdmin || isContributor
+          ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]'
+          : '';
+      badgeTitle = `${rolePrefix} · Cyber Telemetry Grid Ring`;
+    } else if (cleanRingStyle === 'aurora-spin') {
+      ringClass = '';
+      ringBgStyle = {
+        ...cssColorVars,
+        background: `conic-gradient(from 90deg, ${fxPrimary}, ${fxSecondary}, ${fxPrimary})`,
+        boxShadow: `0 0 14px ${fxPrimary}77`,
+      };
+      glowClass =
+        isAdmin || isContributor
+          ? 'asan-elite-ring shadow-[0_0_12px_rgba(239,68,68,0.68)]'
+          : 'asan-elite-ring';
+      badgeTitle = `${rolePrefix} · Aurora Vortex Ring`;
+    } else if (cleanRingStyle === 'double-halo') {
+      ringClass = '';
+      ringBgStyle = {
+        ...cssColorVars,
+        background: defaultRoleGradient,
+        ...(staticGlowShadow ? { boxShadow: staticGlowShadow } : {}),
+      };
+      glowClass =
+        isAdmin || isContributor
+          ? 'shadow-[0_0_12px_rgba(239,68,68,0.68)]'
+          : '';
+      badgeTitle = `${rolePrefix} · Dual Resonance Halo Ring`;
     } else {
       // default animated Classic Shine ring (works for Super, Admin, AND Elite!)
       ringClass = '';
@@ -349,6 +421,101 @@ export const UserAvatarBadge: React.FC<UserAvatarBadgeProps> = ({
           }}
           className="pointer-events-none absolute -inset-[3px] rounded-full border-2 asan-ring-beacon"
         />
+      )}
+
+      {/* Solar Eclipse twin crescent arcs */}
+      {activeRingEffects && cleanRingStyle === 'eclipse' && (
+        <svg
+          viewBox="0 0 48 48"
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-[5px] h-[calc(100%+10px)] w-[calc(100%+10px)] asan-ring-spin-slow"
+        >
+          <path
+            d="M 10 8 A 21 21 0 0 1 38 8"
+            fill="none"
+            stroke={fxSecondary}
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 38 40 A 21 21 0 0 1 10 40"
+            fill="none"
+            stroke={fxPrimary}
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+
+      {/* Cyber Telemetry precision tick dial */}
+      {activeRingEffects && cleanRingStyle === 'cyber' && (
+        <svg
+          viewBox="0 0 48 48"
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-[5px] h-[calc(100%+10px)] w-[calc(100%+10px)] asan-ring-spin-reverse"
+        >
+          <circle
+            cx="24"
+            cy="24"
+            r="22"
+            fill="none"
+            stroke={fxPrimary}
+            strokeWidth="1.6"
+            strokeDasharray="3 5"
+            opacity="0.9"
+          />
+          <circle cx="24" cy="2" r="1.8" fill={fxSecondary} />
+          <circle cx="24" cy="46" r="1.8" fill={fxSecondary} />
+          <circle cx="2" cy="24" r="1.5" fill={fxPrimary} />
+          <circle cx="46" cy="24" r="1.5" fill={fxPrimary} />
+        </svg>
+      )}
+
+      {/* Aurora Vortex rotating conic outer bloom */}
+      {activeRingEffects && cleanRingStyle === 'aurora-spin' && (
+        <span
+          aria-hidden="true"
+          style={{
+            background: `conic-gradient(from 0deg, ${fxPrimary}99, ${fxSecondary}99, transparent 45%, ${fxPrimary}99)`,
+          }}
+          className="pointer-events-none absolute -inset-[4.5px] rounded-full opacity-75 blur-[1.5px] asan-ring-spin-slow"
+        />
+      )}
+
+      {/* Dual Resonance counter-rotating double frame */}
+      {activeRingEffects && cleanRingStyle === 'double-halo' && (
+        <>
+          <svg
+            viewBox="0 0 48 48"
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-[6px] h-[calc(100%+12px)] w-[calc(100%+12px)] asan-ring-spin-slow"
+          >
+            <circle
+              cx="24"
+              cy="24"
+              r="22.5"
+              fill="none"
+              stroke={fxSecondary}
+              strokeWidth="1.3"
+              strokeDasharray="18 10"
+            />
+          </svg>
+          <svg
+            viewBox="0 0 48 48"
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-[3.5px] h-[calc(100%+7px)] w-[calc(100%+7px)] asan-ring-spin-reverse"
+          >
+            <circle
+              cx="24"
+              cy="24"
+              r="21"
+              fill="none"
+              stroke={fxPrimary}
+              strokeWidth="1.2"
+              strokeDasharray="8 14"
+            />
+          </svg>
+        </>
       )}
 
       <div

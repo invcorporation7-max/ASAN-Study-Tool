@@ -22,7 +22,7 @@ let cachedToken: CachedToken | null = null;
 const reportCache = new Map<string, CachedReport>();
 
 function cleanEnvValue(raw?: string): string {
-  const s = (raw || '').trim();
+  const s = (raw || '').replace(/^\uFEFF/, '').trim();
   if (
     (s.startsWith('"') && s.endsWith('"') && s.length >= 2) ||
     (s.startsWith("'") && s.endsWith("'") && s.length >= 2)
@@ -33,17 +33,29 @@ function cleanEnvValue(raw?: string): string {
 }
 
 export function getPublicMeasurementId(): string {
-  return (
+  const raw =
     cleanEnvValue(process.env.GA4_MEASUREMENT_ID) ||
     cleanEnvValue(process.env.VITE_GA_MEASUREMENT_ID) ||
-    ''
-  );
+    '';
+  const match = raw.match(/G-[A-Z0-9]+/i);
+  return match ? match[0].toUpperCase() : raw;
+}
+
+function parsePropertyId(raw?: string): string {
+  const cleaned = cleanEnvValue(raw).replace(/^properties\//i, '').trim();
+  if (/^\d+$/.test(cleaned)) return cleaned;
+  const fromUrl = cleaned.match(/\/p(\d+)/i) || cleaned.match(/properties\/(\d+)/i);
+  if (fromUrl?.[1]) return fromUrl[1];
+  return cleaned;
 }
 
 function parseServiceAccountJson(raw: string): ServiceAccountCreds | null {
   const trimmed = cleanEnvValue(raw);
   if (!trimmed) return null;
-  const attempts: string[] = [trimmed];
+  const attempts: string[] = [
+    trimmed,
+    trimmed.replace(/\\"/g, '"'),
+  ];
   if (!trimmed.startsWith('{')) {
     try {
       attempts.push(Buffer.from(trimmed, 'base64').toString('utf8'));
@@ -57,7 +69,9 @@ function parseServiceAccountJson(raw: string): ServiceAccountCreds | null {
       if (parsed.client_email && parsed.private_key) {
         return {
           client_email: parsed.client_email.trim(),
-          private_key: parsed.private_key.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n'),
+          private_key: parsed.private_key
+            .replace(/\\r\\n/g, '\n')
+            .replace(/\\n/g, '\n'),
           token_uri: parsed.token_uri || 'https://oauth2.googleapis.com/token',
         };
       }
@@ -175,7 +189,8 @@ async function runGa4Endpoint(
 function emptyReport(
   range: '7d' | '28d' | '90d',
   reason: string,
-  propertyId?: string
+  propertyId?: string,
+  serviceAccountEmail?: string
 ): GA4ReportResponse {
   const measurementId = getPublicMeasurementId();
   return {
@@ -183,6 +198,7 @@ function emptyReport(
     trackingConfigured: Boolean(measurementId),
     measurementId,
     propertyId,
+    serviceAccountEmail,
     range,
     fetchedAt: new Date().toISOString(),
     reason,
@@ -217,9 +233,12 @@ export async function fetchGa4Report(
   const range: '7d' | '28d' | '90d' =
     rawRange === '7d' || rawRange === '90d' ? rawRange : '28d';
 
-  const rawProp = cleanEnvValue(process.env.GA4_PROPERTY_ID);
-  const propertyId = rawProp.replace(/^properties\//i, '').trim();
-  const rawServiceAccount = (process.env.GA4_SERVICE_ACCOUNT_JSON || '').trim();
+  const propertyId = parsePropertyId(process.env.GA4_PROPERTY_ID);
+  const rawServiceAccount = (
+    process.env.GA4_SERVICE_ACCOUNT_JSON ||
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON ||
+    ''
+  ).trim();
   const measurementId = getPublicMeasurementId();
 
   if (!propertyId) {
@@ -231,7 +250,7 @@ export async function fetchGa4Report(
   if (!/^\d+$/.test(propertyId)) {
     return emptyReport(
       range,
-      'GA4_PROPERTY_ID must be the numeric Property ID (digits only, from GA4 Admin -> Property Settings).',
+      'GA4_PROPERTY_ID must be the numeric Property ID (digits only, from GA4 Admin -> Property Settings — not the G-XXXXXXXXXX Measurement ID).',
       propertyId
     );
   }
@@ -247,7 +266,7 @@ export async function fetchGa4Report(
   if (!creds) {
     return emptyReport(
       range,
-      'GA4_SERVICE_ACCOUNT_JSON could not be parsed as valid Google Service Account JSON.',
+      'GA4_SERVICE_ACCOUNT_JSON could not be parsed as valid Google Service Account JSON (or base64 JSON).',
       propertyId
     );
   }
@@ -322,6 +341,7 @@ export async function fetchGa4Report(
       trackingConfigured: Boolean(measurementId),
       measurementId,
       propertyId,
+      serviceAccountEmail: creds.client_email,
       range,
       fetchedAt: new Date().toISOString(),
       cached: false,
@@ -369,6 +389,6 @@ export async function fetchGa4Report(
     const message = /permission|403|disabled|not been used/i.test(rawMsg)
       ? `${rawMsg} — Verify Google Analytics Data API is enabled in GCP and "${creds.client_email}" has Viewer access in GA4 Property Access Management.`
       : rawMsg;
-    return emptyReport(range, message, propertyId);
+    return emptyReport(range, message, propertyId, creds.client_email);
   }
 }

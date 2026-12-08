@@ -223,6 +223,19 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           ALTER TABLE users ADD COLUMN IF NOT EXISTS visual_effect_secondary_color TEXT NOT NULL DEFAULT '';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS card_animations TEXT NOT NULL DEFAULT '';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS card_third_anim_unlocked BOOLEAN NOT NULL DEFAULT false;
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS study_goal TEXT NOT NULL DEFAULT '';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_status TEXT NOT NULL DEFAULT 'studying';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS ui_density TEXT NOT NULL DEFAULT 'comfortable';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS font_style TEXT NOT NULL DEFAULT 'sans';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS card_radius TEXT NOT NULL DEFAULT 'rounded';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS gateway_transitions BOOLEAN NOT NULL DEFAULT true;
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS loading_screen_style TEXT NOT NULL DEFAULT 'tech-circles';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS transition_effect TEXT NOT NULL DEFAULT 'gateway-zoom';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_loading_customization BOOLEAN NOT NULL DEFAULT false;
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS loading_effect_color TEXT NOT NULL DEFAULT '';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS loading_effect_secondary_color TEXT NOT NULL DEFAULT '';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_loading_effects TEXT NOT NULL DEFAULT '';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS last_daily_login_date TEXT NOT NULL DEFAULT '';
           ALTER TABLE users ADD COLUMN IF NOT EXISTS active_pro_gifted BOOLEAN NOT NULL DEFAULT false;
 
@@ -425,6 +438,8 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
 
           ALTER TABLE study_materials ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
           ALTER TABLE study_materials ADD COLUMN IF NOT EXISTS media_kind TEXT NOT NULL DEFAULT 'pdf';
+          ALTER TABLE study_materials ADD COLUMN IF NOT EXISTS master_drive_file_id TEXT NOT NULL DEFAULT '';
+          ALTER TABLE study_materials ADD COLUMN IF NOT EXISTS master_drive_web_link TEXT NOT NULL DEFAULT '';
 
           CREATE TABLE IF NOT EXISTS material_purchases (
             id SERIAL PRIMARY KEY,

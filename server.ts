@@ -23,6 +23,7 @@ import {
 import { CONSTANT_ADMIN_LICENSE_KEY, UPLOADS_DIR } from './src/db/localStore.ts';
 import { fetchGa4Report, getPublicMeasurementId } from './src/lib/ga4.ts';
 import {
+  deduplicateMasterDriveFolders,
   downloadFileFromMasterDrive,
   ensureMasterDriveHierarchy,
   getMasterDriveStatus,
@@ -2734,9 +2735,10 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/master-drive/status', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+  app.get('/api/admin/master-drive/status', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     try {
-      const status = await getMasterDriveStatus();
+      const probe = req.query.probe === '1' || req.query.probe === 'true';
+      const status = await getMasterDriveStatus({ probe });
       res.json(status);
     } catch (error: unknown) {
       res.status(500).json({
@@ -3054,6 +3056,21 @@ async function startServer() {
     } catch (error: unknown) {
       res.status(500).json({
         error: error instanceof Error ? error.message : 'Failed to initialize ASAN-Master-Folder hierarchy',
+      });
+    }
+  });
+
+  app.post('/api/admin/master-drive/deduplicate', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+    try {
+      const result = await deduplicateMasterDriveFolders();
+      res.json({
+        ok: Boolean(result),
+        rootName: MASTER_DRIVE_ROOT_NAME,
+        ...(result || { mergedGroups: 0, movedItems: 0, trashedDuplicates: 0, ownerLockedDuplicates: 0 }),
+      });
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to clean duplicate folders in ASAN-Master-Folder',
       });
     }
   });
@@ -3852,7 +3869,11 @@ async function startServer() {
       window.gtag = gtag;
       window.__asanGa4Id = "${safeId}";
       gtag('js', new Date());
-      gtag('config', "${safeId}", { send_page_view: false });
+      gtag('config', "${safeId}", {
+        send_page_view: false,
+        transport_type: 'beacon',
+        cookie_flags: 'SameSite=None;Secure'
+      });
     </script>`;
     return html.replace('</head>', `${snippet}\n  </head>`);
   };

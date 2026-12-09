@@ -472,13 +472,95 @@ export const PhysicsLabView: React.FC = () => {
     spherometerShedHeightCm / 2;
   const estimatedFocalLength = radiusOfCurvature / 2;
 
-  // 5. Hooke's Law State (Scale least count synced)
+  // 5. Hooke's Law State (Scale least count synced + Damped Harmonic Oscillator)
   const scaleLcMm = leastCounts.scaleMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.scaleMm;
   const [springConstant, setSpringConstant] = useState<number>(30); // N/m
   const [appliedLoadKg, setAppliedLoadKg] = useState<number>(0.6); // kg
   const loadForce = appliedLoadKg * 9.81;
   const rawExtensionCm = (loadForce / springConstant) * 100;
   const springExtensionCm = quantizeStep(rawExtensionCm, scaleLcMm / 10);
+  const springNaturalPeriodSec = 2 * Math.PI * Math.sqrt(Math.max(0.05, appliedLoadKg) / springConstant);
+  const [springOscSustained, setSpringOscSustained] = useState<boolean>(false);
+  const [liveSpringExtCm, setLiveSpringExtCm] = useState<number>(springExtensionCm);
+  const springOscRef = useRef<{
+    eqCm: number;
+    ampCm: number;
+    startedAt: number;
+    active: boolean;
+    omega: number;
+  }>({
+    eqCm: springExtensionCm,
+    ampCm: 0,
+    startedAt: 0,
+    active: false,
+    omega: Math.min(18, Math.sqrt(springConstant / Math.max(0.1, appliedLoadKg))),
+  });
+  const liveSpringExtRef = useRef<number>(liveSpringExtCm);
+  liveSpringExtRef.current = liveSpringExtCm;
+  const prevSpringEqRef = useRef<number>(springExtensionCm);
+  const prevSpringExpActiveRef = useRef<boolean>(false);
+
+  const triggerSpringOscillation = useCallback(
+    (initialAmpCm: number, targetEqCm: number) => {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const omega = Math.min(18, Math.sqrt(springConstant / Math.max(0.1, appliedLoadKg)));
+      if (reducedMotion || Math.abs(initialAmpCm) < 0.02) {
+        springOscRef.current = {
+          eqCm: targetEqCm,
+          ampCm: 0,
+          startedAt: performance.now(),
+          active: false,
+          omega,
+        };
+        setLiveSpringExtCm(targetEqCm);
+        return;
+      }
+      springOscRef.current = {
+        eqCm: targetEqCm,
+        ampCm: initialAmpCm,
+        startedAt: performance.now(),
+        active: true,
+        omega,
+      };
+    },
+    [springConstant, appliedLoadKg]
+  );
+
+  // Trigger realistic damped spring bounce whenever equilibrium extension changes or Hooke's Law opens
+  useEffect(() => {
+    const openingHookes = activeExp === 'hookes_law' && !prevSpringExpActiveRef.current;
+    prevSpringExpActiveRef.current = activeExp === 'hookes_law';
+
+    if (openingHookes) {
+      prevSpringEqRef.current = springExtensionCm;
+      const dropAmp = -Math.max(2.5, Math.min(8, springExtensionCm * 0.25));
+      triggerSpringOscillation(dropAmp, springExtensionCm);
+      return;
+    }
+
+    if (Math.abs(springExtensionCm - prevSpringEqRef.current) > 0.001) {
+      prevSpringEqRef.current = springExtensionCm;
+      const currentPos = liveSpringExtRef.current;
+      const amp = currentPos - springExtensionCm;
+      triggerSpringOscillation(
+        Math.abs(amp) < 0.5 ? -Math.max(1.8, Math.min(6, springExtensionCm * 0.15)) : amp,
+        springExtensionCm
+      );
+    }
+  }, [activeExp, springExtensionCm, triggerSpringOscillation]);
+
+  // Restart gentle sustained oscillation if user enables Sustained SHM while at rest
+  useEffect(() => {
+    if (springOscSustained && !springOscRef.current.active) {
+      const amp = Math.max(2.4, Math.min(8, springExtensionCm * 0.22));
+      triggerSpringOscillation(amp, springExtensionCm);
+    } else if (!springOscSustained && springOscRef.current.active) {
+      springOscRef.current.startedAt = performance.now();
+      springOscRef.current.ampCm = liveSpringExtRef.current - springExtensionCm;
+    }
+  }, [springOscSustained, springExtensionCm, triggerSpringOscillation]);
 
   // 6. Stokes' Law State
   const [ballRadiusMm, setBallRadiusMm] = useState<number>(2.5);
@@ -523,7 +605,7 @@ export const PhysicsLabView: React.FC = () => {
     }
   };
 
-  // Continuous animation loop for pendulum
+  // Continuous animation loop for pendulum + Hooke's law damped harmonic oscillator
   useEffect(() => {
     let frameId = 0;
     let lastTs = performance.now();
@@ -532,12 +614,30 @@ export const PhysicsLabView: React.FC = () => {
       lastTs = now;
       if (isSimRunning) {
         setAnimTime((t) => t + dt);
+        const osc = springOscRef.current;
+        if (osc.active && activeExp === 'hookes_law') {
+          const elapsedSec = Math.max(0, (now - osc.startedAt) / 1000);
+          const damping = springOscSustained ? 0 : 0.78;
+          const decay = Math.exp(-damping * elapsedSec);
+          const disp = osc.ampCm * decay * Math.cos(osc.omega * elapsedSec);
+          if (!springOscSustained && Math.abs(osc.ampCm * decay) < 0.018 && elapsedSec > 0.25) {
+            osc.active = false;
+            setLiveSpringExtCm(osc.eqCm);
+          } else {
+            setLiveSpringExtCm(Math.max(0, osc.eqCm + disp));
+          }
+        }
+      } else {
+        // Shift start timestamp smoothly while paused so resuming doesn't jump ahead
+        if (springOscRef.current.active) {
+          springOscRef.current.startedAt += dt * 1000;
+        }
       }
       frameId = requestAnimationFrame(loop);
     };
     frameId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frameId);
-  }, [isSimRunning]);
+  }, [isSimRunning, activeExp, springOscSustained]);
 
   // Stokes law ball fall animation
   useEffect(() => {
@@ -1958,99 +2058,318 @@ export const PhysicsLabView: React.FC = () => {
               </div>
             )}
 
-            {/* 5. HOOKE'S LAW (WITH OPTICAL RULER LOUPE) */}
-            {activeExp === 'hookes_law' && (
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
-                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <div>
-                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                      Hooke&apos;s Law Helical Spring Stand
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Scale LC = {scaleLcMm} mm · Restoring force F = kx
-                    </p>
-                  </div>
-                  <span className="font-mono text-xs font-bold text-purple-600 dark:text-purple-300 tabular-nums">
-                    Δx = {springExtensionCm.toFixed(2)} cm
-                  </span>
-                </div>
+            {/* 5. HOOKE'S LAW (HELICAL DAMPED SPRING + OPTICAL RULER LOUPE) */}
+            {activeExp === 'hookes_law' && (() => {
+              const maxScaleCm = Math.max(30, Math.ceil((Math.max(springExtensionCm, liveSpringExtCm) * 1.35) / 10) * 10);
+              const pxPerCm = 166 / maxScaleCm;
+              const springTopY = 44;
+              const springZeroY = 96; // 0 cm equilibrium marker for unstretched rest coil
+              const hookY = clamp(springZeroY + liveSpringExtCm * pxPerCm, springTopY + 26, 266);
+              const eqMarkY = clamp(springZeroY + springExtensionCm * pxPerCm, springTopY + 26, 266);
 
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center rounded-2xl border border-slate-800 bg-[#09101f] p-5 min-h-[280px]">
-                  <div className="xl:col-span-8 relative min-h-[240px] flex items-center justify-center">
-                    <div className="absolute left-1/4 top-4 bottom-4 w-3 bg-slate-600 rounded-sm" />
-                    <div className="absolute left-1/4 top-6 w-24 h-3 bg-slate-500 rounded-r-md" />
-                    <div className="relative flex flex-col items-center ml-8">
-                      <div
-                        className="w-8 border-x-4 border-dashed border-slate-300 transition-all"
-                        style={{ height: `${Math.min(165, 45 + springExtensionCm * 3.8)}px` }}
-                      />
-                      <div className="w-14 h-1 bg-red-500 self-end -mr-6" />
-                      <div className="w-10 h-10 rounded-md bg-gradient-to-b from-amber-400 to-amber-600 border border-amber-300 flex items-center justify-center font-mono text-[10px] font-bold text-amber-950">
-                        {appliedLoadKg.toFixed(2)}kg
-                      </div>
+              // Generate realistic 12-turn metallic helical spring front & back segments
+              const coilTurns = 12;
+              const springHeight = hookY - springTopY - 12;
+              const stepY = springHeight / coilTurns;
+              const frontPaths: string[] = [];
+              const backPaths: string[] = [];
+              for (let c = 0; c < coilTurns; c++) {
+                const y0 = springTopY + 6 + c * stepY;
+                const yMid = y0 + stepY * 0.5;
+                const y1 = y0 + stepY;
+                // Back half-coil (left -> right descending behind)
+                backPaths.push(`M 134 ${y0.toFixed(1)} C 134 ${(y0 + stepY * 0.25).toFixed(1)}, 170 ${(yMid - stepY * 0.2).toFixed(1)}, 170 ${yMid.toFixed(1)}`);
+                // Front half-coil (right -> left descending in front)
+                frontPaths.push(`M 170 ${yMid.toFixed(1)} C 170 ${(yMid + stepY * 0.25).toFixed(1)}, 134 ${(y1 - stepY * 0.2).toFixed(1)}, 134 ${y1.toFixed(1)}`);
+              }
+
+              const weightDiscCount = clamp(Math.round(appliedLoadKg / 0.25), 1, 8);
+              const majorTickStep = maxScaleCm <= 40 ? 5 : maxScaleCm <= 90 ? 10 : 20;
+              const rulerTicks: number[] = [];
+              for (let cm = 0; cm <= maxScaleCm; cm += majorTickStep / 2) {
+                rulerTicks.push(cm);
+              }
+
+              // Loupe scale subdivision
+              const loupeStepCm = maxScaleCm > 80 ? 1 : 0.5;
+              const loupeCenterCm = liveSpringExtCm;
+              const baseLoupeTick = Math.floor(loupeCenterCm / loupeStepCm) * loupeStepCm;
+              const loupeTicks: number[] = [];
+              for (let i = -5; i <= 5; i++) {
+                const v = Number((baseLoupeTick + i * loupeStepCm).toFixed(2));
+                if (v >= 0) loupeTicks.push(v);
+              }
+
+              return (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div>
+                      <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                        Hooke&apos;s Law Helical Spring Stand
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        Scale LC = {scaleLcMm} mm · Restoring force F = kx · Period T = {springNaturalPeriodSec.toFixed(3)} s
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pluckAmp = -Math.max(2.6, Math.min(10, springExtensionCm * 0.3 + 2.5));
+                          triggerSpringOscillation(pluckAmp, springExtensionCm);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
+                      >
+                        <Activity className="h-3.5 w-3.5" />
+                        Pluck Mass
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSpringOscSustained((s) => !s)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                          springOscSustained
+                            ? 'border-purple-500 bg-purple-600/15 text-purple-600 dark:text-purple-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {springOscSustained ? 'Sustained SHM: ON' : 'Damped Settle'}
+                      </button>
+                      <span className="font-mono text-xs font-bold text-purple-600 dark:text-purple-300 tabular-nums">
+                        Δx_eq = {springExtensionCm.toFixed(2)} cm
+                      </span>
                     </div>
                   </div>
 
-                  {/* Scale Knife-Edge Magnifier */}
-                  <div className="xl:col-span-4 flex flex-col items-center">
-                    <div className="relative w-44 h-44 rounded-full border-4 border-purple-400/80 bg-[#050914] shadow-2xl overflow-hidden flex items-center justify-center">
-                      <svg viewBox="0 0 160 160" className="w-full h-full">
-                        <rect x="82" y="0" width="52" height="160" fill="#cbd5e1" stroke="#475569" />
-                        {[-3, -2, -1, 0, 1, 2, 3].map((off) => {
-                          const cm = Math.max(0, Math.round(springExtensionCm) + off);
-                          const ty = 80 + off * 22;
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center rounded-2xl border border-slate-800 bg-[#09101f] p-4 sm:p-5 min-h-[300px]">
+                    <div className="xl:col-span-8 flex items-center justify-center">
+                      <svg viewBox="0 0 360 320" className="w-full max-w-[440px] h-[270px] select-none">
+                        <defs>
+                          <linearGradient id="brassDiscGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stopColor="#b45309" />
+                            <stop offset="35%" stopColor="#fbbf24" />
+                            <stop offset="68%" stopColor="#f59e0b" />
+                            <stop offset="100%" stopColor="#78350f" />
+                          </linearGradient>
+                          <linearGradient id="retortRodGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stopColor="#475569" />
+                            <stop offset="50%" stopColor="#94a3b8" />
+                            <stop offset="100%" stopColor="#334155" />
+                          </linearGradient>
+                        </defs>
+
+                        {/* Heavy Retort Base & Bench */}
+                        <rect x="20" y="298" width="320" height="12" rx="4" fill="#1e293b" stroke="#334155" strokeWidth="1.5" />
+                        <rect x="34" y="286" width="36" height="14" rx="2" fill="#334155" />
+
+                        {/* Vertical Steel Rod & Bosshead Clamp */}
+                        <rect x="46" y="18" width="12" height="274" rx="3" fill="url(#retortRodGrad)" />
+                        <rect x="42" y="24" width="128" height="11" rx="3" fill="#475569" stroke="#64748b" strokeWidth="1" />
+                        <circle cx="52" cy="29.5" r="7" fill="#1e293b" stroke="#94a3b8" strokeWidth="1.5" />
+
+                        {/* Top Suspension Loop */}
+                        <line x1="152" y1="35" x2="152" y2={springTopY + 6} stroke="#cbd5e1" strokeWidth="2.6" strokeLinecap="round" />
+                        <circle cx="152" cy="37" r="3.5" fill="#94a3b8" stroke="#e2e8f0" strokeWidth="1" />
+
+                        {/* Vertical Calibrated Mirror/Meter Scale on Right */}
+                        <rect x="228" y="34" width="44" height="260" rx="2" fill="#e2e8f0" stroke="#64748b" strokeWidth="1.5" />
+                        <rect x="228" y="34" width="8" height="260" fill="#cbd5e1" />
+                        {/* Equilibrium Ghost Marker */}
+                        <line
+                          x1="205"
+                          y1={eqMarkY}
+                          x2="236"
+                          y2={eqMarkY}
+                          stroke="#a855f7"
+                          strokeWidth="1.3"
+                          strokeDasharray="3 3"
+                          opacity="0.7"
+                        />
+                        {rulerTicks.map((cm) => {
+                          const y = springZeroY + cm * pxPerCm;
+                          if (y > 286) return null;
+                          const isMajor = cm % majorTickStep === 0;
                           return (
-                            <g key={off}>
-                              <line x1="82" y1={ty} x2={cm % 5 === 0 ? 110 : 100} y2={ty} stroke="#0f172a" strokeWidth="1.6" />
-                              <text x="115" y={ty + 3} fontSize="10" fontWeight="700" fill="#0f172a" fontFamily="monospace">
-                                {cm}
-                              </text>
+                            <g key={cm}>
+                              <line
+                                x1="228"
+                                y1={y}
+                                x2={isMajor ? 245 : 237}
+                                y2={y}
+                                stroke="#0f172a"
+                                strokeWidth={isMajor ? 1.5 : 1}
+                              />
+                              {isMajor && (
+                                <text
+                                  x="248"
+                                  y={y + 3}
+                                  fontSize="8.5"
+                                  fontWeight="700"
+                                  fontFamily="monospace"
+                                  fill="#0f172a"
+                                >
+                                  {cm}
+                                </text>
+                              )}
                             </g>
                           );
                         })}
-                        <polygon points="22,76 78,80 22,84" fill="#ef4444" />
+                        <text x="234" y="47" fontSize="7.5" fontWeight="700" fontFamily="monospace" fill="#475569">
+                          cm
+                        </text>
+
+                        {/* Helical Spring Coils: Back Turns first, then Front Specular Turns */}
+                        {backPaths.map((d, idx) => (
+                          <path
+                            key={`back-${idx}`}
+                            d={d}
+                            fill="none"
+                            stroke="#475569"
+                            strokeWidth="3.8"
+                            strokeLinecap="round"
+                          />
+                        ))}
+                        {frontPaths.map((d, idx) => (
+                          <path
+                            key={`front-${idx}`}
+                            d={d}
+                            fill="none"
+                            stroke="#e2e8f0"
+                            strokeWidth="3.8"
+                            strokeLinecap="round"
+                          />
+                        ))}
+
+                        {/* Bottom Suspension Stem, Red Knife-Edge Pointer & Stacked Brass Slotted Weights */}
+                        <line x1="134" y1={springTopY + 6 + springHeight} x2="152" y2={hookY} stroke="#cbd5e1" strokeWidth="2.5" strokeLinecap="round" />
+                        <circle cx="152" cy={hookY} r="3" fill="#e2e8f0" />
+
+                        {/* Horizontal Red Knife-Edge Pointer aligned to vertical ruler at x=226 */}
+                        <line x1="152" y1={hookY} x2="218" y2={hookY} stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" />
+                        <polygon points={`217,${hookY - 3.5} 227,${hookY} 217,${hookY + 3.5}`} fill="#ef4444" />
+
+                        {/* Slotted Brass Weight Hanger */}
+                        <line x1="152" y1={hookY} x2="152" y2={hookY + 8 + weightDiscCount * 4} stroke="#d97706" strokeWidth="3" />
+                        {Array.from({ length: weightDiscCount }).map((_, idx) => {
+                          const discY = hookY + 7 + idx * 4;
+                          return (
+                            <rect
+                              key={idx}
+                              x="134"
+                              y={discY}
+                              width="36"
+                              height="3.4"
+                              rx="1.2"
+                              fill="url(#brassDiscGrad)"
+                              stroke="#78350f"
+                              strokeWidth="0.5"
+                            />
+                          );
+                        })}
+                        <rect
+                          x="130"
+                          y={hookY + 7 + weightDiscCount * 4}
+                          width="44"
+                          height="5"
+                          rx="2"
+                          fill="#92400e"
+                          stroke="#fbbf24"
+                          strokeWidth="0.7"
+                        />
+                        <text
+                          x="152"
+                          y={hookY + 23 + weightDiscCount * 4}
+                          textAnchor="middle"
+                          fontSize="9.5"
+                          fontWeight="700"
+                          fontFamily="monospace"
+                          fill="#fbbf24"
+                        >
+                          {appliedLoadKg.toFixed(2)} kg
+                        </text>
                       </svg>
-                      <div className="absolute bottom-2 px-2 py-0.5 rounded bg-slate-950/90 border border-purple-400/50 font-mono text-[11px] font-bold text-purple-300 tabular-nums">
-                        {springExtensionCm.toFixed(2)} cm
+                    </div>
+
+                    {/* Scale Knife-Edge Magnifier (Smoothly tracks live oscillation x(t)) */}
+                    <div className="xl:col-span-4 flex flex-col items-center gap-2">
+                      <div className="relative w-44 h-44 rounded-full border-4 border-purple-400/80 bg-[#050914] shadow-2xl overflow-hidden flex items-center justify-center">
+                        <svg viewBox="0 0 160 160" className="w-full h-full">
+                          <rect x="82" y="0" width="54" height="160" fill="#cbd5e1" stroke="#475569" />
+                          {loupeTicks.map((tickCm) => {
+                            const ty = 80 + (tickCm - liveSpringExtCm) * 28;
+                            if (ty < -10 || ty > 170) return null;
+                            const isWholeCm = Math.abs(tickCm - Math.round(tickCm)) < 0.01;
+                            return (
+                              <g key={tickCm}>
+                                <line
+                                  x1="82"
+                                  y1={ty}
+                                  x2={isWholeCm ? 110 : 98}
+                                  y2={ty}
+                                  stroke="#0f172a"
+                                  strokeWidth={isWholeCm ? 1.8 : 1.1}
+                                />
+                                {isWholeCm && (
+                                  <text
+                                    x="114"
+                                    y={ty + 3.5}
+                                    fontSize="10"
+                                    fontWeight="700"
+                                    fill="#0f172a"
+                                    fontFamily="monospace"
+                                  >
+                                    {Math.round(tickCm)}
+                                  </text>
+                                )}
+                              </g>
+                            );
+                          })}
+                          <polygon points="22,76 78,80 22,84" fill="#ef4444" />
+                        </svg>
+                        <div className="absolute bottom-2 px-2 py-0.5 rounded bg-slate-950/90 border border-purple-400/50 font-mono text-[11px] font-bold text-purple-300 tabular-nums">
+                          {liveSpringExtCm.toFixed(2)} cm
+                        </div>
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-400 tabular-nums text-center">
+                        Live x(t) · F = {loadForce.toFixed(2)} N
                       </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <label className="space-y-1">
-                    <div className="flex justify-between font-semibold">
-                      <span>Spring Constant (k)</span>
-                      <span className="font-mono tabular-nums">{springConstant} N/m</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={10}
-                      max={80}
-                      step={5}
-                      value={springConstant}
-                      onChange={(e) => setSpringConstant(Number(e.target.value))}
-                      className="w-full accent-purple-500"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <div className="flex justify-between font-semibold">
-                      <span>Slotted Weights Load (m)</span>
-                      <span className="font-mono tabular-nums">{appliedLoadKg.toFixed(2)} kg</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.1}
-                      max={2.0}
-                      step={0.1}
-                      value={appliedLoadKg}
-                      onChange={(e) => setAppliedLoadKg(Number(e.target.value))}
-                      className="w-full accent-purple-500"
-                    />
-                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <label className="space-y-1">
+                      <div className="flex justify-between font-semibold">
+                        <span>Spring Constant (k)</span>
+                        <span className="font-mono tabular-nums">{springConstant} N/m</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={10}
+                        max={80}
+                        step={5}
+                        value={springConstant}
+                        onChange={(e) => setSpringConstant(Number(e.target.value))}
+                        className="w-full accent-purple-500"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <div className="flex justify-between font-semibold">
+                        <span>Slotted Weights Load (m)</span>
+                        <span className="font-mono tabular-nums">{appliedLoadKg.toFixed(2)} kg</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={2.0}
+                        step={0.1}
+                        value={appliedLoadKg}
+                        onChange={(e) => setAppliedLoadKg(Number(e.target.value))}
+                        className="w-full accent-purple-500"
+                      />
+                    </label>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* 6. STOKES' LAW */}
             {activeExp === 'stokes_law' && (

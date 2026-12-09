@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -511,6 +511,7 @@ export const ChemistryLabView: React.FC = () => {
   const [benchNotice, setBenchNotice] = useState<string | null>(null);
   const [pourState, setPourState] = useState<{
     active: boolean;
+    pourKey: number;
     sourceKind: 'beaker' | 'test_tube';
     sourceLabel: string;
     liquidColor: string;
@@ -518,12 +519,21 @@ export const ChemistryLabView: React.FC = () => {
     isPowder?: boolean;
   }>({
     active: false,
+    pourKey: 0,
     sourceKind: 'beaker',
     sourceLabel: 'Wash Beaker (H₂O)',
     liquidColor: 'rgba(125, 211, 252, 0.55)',
     actionText: 'Ready beside clamp',
   });
   const pourTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pourTimerRef.current) {
+        window.clearTimeout(pourTimerRef.current);
+      }
+    };
+  }, []);
 
   const heldReaction = computeReaction(heldTube);
 
@@ -537,17 +547,18 @@ export const ChemistryLabView: React.FC = () => {
     if (pourTimerRef.current) {
       window.clearTimeout(pourTimerRef.current);
     }
-    setPourState({
+    setPourState((prev) => ({
       active: true,
+      pourKey: prev.pourKey + 1,
       sourceKind,
       sourceLabel,
       liquidColor,
       actionText,
       isPowder,
-    });
+    }));
     pourTimerRef.current = window.setTimeout(() => {
       setPourState((prev) => ({ ...prev, active: false }));
-    }, 1800);
+    }, 1880);
   };
 
   // Actions on the held tube
@@ -888,6 +899,15 @@ export const ChemistryLabView: React.FC = () => {
           ...t,
           reagents: Array.from(new Set([...t.reagents, ...parsed.addReagents])),
         }));
+        if (parsed.addReagents.length > 0) {
+          const lastReg = String(parsed.addReagents[parsed.addReagents.length - 1]);
+          triggerPourAnimation(
+            'beaker',
+            `Reagent Beaker (${lastReg})`,
+            lastReg === 'iodine' ? 'rgba(217, 119, 6, 0.78)' : 'rgba(186, 230, 253, 0.65)',
+            `Pouring ${lastReg} from Reagent Beaker`
+          );
+        }
       }
 
       // Handle indicator
@@ -1415,7 +1435,7 @@ export const ChemistryLabView: React.FC = () => {
               </div>
 
               {/* Dual-Vessel Bench: Clamped Receiving Test Tube + Source Pouring Beaker / Test Tube */}
-              <div className="relative z-10 flex flex-col items-center">
+              <div className="relative z-10 flex flex-col items-center w-full">
                 {/* Vapors / Gas effervescence rising */}
                 {(heldReaction.gas || heldTube.isHeating) && (
                   <div className="flex flex-col items-center mb-1 animate-bounce">
@@ -1426,59 +1446,132 @@ export const ChemistryLabView: React.FC = () => {
                   </div>
                 )}
 
-                <div className="relative flex items-start justify-center gap-12 sm:gap-20 pt-10">
-                  {/* Animated Pour Stream SVG bridging Source Vessel spout (right) -> Held Tube mouth (left) */}
-                  {pourState.active && (
-                    <svg
-                      viewBox="0 0 180 150"
-                      className="pointer-events-none absolute left-1/2 -translate-x-10 -top-2 w-40 h-36 z-20"
-                    >
-                      {pourState.isPowder ? (
-                        <g fill={pourState.liquidColor}>
-                          <circle cx="96" cy="24" r="2.2" />
-                          <circle cx="88" cy="40" r="2" />
-                          <circle cx="80" cy="58" r="2.4" />
-                          <circle cx="72" cy="78" r="1.9" />
-                          <circle cx="66" cy="98" r="2.2" />
-                          <circle cx="60" cy="118" r="2" />
-                          <circle cx="64" cy="134" r="2.3" />
-                        </g>
-                      ) : (
-                        <>
-                          <path
-                            d="M 118 22 Q 72 34 52 138"
-                            fill="none"
-                            stroke={pourState.liquidColor}
-                            strokeWidth="5.5"
-                            strokeLinecap="round"
-                            opacity="0.9"
-                          />
-                          <path
-                            d="M 118 22 Q 72 34 52 138"
-                            fill="none"
-                            stroke="#ffffff"
-                            strokeWidth="1.5"
-                            strokeDasharray="6 6"
-                            opacity="0.55"
-                          />
-                        </>
-                      )}
-                    </svg>
-                  )}
+                {(() => {
+                  const isSourceTestTube =
+                    pourState.sourceKind === 'test_tube' || sourceVesselChoice.startsWith('slot_');
+                  const isDropper = pourState.sourceLabel.startsWith('Dropper');
+                  const liquidPct =
+                    heldReaction.liquidVolumeMl > 0
+                      ? Math.min(92, Math.max(16, heldReaction.liquidVolumeMl * 4.6))
+                      : 0;
+                  // Receiving tube box: left=60, top=68, width=56, height=214 (center x=88, bottom y=282)
+                  const meniscusY = Math.round(282 - (214 * liquidPct) / 100);
+                  const streamTargetY = liquidPct > 0 ? Math.min(272, Math.max(82, meniscusY + 4)) : 268;
+                  const spoutX = isSourceTestTube ? 124 : 133;
+                  const spoutY = isSourceTestTube ? 22 : 55;
+                  const ctrlX = Math.round((spoutX + 88) * 0.5 - 12);
+                  const ctrlY = spoutY + 4;
+                  const pourPath = `M ${spoutX} ${spoutY} Q ${ctrlX} ${ctrlY} 88 ${streamTargetY}`;
+                  const approxStreamLen = Math.round(
+                    Math.hypot(88 - spoutX, streamTargetY - spoutY) + 36
+                  );
 
-                  {/* Left: Clamped Receiving Test Tube */}
-                  <div className="relative flex flex-col items-center mt-8">
-                    <div className="relative flex items-center">
-                      {/* Wooden Tongs / Clamp Handle */}
-                      <div className="hidden sm:flex absolute -left-32 top-14 w-32 h-4 bg-gradient-to-r from-amber-900 via-amber-800 to-amber-700 rounded-l-md shadow-lg items-center justify-end pr-2 border-r-2 border-amber-600">
+                  return (
+                    <div className="relative w-[340px] max-w-full h-[300px] mx-auto select-none">
+                      {/* Animated Pour Stream SVG aligned 1:1 with the 340x300 Dual-Vessel Stage */}
+                      {pourState.active && (
+                        <svg
+                          key={pourState.pourKey}
+                          viewBox="0 0 340 300"
+                          className="pointer-events-none absolute inset-0 w-full h-full z-30 overflow-visible"
+                        >
+                          {pourState.isPowder ? (
+                            <g fill={pourState.liquidColor}>
+                              {[0, 0.14, 0.28, 0.42, 0.56, 0.7].map((delaySec, idx) => (
+                                <g
+                                  key={idx}
+                                  className="asan-chem-drop-particle"
+                                  style={{ animationDelay: `${delaySec}s` }}
+                                >
+                                  <rect
+                                    x={spoutX - 2 + ((idx % 3) - 1) * 4}
+                                    y={spoutY + 4}
+                                    width={idx % 2 === 0 ? 4.5 : 3.5}
+                                    height={idx % 2 === 0 ? 4.5 : 3.5}
+                                    rx="1"
+                                    transform={`rotate(${idx * 25} ${spoutX} ${spoutY + 6})`}
+                                  />
+                                </g>
+                              ))}
+                            </g>
+                          ) : (
+                            <>
+                              {!isDropper && (
+                                <>
+                                  <path
+                                    d={pourPath}
+                                    fill="none"
+                                    stroke={pourState.liquidColor}
+                                    strokeWidth="6"
+                                    strokeLinecap="round"
+                                    className="asan-chem-stream-arc"
+                                    style={
+                                      {
+                                        strokeDasharray: approxStreamLen,
+                                        '--pour-len': approxStreamLen,
+                                      } as React.CSSProperties
+                                    }
+                                  />
+                                  <path
+                                    d={pourPath}
+                                    fill="none"
+                                    stroke="#ffffff"
+                                    strokeWidth="1.6"
+                                    strokeDasharray="10 14"
+                                    strokeLinecap="round"
+                                    className="asan-chem-stream-glint"
+                                  />
+                                </>
+                              )}
+                              {/* Staggered Falling Droplets (prominent for indicators / trailing drops) */}
+                              {[0, 0.22, 0.45].map((delaySec, idx) => (
+                                <path
+                                  key={idx}
+                                  d={`M ${spoutX} ${spoutY} c 2.6 4.2 3.2 7.2 0 9.4 c -3.2 -2.2 -2.6 -5.2 0 -9.4 z`}
+                                  fill={pourState.liquidColor}
+                                  stroke="rgba(255,255,255,0.45)"
+                                  strokeWidth="0.6"
+                                  className="asan-chem-drop-particle"
+                                  style={{
+                                    animationDelay: `${delaySec}s`,
+                                    animationDuration: isDropper ? '0.72s' : '0.92s',
+                                  }}
+                                />
+                              ))}
+                              {/* Meniscus Ripple / Splash where stream impacts test tube liquid */}
+                              <ellipse
+                                cx="88"
+                                cy={streamTargetY}
+                                rx="17"
+                                ry="3.5"
+                                fill="none"
+                                stroke={pourState.liquidColor}
+                                strokeWidth="2.2"
+                                className="asan-chem-meniscus-splash"
+                              />
+                              <ellipse
+                                cx="88"
+                                cy={streamTargetY}
+                                rx="10"
+                                ry="2"
+                                fill="rgba(255,255,255,0.48)"
+                                className="asan-chem-meniscus-splash"
+                                style={{ animationDelay: '0.18s' }}
+                              />
+                            </>
+                          )}
+                        </svg>
+                      )}
+
+                      {/* Left: Wooden Clamp + Clamped Receiving Pyrex Test Tube (x: 60..116, center=88) */}
+                      <div className="hidden sm:flex absolute left-[-56px] top-[116px] w-[116px] h-4 bg-gradient-to-r from-amber-900 via-amber-800 to-amber-700 rounded-l-md shadow-lg items-center justify-end pr-2 border-r-2 border-amber-500 z-10">
                         <span className="text-[9px] font-mono text-amber-200 font-bold">CLAMP</span>
                       </div>
 
-                      {/* Vertical Pyrex Glass Test Tube */}
-                      <div className="relative w-14 h-60 rounded-b-full border-2 border-slate-200/90 bg-slate-900/40 backdrop-blur-xs overflow-hidden shadow-2xl flex flex-col justify-end">
-                        {/* Rim flare */}
-                        <div className="absolute top-0 inset-x-0 h-1.5 bg-white/15" />
-                        {/* Glass reflections */}
+                      <div className="absolute left-[60px] top-[68px] w-[56px] h-[214px] rounded-b-full border-2 border-slate-200/90 bg-slate-900/40 backdrop-blur-xs overflow-hidden shadow-2xl flex flex-col justify-end z-10">
+                        {/* Flared rim */}
+                        <div className="absolute top-0 inset-x-0 h-1.5 bg-white/20" />
+                        {/* Glass highlights */}
                         <div className="absolute top-0 right-1.5 w-1 h-full bg-white/20 rounded-full pointer-events-none" />
                         <div className="absolute top-2 left-1.5 w-0.5 h-3/4 bg-white/25 rounded-full pointer-events-none" />
 
@@ -1487,11 +1580,15 @@ export const ChemistryLabView: React.FC = () => {
                           <div
                             className="w-full transition-all duration-700 relative overflow-hidden flex flex-col justify-end"
                             style={{
-                              height: `${Math.min(92, Math.max(16, heldReaction.liquidVolumeMl * 4.6))}%`,
+                              height: `${liquidPct}%`,
                               backgroundColor: heldReaction.liquidColor,
                             }}
                           >
-                            <div className="w-full h-1.5 bg-white/20 rounded-t-full" />
+                            <div
+                              className={`w-full h-1.5 bg-white/25 rounded-t-full transition-transform duration-300 ${
+                                pourState.active ? 'scale-y-125' : ''
+                              }`}
+                            />
                             {(heldTube.isHeating || heldReaction.gas) && (
                               <div className="absolute inset-0 flex flex-wrap gap-1 items-end justify-center p-1 pointer-events-none">
                                 <span className="h-2 w-2 rounded-full bg-white/70 animate-ping" />
@@ -1519,88 +1616,104 @@ export const ChemistryLabView: React.FC = () => {
                           </div>
                         )}
                       </div>
-                    </div>
 
-                    <div className="mt-2 text-[10px] font-mono text-slate-300">
-                      Receiving: {mountedSlotId ? `Tube #${mountedSlotId}` : 'Held Tube'}
-                    </div>
-                  </div>
+                      <div className="absolute left-[28px] top-[286px] w-[120px] text-center text-[10px] font-mono text-slate-300">
+                        Receiving: {mountedSlotId ? `Tube #${mountedSlotId}` : 'Held Tube'}
+                      </div>
 
-                  {/* Right: Secondary Source Vessel (Beaker or Another Test Tube) pouring into the held tube */}
-                  <div className="flex flex-col items-center">
+                      {/* Right: Secondary Source Vessel (Resting at x:200..296, y:94..264 -> lifts & pours into tube mouth) */}
+                      <div
+                        key={pourState.active ? `vessel-${pourState.pourKey}` : 'vessel-idle'}
+                        style={{ transformOrigin: '48px 110px' }}
+                        className={`absolute left-[200px] top-[94px] w-[96px] h-[170px] flex items-end justify-center z-20 ${
+                          pourState.active
+                            ? pourState.isPowder
+                              ? 'asan-chem-vessel-powder'
+                              : 'asan-chem-vessel-pour'
+                            : ''
+                        }`}
+                      >
+                        {isSourceTestTube ? (
+                          /* Secondary Source Test Tube (w-12 h-[142px]) */
+                          <div className="relative w-12 h-[142px] rounded-b-full border-2 border-cyan-200/80 bg-slate-900/50 overflow-hidden shadow-xl flex flex-col justify-end">
+                            <div className="absolute top-0 inset-x-0 h-1 bg-white/25" />
+                            <div className="absolute top-2 left-1.5 w-0.5 h-3/4 bg-white/20 rounded-full pointer-events-none" />
+                            <div
+                              className={`w-[150%] -ml-[25%] transition-all duration-500 ${
+                                pourState.active ? 'asan-chem-liquid-counter-tilt' : ''
+                              }`}
+                              style={{
+                                height: pourState.active ? '56%' : '68%',
+                                backgroundColor: pourState.liquidColor,
+                              }}
+                            >
+                              <div className="w-full h-1.5 bg-white/25" />
+                            </div>
+                          </div>
+                        ) : (
+                          /* Secondary Source Borosil Beaker with Left Pour Lip Spout & Graduation Ticks */
+                          <div className="relative w-24 h-[114px] rounded-b-xl border-2 border-cyan-200/80 bg-slate-900/50 overflow-hidden shadow-xl flex flex-col justify-end">
+                            {/* Molded pour spout lip on left rim */}
+                            <div className="absolute top-0 left-0 w-3.5 h-2.5 border-b border-r border-cyan-200/70 bg-white/15 rounded-br-sm" />
+                            {/* Volume graduations */}
+                            <div className="absolute right-1.5 top-4 bottom-3 flex flex-col justify-between text-[8px] font-mono text-slate-400 pointer-events-none z-10">
+                              <span>100</span>
+                              <span>50</span>
+                              <span>25</span>
+                            </div>
+                            {/* Liquid inside Source Beaker (counter-tilts horizontally during pour) */}
+                            <div
+                              className={`w-[150%] -ml-[25%] transition-all duration-500 ${
+                                pourState.active && !pourState.isPowder
+                                  ? 'asan-chem-liquid-counter-tilt'
+                                  : ''
+                              }`}
+                              style={{
+                                height: pourState.isPowder ? '28%' : pourState.active ? '52%' : '68%',
+                                backgroundColor: pourState.liquidColor,
+                              }}
+                            >
+                              <div className="w-full h-1.5 bg-white/25" />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Resting Ceramic Pad under Source Vessel */}
+                      <div className="absolute left-[200px] top-[266px] w-[96px] h-2 rounded-full bg-slate-700/80 border border-slate-600/60" />
+                      <div className="absolute left-[178px] top-[279px] w-[140px] text-[10px] font-mono text-cyan-300 text-center truncate">
+                        {pourState.sourceLabel}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Bunsen Burner aligned directly beneath Receiving Test Tube (x=88 inside 340px canvas) */}
+                <div className="w-[340px] max-w-full relative h-24">
+                  {heldTube.isHeating ? (
                     <div
-                      className={`transition-transform duration-500 origin-bottom-left ${
-                        pourState.active ? '-rotate-[38deg] -translate-x-4 translate-y-2' : 'rotate-0'
-                      }`}
+                      className="absolute left-[88px] -translate-x-1/2 top-1 flex flex-col items-center cursor-pointer"
+                      onClick={handleToggleFlameType}
+                      title="Click to toggle non-luminous blue vs luminous yellow flame"
                     >
-                      {pourState.sourceKind === 'test_tube' || sourceVesselChoice.startsWith('slot_') ? (
-                        /* Secondary Source Test Tube */
-                        <div className="relative w-12 h-44 rounded-b-full border-2 border-cyan-200/80 bg-slate-900/50 overflow-hidden shadow-xl flex flex-col justify-end">
-                          <div className="absolute top-0 inset-x-0 h-1 bg-white/25" />
-                          <div className="absolute top-2 left-1.5 w-0.5 h-3/4 bg-white/20 rounded-full pointer-events-none" />
-                          <div
-                            className="w-full transition-all duration-500"
-                            style={{
-                              height: pourState.active ? '45%' : '68%',
-                              backgroundColor: pourState.liquidColor,
-                            }}
-                          >
-                            <div className="w-full h-1 bg-white/25" />
-                          </div>
-                        </div>
+                      {heldTube.burnerFlameType === 'blue' ? (
+                        <div className="h-12 w-6 bg-gradient-to-t from-blue-700 via-cyan-400 to-amber-200 rounded-full blur-[1px] shadow-[0_0_15px_rgba(56,189,248,0.8)] animate-pulse" />
                       ) : (
-                        /* Secondary Source Borosil Beaker with Lip Spout & Graduation Ticks */
-                        <div className="relative w-24 h-28 rounded-b-xl border-2 border-cyan-200/80 bg-slate-900/50 overflow-hidden shadow-xl flex flex-col justify-end">
-                          {/* Pour spout indicator on left rim */}
-                          <div className="absolute top-0 left-0 w-3 h-2 border-b border-r border-cyan-200/60 bg-white/10" />
-                          {/* Volume marks */}
-                          <div className="absolute right-1.5 top-5 bottom-4 flex flex-col justify-between text-[8px] font-mono text-slate-400 pointer-events-none">
-                            <span>100</span>
-                            <span>50</span>
-                            <span>25</span>
-                          </div>
-                          {/* Liquid inside Source Beaker */}
-                          <div
-                            className="w-full transition-all duration-500"
-                            style={{
-                              height: pourState.active ? '42%' : '68%',
-                              backgroundColor: pourState.liquidColor,
-                            }}
-                          >
-                            <div className="w-full h-1 bg-white/25" />
-                          </div>
-                        </div>
+                        <div className="h-12 w-7 bg-gradient-to-t from-orange-600 via-amber-400 to-yellow-200 rounded-full blur-[1px] shadow-[0_0_15px_rgba(245,158,11,0.8)] animate-pulse" />
                       )}
+                      <div className="h-8 w-4 bg-slate-600 rounded-t-sm" />
+                      <div className="h-3 w-16 bg-slate-700 rounded-full" />
+                      <span className="text-[9px] font-mono text-cyan-300 mt-1 font-bold whitespace-nowrap">
+                        {heldTube.burnerFlameType === 'blue' ? 'Blue Roaring Flame' : 'Yellow Sooty Flame'}
+                      </span>
                     </div>
-
-                    {/* Resting Ceramic Pad under Source Vessel */}
-                    <div className="mt-2 h-2 w-24 rounded-full bg-slate-700/80 border border-slate-600/60" />
-                    <div className="mt-1.5 text-[10px] font-mono text-cyan-300 text-center max-w-[140px] truncate">
-                      {pourState.sourceLabel}
+                  ) : (
+                    <div className="absolute left-[88px] -translate-x-1/2 top-4 flex flex-col items-center opacity-60">
+                      <div className="h-9 w-4 bg-slate-700 rounded-t-sm" />
+                      <div className="h-3 w-16 bg-slate-800 rounded-full" />
                     </div>
-                  </div>
+                  )}
                 </div>
-
-                {/* Bunsen Burner underneath held tube */}
-                {heldTube.isHeating ? (
-                  <div className="flex flex-col items-center mt-2 -translate-x-12 cursor-pointer" onClick={handleToggleFlameType} title="Click to toggle non-luminous blue vs luminous yellow flame">
-                    {heldTube.burnerFlameType === 'blue' ? (
-                      <div className="h-14 w-6 bg-gradient-to-t from-blue-700 via-cyan-400 to-amber-200 rounded-full blur-[1px] shadow-[0_0_15px_rgba(56,189,248,0.8)] animate-pulse" />
-                    ) : (
-                      <div className="h-14 w-7 bg-gradient-to-t from-orange-600 via-amber-400 to-yellow-200 rounded-full blur-[1px] shadow-[0_0_15px_rgba(245,158,11,0.8)] animate-pulse" />
-                    )}
-                    <div className="h-9 w-4 bg-slate-600 rounded-t-sm" />
-                    <div className="h-3 w-16 bg-slate-700 rounded-full" />
-                    <span className="text-[9px] font-mono text-cyan-300 mt-1 font-bold">
-                      {heldTube.burnerFlameType === 'blue' ? 'Blue Roaring Flame' : 'Yellow Sooty Flame'}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center mt-4 -translate-x-12 opacity-60">
-                    <div className="h-9 w-4 bg-slate-700 rounded-t-sm" />
-                    <div className="h-3 w-16 bg-slate-800 rounded-full" />
-                  </div>
-                )}
               </div>
 
               {/* Observation Dashboard Card */}

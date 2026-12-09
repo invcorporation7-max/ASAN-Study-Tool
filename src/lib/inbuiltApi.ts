@@ -3839,7 +3839,7 @@ export async function handleInbuiltApiRequest<T>(
     } as T;
   }
 
-  if (path === '/api/admin/master-drive/status' && method === 'GET') {
+  if (path.startsWith('/api/admin/master-drive/status') && method === 'GET') {
     if (!isElevated) throw new Error('Forbidden');
     return {
       ownerEmail: 'invcorporation7@gmail.com',
@@ -3848,6 +3848,9 @@ export async function handleInbuiltApiRequest<T>(
       serviceAccountConfigured: false,
       serviceAccountEmail: '',
       autoServerMirrorReady: false,
+      liveDriveReachable: false,
+      liveProbeMessage: 'Local sandbox mode (no server service account configured).',
+      duplicateFoldersDetected: 0,
     } as T;
   }
 
@@ -3873,6 +3876,18 @@ export async function handleInbuiltApiRequest<T>(
       seededFilesCount: 0,
       createdCount: 0,
       folderIds: {},
+    } as T;
+  }
+
+  if (path === '/api/admin/master-drive/deduplicate' && method === 'POST') {
+    if (!isElevated) throw new Error('Forbidden');
+    return {
+      ok: true,
+      rootName: MASTER_DRIVE_ROOT_NAME,
+      mergedGroups: 0,
+      movedItems: 0,
+      trashedDuplicates: 0,
+      ownerLockedDuplicates: 0,
     } as T;
   }
 

@@ -16,6 +16,7 @@ import {
 } from './cryptoDb.ts';
 import {
   ALL_MASTER_FOLDER_BRANCHES,
+  MASTER_DRIVE_ROOT_NAME,
   resolveImmutableUserUid,
   resolveUserMasterTierFolder,
   type MasterUserTierFolder,
@@ -32,6 +33,8 @@ interface ServiceAccountCreds {
 
 let cachedDriveToken: { accessToken: string; expiresAt: number; cacheKey: string } | null = null;
 const subfolderCache = new Map<string, string>();
+const inFlightSubfolders = new Map<string, Promise<string>>();
+let hierarchyPromise: Promise<{ createdCount: number; folderIds: Record<string, string> } | null> | null = null;
 
 function cleanEnvValue(raw?: string): string {
   const s = (raw || '').replace(/^\uFEFF/, '').trim();
@@ -126,10 +129,10 @@ export async function saveConfiguredMasterDriveFolderId(folderId: string): Promi
   return clean;
 }
 
-export async function getMasterDriveStatus() {
+export async function getMasterDriveStatus(options?: { probe?: boolean }) {
   const creds = getDriveServiceAccountCreds();
   const folderId = await getConfiguredMasterDriveFolderId();
-  return {
+  const base = {
     ownerEmail: getOwnerDriveEmail(),
     folderIdConfigured: Boolean(folderId),
     folderId,
@@ -137,6 +140,89 @@ export async function getMasterDriveStatus() {
     serviceAccountEmail: creds?.client_email || '',
     autoServerMirrorReady: Boolean(creds && folderId),
   };
+
+  if (!options?.probe) {
+    return base;
+  }
+
+  if (!creds || !folderId) {
+    return {
+      ...base,
+      liveDriveReachable: false,
+      liveProbeMessage: !creds
+        ? 'Missing GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON (or GA4_SERVICE_ACCOUNT_JSON).'
+        : 'Missing MASTER_DRIVE_FOLDER_ID.',
+      duplicateFoldersDetected: 0,
+    };
+  }
+
+  try {
+    const token = await getDriveAccessToken(creds);
+    const folderRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+        folderId
+      )}?fields=id,name,trashed,capabilities(canAddChildren)&supportsAllDrives=true`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const folderData = (await folderRes.json().catch(() => ({}))) as {
+      id?: string;
+      name?: string;
+      trashed?: boolean;
+      capabilities?: { canAddChildren?: boolean };
+      error?: { message?: string };
+    };
+    if (!folderRes.ok || !folderData.id) {
+      return {
+        ...base,
+        liveDriveReachable: false,
+        liveProbeMessage:
+          folderData.error?.message ||
+          `Cannot access MASTER_DRIVE_FOLDER_ID (${folderRes.status}). Share the folder with ${creds.client_email} as Editor.`,
+        duplicateFoldersDetected: 0,
+      };
+    }
+
+    const childrenQ = encodeURIComponent(
+      `'${folderId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`
+    );
+    const listRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files?q=${childrenQ}&pageSize=200&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    let duplicateFoldersDetected = 0;
+    if (listRes.ok) {
+      const listData = (await listRes.json().catch(() => ({}))) as {
+        files?: { id: string; name: string }[];
+      };
+      const counts = new Map<string, number>();
+      for (const f of listData.files || []) {
+        const key = (f.name || '').trim();
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      for (const count of counts.values()) {
+        if (count > 1) duplicateFoldersDetected += count - 1;
+      }
+    }
+
+    const canWrite = Boolean(folderData.capabilities?.canAddChildren);
+    return {
+      ...base,
+      liveDriveReachable: true,
+      canWriteToMasterFolder: canWrite,
+      resolvedFolderName: folderData.name || MASTER_DRIVE_ROOT_NAME,
+      duplicateFoldersDetected,
+      liveProbeMessage: canWrite
+        ? `Connected to "${folderData.name || MASTER_DRIVE_ROOT_NAME}" with Editor write access.`
+        : `Connected read-only to "${folderData.name || MASTER_DRIVE_ROOT_NAME}" — grant Editor role to ${creds.client_email}.`,
+    };
+  } catch (err) {
+    return {
+      ...base,
+      liveDriveReachable: false,
+      liveProbeMessage: err instanceof Error ? err.message : 'Master Drive live probe failed.',
+      duplicateFoldersDetected: 0,
+    };
+  }
 }
 
 async function getDriveAccessToken(creds: ServiceAccountCreds): Promise<string> {
@@ -199,81 +285,230 @@ async function getDriveAccessToken(creds: ServiceAccountCreds): Promise<string> 
   }
 }
 
+async function listChildFoldersByName(
+  token: string,
+  parentId: string,
+  name: string
+): Promise<{ id: string; name: string; createdTime?: string; ownedByMe?: boolean }[]> {
+  const cleanName = name.replace(/'/g, "\\'").trim().slice(0, 120) || 'folder';
+  const q = encodeURIComponent(
+    `'${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and name='${cleanName}' and trashed=false`
+  );
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=50&orderBy=createdTime asc&fields=files(id,name,createdTime,ownedByMe)&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) return [];
+  const data = (await res.json().catch(() => ({}))) as {
+    files?: { id: string; name: string; createdTime?: string; ownedByMe?: boolean }[];
+  };
+  return data.files || [];
+}
+
 async function ensureSubfolder(
   token: string,
   parentId: string,
   name: string
 ): Promise<string> {
-  const cleanName = name.replace(/'/g, "\\'").trim().slice(0, 120) || 'folder';
-  const cacheKey = `${parentId}::${cleanName}`;
+  const rawName = name.trim().slice(0, 120) || 'folder';
+  const cacheKey = `${parentId}::${rawName}`;
   const cached = subfolderCache.get(cacheKey);
   if (cached) return cached;
 
-  const q = encodeURIComponent(
-    `'${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and name='${cleanName}' and trashed=false`
-  );
-  const searchRes = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (searchRes.ok) {
-    const searchData = (await searchRes.json().catch(() => ({}))) as {
-      files?: { id: string; name: string }[];
-    };
-    if (searchData.files?.[0]?.id) {
-      subfolderCache.set(cacheKey, searchData.files[0].id);
-      return searchData.files[0].id;
-    }
-  }
+  const existingFlight = inFlightSubfolders.get(cacheKey);
+  if (existingFlight) return existingFlight;
 
-  const createRes = await fetch(
-    'https://www.googleapis.com/drive/v3/files?fields=id&supportsAllDrives=true',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: name.trim().slice(0, 120) || 'folder',
-        mimeType: 'application/vnd.google-apps.folder',
-        parents: [parentId],
-      }),
+  const promise = (async () => {
+    try {
+      const existingMatches = await listChildFoldersByName(token, parentId, rawName);
+      if (existingMatches.length > 0 && existingMatches[0]?.id) {
+        subfolderCache.set(cacheKey, existingMatches[0].id);
+        return existingMatches[0].id;
+      }
+
+      const createRes = await fetch(
+        'https://www.googleapis.com/drive/v3/files?fields=id&supportsAllDrives=true',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: rawName,
+            mimeType: 'application/vnd.google-apps.folder',
+            parents: [parentId],
+          }),
+        }
+      );
+      const created = (await createRes.json().catch(() => ({}))) as {
+        id?: string;
+        error?: { message?: string };
+      };
+      if (!createRes.ok || !created.id) {
+        throw new Error(created.error?.message || `Failed to create Drive folder "${rawName}"`);
+      }
+      subfolderCache.set(cacheKey, created.id);
+      return created.id;
+    } finally {
+      inFlightSubfolders.delete(cacheKey);
     }
-  );
-  const created = (await createRes.json().catch(() => ({}))) as {
-    id?: string;
-    error?: { message?: string };
-  };
-  if (!createRes.ok || !created.id) {
-    throw new Error(created.error?.message || `Failed to create Drive folder "${name}"`);
-  }
-  subfolderCache.set(cacheKey, created.id);
-  return created.id;
+  })();
+
+  inFlightSubfolders.set(cacheKey, promise);
+  return promise;
 }
 
-export async function ensureMasterDriveHierarchy(): Promise<{
-  createdCount: number;
-  folderIds: Record<string, string>;
+async function deduplicateFolderChildren(
+  token: string,
+  parentId: string,
+  serviceAccountEmail: string,
+  stats: { mergedGroups: number; movedItems: number; trashedDuplicates: number; ownerLockedDuplicates: number },
+  depth = 0
+): Promise<void> {
+  if (depth > 3) return;
+  const q = encodeURIComponent(
+    `'${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`
+  );
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=200&orderBy=createdTime asc&fields=files(id,name,ownedByMe,owners(emailAddress),capabilities(canTrash,canDelete))&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) return;
+  const data = (await res.json().catch(() => ({}))) as {
+    files?: {
+      id: string;
+      name: string;
+      ownedByMe?: boolean;
+      owners?: { emailAddress?: string }[];
+      capabilities?: { canTrash?: boolean; canDelete?: boolean };
+    }[];
+  };
+  const folders = data.files || [];
+  const groups = new Map<string, typeof folders>();
+  for (const f of folders) {
+    const key = (f.name || '').trim();
+    if (!key) continue;
+    const arr = groups.get(key) || [];
+    arr.push(f);
+    groups.set(key, arr);
+  }
+
+  for (const [folderName, list] of groups.entries()) {
+    // Prefer canonical owner-created or oldest folder, or service-account folder if equal
+    const sorted = [...list].sort((a, b) => {
+      const aSa = a.ownedByMe || a.owners?.some((o) => o.emailAddress === serviceAccountEmail) ? 1 : 0;
+      const bSa = b.ownedByMe || b.owners?.some((o) => o.emailAddress === serviceAccountEmail) ? 1 : 0;
+      // Keep non-SA (owner's original folder) first when present so SA doesn't try to trash owner's folder
+      if (aSa !== bSa) return aSa - bSa;
+      return 0;
+    });
+    const canonical = sorted[0];
+    subfolderCache.set(`${parentId}::${folderName}`, canonical.id);
+
+    if (sorted.length > 1) {
+      stats.mergedGroups += 1;
+      for (let i = 1; i < sorted.length; i++) {
+        const dup = sorted[i];
+        // Move any items from dup -> canonical
+        const childQ = encodeURIComponent(`'${dup.id}' in parents and trashed=false`);
+        const childRes = await fetch(
+          `https://www.googleapis.com/drive/v3/files?q=${childQ}&pageSize=200&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (childRes.ok) {
+          const childData = (await childRes.json().catch(() => ({}))) as { files?: { id: string }[] };
+          for (const ch of childData.files || []) {
+            const mv = await fetch(
+              `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(ch.id)}?addParents=${encodeURIComponent(
+                canonical.id
+              )}&removeParents=${encodeURIComponent(dup.id)}&supportsAllDrives=true&fields=id`,
+              { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } }
+            );
+            if (mv.ok) stats.movedItems += 1;
+          }
+        }
+        // Trash empty duplicate
+        const trashRes = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(dup.id)}?supportsAllDrives=true`,
+          {
+            method: 'PATCH',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ trashed: true }),
+          }
+        );
+        if (trashRes.ok) {
+          stats.trashedDuplicates += 1;
+        } else {
+          stats.ownerLockedDuplicates += 1;
+        }
+      }
+    }
+
+    if (['Users', 'BASIC', 'PRO', 'ELITE', 'Admin', 'Contributor', 'Public'].includes(folderName)) {
+      await deduplicateFolderChildren(token, canonical.id, serviceAccountEmail, stats, depth + 1);
+    }
+  }
+}
+
+export async function deduplicateMasterDriveFolders(): Promise<{
+  mergedGroups: number;
+  movedItems: number;
+  trashedDuplicates: number;
+  ownerLockedDuplicates: number;
 } | null> {
   const creds = getDriveServiceAccountCreds();
   const rootFolderId = await getConfiguredMasterDriveFolderId();
   if (!creds || !rootFolderId) return null;
 
   const token = await getDriveAccessToken(creds);
-  const folderIds: Record<string, string> = {};
-  let createdCount = 0;
+  subfolderCache.clear();
+  const stats = {
+    mergedGroups: 0,
+    movedItems: 0,
+    trashedDuplicates: 0,
+    ownerLockedDuplicates: 0,
+  };
+  await deduplicateFolderChildren(token, rootFolderId, creds.client_email, stats, 0);
+  return stats;
+}
 
-  for (const branch of ALL_MASTER_FOLDER_BRANCHES) {
-    let parentId = rootFolderId;
-    for (const segment of branch) {
-      parentId = await ensureSubfolder(token, parentId, segment);
+export async function ensureMasterDriveHierarchy(): Promise<{
+  createdCount: number;
+  folderIds: Record<string, string>;
+} | null> {
+  if (hierarchyPromise) return hierarchyPromise;
+  hierarchyPromise = (async () => {
+    try {
+      const creds = getDriveServiceAccountCreds();
+      const rootFolderId = await getConfiguredMasterDriveFolderId();
+      if (!creds || !rootFolderId) return null;
+
+      const token = await getDriveAccessToken(creds);
+      // Merge any pre-existing duplicates before ensuring canonical branches
+      await deduplicateMasterDriveFolders().catch(() => null);
+
+      const folderIds: Record<string, string> = {};
+      let createdCount = 0;
+
+      for (const branch of ALL_MASTER_FOLDER_BRANCHES) {
+        let parentId = rootFolderId;
+        for (const segment of branch) {
+          parentId = await ensureSubfolder(token, parentId, segment);
+        }
+        folderIds[branch.join('/')] = parentId;
+        createdCount += 1;
+      }
+
+      return { createdCount, folderIds };
+    } finally {
+      hierarchyPromise = null;
     }
-    folderIds[branch.join('/')] = parentId;
-    createdCount += 1;
-  }
-
-  return { createdCount, folderIds };
+  })();
+  return hierarchyPromise;
 }
 
 export async function mirrorBufferToMasterDrive(params: {

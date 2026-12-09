@@ -943,6 +943,15 @@ export interface DriveFileItem {
 
 const APP_DRIVE_FOLDER_NAME = 'ASAN-user-content';
 
+const inFlightNamedDriveFolders = new Map<
+  string,
+  Promise<{ id: string; name: string; webViewLink?: string }>
+>();
+const inFlightDriveSubfolders = new Map<
+  string,
+  Promise<{ id: string; name: string; webViewLink?: string }>
+>();
+
 export async function ensureNamedDriveFolder(
   folderName: string,
   existingFolderId?: string
@@ -951,7 +960,7 @@ export async function ensureNamedDriveFolder(
 
   if (existingFolderId) {
     const checkRes = await fetchWithTimeout(
-      `https://www.googleapis.com/drive/v3/files/${existingFolderId}?fields=id,name,trashed,webViewLink`,
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(existingFolderId)}?fields=id,name,trashed,webViewLink&supportsAllDrives=true`,
       { headers: { Authorization: `Bearer ${token}` } }
     );
     checkGoogleApiUnauthorized(checkRes);
@@ -963,42 +972,55 @@ export async function ensureNamedDriveFolder(
     }
   }
 
-  const safeName = folderName.replace(/'/g, "\\'");
-  const q = encodeURIComponent(
-    `mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false`
-  );
-  const searchRes = await fetchWithTimeout(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)&pageSize=1`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  checkGoogleApiUnauthorized(searchRes);
-  if (searchRes.ok) {
-    const searchData = await safeJson<{ files?: { id: string; name: string; webViewLink?: string }[] }>(searchRes);
-    if (searchData.files && searchData.files.length > 0) {
-      return searchData.files[0];
-    }
-  }
+  const key = `${folderName.trim()}`;
+  const inFlight = inFlightNamedDriveFolders.get(key);
+  if (inFlight) return inFlight;
 
-  const createRes = await fetchWithTimeout(
-    'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: folderName,
-        mimeType: 'application/vnd.google-apps.folder',
-      }),
+  const work = (async () => {
+    try {
+      const safeName = folderName.replace(/'/g, "\\'").trim();
+      const q = encodeURIComponent(
+        `mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false`
+      );
+      const searchRes = await fetchWithTimeout(
+        `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)&orderBy=createdTime asc&pageSize=20&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      checkGoogleApiUnauthorized(searchRes);
+      if (searchRes.ok) {
+        const searchData = await safeJson<{ files?: { id: string; name: string; webViewLink?: string }[] }>(searchRes);
+        if (searchData.files && searchData.files.length > 0) {
+          return searchData.files[0];
+        }
+      }
+
+      const createRes = await fetchWithTimeout(
+        'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink&supportsAllDrives=true',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: folderName,
+            mimeType: 'application/vnd.google-apps.folder',
+          }),
+        }
+      );
+      checkGoogleApiUnauthorized(createRes);
+      const created = await safeJson<{ id?: string; name?: string; webViewLink?: string; error?: { message?: string } }>(createRes);
+      if (!createRes.ok || !created.id) {
+        throw new Error(created.error?.message || `Failed to create Drive folder "${folderName}"`);
+      }
+      return { id: created.id, name: created.name || folderName, webViewLink: created.webViewLink };
+    } finally {
+      inFlightNamedDriveFolders.delete(key);
     }
-  );
-  checkGoogleApiUnauthorized(createRes);
-  const created = await safeJson<{ id?: string; name?: string; webViewLink?: string; error?: { message?: string } }>(createRes);
-  if (!createRes.ok || !created.id) {
-    throw new Error(created.error?.message || `Failed to create Drive folder "${folderName}"`);
-  }
-  return { id: created.id, name: created.name || folderName, webViewLink: created.webViewLink };
+  })();
+
+  inFlightNamedDriveFolders.set(key, work);
+  return work;
 }
 
 export async function ensureAppDriveFolder(
@@ -1012,43 +1034,57 @@ export async function ensureSubfolderInDrive(
   parentFolderId: string
 ): Promise<{ id: string; name: string; webViewLink?: string }> {
   const token = requireWorkspaceToken();
-  const safeName = folderName.replace(/'/g, "\\'");
-  const q = encodeURIComponent(
-    `'${parentFolderId}' in parents and mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false`
-  );
-  const searchRes = await fetchWithTimeout(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)&pageSize=1`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  checkGoogleApiUnauthorized(searchRes);
-  if (searchRes.ok) {
-    const searchData = await safeJson<{ files?: { id: string; name: string; webViewLink?: string }[] }>(searchRes);
-    if (searchData.files && searchData.files.length > 0) {
-      return searchData.files[0];
-    }
-  }
+  const trimmedName = folderName.trim();
+  const key = `${parentFolderId}::${trimmedName}`;
+  const inFlight = inFlightDriveSubfolders.get(key);
+  if (inFlight) return inFlight;
 
-  const createRes = await fetchWithTimeout(
-    'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: folderName,
-        mimeType: 'application/vnd.google-apps.folder',
-        parents: [parentFolderId],
-      }),
+  const work = (async () => {
+    try {
+      const safeName = trimmedName.replace(/'/g, "\\'");
+      const q = encodeURIComponent(
+        `'${parentFolderId}' in parents and mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false`
+      );
+      const searchRes = await fetchWithTimeout(
+        `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)&orderBy=createdTime asc&pageSize=50&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      checkGoogleApiUnauthorized(searchRes);
+      if (searchRes.ok) {
+        const searchData = await safeJson<{ files?: { id: string; name: string; webViewLink?: string }[] }>(searchRes);
+        if (searchData.files && searchData.files.length > 0) {
+          return searchData.files[0];
+        }
+      }
+
+      const createRes = await fetchWithTimeout(
+        'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink&supportsAllDrives=true',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: trimmedName,
+            mimeType: 'application/vnd.google-apps.folder',
+            parents: [parentFolderId],
+          }),
+        }
+      );
+      checkGoogleApiUnauthorized(createRes);
+      const created = await safeJson<{ id?: string; name?: string; webViewLink?: string; error?: { message?: string } }>(createRes);
+      if (!createRes.ok || !created.id) {
+        throw new Error(created.error?.message || `Failed to create subfolder "${trimmedName}"`);
+      }
+      return { id: created.id, name: created.name || trimmedName, webViewLink: created.webViewLink };
+    } finally {
+      inFlightDriveSubfolders.delete(key);
     }
-  );
-  checkGoogleApiUnauthorized(createRes);
-  const created = await safeJson<{ id?: string; name?: string; webViewLink?: string; error?: { message?: string } }>(createRes);
-  if (!createRes.ok || !created.id) {
-    throw new Error(created.error?.message || `Failed to create subfolder "${folderName}"`);
-  }
-  return { id: created.id, name: created.name || folderName, webViewLink: created.webViewLink };
+  })();
+
+  inFlightDriveSubfolders.set(key, work);
+  return work;
 }
 
 async function createDriveWorkspaceFile(
@@ -1335,6 +1371,84 @@ export async function reconcileDriveUidFolderAcrossTiers(params: {
 
   params.folderCache?.set(targetCacheKey, resolvedFolderId);
   return resolvedFolderId;
+}
+
+export async function reconcileAndDeduplicateDriveFolderTree(
+  rootFolderId: string
+): Promise<{ mergedGroups: number; movedItems: number; trashedDuplicates: number }> {
+  const token = requireWorkspaceToken();
+  const stats = { mergedGroups: 0, movedItems: 0, trashedDuplicates: 0 };
+
+  const dedupeParent = async (parentId: string, depth: number) => {
+    if (depth > 3) return;
+    const q = encodeURIComponent(
+      `'${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`
+    );
+    const listRes = await fetchWithTimeout(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=200&orderBy=createdTime asc&fields=files(id,name,ownedByMe)&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    checkGoogleApiUnauthorized(listRes);
+    if (!listRes.ok) return;
+    const data = await safeJson<{ files?: { id: string; name: string; ownedByMe?: boolean }[] }>(listRes);
+    const groups = new Map<string, { id: string; name: string; ownedByMe?: boolean }[]>();
+    for (const f of data.files || []) {
+      const key = (f.name || '').trim();
+      if (!key) continue;
+      const arr = groups.get(key) || [];
+      arr.push(f);
+      groups.set(key, arr);
+    }
+
+    for (const [folderName, list] of groups.entries()) {
+      // Keep owner-owned or oldest folder as canonical
+      const sorted = [...list].sort((a, b) => Number(Boolean(b.ownedByMe)) - Number(Boolean(a.ownedByMe)));
+      const canonical = sorted[0];
+      if (sorted.length > 1) {
+        stats.mergedGroups += 1;
+        for (let i = 1; i < sorted.length; i++) {
+          const dup = sorted[i];
+          const childQ = encodeURIComponent(`'${dup.id}' in parents and trashed=false`);
+          const childRes = await fetchWithTimeout(
+            `https://www.googleapis.com/drive/v3/files?q=${childQ}&pageSize=200&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          if (childRes.ok) {
+            const childData = await safeJson<{ files?: { id: string }[] }>(childRes);
+            for (const ch of childData.files || []) {
+              const mv = await fetchWithTimeout(
+                `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(ch.id)}?addParents=${encodeURIComponent(
+                  canonical.id
+                )}&removeParents=${encodeURIComponent(dup.id)}&supportsAllDrives=true&fields=id`,
+                { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } }
+              );
+              if (mv.ok) stats.movedItems += 1;
+            }
+          }
+          const trashRes = await fetchWithTimeout(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(dup.id)}?supportsAllDrives=true`,
+            {
+              method: 'PATCH',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ trashed: true }),
+            }
+          );
+          if (trashRes.ok) {
+            stats.trashedDuplicates += 1;
+          }
+        }
+      }
+      if (['Users', 'BASIC', 'PRO', 'ELITE', 'Admin', 'Contributor', 'Public'].includes(folderName)) {
+        await dedupeParent(canonical.id, depth + 1);
+      }
+    }
+  };
+
+  await dedupeParent(rootFolderId, 0);
+  return stats;
 }
 
 export async function upsertEncryptedDriveFile(

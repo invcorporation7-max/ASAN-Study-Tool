@@ -28,6 +28,7 @@ import {
   fetchContributorFileEncryptedBlob,
   fetchStudyMaterialEncryptedBlob,
   fetchWorkspaceVaultEncryptedBlob,
+  reconcileAndDeduplicateDriveFolderTree,
   reconcileDriveUidFolderAcrossTiers,
   upsertEncryptedDriveFile,
 } from '../lib/api';
@@ -145,6 +146,29 @@ export const SuperView: React.FC = () => {
   });
   const [savingRewards, setSavingRewards] = useState(false);
   const [syncingMaster, setSyncingMaster] = useState(false);
+  const [cleaningDuplicates, setCleaningDuplicates] = useState(false);
+  const [probingConnections, setProbingConnections] = useState(false);
+  const [connProbe, setConnProbe] = useState<{
+    health?: {
+      status?: string;
+      database?: { configured?: boolean; connected?: boolean; mode?: string };
+      auth?: { sessionSecretConfigured?: boolean };
+      analytics?: { ga4MeasurementConfigured?: boolean; ga4ReportingConfigured?: boolean };
+    };
+    masterDrive?: {
+      ownerEmail?: string;
+      folderId?: string;
+      folderIdConfigured?: boolean;
+      serviceAccountConfigured?: boolean;
+      serviceAccountEmail?: string;
+      autoServerMirrorReady?: boolean;
+      liveDriveReachable?: boolean;
+      canWriteToMasterFolder?: boolean;
+      resolvedFolderName?: string;
+      duplicateFoldersDetected?: number;
+      liveProbeMessage?: string;
+    };
+  } | null>(null);
 
   // Super-Only Promotional Coupons State
   const [coupons, setCoupons] = useState<CouponItem[]>([]);
@@ -175,6 +199,21 @@ export const SuperView: React.FC = () => {
   const [notifyViaBell, setNotifyViaBell] = useState(true);
   const [notifyViaMail, setNotifyViaMail] = useState(true);
   const [notifyingCoupon, setNotifyingCoupon] = useState(false);
+
+  const runLiveConnectionProbe = useCallback(async () => {
+    setProbingConnections(true);
+    try {
+      const [health, masterDrive] = await Promise.all([
+        apiFetch<NonNullable<typeof connProbe>['health']>('/api/health').catch(() => undefined),
+        apiFetch<NonNullable<typeof connProbe>['masterDrive']>(
+          '/api/admin/master-drive/status?probe=1'
+        ).catch(() => undefined),
+      ]);
+      setConnProbe({ health, masterDrive });
+    } finally {
+      setProbingConnections(false);
+    }
+  }, []);
 
   const loadSuperData = useCallback(async () => {
     setLoading(true);
@@ -225,8 +264,9 @@ export const SuperView: React.FC = () => {
   useEffect(() => {
     if (isSuper) {
       void loadSuperData();
+      void runLiveConnectionProbe();
     }
-  }, [isSuper, loadSuperData]);
+  }, [isSuper, loadSuperData, runLiveConnectionProbe]);
 
   const filteredUsers = useMemo<SuperUserPointRow[]>(() => {
     if (!ledger) return [];
@@ -567,6 +607,58 @@ export const SuperView: React.FC = () => {
     }
   };
 
+  const handleCleanDuplicateFolders = async () => {
+    if (!isRealSuper) return;
+    setCleaningDuplicates(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const serverRes = await apiFetch<{
+        ok: boolean;
+        mergedGroups?: number;
+        movedItems?: number;
+        trashedDuplicates?: number;
+        ownerLockedDuplicates?: number;
+      }>('/api/admin/master-drive/deduplicate', { method: 'POST' }).catch(() => null);
+
+      let clientMerged = 0;
+      let clientTrashed = 0;
+      let clientMoved = 0;
+      if (isWorkspaceEnabled) {
+        const tok = workspaceToken || (await connectBasicDrive());
+        if (tok) {
+          const masterStatus = await apiFetch<{ folderId?: string }>(
+            '/api/admin/master-drive/status'
+          ).catch(() => null);
+          const masterRoot = await ensureNamedDriveFolder(
+            MASTER_DRIVE_ROOT_NAME,
+            masterStatus?.folderId || undefined
+          );
+          const cRes = await reconcileAndDeduplicateDriveFolderTree(masterRoot.id);
+          clientMerged = cRes.mergedGroups;
+          clientTrashed = cRes.trashedDuplicates;
+          clientMoved = cRes.movedItems;
+        }
+      }
+
+      const totalMerged = Math.max(serverRes?.mergedGroups || 0, clientMerged);
+      const totalTrashed = (serverRes?.trashedDuplicates || 0) + clientTrashed;
+      const totalMoved = (serverRes?.movedItems || 0) + clientMoved;
+      setStatusMsg(
+        totalTrashed > 0 || totalMerged > 0
+          ? `Cleaned ${MASTER_DRIVE_ROOT_NAME}: merged ${totalMerged} duplicate group(s), moved ${totalMoved} item(s), trashed ${totalTrashed} redundant folder(s).`
+          : `No duplicate folders remaining inside ${MASTER_DRIVE_ROOT_NAME}.`
+      );
+      await runLiveConnectionProbe();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : `Failed to clean duplicates in ${MASTER_DRIVE_ROOT_NAME}`
+      );
+    } finally {
+      setCleaningDuplicates(false);
+    }
+  };
+
   const handleSyncAllContributorsToMasterDrive = async () => {
     if (!isRealSuper) {
       setErrorMsg('Direct Master Google Drive sync is strictly restricted to invcorporation7@gmail.com.');
@@ -585,12 +677,26 @@ export const SuperView: React.FC = () => {
         }
       }
 
-      const masterRoot = await ensureNamedDriveFolder(MASTER_DRIVE_ROOT_NAME);
+      const existingStatus = await apiFetch<{ folderId?: string }>(
+        '/api/admin/master-drive/status'
+      ).catch(() => null);
+      const masterRoot = await ensureNamedDriveFolder(
+        MASTER_DRIVE_ROOT_NAME,
+        existingStatus?.folderId || undefined
+      );
+
+      // Merge any owner-side or SA-side duplicate folders BEFORE running tree sync
+      await apiFetch('/api/admin/master-drive/deduplicate', { method: 'POST' }).catch(() => null);
+      await reconcileAndDeduplicateDriveFolderTree(masterRoot.id).catch(() => null);
+
       await apiFetch('/api/admin/master-drive/register', {
         method: 'POST',
         body: JSON.stringify({ folderId: masterRoot.id }),
       }).catch(() => null);
-      await apiFetch('/api/admin/master-drive/init-tree', { method: 'POST' }).catch(() => null);
+      const initTreeRes = await apiFetch<{
+        ok?: boolean;
+        folderIds?: Record<string, string>;
+      }>('/api/admin/master-drive/init-tree', { method: 'POST' }).catch(() => null);
 
       const bundle = await apiFetch<{
         rootName: string;
@@ -629,6 +735,12 @@ export const SuperView: React.FC = () => {
       }>('/api/super/master-folder-bundle');
 
       const folderCache = new Map<string, string>();
+      // Seed folderCache with IDs returned by server init-tree so we never re-create them
+      if (initTreeRes?.folderIds) {
+        for (const [branchKey, fId] of Object.entries(initTreeRes.folderIds)) {
+          if (fId) folderCache.set(`${masterRoot.id}/${branchKey}`, fId);
+        }
+      }
       // Ensure full ASAN-Master-Folder subtree exists (Asset/ remains empty)
       for (const branch of ALL_MASTER_FOLDER_BRANCHES) {
         await ensureNestedDrivePath(masterRoot.id, branch, folderCache);
@@ -821,10 +933,21 @@ export const SuperView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isRealSuper && (
+            <button
+              type="button"
+              disabled={cleaningDuplicates || syncingMaster}
+              onClick={() => void handleCleanDuplicateFolders()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-60"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {cleaningDuplicates ? 'Merging Duplicates...' : 'Clean Duplicate Folders'}
+            </button>
+          )}
           {isRealSuper && isWorkspaceEnabled && (
             <button
               type="button"
-              disabled={syncingMaster}
+              disabled={syncingMaster || cleaningDuplicates}
               onClick={() => void handleSyncAllContributorsToMasterDrive()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
             >
@@ -834,13 +957,89 @@ export const SuperView: React.FC = () => {
           )}
           <button
             type="button"
-            disabled={loading}
-            onClick={() => void loadSuperData()}
+            disabled={loading || probingConnections}
+            onClick={() => {
+              void loadSuperData();
+              void runLiveConnectionProbe();
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Reload Ledger
+            <RefreshCw className={`h-3.5 w-3.5 ${loading || probingConnections ? 'animate-spin' : ''}`} />
+            Reload &amp; Verify All
           </button>
+        </div>
+      </div>
+
+      {/* Live Connections & ASAN-Master-Folder Diagnostics */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+            Live Third-Party &amp; ASAN-Master-Folder Diagnostics
+          </div>
+          <button
+            type="button"
+            disabled={probingConnections}
+            onClick={() => void runLiveConnectionProbe()}
+            className="text-[11px] font-semibold text-blue-700 dark:text-cyan-400 hover:underline disabled:opacity-60"
+          >
+            {probingConnections ? 'Probing live Drive & DB...' : 'Re-verify Connections'}
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              Supabase PostgreSQL
+            </div>
+            <div className={`mt-1 font-bold ${connProbe?.health?.database?.connected ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+              {connProbe?.health?.database?.connected
+                ? `Connected (${connProbe.health.database.mode})`
+                : connProbe ? 'Fallback / Check DATABASE_URL' : 'Checking...'}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              ASAN-Master-Folder Probe
+            </div>
+            <div className={`mt-1 font-bold ${connProbe?.masterDrive?.liveDriveReachable && connProbe?.masterDrive?.canWriteToMasterFolder ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+              {connProbe?.masterDrive?.liveDriveReachable
+                ? connProbe.masterDrive.canWriteToMasterFolder
+                  ? `Connected (Editor OK)`
+                  : 'Read-Only Access'
+                : connProbe ? 'Not Reachable / Check Sharing' : 'Probing...'}
+            </div>
+            {connProbe?.masterDrive?.liveProbeMessage && (
+              <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                {connProbe.masterDrive.liveProbeMessage}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              Master Root Duplicate Check
+            </div>
+            <div className={`mt-1 font-bold ${(connProbe?.masterDrive?.duplicateFoldersDetected || 0) === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+              {connProbe?.masterDrive?.liveDriveReachable
+                ? (connProbe.masterDrive.duplicateFoldersDetected || 0) > 0
+                  ? `${connProbe.masterDrive.duplicateFoldersDetected} duplicate folder(s) detected`
+                  : 'Clean (0 duplicates at root)'
+                : 'Awaiting Drive probe'}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              Auth Secret &amp; GA4 Env
+            </div>
+            <div className="mt-1 font-bold text-slate-900 dark:text-slate-100">
+              Session {connProbe?.health?.auth?.sessionSecretConfigured ? 'OK' : 'Missing'} · GA4{' '}
+              {connProbe?.health?.analytics?.ga4MeasurementConfigured &&
+              connProbe?.health?.analytics?.ga4ReportingConfigured
+                ? 'Configured'
+                : 'Partial'}
+            </div>
+          </div>
         </div>
       </div>
 

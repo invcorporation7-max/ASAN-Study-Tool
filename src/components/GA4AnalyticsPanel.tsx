@@ -158,6 +158,24 @@ export const GA4AnalyticsPanel: React.FC<{
             </strong>
           </span>
           <span>
+            Tag Script:{' '}
+            <strong
+              className={
+                clientStatus.scriptLoadState === 'blocked'
+                  ? 'text-red-600 dark:text-red-400'
+                  : clientStatus.scriptLoadState === 'loaded'
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
+              }
+            >
+              {clientStatus.scriptLoadState === 'blocked'
+                ? 'Blocked (Ad-Blocker / Tracking Protection)'
+                : clientStatus.scriptLoadState === 'loaded'
+                  ? 'Loaded'
+                  : 'Pending'}
+            </strong>
+          </span>
+          <span>
             Events Sent: <strong>{clientStatus.sentEventsCount}</strong>
           </span>
           <span>

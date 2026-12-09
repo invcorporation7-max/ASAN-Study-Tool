@@ -38,14 +38,29 @@ function ensureGtagStub(): void {
   }
 }
 
+let scriptLoadState: 'pending' | 'loaded' | 'blocked' = 'pending';
+
+function attachGtagScriptListeners(script: HTMLScriptElement): void {
+  if (script.dataset.asanListenersAttached === '1') return;
+  script.dataset.asanListenersAttached = '1';
+  script.addEventListener('load', () => {
+    scriptLoadState = 'loaded';
+  });
+  script.addEventListener('error', () => {
+    scriptLoadState = 'blocked';
+  });
+}
+
 function dispatchPageView(section: string, title?: string): void {
   if (typeof window === 'undefined') return;
   ensureGtagStub();
   try {
     window.gtag?.('event', 'page_view', {
+      ...(initializedMeasurementId ? { send_to: initializedMeasurementId } : {}),
       page_title: title || `ASAN-Study_tool — ${section}`,
       page_path: `/${section}`,
       page_location: `${window.location.origin}/${section}`,
+      transport_type: 'beacon',
     });
     sentEventsCount += 1;
     lastSentAt = new Date().toISOString();
@@ -61,7 +76,11 @@ function dispatchEvent(
   if (typeof window === 'undefined') return;
   ensureGtagStub();
   try {
-    window.gtag?.('event', eventName, params || {});
+    window.gtag?.('event', eventName, {
+      ...(initializedMeasurementId ? { send_to: initializedMeasurementId } : {}),
+      transport_type: 'beacon',
+      ...(params || {}),
+    });
     sentEventsCount += 1;
     lastSentAt = new Date().toISOString();
   } catch {
@@ -90,15 +109,21 @@ function injectGtagScript(measurementId: string, source: 'ssr' | 'api' | 'env'):
 
   const alreadyConfiguredBySsr = window.__asanGa4Id?.toUpperCase() === cleanId;
   const existingScript =
-    document.querySelector(`script[data-ga4="${cleanId}"]`) ||
-    document.querySelector('script[src*="googletagmanager.com/gtag/js"]');
+    (document.querySelector(`script[data-ga4="${cleanId}"]`) as HTMLScriptElement | null) ||
+    (document.querySelector('script[src*="googletagmanager.com/gtag/js"]') as HTMLScriptElement | null);
 
   if (!existingScript) {
     const script = document.createElement('script');
     script.async = true;
     script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(cleanId)}`;
     script.setAttribute('data-ga4', cleanId);
+    attachGtagScriptListeners(script);
     document.head.appendChild(script);
+  } else {
+    attachGtagScriptListeners(existingScript);
+    if ((window as unknown as { google_tag_manager?: Record<string, unknown> }).google_tag_manager) {
+      scriptLoadState = 'loaded';
+    }
   }
 
   if (!alreadyConfiguredBySsr && initializedMeasurementId !== cleanId && window.gtag) {
@@ -106,6 +131,7 @@ function injectGtagScript(measurementId: string, source: 'ssr' | 'api' | 'env'):
     window.gtag('config', cleanId, {
       send_page_view: false,
       transport_type: 'beacon',
+      cookie_flags: 'SameSite=None;Secure',
     });
     window.__asanGa4Id = cleanId;
   }
@@ -117,7 +143,7 @@ function injectGtagScript(measurementId: string, source: 'ssr' | 'api' | 'env'):
 
 export async function initGoogleAnalytics(): Promise<string | null> {
   if (initializedMeasurementId) {
-    flushQueue();
+    injectGtagScript(initializedMeasurementId, lastMeasurementSource === 'none' ? 'ssr' : lastMeasurementSource);
     return initializedMeasurementId;
   }
   if (initPromise) return initPromise;
@@ -203,6 +229,13 @@ export async function sendGa4DiagnosticPing(): Promise<{
         'No GA4 Measurement ID (G-XXXXXXXXXX) found. Set GA4_MEASUREMENT_ID or VITE_GA_MEASUREMENT_ID in Render env.',
     };
   }
+  if (scriptLoadState === 'blocked') {
+    return {
+      ok: false,
+      measurementId: id,
+      message: `Browser blocked loading googletagmanager.com/gtag/js for ${id} (ad blocker or strict tracking prevention active). Disable blocker or test in an incognito window.`,
+    };
+  }
   dispatchPageView('ga4-diagnostic', 'ASAN-Study_tool — GA4 Diagnostic Ping');
   dispatchEvent('asan_ga4_diagnostic_ping', {
     source: lastMeasurementSource,
@@ -211,7 +244,7 @@ export async function sendGa4DiagnosticPing(): Promise<{
   return {
     ok: true,
     measurementId: id,
-    message: `Dispatched test page_view & diagnostic ping to ${id}. Check GA4 Realtime within ~30s.`,
+    message: `Dispatched test page_view & diagnostic ping to ${id}. Click Refresh in ~15–30s to see Live Right Now, or allow up to 24h for standard daily charts on new properties.`,
   };
 }
 
@@ -219,12 +252,17 @@ export function getGa4ClientStatus() {
   const scriptPresent =
     typeof document !== 'undefined' &&
     Boolean(document.querySelector('script[src*="googletagmanager.com/gtag/js"]'));
+  const gtmRuntimeLoaded =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { google_tag_manager?: Record<string, unknown> }).google_tag_manager);
+  if (gtmRuntimeLoaded) scriptLoadState = 'loaded';
   const dataLayerCount =
     typeof window !== 'undefined' && Array.isArray(window.dataLayer) ? window.dataLayer.length : 0;
   return {
     measurementId: initializedMeasurementId,
     source: lastMeasurementSource,
     scriptPresent,
+    scriptLoadState: gtmRuntimeLoaded ? ('loaded' as const) : scriptLoadState,
     gtagReady: typeof window !== 'undefined' && typeof window.gtag === 'function',
     dataLayerCount,
     sentEventsCount,

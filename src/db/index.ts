@@ -671,9 +671,20 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
             used_count INTEGER NOT NULL DEFAULT 0,
             expires_at TEXT NOT NULL DEFAULT '',
             active BOOLEAN NOT NULL DEFAULT true,
+            is_broadcasted BOOLEAN NOT NULL DEFAULT false,
+            broadcasted_at TEXT NOT NULL DEFAULT '',
+            condition_type TEXT NOT NULL DEFAULT 'none',
+            condition_value INTEGER NOT NULL DEFAULT 0,
+            condition_note TEXT NOT NULL DEFAULT '',
             created_by_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             created_at TIMESTAMP NOT NULL DEFAULT NOW()
           );
+
+          ALTER TABLE coupons ADD COLUMN IF NOT EXISTS is_broadcasted BOOLEAN NOT NULL DEFAULT false;
+          ALTER TABLE coupons ADD COLUMN IF NOT EXISTS broadcasted_at TEXT NOT NULL DEFAULT '';
+          ALTER TABLE coupons ADD COLUMN IF NOT EXISTS condition_type TEXT NOT NULL DEFAULT 'none';
+          ALTER TABLE coupons ADD COLUMN IF NOT EXISTS condition_value INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE coupons ADD COLUMN IF NOT EXISTS condition_note TEXT NOT NULL DEFAULT '';
 
           CREATE TABLE IF NOT EXISTS app_subscriptions (
             id SERIAL PRIMARY KEY,
@@ -712,6 +723,21 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
             expires_at TEXT NOT NULL DEFAULT '',
             cancelled_at TEXT NOT NULL DEFAULT '',
             refund_amount INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMP NOT NULL DEFAULT NOW()
+          );
+
+          CREATE TABLE IF NOT EXISTS user_vault_files (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            username TEXT NOT NULL DEFAULT '',
+            plan_tier TEXT NOT NULL DEFAULT 'BASIC',
+            category TEXT NOT NULL DEFAULT 'drive_file',
+            file_name TEXT NOT NULL,
+            stored_file_name TEXT NOT NULL,
+            mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+            file_size_bytes BIGINT NOT NULL DEFAULT 0,
+            master_drive_file_id TEXT NOT NULL DEFAULT '',
+            master_drive_web_link TEXT NOT NULL DEFAULT '',
             created_at TIMESTAMP NOT NULL DEFAULT NOW()
           );
 

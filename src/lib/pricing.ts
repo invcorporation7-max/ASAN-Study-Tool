@@ -131,6 +131,7 @@ export function parseCardAnimations(
 }
 
 export const LOADING_CUSTOMIZATION_COST = 30;
+export const BASIC_THEME_COLOR_COST = 5;
 export const DEFAULT_LOADING_SCREEN_STYLE = 'tech-circles' as const;
 export const DEFAULT_TRANSITION_EFFECT = 'gateway-zoom' as const;
 
@@ -307,14 +308,21 @@ export type CouponScope =
   | 'apps_metered'
   | 'all_repository'
   | 'repository_rent'
-  | 'repository_buy';
+  | 'repository_buy'
+  | 'all_customization'
+  | 'card_animations'
+  | 'loading_effects';
 
 export type PricingTargetScope =
   | 'pro_plan'
   | 'elite_plan'
   | 'apps_metered'
   | 'repository_rent'
-  | 'repository_buy';
+  | 'repository_buy'
+  | 'card_animations'
+  | 'loading_effects';
+
+export type CouponConditionType = 'none' | 'bogo' | 'min_spend' | 'min_units';
 
 export interface CouponLike {
   id?: number;
@@ -327,6 +335,11 @@ export interface CouponLike {
   usedCount?: number;
   expiresAt?: string;
   active?: boolean;
+  isBroadcasted?: boolean;
+  broadcastedAt?: string;
+  conditionType?: CouponConditionType | string;
+  conditionValue?: number;
+  conditionNote?: string;
 }
 
 export interface PriceQuote {
@@ -338,6 +351,7 @@ export interface PriceQuote {
   totalBeforeDiscount: number;
   finalCost: number;
   appliedCouponCode: string;
+  bogoEligible?: boolean;
 }
 
 export function couponMatchesScope(
@@ -349,15 +363,39 @@ export function couponMatchesScope(
   if (s === 'all_plans') return targetScope === 'pro_plan' || targetScope === 'elite_plan';
   if (s === 'all_repository')
     return targetScope === 'repository_rent' || targetScope === 'repository_buy';
+  if (s === 'all_customization')
+    return targetScope === 'card_animations' || targetScope === 'loading_effects';
   return s === targetScope;
+}
+
+export function formatCouponConditionLabel(coupon: Partial<CouponLike> | null | undefined): string {
+  if (!coupon) return '';
+  const type = (coupon.conditionType || 'none').toLowerCase();
+  const val = Math.max(0, Math.round(Number(coupon.conditionValue || 0)));
+  if (type === 'bogo') {
+    return coupon.conditionNote?.trim() || 'Buy 1 Get 1 Free';
+  }
+  if (type === 'min_spend' && val > 0) {
+    return coupon.conditionNote?.trim() || `Min spend ${val} pts`;
+  }
+  if (type === 'min_units' && val > 0) {
+    return coupon.conditionNote?.trim() || `Min ${val} unit(s)/hr(s)`;
+  }
+  return coupon.conditionNote?.trim() || '';
 }
 
 export function isCouponCurrentlyValid(
   coupon: CouponLike | null | undefined,
   targetScope: PricingTargetScope,
-  nowMs = Date.now()
-): { valid: boolean; reason?: string } {
+  contextOrNowMs?: number | { subtotal?: number; units?: number; nowMs?: number },
+  maybeNowMs?: number
+): { valid: boolean; reason?: string; bogoEligible?: boolean } {
   if (!coupon) return { valid: false, reason: 'Coupon not found.' };
+  const ctx =
+    typeof contextOrNowMs === 'number'
+      ? { nowMs: contextOrNowMs }
+      : { ...(contextOrNowMs || {}), ...(maybeNowMs ? { nowMs: maybeNowMs } : {}) };
+  const nowMs = ctx.nowMs ?? Date.now();
   if (coupon.active === false) return { valid: false, reason: 'Coupon is inactive.' };
   if (coupon.expiresAt) {
     const expMs = new Date(coupon.expiresAt).getTime();
@@ -371,9 +409,34 @@ export function isCouponCurrentlyValid(
     return { valid: false, reason: 'Coupon usage limit reached.' };
   }
   if (!couponMatchesScope(coupon.scope, targetScope)) {
-    return { valid: false, reason: `Coupon does not apply to ${targetScope.replace('_', ' ')}.` };
+    return { valid: false, reason: `Coupon does not apply to ${targetScope.replace(/_/g, ' ')}.` };
   }
-  return { valid: true };
+  const condType = (coupon.conditionType || 'none').toLowerCase();
+  const condVal = Math.max(0, Math.round(Number(coupon.conditionValue || 0)));
+  if (condType === 'min_spend' && condVal > 0 && typeof ctx.subtotal === 'number') {
+    if (ctx.subtotal < condVal) {
+      return {
+        valid: false,
+        reason: `Coupon condition not met: requires minimum subtotal of ${condVal} points.`,
+      };
+    }
+  }
+  if (condType === 'min_units' && condVal > 0 && typeof ctx.units === 'number') {
+    if (ctx.units < condVal) {
+      return {
+        valid: false,
+        reason: `Coupon condition not met: requires minimum of ${condVal} units/hours.`,
+      };
+    }
+  }
+  if (condType === 'bogo' && targetScope !== 'card_animations' && targetScope !== 'loading_effects') {
+    // Allow BOGO coupons on animations/effects explicitly; on plans/repo, still valid if scope matches explicitly
+    const s = (coupon.scope || '').trim().toLowerCase();
+    if (s !== targetScope && s !== 'all_customization' && s !== 'all') {
+      return { valid: false, reason: 'Buy 1 Get 1 Free coupon applies to customization effects.' };
+    }
+  }
+  return { valid: true, bogoEligible: condType === 'bogo' };
 }
 
 export function getTierDiscountPercent(effectivePlan: string, role: string): number {
@@ -398,9 +461,18 @@ export function calculatePlanQuote(params: {
   const targetScope: PricingTargetScope = params.tier === 'elite' ? 'elite_plan' : 'pro_plan';
   let couponDiscount = 0;
   let appliedCouponCode = '';
+  let bogoEligible = false;
 
-  if (params.coupon && isCouponCurrentlyValid(params.coupon, targetScope).valid) {
+  const chk = params.coupon
+    ? isCouponCurrentlyValid(params.coupon, targetScope, {
+        subtotal: totalBeforeDiscount,
+        units: isAnnual ? 12 : 1,
+      })
+    : { valid: false };
+
+  if (params.coupon && chk.valid) {
     appliedCouponCode = params.coupon.code.toUpperCase();
+    bogoEligible = Boolean(chk.bogoEligible);
     const val = Math.max(0, Math.round(Number(params.coupon.discountValue) || 0));
     if (params.coupon.discountType === 'percent') {
       const pct = Math.max(0, Math.min(100, val));
@@ -420,6 +492,7 @@ export function calculatePlanQuote(params: {
     totalBeforeDiscount,
     finalCost,
     appliedCouponCode,
+    bogoEligible,
   };
 }
 
@@ -429,6 +502,7 @@ export function calculateRepoOrAppQuote(params: {
   effectivePlan: string;
   role: string;
   coupon?: CouponLike | null;
+  units?: number;
 }): PriceQuote {
   const baseSubtotal = Math.max(0, Math.round(params.baseSubtotal || 0));
   const platformFee =
@@ -444,9 +518,18 @@ export function calculateRepoOrAppQuote(params: {
   const afterTierBase = Math.max(0, baseSubtotal - tierDiscountAmount);
   let couponDiscount = 0;
   let appliedCouponCode = '';
+  let bogoEligible = false;
 
-  if (params.coupon && isCouponCurrentlyValid(params.coupon, params.targetScope).valid) {
+  const chk = params.coupon
+    ? isCouponCurrentlyValid(params.coupon, params.targetScope, {
+        subtotal: afterTierBase + platformFee,
+        units: params.units ?? 1,
+      })
+    : { valid: false };
+
+  if (params.coupon && chk.valid) {
     appliedCouponCode = params.coupon.code.toUpperCase();
+    bogoEligible = Boolean(chk.bogoEligible);
     const val = Math.max(0, Math.round(Number(params.coupon.discountValue) || 0));
     if (params.coupon.discountType === 'percent') {
       const pct = Math.max(0, Math.min(100, val));
@@ -470,6 +553,51 @@ export function calculateRepoOrAppQuote(params: {
     totalBeforeDiscount,
     finalCost,
     appliedCouponCode,
+    bogoEligible,
+  };
+}
+
+export function calculateCustomizationQuote(params: {
+  targetScope: 'card_animations' | 'loading_effects';
+  baseCost: number;
+  coupon?: CouponLike | null;
+}): PriceQuote {
+  const baseSubtotal = Math.max(0, Math.round(params.baseCost || 0));
+  const platformFee = 0;
+  const totalBeforeDiscount = baseSubtotal;
+  let couponDiscount = 0;
+  let appliedCouponCode = '';
+  let bogoEligible = false;
+
+  const chk = params.coupon
+    ? isCouponCurrentlyValid(params.coupon, params.targetScope, {
+        subtotal: baseSubtotal,
+        units: 1,
+      })
+    : { valid: false };
+
+  if (params.coupon && chk.valid) {
+    appliedCouponCode = params.coupon.code.toUpperCase();
+    bogoEligible = Boolean(chk.bogoEligible);
+    const val = Math.max(0, Math.round(Number(params.coupon.discountValue) || 0));
+    if (params.coupon.discountType === 'percent') {
+      const pct = Math.max(0, Math.min(100, val));
+      couponDiscount = Math.min(baseSubtotal, Math.round((baseSubtotal * pct) / 100));
+    } else {
+      couponDiscount = Math.min(baseSubtotal, val);
+    }
+  }
+
+  return {
+    baseSubtotal,
+    platformFee,
+    tierDiscountPercent: 0,
+    tierDiscountAmount: 0,
+    couponDiscount,
+    totalBeforeDiscount,
+    finalCost: Math.max(0, baseSubtotal - couponDiscount),
+    appliedCouponCode,
+    bogoEligible,
   };
 }
 

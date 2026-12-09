@@ -237,11 +237,10 @@ const ALL_TOOLS_CATALOG: AppCatalogEntry[] = [
   },
   {
     id: 'workspace',
-    label: 'Google Workspace',
-    description: 'Opt-in ASAN Drive folder, Docs export, Sheets sync, and Meet.',
-    category: 'Pro & Extended Tools',
+    label: 'Encrypted Vault',
+    description: 'Zero-OAuth AES-256-GCM encrypted Master Folder storage, Docs/Sheets CSV export, and study rooms.',
+    category: 'Core Study Workspace',
     icon: Cloud,
-    proOnly: true,
   },
   {
     id: 'chemistry-lab',
@@ -417,7 +416,6 @@ const MainShell: React.FC = () => {
     dbUser,
     isGuest,
     authMode,
-    isWorkspaceEnabled,
     isSuper,
     isAdmin,
     isRealSuper,
@@ -429,18 +427,10 @@ const MainShell: React.FC = () => {
     setViewPlanMode,
     loading,
     error: authError,
-    clearError,
     dbStatus,
-    dbStatusMessage,
-    dbRetryCount,
     dbWaitSeconds,
     retryDbConnection,
-    permissionStep,
     savedAccounts,
-    acceptDriveFolderPermissionStep,
-    acceptWorkspacePermissionStep,
-    skipPermissionStep,
-    openPermissionFlow,
     switchAccount,
     startSwitchToNewLogin,
     removeSavedAccount,
@@ -489,13 +479,36 @@ const MainShell: React.FC = () => {
     null
   );
   const [switchModalOpen, setSwitchModalOpen] = useState(false);
-  const [permBusy, setPermBusy] = useState(false);
+  const [encNoticeAck, setEncNoticeAck] = useState(false);
   const [availableAppUpdate, setAvailableAppUpdate] = useState<{
     buildId: string;
     version: string;
   } | null>(null);
   const [applyingAppUpdate, setApplyingAppUpdate] = useState(false);
   const mainScrollRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (isGuest || !dbUser?.uid) {
+      setEncNoticeAck(true);
+      return;
+    }
+    try {
+      setEncNoticeAck(localStorage.getItem(`asan_enc_notice_ack_${dbUser.uid}`) === '1');
+    } catch {
+      setEncNoticeAck(false);
+    }
+  }, [isGuest, dbUser?.uid]);
+
+  const dismissEncryptionNotice = () => {
+    setEncNoticeAck(true);
+    if (!isGuest && dbUser?.uid) {
+      try {
+        localStorage.setItem(`asan_enc_notice_ack_${dbUser.uid}`, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
 
   useEffect(() => {
     const onUpdateAvailable = (evt: Event) => {
@@ -780,7 +793,7 @@ const MainShell: React.FC = () => {
   // Guard inaccessible routes only AFTER account profile or guest session finishes hydrating
   useEffect(() => {
     if (loading || (!isGuest && !dbUser)) return;
-    if (section === 'workspace' && !isWorkspaceEnabled) {
+    if (section === 'workspace' && isGuest) {
       setSection('dashboard');
     } else if (section === 'super' && !isSuper) {
       setSection('dashboard');
@@ -789,7 +802,7 @@ const MainShell: React.FC = () => {
     } else if (section === 'contributor-console' && !isApprovedContributor) {
       setSection('dashboard');
     }
-  }, [loading, isGuest, dbUser, section, isWorkspaceEnabled, isSuper, isAdmin, isApprovedContributor]);
+  }, [loading, isGuest, dbUser, section, isSuper, isAdmin, isApprovedContributor]);
 
   // Initialize Google Analytics 4 and record SPA section views
   const initialSectionRef = useRef(section);
@@ -813,7 +826,7 @@ const MainShell: React.FC = () => {
     const onGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat) return;
       if (document.body.dataset.recordingShortcut === '1') return;
-      if (switchModalOpen || Boolean(permissionStep)) return;
+      if (switchModalOpen) return;
       if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
 
       const combo = formatKeyboardEventCombo(e);
@@ -842,7 +855,7 @@ const MainShell: React.FC = () => {
       if (matched === 'super' && !isSuper) return;
       if (matched === 'admin' && !isAdmin) return;
       if (matched === 'contributor-console' && !isApprovedContributor) return;
-      if (matched === 'workspace' && !isWorkspaceEnabled) return;
+      if (matched === 'workspace' && isGuest) return;
 
       e.preventDefault();
       navigateWithGateway(matched);
@@ -855,11 +868,10 @@ const MainShell: React.FC = () => {
     generalActionShortcuts,
     toggleTheme,
     switchModalOpen,
-    permissionStep,
+    isGuest,
     isSuper,
     isAdmin,
     isApprovedContributor,
-    isWorkspaceEnabled,
     navigateWithGateway,
   ]);
 
@@ -1047,7 +1059,7 @@ const MainShell: React.FC = () => {
       if (secId === 'super' && !isSuper) return;
       if (secId === 'admin' && !isAdmin) return;
       if (secId === 'contributor-console' && !isApprovedContributor) return;
-      if (secId === 'workspace' && !isWorkspaceEnabled) return;
+      if (secId === 'workspace' && isGuest) return;
       const label = SECTION_LABELS[secId];
       if (label.toLowerCase().includes(q) || secId.toLowerCase().includes(q)) {
         results.push({
@@ -1254,7 +1266,7 @@ const MainShell: React.FC = () => {
     isSuper,
     isAdmin,
     isApprovedContributor,
-    isWorkspaceEnabled,
+    isGuest,
     notebooks,
     notePages,
     blueprints,
@@ -1357,7 +1369,6 @@ const MainShell: React.FC = () => {
               {authError && !authError.toLowerCase().includes('database') && !authError.toLowerCase().includes('postgres') && (
                 <div className="border-t border-slate-200 dark:border-slate-700 pt-2 text-[11px] text-slate-500 dark:text-slate-400">
                   {authError}
-                  {dbRetryCount > 0 ? ` · Attempt #${dbRetryCount}` : ''}
                 </div>
               )}
             </div>
@@ -1412,7 +1423,7 @@ const MainShell: React.FC = () => {
   };
 
   const availableTools = ALL_TOOLS_CATALOG.filter(
-    (item) => isWorkspaceEnabled || item.id !== 'workspace'
+    (item) => !isGuest || item.id !== 'workspace'
   );
   // Preserve exact user-dragged order stored in pinnedAppIds
   const pinnedTools = pinnedAppIds
@@ -1787,15 +1798,7 @@ const MainShell: React.FC = () => {
     </div>
   );
 
-  const canUseCustomFx =
-    !isGuest &&
-    (effectivePlan === 'pro' ||
-      effectivePlan === 'elite' ||
-      isRealAdmin ||
-      isRealSuper ||
-      Boolean(dbUser?.unlockedLoadingCustomization) ||
-      Boolean(dbUser?.cardAnimations && dbUser.cardAnimations.length > 0)) &&
-    Boolean(dbUser?.visualEffectColor);
+  const canUseCustomFx = !isGuest && Boolean(dbUser?.visualEffectColor);
   const shellFxStyle = canUseCustomFx
     ? buildVisualEffectCssVars(dbUser?.visualEffectColor, dbUser?.visualEffectSecondaryColor, theme)
     : undefined;
@@ -2183,6 +2186,24 @@ const MainShell: React.FC = () => {
                 : ''
             }`}
           >
+          {!isGuest && dbUser && !encNoticeAck && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-xs text-emerald-950 dark:text-emerald-100">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
+                <span>
+                  <strong>Encrypted &amp; Safe Storage:</strong> All of your study notes, tasks, schedules, and workspace files are encrypted end-to-end (AES-256-GCM, <code className="font-mono">APD-</code> filenames) under your non-changeable UID (<code className="font-mono font-bold">{dbUser.shortUid}</code>) inside ASAN-Master-Folder — no Google Drive permissions required.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={dismissEncryptionNotice}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 shrink-0"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Got It
+              </button>
+            </div>
+          )}
           {availableAppUpdate && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-4 py-2.5 text-xs text-blue-900 dark:text-blue-100">
               <div className="flex items-center gap-2 min-w-0">
@@ -2648,23 +2669,15 @@ const MainShell: React.FC = () => {
                     onNavigate={setSection}
                   />
                 ))}
-              {section === 'workspace' &&
-                isWorkspaceEnabled &&
-                (isProOrAdmin ? (
-                  <WorkspaceView
-                    tasks={tasks}
-                    events={events}
-                    exams={exams}
-                    blueprints={blueprints}
-                    onSaveAllStudyToLocal={handleSaveAllStudyToLocal}
-                  />
-                ) : (
-                  <ProGateCard
-                    featureName="Google Workspace (Opt-In Drive Folder & Sheets Sync)"
-                    description="Connect your dedicated ASAN-user-content Google Drive folder, maintain schedules in Google Sheets, export Google Docs, and launch Google Meet rooms. Excluded from Basic plan."
-                    onNavigate={navigateWithGateway}
-                  />
-                ))}
+              {section === 'workspace' && !isGuest && (
+                <WorkspaceView
+                  tasks={tasks}
+                  events={events}
+                  exams={exams}
+                  blueprints={blueprints}
+                  onSaveAllStudyToLocal={handleSaveAllStudyToLocal}
+                />
+              )}
               {section === 'spectra' &&
                 (isProOrAdmin ? (
                   <SpectraView />
@@ -2710,125 +2723,7 @@ const MainShell: React.FC = () => {
         />
       )}
 
-      {/* Sequential On-Login Permission Modal (One step at a time, singular site scope) */}
-      {!isGuest && isWorkspaceEnabled && permissionStep && (
-        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 shadow-xl space-y-4">
-            {permissionStep === 'drive' ? (
-              <>
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                    <Cloud className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400">
-                      Step 1 · Google Drive Storage
-                    </div>
-                    <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                      Create an ASAN folder in Google Drive?
-                    </h2>
-                  </div>
-                </div>
-                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                  Do you want to make a Google Drive folder (<strong>ASAN-user-content</strong>) and store all the files you create using ASAN on your Drive within one folder?
-                </p>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
-                  We only request the single <code className="font-mono">drive.file</code> scope for this site so ASAN can access only the folder &amp; files it creates.
-                </div>
-                {authError && (
-                  <div className="rounded-lg border border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300">
-                    {authError}
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    disabled={permBusy}
-                    onClick={() => {
-                      clearError();
-                      skipPermissionStep();
-                    }}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
-                  >
-                    Skip for Now
-                  </button>
-                  <button
-                    type="button"
-                    disabled={permBusy}
-                    onClick={async () => {
-                      clearError();
-                      setPermBusy(true);
-                      try {
-                        await acceptDriveFolderPermissionStep();
-                      } finally {
-                        setPermBusy(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {permBusy ? 'Connecting...' : 'Allow & Create Folder'}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
-                    <Sparkles className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
-                      Step 2 · Optional Workspace Sync
-                    </div>
-                    <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                      Enable Google Docs, Sheets &amp; Meet?
-                    </h2>
-                  </div>
-                </div>
-                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                  Do you want to authorize Google Docs, Sheets, and Meet for your Pro/Admin workspace (for Schedule Sheet sync, Study Note Doc exports, and study rooms)?
-                </p>
-                {authError && (
-                  <div className="rounded-lg border border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300">
-                    {authError}
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    disabled={permBusy}
-                    onClick={() => {
-                      clearError();
-                      skipPermissionStep();
-                    }}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
-                  >
-                    No Thanks
-                  </button>
-                  <button
-                    type="button"
-                    disabled={permBusy}
-                    onClick={async () => {
-                      clearError();
-                      setPermBusy(true);
-                      try {
-                        await acceptWorkspacePermissionStep();
-                      } finally {
-                        setPermBusy(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {permBusy ? 'Connecting...' : 'Connect Workspace'}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Encrypted Master Vault active — no personal Google Drive OAuth modal */}
 
       {/* Switch Account Modal */}
       {switchModalOpen && (
@@ -2876,18 +2771,6 @@ const MainShell: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                {isWorkspaceEnabled && !dbUser.driveFolderId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSwitchModalOpen(false);
-                      openPermissionFlow();
-                    }}
-                    className="rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-slate-700 shrink-0"
-                  >
-                    Link Drive
-                  </button>
-                )}
               </div>
             )}
 

@@ -691,17 +691,41 @@ export function saveStudioShortcuts(userKey: string, map: StudioShortcutMap): vo
   }
 }
 
-// --- STOPWATCH RESOLUTION (LEAST COUNT CALIBRATED TO COMPUTER CAPABILITY) ---
+// --- STOPWATCH & MEASUREMENT DEVICE LEAST COUNTS ---
 export const STOPWATCH_PREFS_UPDATED_EVENT = 'asan-stopwatch-prefs-updated';
+export const MEASUREMENT_LEAST_COUNTS_UPDATED_EVENT = 'asan-measurement-least-counts-updated';
 
 export interface StopwatchPrefs {
-  mode: 'computer-min';
+  mode: 'computer-min' | 'manual';
   measuredMinUs: number;
+  manualMinUs?: number;
   lastMeasuredAt: string;
 }
 
+export interface MeasurementLeastCounts {
+  vernierMm: number;
+  screwGaugeMm: number;
+  spherometerMm: number;
+  scaleMm: number;
+  microscopeMm: number;
+  updatedAt: string;
+}
+
+export const DEFAULT_MEASUREMENT_LEAST_COUNTS: MeasurementLeastCounts = {
+  vernierMm: 0.1,
+  screwGaugeMm: 0.01,
+  spherometerMm: 0.01,
+  scaleMm: 1,
+  microscopeMm: 0.01,
+  updatedAt: new Date(0).toISOString(),
+};
+
 function stopwatchPrefKey(userKey: string): string {
   return `asan_stopwatch_prefs_v1_${userKey || 'guest'}`;
+}
+
+function measurementLeastCountKey(userKey: string): string {
+  return `asan_measurement_least_counts_v1_${userKey || 'guest'}`;
 }
 
 export function detectComputerMinTimerResolutionUs(): number {
@@ -730,8 +754,23 @@ export function detectComputerMinTimerResolutionUs(): number {
   return Math.min(100_000, measuredUs);
 }
 
+export function getEffectiveStopwatchLeastCountUs(prefs: StopwatchPrefs): number {
+  if (
+    prefs.mode === 'manual' &&
+    typeof prefs.manualMinUs === 'number' &&
+    Number.isFinite(prefs.manualMinUs) &&
+    prefs.manualMinUs >= 1
+  ) {
+    return Math.round(prefs.manualMinUs);
+  }
+  return Math.max(1, Math.round(prefs.measuredMinUs || 100));
+}
+
 export function formatLeastCountLabel(leastCountUs: number): string {
   const safe = Math.max(1, Math.round(leastCountUs || 1));
+  if (safe >= 1_000_000) {
+    return `${(safe / 1_000_000).toFixed(2)} s (${safe.toLocaleString()} µs)`;
+  }
   if (safe >= 1000) {
     return `${safe.toLocaleString()} µs (${(safe / 1000).toFixed(3)} ms)`;
   }
@@ -754,9 +793,17 @@ export function loadStopwatchPrefs(userKey: string): StopwatchPrefs {
         Number.isFinite(parsed.measuredMinUs) &&
         parsed.measuredMinUs >= 1
       ) {
+        const mode = parsed.mode === 'manual' ? 'manual' : 'computer-min';
+        const manualMinUs =
+          typeof parsed.manualMinUs === 'number' &&
+          Number.isFinite(parsed.manualMinUs) &&
+          parsed.manualMinUs >= 1
+            ? Math.min(60_000_000, Math.round(parsed.manualMinUs))
+            : undefined;
         return {
-          mode: 'computer-min',
+          mode,
           measuredMinUs: Math.round(parsed.measuredMinUs),
+          manualMinUs,
           lastMeasuredAt: parsed.lastMeasuredAt || new Date().toISOString(),
         };
       }
@@ -788,13 +835,99 @@ export function saveStopwatchPrefs(userKey: string, prefs: StopwatchPrefs): void
 }
 
 export function remeasureComputerStopwatchLeastCount(userKey: string): StopwatchPrefs {
+  const current = loadStopwatchPrefs(userKey);
   const measuredMinUs = detectComputerMinTimerResolutionUs();
   const next: StopwatchPrefs = {
     mode: 'computer-min',
     measuredMinUs,
+    manualMinUs: current.manualMinUs,
     lastMeasuredAt: new Date().toISOString(),
   };
   saveStopwatchPrefs(userKey, next);
   return next;
 }
+
+export function saveManualStopwatchLeastCount(
+  userKey: string,
+  manualMinUs: number
+): StopwatchPrefs {
+  const current = loadStopwatchPrefs(userKey);
+  const clamped = Math.max(1, Math.min(60_000_000, Math.round(manualMinUs || 1000)));
+  const next: StopwatchPrefs = {
+    ...current,
+    mode: 'manual',
+    manualMinUs: clamped,
+    lastMeasuredAt: new Date().toISOString(),
+  };
+  saveStopwatchPrefs(userKey, next);
+  return next;
+}
+
+function clampLengthLc(val: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < min || n > max) return fallback;
+  return Number(n.toFixed(4));
+}
+
+export function loadMeasurementLeastCounts(userKey: string): MeasurementLeastCounts {
+  try {
+    const raw = localStorage.getItem(measurementLeastCountKey(userKey));
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<MeasurementLeastCounts>;
+      return {
+        vernierMm: clampLengthLc(parsed.vernierMm, 0.1, 0.005, 2),
+        screwGaugeMm: clampLengthLc(parsed.screwGaugeMm, 0.01, 0.001, 0.5),
+        spherometerMm: clampLengthLc(parsed.spherometerMm, 0.01, 0.001, 0.5),
+        scaleMm: clampLengthLc(parsed.scaleMm, 1, 0.05, 10),
+        microscopeMm: clampLengthLc(parsed.microscopeMm, 0.01, 0.001, 0.5),
+        updatedAt: parsed.updatedAt || new Date().toISOString(),
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    ...DEFAULT_MEASUREMENT_LEAST_COUNTS,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function saveMeasurementLeastCounts(
+  userKey: string,
+  partial: Partial<MeasurementLeastCounts>
+): MeasurementLeastCounts {
+  const current = loadMeasurementLeastCounts(userKey);
+  const next: MeasurementLeastCounts = {
+    vernierMm: clampLengthLc(partial.vernierMm ?? current.vernierMm, 0.1, 0.005, 2),
+    screwGaugeMm: clampLengthLc(partial.screwGaugeMm ?? current.screwGaugeMm, 0.01, 0.001, 0.5),
+    spherometerMm: clampLengthLc(partial.spherometerMm ?? current.spherometerMm, 0.01, 0.001, 0.5),
+    scaleMm: clampLengthLc(partial.scaleMm ?? current.scaleMm, 1, 0.05, 10),
+    microscopeMm: clampLengthLc(partial.microscopeMm ?? current.microscopeMm, 0.01, 0.001, 0.5),
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem(measurementLeastCountKey(userKey), JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(MEASUREMENT_LEAST_COUNTS_UPDATED_EVENT, {
+          detail: { userKey, counts: next },
+        })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+export function resetMeasurementLeastCounts(userKey: string): MeasurementLeastCounts {
+  return saveMeasurementLeastCounts(userKey, {
+    vernierMm: DEFAULT_MEASUREMENT_LEAST_COUNTS.vernierMm,
+    screwGaugeMm: DEFAULT_MEASUREMENT_LEAST_COUNTS.screwGaugeMm,
+    spherometerMm: DEFAULT_MEASUREMENT_LEAST_COUNTS.spherometerMm,
+    scaleMm: DEFAULT_MEASUREMENT_LEAST_COUNTS.scaleMm,
+    microscopeMm: DEFAULT_MEASUREMENT_LEAST_COUNTS.microscopeMm,
+  });
+}
+
 

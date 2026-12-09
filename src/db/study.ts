@@ -18,6 +18,7 @@ import {
   examBlueprints,
   examCountdowns,
   examSchedules,
+  formulaEquations,
   licenseKeys,
   materialPurchases,
   notebooks,
@@ -30,6 +31,7 @@ import {
   tasks,
   userMessages,
   users,
+  userVaultFiles,
 } from './schema.ts';
 import {
   awardPoints,
@@ -49,9 +51,19 @@ import {
   decryptJsonBox,
   decryptText,
   encryptJsonBox,
+  encryptMasterDriveFileName,
   encryptNullableJsonBox,
+  encryptSnapshotJson,
   encryptText,
 } from '../lib/cryptoDb.ts';
+import {
+  getMasterUserFolderSegments,
+  MASTER_DRIVE_ROOT_NAME,
+  MASTER_DRIVE_TREE,
+  resolveImmutableUserUid,
+  resolveUserMasterTierFolder,
+  resolveUserVaultQuota,
+} from '../lib/masterFolderLayout.ts';
 
 function decryptTaskRow<T extends { title: string; description: string; subject: string }>(row: T): T {
   return {
@@ -1740,8 +1752,12 @@ export async function acquireStudyMaterial(
   const buyCost = Math.max(5, Number(item.buyCost) || hourlyRate * 4);
   const rawBaseCost = accessType === 'buy' ? buyCost : hourlyRate * hours;
   const targetScope = accessType === 'buy' ? 'repository_buy' : 'repository_rent';
+  const unitCount = accessType === 'rent' ? hours : 1;
   const coupon = opts.couponCode
-    ? await resolveValidCouponForScope(opts.couponCode, targetScope)
+    ? await resolveValidCouponForScope(opts.couponCode, targetScope, {
+        subtotal: rawBaseCost,
+        units: unitCount,
+      })
     : null;
   const expiresAt =
     accessType === 'rent' ? new Date(Date.now() + hours * 3600 * 1000).toISOString() : '';
@@ -1757,6 +1773,7 @@ export async function acquireStudyMaterial(
       effectivePlan,
       role: buyer.role,
       coupon,
+      units: unitCount,
     });
 
     if (!buyer.infinitePoints && (buyer.points || 0) < quote.finalCost) {
@@ -1850,6 +1867,7 @@ export async function acquireStudyMaterial(
       effectivePlan,
       role: buyer.role,
       coupon,
+      units: unitCount,
     });
 
     if (!buyer.infinitePoints && (buyer.points || 0) < quote.finalCost) {
@@ -2080,9 +2098,6 @@ export async function extendMaterialPurchase(
   opts: { hours?: number; couponCode?: string } = {}
 ) {
   const hours = Math.max(1, Math.min(720, Math.round(Number(opts.hours) || 1)));
-  const coupon = opts.couponCode
-    ? await resolveValidCouponForScope(opts.couponCode, 'repository_rent')
-    : null;
 
   try {
     const [purchase] = await db
@@ -2105,12 +2120,20 @@ export async function extendMaterialPurchase(
     const hourlyRate = item
       ? Math.max(5, Math.min(100, Number(item.hourlyRentCost) || 10))
       : Math.max(5, Number(purchase.hourlyRate) || 10);
+    const rawSubtotal = hourlyRate * hours;
+    const coupon = opts.couponCode
+      ? await resolveValidCouponForScope(opts.couponCode, 'repository_rent', {
+          subtotal: rawSubtotal,
+          units: hours,
+        })
+      : null;
     const quote = calculateRepoOrAppQuote({
       targetScope: 'repository_rent',
-      baseSubtotal: hourlyRate * hours,
+      baseSubtotal: rawSubtotal,
       effectivePlan: resolveBuyerEffectivePlan(buyer),
       role: buyer.role,
       coupon,
+      units: hours,
     });
 
     if (!buyer.infinitePoints && (buyer.points || 0) < quote.finalCost) {
@@ -2186,12 +2209,20 @@ export async function extendMaterialPurchase(
     const hourlyRate = item
       ? Math.max(5, Math.min(100, Number(item.hourlyRentCost) || 10))
       : Math.max(5, Number(purchase.hourlyRate) || 10);
+    const rawSubtotal = hourlyRate * hours;
+    const coupon = opts.couponCode
+      ? await resolveValidCouponForScope(opts.couponCode, 'repository_rent', {
+          subtotal: rawSubtotal,
+          units: hours,
+        })
+      : null;
     const quote = calculateRepoOrAppQuote({
       targetScope: 'repository_rent',
-      baseSubtotal: hourlyRate * hours,
+      baseSubtotal: rawSubtotal,
       effectivePlan: resolveBuyerEffectivePlan(buyer),
       role: buyer.role,
       coupon,
+      units: hours,
     });
 
     if (!buyer.infinitePoints && (buyer.points || 0) < quote.finalCost) {
@@ -2334,7 +2365,7 @@ export async function getAdminAnalytics() {
         usedBytes,
         quotaBytes: STORAGE_QUOTA_BYTES,
         fileCount: allMaterials.length + allContribFiles.length,
-        driveMirrorFolder: 'ASAN-user-content',
+        driveMirrorFolder: MASTER_DRIVE_ROOT_NAME,
       },
       contributorWeeklyPoints,
       analytics: {
@@ -3571,3 +3602,480 @@ export async function deleteExamCountdown(
     return true;
   }
 }
+
+// --- MASTER FOLDER ENCRYPTED WORKSPACE VAULT (No personal Google Drive required) ---
+function decryptVaultFileRow<
+  T extends {
+    username: string;
+    fileName: string;
+    mimeType: string;
+    masterDriveFileId: string;
+    masterDriveWebLink: string;
+  }
+>(row: T): T {
+  return {
+    ...row,
+    username: decryptText(row.username),
+    fileName: decryptText(row.fileName),
+    mimeType: decryptText(row.mimeType) || 'application/octet-stream',
+  };
+}
+
+export async function listUserVaultFiles(user: {
+  id: number;
+  uid?: string | null;
+  username: string;
+  shortUid?: string;
+  plan?: string | null;
+  role?: string | null;
+  contributorApproved?: boolean | null;
+}) {
+  const quota = resolveUserVaultQuota({
+    plan: user.plan,
+    role: user.role,
+    contributorApproved: user.contributorApproved,
+  });
+  const masterFolderSegments = getMasterUserFolderSegments(
+    resolveImmutableUserUid(user),
+    user.plan
+  );
+
+  let files: {
+    id: number;
+    userId: number;
+    username: string;
+    planTier: string;
+    category: string;
+    fileName: string;
+    storedFileName: string;
+    mimeType: string;
+    fileSizeBytes: number;
+    masterDriveFileId: string;
+    masterDriveWebLink: string;
+    encryptedDriveName?: string;
+    createdAt: Date | string;
+  }[] = [];
+
+  try {
+    const rows = await db
+      .select()
+      .from(userVaultFiles)
+      .where(eq(userVaultFiles.userId, user.id))
+      .orderBy(desc(userVaultFiles.createdAt));
+    files = rows.map((r) => decryptVaultFileRow(r));
+  } catch (error) {
+    if (!isDbUnavailableError(error)) throw error;
+    files = (getLocalStore().userVaultFiles || [])
+      .filter((vf) => vf.userId === user.id)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  const usedBytes = files.reduce((sum, f) => sum + Math.max(0, Number(f.fileSizeBytes) || 0), 0);
+  const remainingBytes = Math.max(0, quota.quotaBytes - usedBytes);
+  const enrichedFiles = files.map((f) => ({
+    ...f,
+    encryptedDriveName: encryptMasterDriveFileName(f.fileName, { deterministic: true }),
+  }));
+
+  return {
+    files: enrichedFiles,
+    usedBytes,
+    quotaBytes: quota.quotaBytes,
+    quotaMb: quota.quotaMb,
+    remainingBytes,
+    quotaLabel: quota.quotaLabel,
+    tierFolder: quota.tierFolder,
+    masterFolderPath: `${MASTER_DRIVE_ROOT_NAME}/${masterFolderSegments.join('/')}`,
+    masterFolderSegments,
+  };
+}
+
+export async function createUserVaultFile(
+  user: {
+    id: number;
+    uid?: string | null;
+    username: string;
+    shortUid?: string;
+    plan?: string | null;
+    role?: string | null;
+    contributorApproved?: boolean | null;
+  },
+  data: {
+    category: string;
+    fileName: string;
+    storedFileName: string;
+    mimeType: string;
+    fileSizeBytes: number;
+  }
+) {
+  const status = await listUserVaultFiles(user);
+  const incomingBytes = Math.max(0, Number(data.fileSizeBytes) || 0);
+  if (status.usedBytes + incomingBytes > status.quotaBytes) {
+    const remainingMb = (status.remainingBytes / (1024 * 1024)).toFixed(2);
+    throw new Error(
+      `Master Folder storage quota exceeded (${status.quotaLabel}). ${remainingMb} MB remaining.`
+    );
+  }
+  const cleanUser = user.username || user.shortUid || `user_${user.id}`;
+  const cleanCategory = (data.category || 'drive_file').trim().slice(0, 40) || 'drive_file';
+  const cleanFileName = data.fileName.trim().slice(0, 180) || 'workspace-file.dat';
+  const cleanMime = (data.mimeType || 'application/octet-stream').trim().slice(0, 120);
+
+  try {
+    const [created] = await db
+      .insert(userVaultFiles)
+      .values({
+        userId: user.id,
+        username: encryptText(cleanUser),
+        planTier: status.tierFolder,
+        category: cleanCategory,
+        fileName: encryptText(cleanFileName),
+        storedFileName: data.storedFileName,
+        mimeType: encryptText(cleanMime),
+        fileSizeBytes: incomingBytes,
+      })
+      .returning();
+    return {
+      ...decryptVaultFileRow(created),
+      encryptedDriveName: encryptMasterDriveFileName(cleanFileName, { deterministic: true }),
+    };
+  } catch (error) {
+    if (!isDbUnavailableError(error)) throw error;
+    const store = getLocalStore();
+    if (!store.userVaultFiles) store.userVaultFiles = [];
+    const created = {
+      id: nextSeq('userVaultFiles'),
+      userId: user.id,
+      username: cleanUser,
+      planTier: status.tierFolder,
+      category: cleanCategory,
+      fileName: cleanFileName,
+      storedFileName: data.storedFileName,
+      mimeType: cleanMime,
+      fileSizeBytes: incomingBytes,
+      masterDriveFileId: '',
+      masterDriveWebLink: '',
+      createdAt: new Date(),
+    };
+    store.userVaultFiles.unshift(created);
+    persistLocalStore();
+    return {
+      ...created,
+      encryptedDriveName: encryptMasterDriveFileName(cleanFileName, { deterministic: true }),
+    };
+  }
+}
+
+export async function getUserVaultFileById(id: number) {
+  try {
+    const [row] = await db
+      .select()
+      .from(userVaultFiles)
+      .where(eq(userVaultFiles.id, id))
+      .limit(1);
+    return row ? decryptVaultFileRow(row) : undefined;
+  } catch (error) {
+    if (!isDbUnavailableError(error)) throw error;
+    return (getLocalStore().userVaultFiles || []).find((vf) => vf.id === id);
+  }
+}
+
+export async function updateUserVaultFileDrive(
+  id: number,
+  updates: { masterDriveFileId?: string; masterDriveWebLink?: string }
+) {
+  try {
+    const [updated] = await db
+      .update(userVaultFiles)
+      .set(updates)
+      .where(eq(userVaultFiles.id, id))
+      .returning();
+    return updated ? decryptVaultFileRow(updated) : undefined;
+  } catch (error) {
+    if (!isDbUnavailableError(error)) throw error;
+    const store = getLocalStore();
+    const item = (store.userVaultFiles || []).find((vf) => vf.id === id);
+    if (!item) return undefined;
+    Object.assign(item, updates);
+    persistLocalStore();
+    return item;
+  }
+}
+
+export async function deleteUserVaultFile(userId: number, fileId: number, isAdmin: boolean) {
+  const existing = await getUserVaultFileById(fileId);
+  if (!existing) return null;
+  if (existing.userId !== userId && !isAdmin) {
+    throw new Error('Only the file owner or an Admin can delete this workspace vault file.');
+  }
+  try {
+    await db.delete(userVaultFiles).where(eq(userVaultFiles.id, fileId));
+  } catch (error) {
+    if (!isDbUnavailableError(error)) throw error;
+    const store = getLocalStore();
+    store.userVaultFiles = (store.userVaultFiles || []).filter((vf) => vf.id !== fileId);
+    persistLocalStore();
+  }
+  if (existing.storedFileName) {
+    const fullPath = path.resolve(UPLOADS_DIR, existing.storedFileName);
+    if (
+      fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep) &&
+      fs.existsSync(fullPath)
+    ) {
+      fs.unlinkSync(fullPath);
+    }
+  }
+  return existing;
+}
+
+export async function getMasterFolderSnapshotBundle() {
+  const generatedAt = new Date().toISOString();
+  const buildEntries = (params: {
+    allUsers: ReturnType<typeof sanitizeUserForClient>[];
+    allTasks: { userId: number; title: string; status: string; subject: string; dueDate: string }[];
+    allEvents: { userId: number; title: string; eventDate: string; category: string }[];
+    allNotebooks: { id: number; userId: number; title: string; subject: string }[];
+    allNotes: { userId: number; notebookId: number; title: string; sectionName: string; pagesData: unknown }[];
+    allExams: { userId: number; subject: string; paperName: string; examDate?: string; seatingTime?: string; examType?: string; status: string }[];
+    allBlueprints: { userId: number; paperCode: string; subject: string; examDate: string; totalMarks: number; marksScored: number | null }[];
+    allLogs: { userId: number; sessionType?: string; mode?: string; durationMinutes?: number; durationSeconds?: number; createdAt: Date | string }[];
+    allCountdowns: { id: number; scope: string; title: string; targetDate: string; targetTime: string }[];
+    allMaterials: { id: number; title: string; subject: string; category: string; fileName: string; fileSizeBytes: number; uploaderId: number }[];
+    allContribFolders: { id: number; userId: number; username: string; path: string }[];
+    allContribFiles: { id: number; userId: number; username: string; folderPath: string; fileName: string; fileSizeBytes: number }[];
+    allVaultFiles: { id: number; userId: number; username: string; planTier: string; category: string; fileName: string; fileSizeBytes: number }[];
+    allFormulas: { id: number; title: string; subject: string; caseName?: string; expression: string; description: string }[];
+  }) => {
+    const encryptedEntries: {
+      folderSegments: string[];
+      fileName: string;
+      encryptedFileName: string;
+      base64Encrypted: string;
+    }[] = [];
+
+    const pushJsonSnapshot = (folderSegments: string[], fileName: string, payload: unknown) => {
+      const encBuf = encryptSnapshotJson(payload);
+      const encryptedFileName = encryptMasterDriveFileName(fileName, { deterministic: true });
+      encryptedEntries.push({
+        folderSegments,
+        fileName: encryptedFileName,
+        encryptedFileName,
+        base64Encrypted: encBuf.toString('base64'),
+      });
+    };
+
+    // 1. Users/{BASIC,PRO,ELITE}/<IMMUTABLE_UID>/ (All users including admin, normal user, contributor)
+    const userUidMap = new Map<number, string>();
+    const usersDirectory: {
+      id: number;
+      uidKey: string;
+      username: string;
+      displayName: string;
+      plan: string;
+      tierFolder: 'BASIC' | 'PRO' | 'ELITE';
+      folderSegments: string[];
+    }[] = [];
+
+    for (const u of params.allUsers) {
+      const uidKey = resolveImmutableUserUid(u);
+      userUidMap.set(u.id, uidKey);
+      const tierFolder = resolveUserMasterTierFolder(u.plan);
+      const segments = getMasterUserFolderSegments(uidKey, u.plan);
+      usersDirectory.push({
+        id: u.id,
+        uidKey,
+        username: u.username,
+        displayName: u.displayName,
+        plan: u.plan || 'basic',
+        tierFolder,
+        folderSegments: segments,
+      });
+
+      const userTasks = params.allTasks.filter((t) => t.userId === u.id);
+      const userEvents = params.allEvents.filter((e) => e.userId === u.id);
+      const userBooks = params.allNotebooks.filter((b) => b.userId === u.id);
+      const userNotes = params.allNotes.filter((n) => n.userId === u.id);
+      const userExams = params.allExams.filter((x) => x.userId === u.id);
+      const userBlueprints = params.allBlueprints.filter((b) => b.userId === u.id);
+      const userLogs = params.allLogs.filter((l) => l.userId === u.id);
+      const userVault = params.allVaultFiles.filter((vf) => vf.userId === u.id);
+      pushJsonSnapshot(segments, 'profile_and_data.json', {
+        generatedAt,
+        encryption: 'AES-256-GCM',
+        immutableUid: uidKey,
+        user: u,
+        tasks: userTasks,
+        events: userEvents,
+        notebooks: userBooks,
+        notePages: userNotes,
+        examSchedules: userExams,
+        examBlueprints: userBlueprints,
+        studyLogs: userLogs,
+        vaultFiles: userVault.map((vf) => ({
+          id: vf.id,
+          category: vf.category,
+          encryptedFileName: encryptMasterDriveFileName(vf.fileName, { deterministic: true }),
+          fileSizeBytes: vf.fileSizeBytes,
+        })),
+      });
+    }
+
+    // 2. Admin/Resources & Admin/Schedules
+    pushJsonSnapshot([...MASTER_DRIVE_TREE.adminResources], 'admin_overview.json', {
+      generatedAt,
+      totalUsers: params.allUsers.length,
+      adminCount: params.allUsers.filter((u) => u.role === 'admin' || u.role === 'super').length,
+      contributorCount: params.allUsers.filter((u) => u.contributorApproved).length,
+      materialsCount: params.allMaterials.length,
+      contributorFilesCount: params.allContribFiles.length,
+      vaultFilesCount: params.allVaultFiles.length,
+    });
+    pushJsonSnapshot([...MASTER_DRIVE_TREE.adminSchedules], 'exam_countdowns.json', {
+      generatedAt,
+      countdowns: params.allCountdowns.filter((c) => c.scope === 'admin'),
+    });
+
+    // 3. Contributor/Schedules & Contributor/Resources catalog
+    pushJsonSnapshot([...MASTER_DRIVE_TREE.contributorSchedules], 'schedules_summary.json', {
+      generatedAt,
+      contributors: params.allUsers
+        .filter((u) => u.contributorApproved || u.role === 'contributor')
+        .map((c) => ({
+          id: c.id,
+          username: c.username,
+          displayName: c.displayName,
+          folders: params.allContribFolders.filter((f) => f.userId === c.id),
+          filesCount: params.allContribFiles.filter((f) => f.userId === c.id).length,
+        })),
+    });
+
+    // 4. Public/{Formula, Study Material Repository, Virtual Laboratory}
+    pushJsonSnapshot([...MASTER_DRIVE_TREE.publicFormula], 'formula_library.json', {
+      generatedAt,
+      count: params.allFormulas.length,
+      equations: params.allFormulas,
+    });
+    pushJsonSnapshot([...MASTER_DRIVE_TREE.publicStudyMaterials], 'repository_catalog.json', {
+      generatedAt,
+      count: params.allMaterials.length,
+      materials: params.allMaterials.map((m) => ({
+        id: m.id,
+        title: m.title,
+        subject: m.subject,
+        category: m.category,
+        encryptedFileName: encryptMasterDriveFileName(m.fileName, { deterministic: true }),
+        fileSizeBytes: m.fileSizeBytes,
+      })),
+    });
+    pushJsonSnapshot([...MASTER_DRIVE_TREE.publicVirtualLab], 'virtual_labs_config.json', {
+      generatedAt,
+      labs: [
+        { id: 'projectile', name: 'Projectile Motion Lab', subject: 'Physics' },
+        { id: 'pendulum', name: 'Simple Pendulum Lab', subject: 'Physics' },
+        { id: 'ohms-law', name: 'Ohmic DC Circuit Lab', subject: 'Physics' },
+        { id: 'optics', name: 'Thin Lens Ray Optics Lab', subject: 'Physics' },
+        { id: 'titration', name: 'Acid-Base Titration Lab', subject: 'Chemistry' },
+        { id: 'ideal-gas', name: 'Ideal Gas P-V-T Lab', subject: 'Chemistry' },
+        { id: 'calculus', name: 'Function Plotter & Calculus Lab', subject: 'Mathematics' },
+      ],
+    });
+    // Note: MASTER_DRIVE_TREE.assetEmpty (Asset/) is intentionally left empty for future plans.
+
+    return {
+      rootName: MASTER_DRIVE_ROOT_NAME,
+      generatedAt,
+      users: usersDirectory,
+      encryptedEntries,
+      materials: params.allMaterials.map((m) => ({
+        ...m,
+        encryptedFileName: encryptMasterDriveFileName(m.fileName, { deterministic: true }),
+      })),
+      contributorFolders: params.allContribFolders,
+      contributorFiles: params.allContribFiles.map((f) => ({
+        ...f,
+        uidKey: userUidMap.get(f.userId) || `user_${f.userId}`,
+        encryptedFileName: encryptMasterDriveFileName(f.fileName, { deterministic: true }),
+      })),
+      vaultFiles: params.allVaultFiles.map((vf) => ({
+        ...vf,
+        uidKey: userUidMap.get(vf.userId) || `user_${vf.userId}`,
+        tierFolder:
+          usersDirectory.find((ud) => ud.id === vf.userId)?.tierFolder ||
+          resolveUserMasterTierFolder(vf.planTier),
+        encryptedFileName: encryptMasterDriveFileName(vf.fileName, { deterministic: true }),
+      })),
+    };
+  };
+
+  try {
+    const [
+      allUsersRaw,
+      allTasksRaw,
+      allEventsRaw,
+      allNotebooksRaw,
+      allNotesRaw,
+      allExamsRaw,
+      allBlueprintsRaw,
+      allLogs,
+      allCountdownsRaw,
+      allMaterials,
+      allContribFolders,
+      allContribFiles,
+      allVaultFilesRaw,
+      allFormulas,
+    ] = await Promise.all([
+      db.select().from(users),
+      db.select().from(tasks),
+      db.select().from(calendarEvents),
+      db.select().from(notebooks),
+      db.select().from(notePages),
+      db.select().from(examSchedules),
+      db.select().from(examBlueprints),
+      db.select().from(studyLogs),
+      db.select().from(examCountdowns),
+      db.select().from(studyMaterials),
+      db.select().from(contributorFolders),
+      db.select().from(contributorFiles),
+      db.select().from(userVaultFiles),
+      db.select().from(formulaEquations),
+    ]);
+
+    return buildEntries({
+      allUsers: allUsersRaw.map((u) => sanitizeUserForClient(u)),
+      allTasks: allTasksRaw.map((t) => decryptTaskRow(t)),
+      allEvents: allEventsRaw.map((e) => decryptCalendarEventRow(e)),
+      allNotebooks: allNotebooksRaw.map((b) => decryptNotebookRow(b)),
+      allNotes: allNotesRaw.map((n) => decryptNotePageRow(n)),
+      allExams: allExamsRaw.map((x) => decryptExamScheduleRow(x)),
+      allBlueprints: allBlueprintsRaw.map((b) => decryptBlueprintRow(b)),
+      allLogs,
+      allCountdowns: allCountdownsRaw.map((c) => decryptCountdownRow(c)),
+      allMaterials,
+      allContribFolders,
+      allContribFiles,
+      allVaultFiles: allVaultFilesRaw.map((vf) => decryptVaultFileRow(vf)),
+      allFormulas,
+    });
+  } catch (error) {
+    if (!isDbUnavailableError(error)) throw error;
+    const store = getLocalStore();
+    return buildEntries({
+      allUsers: store.users.map((u) => sanitizeUserForClient(u)),
+      allTasks: store.tasks,
+      allEvents: store.calendarEvents,
+      allNotebooks: store.notebooks,
+      allNotes: store.notePages,
+      allExams: store.examSchedules,
+      allBlueprints: store.examBlueprints,
+      allLogs: store.studyLogs,
+      allCountdowns: store.examCountdowns || [],
+      allMaterials: store.studyMaterials || [],
+      allContribFolders: store.contributorFolders || [],
+      allContribFiles: store.contributorFiles || [],
+      allVaultFiles: store.userVaultFiles || [],
+      allFormulas: store.formulaEquations || [],
+    });
+  }
+}
+
+

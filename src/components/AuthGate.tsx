@@ -221,7 +221,7 @@ export const AuthGate: React.FC = () => {
                 </div>
 
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  No Google Drive or Workspace permissions are asked during login. After login, we ask one step at a time if you want a single <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-slate-800 dark:text-slate-200">ASAN-user-content</code> folder in your Drive.
+                  No Google Drive or personal Workspace permissions are ever requested during sign-in. Your study notes, schedules, and files are AES-256-GCM encrypted in your ASAN vault.
                 </p>
               </div>
             ) : (
@@ -229,7 +229,7 @@ export const AuthGate: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
                   <span className="flex items-center gap-1.5">
                     <Shield className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                    Private login without Google Auth — Google Workspace features stay hidden.
+                    Private login with AES-256-GCM encrypted vault storage (100 MB+ quota).
                   </span>
                   <button
                     type="button"

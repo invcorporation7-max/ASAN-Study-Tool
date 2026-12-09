@@ -12,14 +12,11 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   apiFetch,
-  ensureAppDriveFolder,
-  pullMasterExamSheet,
-  syncMasterExamSheet,
+  downloadWorkspaceVaultFile,
+  fetchWorkspaceVault,
+  fetchWorkspaceVaultBlob,
+  saveWorkspaceVaultSheet,
 } from '../lib/api';
-import {
-  DRIVE_FILE_SCOPE,
-  SHEETS_SCOPE,
-} from '../lib/firebase';
 import { generateUniqueExamPaperCode } from '../lib/paperCode';
 import type { ExamBlueprintItem } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -33,8 +30,6 @@ export const ExamMasterCards: React.FC = () => {
     isWorkspaceEnabled,
     isEffectiveProOrAdmin,
     signIn,
-    connectWorkspace,
-    updateProfile,
     error: authError,
     clearError,
   } = useAuth();
@@ -43,7 +38,7 @@ export const ExamMasterCards: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [sheetBusy, setSheetBusy] = useState(false);
-  const [sheetUrl, setSheetUrl] = useState<string | null>(null);
+  const [savedVaultSheet, setSavedVaultSheet] = useState<{ id: number; name: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -230,24 +225,42 @@ export const ExamMasterCards: React.FC = () => {
     setSheetBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
+    setSavedVaultSheet(null);
     clearError();
     try {
-      const tok = await connectWorkspace([DRIVE_FILE_SCOPE, SHEETS_SCOPE]);
-      if (!tok) {
-        setSheetBusy(false);
-        return;
+      const headers = [
+        'Col 1 · Marks',
+        'Col 2 · Schedule & Syllabus',
+        'Col 3 · Identity & Type',
+        'Col 4 · Papers',
+      ];
+      const values: (string | number)[][] = [];
+      for (const c of cards) {
+        const pct =
+          c.marksScored !== null && c.marksScored !== undefined && c.totalMarks > 0
+            ? `${((c.marksScored / c.totalMarks) * 100).toFixed(1)}%`
+            : c.percentage || '';
+        values.push([
+          c.marksScored !== null && c.marksScored !== undefined ? c.marksScored : '',
+          c.syllabus.join(', '),
+          c.subject,
+          c.questionPaperUrl || '',
+        ]);
+        values.push([c.totalMarks, c.examDate, c.paperCode, c.answerSheetUrl || '']);
+        values.push([pct, c.examTime, c.examType, c.correctedAnswerSheetUrl || '']);
       }
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      if (folder.id !== dbUser?.driveFolderId) {
-        await updateProfile({ driveFolderId: folder.id });
-      }
-      const res = await syncMasterExamSheet(cards, folder.id);
-      setSheetUrl(res.spreadsheetUrl);
+      const res = await saveWorkspaceVaultSheet({
+        title: 'master_test_dates',
+        category: 'exam_sheet',
+        headers,
+        rows: values,
+      });
+      setSavedVaultSheet({ id: res.file.id, name: res.file.fileName });
       setStatusMsg(
-        `Synced ${cards.length} 3×4 Exam Master card(s) to spreadsheet "master" -> sheet "test_dates".`
+        `Encrypted & synced ${cards.length} 3×4 Exam Master card(s) to "master_test_dates" (${res.file.encryptedDriveName || res.file.fileName}) inside ASAN-Master-Folder.`
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to sync to "master" sheet');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to sync to encrypted "master" sheet');
     } finally {
       setSheetBusy(false);
     }
@@ -260,12 +273,81 @@ export const ExamMasterCards: React.FC = () => {
     setStatusMsg(null);
     clearError();
     try {
-      const tok = await connectWorkspace([DRIVE_FILE_SCOPE, SHEETS_SCOPE]);
-      if (!tok) {
+      const vault = await fetchWorkspaceVault();
+      const latest = vault.files.find((f) => f.category === 'exam_sheet');
+      if (!latest) {
+        setErrorMsg('No encrypted "master_test_dates" sheet found in your Vault yet. Sync cards first.');
         setSheetBusy(false);
         return;
       }
-      const pulled = await pullMasterExamSheet();
+      const blob = await fetchWorkspaceVaultBlob(latest.id);
+      const csvText = await blob.text();
+      const parseCsvLine = (line: string): string[] => {
+        const out: string[] = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              cur += '"';
+              i += 1;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === ',' && !inQuotes) {
+            out.push(cur);
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        out.push(cur);
+        return out;
+      };
+
+      const cleanRows = csvText
+        .split(/\r?\n/)
+        .filter((l) => l.trim().length > 0)
+        .slice(1)
+        .map(parseCsvLine)
+        .filter((r) => r.some((cell) => String(cell || '').trim() !== ''));
+
+      const pulled: Omit<ExamBlueprintItem, 'id' | 'userId' | 'createdAt' | 'updatedAt'>[] = [];
+      for (let i = 0; i + 2 < cleanRows.length; i += 3) {
+        const r1 = cleanRows[i];
+        const r2 = cleanRows[i + 1];
+        const r3 = cleanRows[i + 2];
+        const marksRaw = String(r1[0] || '').trim();
+        const totalRaw = Number(r2[0] || 100);
+        const totalMarks = Number.isFinite(totalRaw) && totalRaw > 0 ? totalRaw : 100;
+        const marksScored = marksRaw !== '' && Number.isFinite(Number(marksRaw)) ? Number(marksRaw) : null;
+        const subj = String(r1[2] || '').trim();
+        const pCode = String(r2[2] || '').trim().toUpperCase();
+        const eDate = String(r2[1] || '').trim();
+        if (!subj || !eDate) continue;
+        pulled.push({
+          paperCode: pCode,
+          subject: subj,
+          examType: String(r3[2] || 'JEE Main').trim(),
+          examDate: eDate,
+          examTime: String(r3[1] || '09:00').trim(),
+          totalMarks,
+          marksScored,
+          percentage:
+            marksScored !== null
+              ? `${((marksScored / totalMarks) * 100).toFixed(1)}%`
+              : String(r3[0] || '').trim(),
+          syllabus: String(r1[1] || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          questionPaperUrl: String(r1[3] || '').trim(),
+          answerSheetUrl: String(r2[3] || '').trim(),
+          correctedAnswerSheetUrl: String(r3[3] || '').trim(),
+        });
+      }
+
       const existingByCode = new Map(cards.map((c) => [c.paperCode.toUpperCase(), c]));
       let added = 0;
       let updated = 0;
@@ -298,10 +380,10 @@ export const ExamMasterCards: React.FC = () => {
       }
       await loadCards();
       setStatusMsg(
-        `Pulled from "master" -> "test_dates": ${added} new card(s) added, ${updated} updated.`
+        `Pulled from encrypted Vault "master_test_dates": ${added} new card(s) added, ${updated} updated.`
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to pull from "master" sheet');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to pull from encrypted "master" sheet');
     } finally {
       setSheetBusy(false);
     }
@@ -350,7 +432,7 @@ export const ExamMasterCards: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              {sheetBusy ? 'Syncing...' : 'Sync "master" -> test_dates'}
+              {sheetBusy ? 'Syncing...' : 'Sync "master" to Vault'}
             </button>
             <button
               type="button"
@@ -359,24 +441,25 @@ export const ExamMasterCards: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              Pull from &ldquo;master&rdquo;
+              Pull from Vault
             </button>
-            {sheetUrl && (
-              <a
-                href={sheetUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+            {savedVaultSheet && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadWorkspaceVaultFile(savedVaultSheet.id, savedVaultSheet.name)
+                }
                 className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
               >
-                Open &ldquo;master&rdquo;
+                Download CSV
                 <ExternalLink className="h-3 w-3" />
-              </a>
+              </button>
             )}
           </div>
         ) : (
           <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400 shrink-0">
             <FileSpreadsheet className="h-3.5 w-3.5 text-slate-400" />
-            Google Sheet &ldquo;master&rdquo; sync requires Pro
+            Vault Sheet &ldquo;master&rdquo; sync requires Pro
           </div>
         ))}
       </div>

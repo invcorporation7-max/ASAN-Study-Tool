@@ -17,8 +17,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   apiFetch,
-  ensureAppDriveFolder,
-  saveJsonToDriveFolder,
+  uploadWorkspaceVaultFile,
 } from '../lib/api';
 import { useForumSocket } from '../lib/forumSocket';
 import type {
@@ -61,7 +60,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     isGuest,
     isWorkspaceEnabled,
     signIn,
-    connectBasicDrive,
     updateProfile,
     error: authError,
     clearError,
@@ -402,22 +400,17 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     setStatusMsg(null);
     clearError();
     try {
-      const tok = await connectBasicDrive();
-      if (!tok) return;
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      if (folder.id !== dbUser?.driveFolderId) {
-        await updateProfile({ driveFolderId: folder.id });
-      }
-      const saved = await saveJsonToDriveFolder(
+      const jsonFile = new File(
+        [JSON.stringify(messages, null, 2)],
         `asan_messages_backup_${new Date().toISOString().slice(0, 10)}.json`,
-        messages,
-        folder.id
+        { type: 'application/json' }
       );
+      const saved = await uploadWorkspaceVaultFile(jsonFile, 'messages_backup');
       setStatusMsg(
-        `Backed up ${messages.length} message(s) to Drive folder "ASAN-user-content" (${saved.name}).`
+        `Encrypted & backed up ${messages.length} message(s) as ${saved.file.encryptedDriveName || saved.file.fileName} inside ASAN-Master-Folder (${saved.status.masterFolderPath}).`
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Drive backup failed');
+      setErrorMsg(err instanceof Error ? err.message : 'Vault backup failed');
     }
   };
 
@@ -523,7 +516,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
             >
               <CloudUpload className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              Backup to Drive Folder
+              Backup to Vault
             </button>
           )}
         </div>

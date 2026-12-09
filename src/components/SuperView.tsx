@@ -23,16 +23,27 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   apiFetch,
+  ensureNestedDrivePath,
   ensureNamedDriveFolder,
-  ensureSubfolderInDrive,
-  fetchContributorFileBlob,
-  fetchStudyMaterialBlob,
-  uploadFileToDriveFolder,
+  fetchContributorFileEncryptedBlob,
+  fetchStudyMaterialEncryptedBlob,
+  fetchWorkspaceVaultEncryptedBlob,
+  reconcileDriveUidFolderAcrossTiers,
+  upsertEncryptedDriveFile,
 } from '../lib/api';
 import {
+  ALL_MASTER_FOLDER_BRANCHES,
+  getMasterContributorResourceSegments,
+  getMasterRepositoryMaterialSegments,
+  MASTER_DRIVE_ROOT_NAME,
+  MASTER_DRIVE_TREE,
+} from '../lib/masterFolderLayout';
+import {
   CARD_ANIMATION_OPTIONS,
+  formatCouponConditionLabel,
   INFINITE_POINTS_SENTINEL,
   parseCardAnimations,
+  type CouponConditionType,
   type CouponScope,
 } from '../lib/pricing';
 import type {
@@ -53,6 +64,15 @@ function safeHex(val?: string | null): string {
   return val && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : '';
 }
 
+function base64ToBlob(base64: string, mimeType = 'application/octet-stream'): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
 type UserFilter = 'all' | 'elite' | 'pro' | 'basic' | 'contributors' | 'admins' | 'google' | 'password';
 type UserSort = 'points_desc' | 'points_asc' | 'newest' | 'name_asc';
 
@@ -62,7 +82,7 @@ function formatPts(pts: number, infinite?: boolean): string {
 }
 
 const COUPON_SCOPE_OPTIONS: { value: CouponScope; label: string }[] = [
-  { value: 'all', label: 'All Purchases (Plans, Apps & Repository)' },
+  { value: 'all', label: 'All Purchases (Plans, Apps, Repository & Customization)' },
   { value: 'all_plans', label: 'Pro & Elite Plans' },
   { value: 'pro_plan', label: 'Pro Plan Only' },
   { value: 'elite_plan', label: 'Elite Plan Only' },
@@ -70,12 +90,16 @@ const COUPON_SCOPE_OPTIONS: { value: CouponScope; label: string }[] = [
   { value: 'all_repository', label: 'All Repository Items (Rent & Buy)' },
   { value: 'repository_rent', label: 'Repository Hourly Rentals Only' },
   { value: 'repository_buy', label: 'Repository Permanent Buys Only' },
+  { value: 'all_customization', label: 'All Customization (Card Animations & Loading FX)' },
+  { value: 'card_animations', label: 'Card Animations Only (e.g. BOGO)' },
+  { value: 'loading_effects', label: 'Loading Effects & Theme Colors Only' },
 ];
 
 export const SuperView: React.FC = () => {
   const {
     dbUser,
     isSuper,
+    isRealSuper,
     isWorkspaceEnabled,
     workspaceToken,
     connectBasicDrive,
@@ -134,6 +158,9 @@ export const SuperView: React.FC = () => {
     const d = new Date(Date.now() + 72 * 3600 * 1000);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
+  const [couponConditionType, setCouponConditionType] = useState<CouponConditionType>('none');
+  const [couponConditionValue, setCouponConditionValue] = useState('0');
+  const [couponConditionNote, setCouponConditionNote] = useState('');
   const [couponBusy, setCouponBusy] = useState(false);
   const [notifyOnCreate, setNotifyOnCreate] = useState(false);
 
@@ -304,6 +331,7 @@ export const SuperView: React.FC = () => {
     setErrorMsg(null);
     try {
       const expiresIso = couponExpiresAt ? new Date(couponExpiresAt).toISOString() : '';
+      const condVal = Math.max(0, Math.round(Number(couponConditionValue) || 0));
       const created = await apiFetch<CouponItem>('/api/super/coupons', {
         method: 'POST',
         body: JSON.stringify({
@@ -314,10 +342,17 @@ export const SuperView: React.FC = () => {
           discountValue: Math.max(1, Math.round(Number(couponValue) || 10)),
           maxUses: Math.max(0, Math.round(Number(couponMaxUses) || 0)),
           expiresAt: expiresIso,
+          conditionType: couponConditionType,
+          conditionValue: couponConditionType === 'none' || couponConditionType === 'bogo' ? 0 : condVal,
+          conditionNote: couponConditionNote.trim(),
+          isBroadcasted: notifyOnCreate,
         }),
       });
       setCouponCode('');
       setCouponDesc('');
+      setCouponConditionType('none');
+      setCouponConditionValue('0');
+      setCouponConditionNote('');
       setNotifyCouponId(String(created.id));
       if (notifyOnCreate) {
         await apiFetch(`/api/super/coupons/${created.id}/notify`, {
@@ -329,10 +364,12 @@ export const SuperView: React.FC = () => {
           }),
         });
         setStatusMsg(
-          `Created promotional coupon ${created.code} (${created.scope.replace('_', ' ')}) and notified all users.`
+          `Created & broadcasted promotional coupon ${created.code} (${created.scope.replace(/_/g, ' ')}) to all users.`
         );
       } else {
-        setStatusMsg(`Created promotional coupon ${created.code} (${created.scope.replace('_', ' ')}).`);
+        setStatusMsg(
+          `Created promotional coupon ${created.code} (${created.scope.replace(/_/g, ' ')}). Use Notify below to broadcast suggestions to buyers.`
+        );
       }
       await loadSuperData();
     } catch (err) {
@@ -394,11 +431,12 @@ export const SuperView: React.FC = () => {
         .join(' & ');
       setStatusMsg(
         res.isBroadcast
-          ? `Sent coupon ${res.couponCode} announcement to all users (${res.recipientCount} accounts) via ${channels}.`
+          ? `Broadcasted coupon ${res.couponCode} suggestion to all users (${res.recipientCount} accounts) via ${channels}.`
           : `Sent coupon ${res.couponCode} alert to ${res.recipientCount} user(s) via ${channels}.`
       );
       setNotifyCustomMessage('');
       setNotifyTargetRecipient('');
+      await loadSuperData();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to send coupon notifications');
     } finally {
@@ -530,6 +568,10 @@ export const SuperView: React.FC = () => {
   };
 
   const handleSyncAllContributorsToMasterDrive = async () => {
+    if (!isRealSuper) {
+      setErrorMsg('Direct Master Google Drive sync is strictly restricted to invcorporation7@gmail.com.');
+      return;
+    }
     setSyncingMaster(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -542,38 +584,123 @@ export const SuperView: React.FC = () => {
           return;
         }
       }
-      const queue = await apiFetch<{
-        materials?: StudyMaterialItem[];
-        folders: ContributorFolderItem[];
-        files: ContributorFileItem[];
-      }>('/api/super/master-sync-queue');
-      const ownerFolder = await ensureNamedDriveFolder('ASAN-user-content');
+
+      const masterRoot = await ensureNamedDriveFolder(MASTER_DRIVE_ROOT_NAME);
       await apiFetch('/api/admin/master-drive/register', {
         method: 'POST',
-        body: JSON.stringify({ folderId: ownerFolder.id }),
+        body: JSON.stringify({ folderId: masterRoot.id }),
       }).catch(() => null);
+      await apiFetch('/api/admin/master-drive/init-tree', { method: 'POST' }).catch(() => null);
 
-      const repoRoot = await ensureSubfolderInDrive('Study-Material-Repository', ownerFolder.id);
-      const contribContainer = await ensureSubfolderInDrive('Contributors-Console', ownerFolder.id);
-      const usernameMap = new Map<string, string>();
-      const folderDriveMap = new Map<string, string>();
+      const bundle = await apiFetch<{
+        rootName: string;
+        generatedAt: string;
+        users?: {
+          id: number;
+          uidKey: string;
+          username: string;
+          displayName: string;
+          plan: string;
+          tierFolder: 'BASIC' | 'PRO' | 'ELITE';
+          folderSegments: string[];
+        }[];
+        encryptedEntries: {
+          folderSegments: string[];
+          fileName: string;
+          encryptedFileName: string;
+          base64Encrypted: string;
+        }[];
+        materials: (StudyMaterialItem & { encryptedFileName?: string })[];
+        contributorFolders: ContributorFolderItem[];
+        contributorFiles: (ContributorFileItem & { uidKey?: string; encryptedFileName?: string })[];
+        vaultFiles: {
+          id: number;
+          userId: number;
+          uidKey?: string;
+          tierFolder?: 'BASIC' | 'PRO' | 'ELITE';
+          username: string;
+          planTier: string;
+          category: string;
+          fileName: string;
+          mimeType: string;
+          encryptedFileName?: string;
+          masterDriveFileId?: string;
+        }[];
+      }>('/api/super/master-folder-bundle');
 
-      const getContribRoot = async (username: string) => {
-        const clean = username || 'contributor';
-        const existing = usernameMap.get(clean);
-        if (existing) return existing;
-        const created = await ensureSubfolderInDrive(clean, contribContainer.id);
-        usernameMap.set(clean, created.id);
-        return created.id;
+      const folderCache = new Map<string, string>();
+      // Ensure full ASAN-Master-Folder subtree exists (Asset/ remains empty)
+      for (const branch of ALL_MASTER_FOLDER_BRANCHES) {
+        await ensureNestedDrivePath(masterRoot.id, branch, folderCache);
+      }
+
+      const tierFolderIds = {
+        BASIC: await ensureNestedDrivePath(masterRoot.id, MASTER_DRIVE_TREE.usersBasic, folderCache),
+        PRO: await ensureNestedDrivePath(masterRoot.id, MASTER_DRIVE_TREE.usersPro, folderCache),
+        ELITE: await ensureNestedDrivePath(masterRoot.id, MASTER_DRIVE_TREE.usersElite, folderCache),
       };
 
-      let repoSyncedCount = 0;
-      for (const m of (queue.materials || []).filter((x) => !x.masterDriveFileId)) {
-        const blob = await fetchStudyMaterialBlob(m.id);
-        const fileObj = new File([blob], m.fileName, {
-          type: m.mimeType || 'application/octet-stream',
+      // Move immutable UID folders cleanly when plans change & refresh username descriptions
+      let movedOrVerifiedUidCount = 0;
+      for (const ud of bundle.users || []) {
+        await reconcileDriveUidFolderAcrossTiers({
+          tierFolderIds,
+          targetTier: ud.tierFolder,
+          uidFolderName: ud.uidKey,
+          description: `@${ud.username} | ${ud.tierFolder} | UID ${ud.uidKey}`,
+          folderCache,
         });
-        const uploaded = await uploadFileToDriveFolder(fileObj, repoRoot.id);
+        movedOrVerifiedUidCount += 1;
+      }
+
+      // Upload AES-256-GCM encrypted APD- JSON snapshots (never into Asset/)
+      let snapshotCount = 0;
+      for (const entry of bundle.encryptedEntries || []) {
+        if (!entry.folderSegments.length || entry.folderSegments[0] === 'Asset') continue;
+        const targetFolderId = await ensureNestedDrivePath(
+          masterRoot.id,
+          entry.folderSegments,
+          folderCache
+        );
+        const encBlob = base64ToBlob(entry.base64Encrypted, 'application/octet-stream');
+        await upsertEncryptedDriveFile(
+          targetFolderId,
+          entry.encryptedFileName || entry.fileName,
+          encBlob
+        );
+        snapshotCount += 1;
+      }
+
+      // Upload encrypted user Workspace Vault files under Users/{BASIC|PRO|ELITE}/<UID>/Files
+      let vaultSyncedCount = 0;
+      for (const vf of (bundle.vaultFiles || []).filter((x) => !x.masterDriveFileId)) {
+        const uidKey = vf.uidKey || `user_${vf.userId}`;
+        const tier = vf.tierFolder || 'BASIC';
+        const targetFolderId = await ensureNestedDrivePath(
+          masterRoot.id,
+          ['Users', tier, uidKey, 'Files'],
+          folderCache
+        );
+        const { blob, encryptedFileName } = await fetchWorkspaceVaultEncryptedBlob(vf.id);
+        await upsertEncryptedDriveFile(
+          targetFolderId,
+          vf.encryptedFileName || encryptedFileName,
+          blob
+        );
+        vaultSyncedCount += 1;
+      }
+
+      // Upload encrypted repository files under Public/Study Material Repository/<Subject>
+      let repoSyncedCount = 0;
+      for (const m of (bundle.materials || []).filter((x) => !x.masterDriveFileId)) {
+        const segs = getMasterRepositoryMaterialSegments(m.subject);
+        const targetFolderId = await ensureNestedDrivePath(masterRoot.id, segs, folderCache);
+        const { blob, encryptedFileName } = await fetchStudyMaterialEncryptedBlob(m.id);
+        const uploaded = await upsertEncryptedDriveFile(
+          targetFolderId,
+          m.encryptedFileName || encryptedFileName,
+          blob
+        );
         await apiFetch(`/api/study-materials/${m.id}/drive`, {
           method: 'PATCH',
           body: JSON.stringify({
@@ -586,29 +713,18 @@ export const SuperView: React.FC = () => {
         repoSyncedCount += 1;
       }
 
-      let syncedCount = 0;
-      for (const f of queue.files.filter((x) => !x.masterDriveFileId)) {
-        const rootId = await getContribRoot(f.username);
-        let targetParentId = rootId;
-        if (f.folderPath) {
-          const segments = f.folderPath.split('/').filter(Boolean);
-          let curPath = f.username;
-          for (const seg of segments) {
-            curPath = `${curPath}/${seg}`;
-            let subId = folderDriveMap.get(curPath);
-            if (!subId) {
-              const sub = await ensureSubfolderInDrive(seg, targetParentId);
-              subId = sub.id;
-              folderDriveMap.set(curPath, subId);
-            }
-            targetParentId = subId;
-          }
-        }
-        const blob = await fetchContributorFileBlob(f.id);
-        const fileObj = new File([blob], f.fileName, {
-          type: f.mimeType || 'application/octet-stream',
-        });
-        const uploaded = await uploadFileToDriveFolder(fileObj, targetParentId);
+      // Upload encrypted contributor files under Contributor/Resources/<UID>/<folderPath>
+      let contribSyncedCount = 0;
+      for (const f of (bundle.contributorFiles || []).filter((x) => !x.masterDriveFileId)) {
+        const uidKey = f.uidKey || `user_${f.userId}`;
+        const segs = getMasterContributorResourceSegments(uidKey, f.folderPath);
+        const targetFolderId = await ensureNestedDrivePath(masterRoot.id, segs, folderCache);
+        const { blob, encryptedFileName } = await fetchContributorFileEncryptedBlob(f.id);
+        const uploaded = await upsertEncryptedDriveFile(
+          targetFolderId,
+          f.encryptedFileName || encryptedFileName,
+          blob
+        );
         await apiFetch(`/api/contributor-console/files/${f.id}/drive`, {
           method: 'PATCH',
           body: JSON.stringify({
@@ -616,19 +732,18 @@ export const SuperView: React.FC = () => {
             masterDriveWebLink: uploaded.webViewLink || '',
           }),
         });
-        syncedCount += 1;
+        contribSyncedCount += 1;
       }
+
       setStatusMsg(
-        repoSyncedCount > 0 || syncedCount > 0
-          ? `Synced ${repoSyncedCount} repository file(s) and ${syncedCount} contributor file(s) into invcorporation7@gmail.com's ASAN-user-content Drive folder.`
-          : 'All repository & contributor files are already synced inside ASAN-user-content.'
+        `Synced ${MASTER_DRIVE_ROOT_NAME}: reconciled ${movedOrVerifiedUidCount} UID folder(s), uploaded ${snapshotCount} encrypted APD- snapshot(s), ${vaultSyncedCount} vault file(s), ${repoSyncedCount} repository file(s), and ${contribSyncedCount} contributor file(s).`
       );
       await loadSuperData();
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Failed to sync repository & contributor files to ASAN-user-content'
+          : `Failed to sync encrypted data to ${MASTER_DRIVE_ROOT_NAME}`
       );
     } finally {
       setSyncingMaster(false);
@@ -706,7 +821,7 @@ export const SuperView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isWorkspaceEnabled && (
+          {isRealSuper && isWorkspaceEnabled && (
             <button
               type="button"
               disabled={syncingMaster}
@@ -714,7 +829,7 @@ export const SuperView: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
             >
               <CloudUpload className="h-3.5 w-3.5" />
-              {syncingMaster ? 'Syncing...' : 'Sync Repo & Contributors → ASAN-user-content'}
+              {syncingMaster ? `Syncing ${MASTER_DRIVE_ROOT_NAME}...` : `Encrypted Sync → ${MASTER_DRIVE_ROOT_NAME}`}
             </button>
           )}
           <button
@@ -1480,23 +1595,69 @@ export const SuperView: React.FC = () => {
                   {couponBusy ? 'Saving...' : 'Create Coupon'}
                 </button>
               </div>
-              <div className="sm:col-span-8">
+              <div className="sm:col-span-4">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Condition Rule (Optional)
+                </label>
+                <div className="mt-1 flex gap-1.5">
+                  <select
+                    value={couponConditionType}
+                    onChange={(e) => setCouponConditionType(e.target.value as CouponConditionType)}
+                    className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="none">No extra condition</option>
+                    <option value="bogo">Buy 1 Get 1 Free (Animations / Multi-Select)</option>
+                    <option value="min_spend">Minimum Point Subtotal</option>
+                    <option value="min_units">Minimum Units / Months / Hours</option>
+                  </select>
+                  {(couponConditionType === 'min_spend' || couponConditionType === 'min_units') && (
+                    <input
+                      type="number"
+                      min={1}
+                      max={100000}
+                      value={couponConditionValue}
+                      onChange={(e) => setCouponConditionValue(e.target.value)}
+                      placeholder={couponConditionType === 'min_spend' ? 'Pts' : 'Qty'}
+                      className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    />
+                  )}
+                </div>
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Condition Note Shown to Buyers
+                </label>
+                <input
+                  type="text"
+                  value={couponConditionNote}
+                  onChange={(e) => setCouponConditionNote(e.target.value)}
+                  placeholder="e.g. Select 2+ Card Animations to unlock 2nd free"
+                  maxLength={140}
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Optional Description
+                </label>
                 <input
                   type="text"
                   value={couponDesc}
                   onChange={(e) => setCouponDesc(e.target.value)}
-                  placeholder="Optional description (e.g. Weekend JEE sprint 20% off repository & metered apps)"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  placeholder="e.g. Weekend JEE sprint 20% off repository & animations"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                 />
               </div>
-              <label className="sm:col-span-4 flex items-center gap-2 rounded-lg border border-violet-200/80 dark:border-violet-800/60 bg-violet-50/50 dark:bg-violet-950/30 px-3 py-1.5 text-xs text-violet-900 dark:text-violet-200 cursor-pointer">
+              <label className="sm:col-span-12 flex items-center gap-2 rounded-lg border border-violet-200/80 dark:border-violet-800/60 bg-violet-50/50 dark:bg-violet-950/30 px-3 py-1.5 text-xs text-violet-900 dark:text-violet-200 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={notifyOnCreate}
                   onChange={(e) => setNotifyOnCreate(e.target.checked)}
                   className="accent-violet-600 rounded"
                 />
-                <span className="truncate font-medium">Notify all users on creation</span>
+                <span className="font-medium">
+                  Broadcast immediately as a checkout suggestion &amp; notify all users
+                </span>
               </label>
             </form>
 
@@ -1511,7 +1672,7 @@ export const SuperView: React.FC = () => {
                     <thead>
                       <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                         <th className="py-2 pr-3 font-medium">Code</th>
-                        <th className="py-2 pr-3 font-medium">Scope</th>
+                        <th className="py-2 pr-3 font-medium">Scope &amp; Condition</th>
                         <th className="py-2 pr-3 font-medium">Discount</th>
                         <th className="py-2 pr-3 font-medium">Uses</th>
                         <th className="py-2 pr-3 font-medium">Expires</th>
@@ -1522,12 +1683,18 @@ export const SuperView: React.FC = () => {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
                       {coupons.map((c) => {
                         const expired = c.expiresAt && new Date(c.expiresAt).getTime() <= Date.now();
+                        const condLabel = formatCouponConditionLabel(c);
                         return (
                           <tr key={c.id}>
                             <td className="py-2.5 pr-3">
                               <span className="font-mono font-bold text-violet-800 dark:text-violet-300">
                                 {c.code}
                               </span>
+                              {c.isBroadcasted && (
+                                <span className="ml-1.5 rounded bg-violet-100 dark:bg-violet-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+                                  Broadcasted
+                                </span>
+                              )}
                               {c.description && (
                                 <div className="text-[10px] text-slate-500 dark:text-slate-400">
                                   {c.description}
@@ -1535,12 +1702,19 @@ export const SuperView: React.FC = () => {
                               )}
                             </td>
                             <td className="py-2.5 pr-3 capitalize text-slate-700 dark:text-slate-300">
-                              {c.scope.replace(/_/g, ' ')}
+                              <div>{c.scope.replace(/_/g, ' ')}</div>
+                              {condLabel && (
+                                <div className="text-[10px] font-medium normal-case text-amber-700 dark:text-amber-400">
+                                  {condLabel}
+                                </div>
+                              )}
                             </td>
                             <td className="py-2.5 pr-3 font-semibold text-emerald-700 dark:text-emerald-400">
-                              {c.discountType === 'percent'
-                                ? `${c.discountValue}% off`
-                                : `−${c.discountValue} pts`}
+                              {c.conditionType === 'bogo'
+                                ? 'BOGO Free'
+                                : c.discountType === 'percent'
+                                  ? `${c.discountValue}% off`
+                                  : `−${c.discountValue} pts`}
                             </td>
                             <td className="py-2.5 pr-3 text-slate-600 dark:text-slate-300">
                               {c.usedCount} / {c.maxUses > 0 ? c.maxUses : '∞'}

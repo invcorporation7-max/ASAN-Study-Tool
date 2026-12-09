@@ -1,25 +1,30 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  Award,
-  CheckCircle2,
-  Code,
   Compass,
-  Copy,
   Cpu,
-  Droplets,
   Eye,
   Gauge,
   Layers,
+  Minus,
   Pause,
   Play,
+  Plus,
   RefreshCcw,
+  RotateCw,
   Sliders,
   Sparkles,
   Target,
   Volume2,
+  ZoomIn,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import {
+  DEFAULT_MEASUREMENT_LEAST_COUNTS,
+  loadMeasurementLeastCounts,
+  MEASUREMENT_LEAST_COUNTS_UPDATED_EVENT,
+  type MeasurementLeastCounts,
+} from '../lib/workspacePrefs';
 import {
   INITIAL_PHYSICS_BLOCKS,
   LabBlockNode,
@@ -37,11 +42,314 @@ type PhysicsExpId =
   | 'stokes_law'
   | 'resonance_tube';
 
+// Fixed physical dimensions of laboratory test specimens (never change when jaws move or zero error changes)
+const VERNIER_OBJECT_TRUE_MM = 6.7; // Fixed copper wire diameter
+const SCREW_OBJECT_TRUE_MM = 6.45; // Fixed metallic bob diameter
+const SPHEROMETER_TRUE_SAGITTA_MM = 2.8; // Fixed convex lens vertex elevation h (0.28 cm)
+
+const EXP_SAMPLE_ZERO_ERROR = {
+  vernierPositive: 0.3,
+  vernierNegative: -0.2,
+  screwPositive: 0.04,
+  screwNegative: -0.03,
+  spherometerPositive: 0.05,
+  spherometerNegative: -0.04,
+};
+
+function quantizeStep(value: number, step: number): number {
+  const safeStep = step > 0 ? step : 0.01;
+  const decimals = Math.max(0, Math.min(4, Math.ceil(-Math.log10(safeStep)) + 1));
+  return Number((Math.round(value / safeStep) * safeStep).toFixed(decimals));
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+function decimalsForLc(lc: number): number {
+  if (lc >= 1) return 1;
+  if (lc >= 0.1) return 2;
+  if (lc >= 0.01) return 2;
+  return 3;
+}
+
+interface RotaryKnobProps {
+  label: string;
+  subtitle: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  mmPerTurn: number;
+  accentColor?: string;
+  touchingStop?: boolean;
+  onChange: (nextVal: number) => void;
+}
+
+const RotaryKnobControl: React.FC<RotaryKnobProps> = ({
+  label,
+  subtitle,
+  value,
+  min,
+  max,
+  step,
+  mmPerTurn,
+  accentColor = '#0ea5e9',
+  touchingStop = false,
+  onChange,
+}) => {
+  const knobRef = useRef<SVGSVGElement | null>(null);
+  const draggingRef = useRef(false);
+  const lastAngleRef = useRef<number | null>(null);
+  const accumDeltaRef = useRef(0);
+  const latestValueRef = useRef(value);
+  latestValueRef.current = value;
+
+  const angleFromPointer = useCallback((clientX: number, clientY: number): number | null => {
+    const el = knobRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    return Math.atan2(clientY - cy, clientX - cx);
+  }, []);
+
+  const applyDelta = useCallback(
+    (deltaVal: number) => {
+      const next = quantizeStep(clamp(latestValueRef.current + deltaVal, min, max), step);
+      if (Math.abs(next - latestValueRef.current) >= step * 0.25) {
+        onChange(next);
+      }
+    },
+    [max, min, onChange, step]
+  );
+
+  useEffect(() => {
+    const handleMove = (e: PointerEvent) => {
+      if (!draggingRef.current) return;
+      const curAngle = angleFromPointer(e.clientX, e.clientY);
+      if (curAngle === null || lastAngleRef.current === null) return;
+      let diff = curAngle - lastAngleRef.current;
+      if (diff > Math.PI) diff -= 2 * Math.PI;
+      if (diff < -Math.PI) diff += 2 * Math.PI;
+      lastAngleRef.current = curAngle;
+
+      accumDeltaRef.current += (diff / (2 * Math.PI)) * mmPerTurn;
+      const stepsCount = Math.trunc(accumDeltaRef.current / step);
+      if (stepsCount !== 0) {
+        const applied = stepsCount * step;
+        accumDeltaRef.current -= applied;
+        applyDelta(applied);
+      }
+    };
+
+    const handleUp = () => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      lastAngleRef.current = null;
+      accumDeltaRef.current = 0;
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+  }, [angleFromPointer, applyDelta, mmPerTurn, step]);
+
+  const rotationDeg = ((value % mmPerTurn) / mmPerTurn) * 360;
+
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/70 p-3.5 flex flex-col sm:flex-row items-center gap-4">
+      <div className="relative shrink-0 flex flex-col items-center">
+        <svg
+          ref={knobRef}
+          viewBox="0 0 120 120"
+          role="slider"
+          tabIndex={0}
+          aria-label={label}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={value}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            draggingRef.current = true;
+            lastAngleRef.current = angleFromPointer(e.clientX, e.clientY);
+            accumDeltaRef.current = 0;
+          }}
+          onWheel={(e) => {
+            e.preventDefault();
+            applyDelta(e.deltaY < 0 ? step : -step);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              applyDelta(step);
+            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              applyDelta(-step);
+            }
+          }}
+          className="w-28 h-28 cursor-grab active:cursor-grabbing select-none touch-none focus:outline-none"
+        >
+          <defs>
+            <radialGradient id="knobMetal" cx="35%" cy="30%" r="70%">
+              <stop offset="0%" stopColor="#e2e8f0" />
+              <stop offset="55%" stopColor="#94a3b8" />
+              <stop offset="100%" stopColor="#334155" />
+            </radialGradient>
+            <radialGradient id="knobInner" cx="40%" cy="35%" r="65%">
+              <stop offset="0%" stopColor="#1e293b" />
+              <stop offset="100%" stopColor="#090d16" />
+            </radialGradient>
+          </defs>
+
+          {/* Outer graduated fixed bezel */}
+          <circle cx="60" cy="60" r="56" fill="#0f172a" stroke="#334155" strokeWidth="2" />
+          {Array.from({ length: 24 }).map((_, idx) => {
+            const ang = (idx / 24) * 2 * Math.PI;
+            const x1 = 60 + Math.cos(ang) * 51;
+            const y1 = 60 + Math.sin(ang) * 51;
+            const x2 = 60 + Math.cos(ang) * (idx % 2 === 0 ? 45 : 48);
+            const y2 = 60 + Math.sin(ang) * (idx % 2 === 0 ? 45 : 48);
+            return (
+              <line
+                key={idx}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={idx === 18 ? accentColor : '#64748b'}
+                strokeWidth={idx % 2 === 0 ? 1.5 : 1}
+              />
+            );
+          })}
+
+          {/* Rotatable Knurled Wheel */}
+          <g transform={`rotate(${rotationDeg.toFixed(2)} 60 60)`}>
+            <circle cx="60" cy="60" r="42" fill="url(#knobMetal)" stroke="#cbd5e1" strokeWidth="1.2" />
+            {Array.from({ length: 36 }).map((_, k) => {
+              const ang = (k / 36) * 2 * Math.PI;
+              const x1 = 60 + Math.cos(ang) * 37;
+              const y1 = 60 + Math.sin(ang) * 37;
+              const x2 = 60 + Math.cos(ang) * 42;
+              const y2 = 60 + Math.sin(ang) * 42;
+              return (
+                <line
+                  key={k}
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke="#1e293b"
+                  strokeWidth="1.4"
+                />
+              );
+            })}
+            <circle cx="60" cy="60" r="29" fill="url(#knobInner)" stroke="#475569" strokeWidth="1.5" />
+            {/* Index pointer arm */}
+            <line x1="60" y1="60" x2="60" y2="23" stroke={accentColor} strokeWidth="3" strokeLinecap="round" />
+            <circle cx="60" cy="27" r="3" fill={accentColor} />
+            <circle cx="60" cy="60" r="7" fill="#cbd5e1" />
+          </g>
+        </svg>
+        <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+          <RotateCw className="h-3 w-3" />
+          <span>Click &amp; drag circular dial</span>
+        </div>
+      </div>
+
+      <div className="flex-1 w-full space-y-2 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="font-semibold text-slate-900 dark:text-slate-100">{label}</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</div>
+          </div>
+          <div className="text-right font-mono tabular-nums">
+            <div className="font-bold text-slate-900 dark:text-white">
+              {value.toFixed(decimalsForLc(step))} mm
+            </div>
+            {touchingStop && (
+              <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                Jaw/Spindle Contact
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => applyDelta(-step * 10)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Minus className="h-3 w-3" />
+            {(step * 10).toFixed(decimalsForLc(step))}
+          </button>
+          <button
+            type="button"
+            onClick={() => applyDelta(-step)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Minus className="h-3 w-3" />
+            {step}
+          </button>
+          <button
+            type="button"
+            onClick={() => applyDelta(step)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Plus className="h-3 w-3" />
+            {step}
+          </button>
+          <button
+            type="button"
+            onClick={() => applyDelta(step * 10)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Plus className="h-3 w-3" />
+            {(step * 10).toFixed(decimalsForLc(step))}
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange(min)}
+            className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <RefreshCcw className="h-3 w-3" />
+            Close to Stop
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const PhysicsLabView: React.FC = () => {
   const { dbUser } = useAuth();
-  const visualEffectsOn = dbUser?.eliteVisualEffects !== false;
+  const userKey = dbUser?.email || 'guest';
 
-  const [activeExp, setActiveExp] = useState<PhysicsExpId>('pendulum');
+  const [leastCounts, setLeastCounts] = useState<MeasurementLeastCounts>(() =>
+    loadMeasurementLeastCounts(userKey)
+  );
+
+  useEffect(() => {
+    setLeastCounts(loadMeasurementLeastCounts(userKey));
+    const onUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ userKey?: string; counts?: MeasurementLeastCounts }>).detail;
+      if (detail?.counts && (!detail.userKey || detail.userKey === userKey)) {
+        setLeastCounts(detail.counts);
+      } else {
+        setLeastCounts(loadMeasurementLeastCounts(userKey));
+      }
+    };
+    window.addEventListener(MEASUREMENT_LEAST_COUNTS_UPDATED_EVENT, onUpdate);
+    return () => window.removeEventListener(MEASUREMENT_LEAST_COUNTS_UPDATED_EVENT, onUpdate);
+  }, [userKey]);
+
+  const [activeExp, setActiveExp] = useState<PhysicsExpId>('vernier');
   const [viewMode, setViewMode] = useState<'apparatus' | 'codeblocks'>('apparatus');
 
   // Animation clocks
@@ -67,53 +375,155 @@ export const PhysicsLabView: React.FC = () => {
   const [codeStatus, setCodeStatus] = useState<string | null>(null);
 
   // 1. Simple Pendulum State
-  const [pendulumLength, setPendulumLength] = useState<number>(1.2); // meters
+  const [pendulumLength, setPendulumLength] = useState<number>(1.2);
   const [pendulumGravity, setPendulumGravity] = useState<number>(9.81);
   const [pendulumAmplitudeDeg, setPendulumAmplitudeDeg] = useState<number>(18);
   const timePeriod = 2 * Math.PI * Math.sqrt(pendulumLength / Math.max(0.1, pendulumGravity));
 
-  // 2. Vernier Callipers State (Wire radius)
-  const [mainScaleMm, setMainScaleMm] = useState<number>(3.0); // 3 mm = 0.3 cm
-  const [vernierCoincide, setVernierCoincide] = useState<number>(7);
-  const vernierReadingMm = mainScaleMm + vernierCoincide * 0.1; // mm
-  const wireRadiusMm = vernierReadingMm / 2;
+  // 2. Vernier Callipers State (Fixed Specimen + Place/Remove + Zero Error / Experiment Sample)
+  const vernierLc = leastCounts.vernierMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.vernierMm;
+  const [vernierObjectPlaced, setVernierObjectPlaced] = useState<boolean>(true);
+  const [vernierSampleMode, setVernierSampleMode] = useState<'normal' | 'experiment_sample'>('normal');
+  const [vernierSamplePolarity, setVernierSamplePolarity] = useState<'pos' | 'neg'>('pos');
+  const [vernierJawGapMm, setVernierJawGapMm] = useState<number>(VERNIER_OBJECT_TRUE_MM);
 
-  // 3. Screw Gauge State (Metallic Bob diameter)
-  const [pitchScaleMm, setPitchScaleMm] = useState<number>(6.0);
-  const [circularDiv, setCircularDiv] = useState<number>(45);
-  const screwReadingMm = pitchScaleMm + circularDiv * 0.01; // mm
+  const vernierZeroErrorMm =
+    vernierSampleMode === 'normal'
+      ? 0
+      : vernierSamplePolarity === 'pos'
+        ? EXP_SAMPLE_ZERO_ERROR.vernierPositive
+        : EXP_SAMPLE_ZERO_ERROR.vernierNegative;
 
-  // 4. Spherometer State (Curvature & focal length)
+  const vernierEffectiveGapMm = vernierObjectPlaced
+    ? Math.max(VERNIER_OBJECT_TRUE_MM, vernierJawGapMm)
+    : Math.max(0, vernierJawGapMm);
+
+  const vernierObservedMm = quantizeStep(vernierEffectiveGapMm + vernierZeroErrorMm, vernierLc);
+  const vernierCorrectedMm = quantizeStep(vernierObservedMm - vernierZeroErrorMm, vernierLc);
+  const vernierDivCount = Math.max(5, Math.min(50, Math.round(1 / vernierLc)));
+  const vernierMsrMm = Math.floor(vernierObservedMm + 1e-9);
+  const vernierCoincideDiv = Math.max(
+    0,
+    Math.min(
+      vernierDivCount - 1,
+      Math.round((vernierObservedMm - vernierMsrMm) / vernierLc)
+    )
+  );
+  const vernierTouchingObject =
+    vernierObjectPlaced && Math.abs(vernierEffectiveGapMm - VERNIER_OBJECT_TRUE_MM) < vernierLc * 0.6;
+  const wireRadiusMm = Math.max(0, vernierCorrectedMm / 2);
+
+  // 3. Screw Gauge State (Fixed Metallic Bob + Place/Remove + Zero Error / Experiment Sample)
+  const screwLc = leastCounts.screwGaugeMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.screwGaugeMm;
+  const [screwObjectPlaced, setScrewObjectPlaced] = useState<boolean>(true);
+  const [screwSampleMode, setScrewSampleMode] = useState<'normal' | 'experiment_sample'>('normal');
+  const [screwSamplePolarity, setScrewSamplePolarity] = useState<'pos' | 'neg'>('pos');
+  const [screwGapMm, setScrewGapMm] = useState<number>(SCREW_OBJECT_TRUE_MM);
+
+  const screwZeroErrorMm =
+    screwSampleMode === 'normal'
+      ? 0
+      : screwSamplePolarity === 'pos'
+        ? EXP_SAMPLE_ZERO_ERROR.screwPositive
+        : EXP_SAMPLE_ZERO_ERROR.screwNegative;
+
+  const screwEffectiveGapMm = screwObjectPlaced
+    ? Math.max(SCREW_OBJECT_TRUE_MM, screwGapMm)
+    : Math.max(0, screwGapMm);
+
+  const screwObservedMm = quantizeStep(screwEffectiveGapMm + screwZeroErrorMm, screwLc);
+  const screwCorrectedMm = quantizeStep(screwObservedMm - screwZeroErrorMm, screwLc);
+  const screwPitchMm = screwLc <= 0.005 ? 0.5 : 1.0;
+  const screwCircularCount = Math.max(20, Math.min(200, Math.round(screwPitchMm / screwLc)));
+  const screwPsrMm = Math.floor((screwObservedMm + 1e-9) / screwPitchMm) * screwPitchMm;
+  const screwCircularDiv =
+    ((Math.round((screwObservedMm - screwPsrMm) / screwLc) % screwCircularCount) +
+      screwCircularCount) %
+    screwCircularCount;
+  const screwTouchingObject =
+    screwObjectPlaced && Math.abs(screwEffectiveGapMm - SCREW_OBJECT_TRUE_MM) < screwLc * 0.6;
+
+  // 4. Spherometer State (Fixed Convex Lens + Place/Remove + Zero Error / Experiment Sample)
+  const spheroLcMm = leastCounts.spherometerMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.spherometerMm;
+  const [spheroLensPlaced, setSpheroLensPlaced] = useState<boolean>(true);
+  const [spheroSampleMode, setSpheroSampleMode] = useState<'normal' | 'experiment_sample'>('normal');
+  const [spheroSamplePolarity, setSpheroSamplePolarity] = useState<'pos' | 'neg'>('pos');
   const [spherometerLegDist, setSpherometerLegDist] = useState<number>(5.0); // cm
-  const [spherometerShedHeight, setSpherometerShedHeight] = useState<number>(0.25); // cm
-  const radiusOfCurvature = (spherometerLegDist * spherometerLegDist) / (6 * spherometerShedHeight) + spherometerShedHeight / 2;
+  const [spheroScrewTipMm, setSpheroScrewTipMm] = useState<number>(SPHEROMETER_TRUE_SAGITTA_MM);
+
+  const spheroZeroErrorMm =
+    spheroSampleMode === 'normal'
+      ? 0
+      : spheroSamplePolarity === 'pos'
+        ? EXP_SAMPLE_ZERO_ERROR.spherometerPositive
+        : EXP_SAMPLE_ZERO_ERROR.spherometerNegative;
+
+  const spheroEffectiveTipMm = spheroLensPlaced
+    ? Math.max(SPHEROMETER_TRUE_SAGITTA_MM, spheroScrewTipMm)
+    : Math.max(0, spheroScrewTipMm);
+
+  const spheroObservedMm = quantizeStep(spheroEffectiveTipMm + spheroZeroErrorMm, spheroLcMm);
+  const spheroCorrectedMm = quantizeStep(spheroObservedMm - spheroZeroErrorMm, spheroLcMm);
+  const spherometerShedHeightCm = Math.max(0.01, spheroCorrectedMm / 10);
+  const spheroTouchingLens =
+    spheroLensPlaced && Math.abs(spheroEffectiveTipMm - SPHEROMETER_TRUE_SAGITTA_MM) < spheroLcMm * 0.6;
+  const radiusOfCurvature =
+    (spherometerLegDist * spherometerLegDist) / (6 * spherometerShedHeightCm) +
+    spherometerShedHeightCm / 2;
   const estimatedFocalLength = radiusOfCurvature / 2;
 
-  // 5. Hooke's Law State
+  // 5. Hooke's Law State (Scale least count synced)
+  const scaleLcMm = leastCounts.scaleMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.scaleMm;
   const [springConstant, setSpringConstant] = useState<number>(30); // N/m
   const [appliedLoadKg, setAppliedLoadKg] = useState<number>(0.6); // kg
   const loadForce = appliedLoadKg * 9.81;
-  const springExtensionCm = (loadForce / springConstant) * 100;
+  const rawExtensionCm = (loadForce / springConstant) * 100;
+  const springExtensionCm = quantizeStep(rawExtensionCm, scaleLcMm / 10);
 
-  // 6. Stokes' Law State (Viscosity of Glycerine)
-  const [ballRadiusMm, setBallRadiusMm] = useState<number>(2.5); // mm
-  const [ballDropProgress, setBallDropProgress] = useState<number>(0); // 0 to 1
-  const [ballDropActive, setBallDropActive] = useState<boolean>(true);
+  // 6. Stokes' Law State
+  const [ballRadiusMm, setBallRadiusMm] = useState<number>(2.5);
+  const [ballDropProgress, setBallDropProgress] = useState<number>(0);
+  const [ballDropActive] = useState<boolean>(true);
   const ballRadiusM = ballRadiusMm / 1000;
-  const densityBall = 7800; // steel
+  const densityBall = 7800;
   const densityGlycerine = 1260;
   const viscosityGlycerine = 1.41;
-  const terminalVelocity = (2 * ballRadiusM * ballRadiusM * (densityBall - densityGlycerine) * 9.81) / (9 * viscosityGlycerine);
+  const terminalVelocity =
+    (2 * ballRadiusM * ballRadiusM * (densityBall - densityGlycerine) * 9.81) /
+    (9 * viscosityGlycerine);
 
   // 7. Resonance Tube State
-  const [tuningFrequencyHz, setTuningFrequencyHz] = useState<number>(512); // Hz
-  const speedOfSound = 343; // m/s
-  const expectedWaveLength = speedOfSound / tuningFrequencyHz; // meters
+  const [tuningFrequencyHz, setTuningFrequencyHz] = useState<number>(512);
+  const speedOfSound = 343;
+  const expectedWaveLength = speedOfSound / tuningFrequencyHz;
   const firstResonanceLengthCm = (expectedWaveLength / 4) * 100;
   const [waterLevelCm, setWaterLevelCm] = useState<number>(16.8);
-  const isResonating = Math.abs(waterLevelCm - firstResonanceLengthCm) < 1.5;
+  const quantizedWaterCm = quantizeStep(waterLevelCm, scaleLcMm / 10);
+  const isResonating = Math.abs(quantizedWaterCm - firstResonanceLengthCm) < 1.5;
 
-  // Continuous animation loop for oscillating instruments
+  // Enforce specimen collision when placing objects
+  const handleToggleVernierObject = (place: boolean) => {
+    setVernierObjectPlaced(place);
+    if (place && vernierJawGapMm < VERNIER_OBJECT_TRUE_MM) {
+      setVernierJawGapMm(VERNIER_OBJECT_TRUE_MM);
+    }
+  };
+
+  const handleToggleScrewObject = (place: boolean) => {
+    setScrewObjectPlaced(place);
+    if (place && screwGapMm < SCREW_OBJECT_TRUE_MM) {
+      setScrewGapMm(SCREW_OBJECT_TRUE_MM);
+    }
+  };
+
+  const handleToggleSpheroLens = (place: boolean) => {
+    setSpheroLensPlaced(place);
+    if (place && spheroScrewTipMm < SPHEROMETER_TRUE_SAGITTA_MM) {
+      setSpheroScrewTipMm(SPHEROMETER_TRUE_SAGITTA_MM);
+    }
+  };
+
+  // Continuous animation loop for pendulum
   useEffect(() => {
     let frameId = 0;
     let lastTs = performance.now();
@@ -133,15 +543,11 @@ export const PhysicsLabView: React.FC = () => {
   useEffect(() => {
     if (!ballDropActive || !isSimRunning) return;
     const interval = setInterval(() => {
-      setBallDropProgress((p) => {
-        if (p >= 1) return 0; // loop
-        return p + 0.015;
-      });
+      setBallDropProgress((p) => (p >= 1 ? 0 : p + 0.015));
     }, 40);
     return () => clearInterval(interval);
   }, [ballDropActive, isSimRunning]);
 
-  // Pendulum oscillation angle calculation
   const currentPendulumAngleRad =
     ((pendulumAmplitudeDeg * Math.PI) / 180) *
     Math.cos((2 * Math.PI * animTime) / timePeriod);
@@ -151,8 +557,6 @@ export const PhysicsLabView: React.FC = () => {
       id: 'pendulum' as PhysicsExpId,
       name: 'Simple Pendulum Oscillations',
       signature: 'apparatus.pendulum.run({ pendulumLength, pendulumGravity, pendulumAmplitudeDeg })',
-      desc: 'Controls string suspension length, local gravitational field g, and initial angular displacement.',
-      formula: 'T = 2π√(L/g)',
       payload: {
         apparatus: 'apparatus.pendulum',
         experiment: 'pendulum',
@@ -161,102 +565,66 @@ export const PhysicsLabView: React.FC = () => {
           pendulumGravity: 9.81,
           pendulumAmplitudeDeg: 15,
         },
-        readout: 'Period T (seconds), Oscillation frequency f (Hz)',
       },
     },
     {
       id: 'vernier' as PhysicsExpId,
       name: 'Vernier Callipers Thin Wire Radius',
       signature: 'apparatus.vernier.measureWire({ mainScaleMm, vernierCoincide })',
-      desc: 'Sets main scale reading (MSR) and coincident vernier division with 0.1 mm precision loupe.',
-      formula: 'Total = MSR + (VSR × 0.1 mm); Radius = Total / 2',
       payload: {
         apparatus: 'apparatus.vernier',
         experiment: 'vernier',
-        parameters: {
-          mainScaleMm: 3.0,
-          vernierCoincide: 8,
-        },
-        readout: 'Wire Diameter (mm), Radius (mm), Cross Section Area (mm²)',
+        parameters: { mainScaleMm: 6.0, vernierCoincide: 7 },
       },
     },
     {
       id: 'screw_gauge' as PhysicsExpId,
       name: 'Screw Gauge Micrometer Bob Diameter',
       signature: 'apparatus.screwGauge.measureBob({ pitchScaleMm, circularDiv })',
-      desc: 'Sets linear sleeve pitch division and circular thimble head division with 0.01 mm least count.',
-      formula: 'Total = PSR + (HSR × 0.01 mm); Volume = 4/3 π r³',
       payload: {
         apparatus: 'apparatus.screwGauge',
         experiment: 'screw_gauge',
-        parameters: {
-          pitchScaleMm: 6.0,
-          circularDiv: 45,
-        },
-        readout: 'Metallic Bob Diameter (mm), Spherical Volume (mm³)',
+        parameters: { pitchScaleMm: 6.0, circularDiv: 45 },
       },
     },
     {
       id: 'spherometer' as PhysicsExpId,
       name: 'Spherometer Lens Curvature & Focal Length',
       signature: 'apparatus.spherometer.computeCurvature({ spherometerLegDist, spherometerShedHeight })',
-      desc: 'Measures outer leg equilateral distance (l) and central screw sagitta height (h) over curved lens.',
-      formula: 'R = (l² / 6h) + (h / 2); f = R / 2',
       payload: {
         apparatus: 'apparatus.spherometer',
         experiment: 'spherometer',
-        parameters: {
-          spherometerLegDist: 5.0,
-          spherometerShedHeight: 0.28,
-        },
-        readout: 'Radius of Curvature R (cm), Estimated Focal Length f (cm)',
+        parameters: { spherometerLegDist: 5.0, spherometerShedHeight: 0.28 },
       },
     },
     {
       id: 'hookes_law' as PhysicsExpId,
       name: 'Hooke’s Law Helical Spring Elasticity',
       signature: 'apparatus.hookesLaw.applyLoad({ springConstant, appliedLoadKg })',
-      desc: 'Applies slotted brass weights onto helical spring suspended from rigid retort stand.',
-      formula: 'F = mg; Δx = F / k; Strain Energy U = ½ k Δx²',
       payload: {
         apparatus: 'apparatus.hookesLaw',
         experiment: 'hookes_law',
-        parameters: {
-          springConstant: 35,
-          appliedLoadKg: 0.75,
-        },
-        readout: 'Applied Gravitational Force (N), Spring Extension Δx (cm)',
+        parameters: { springConstant: 35, appliedLoadKg: 0.75 },
       },
     },
     {
       id: 'stokes_law' as PhysicsExpId,
       name: 'Stokes’ Law Viscosity of Glycerine',
       signature: 'apparatus.stokesLaw.dropBall({ ballRadiusMm })',
-      desc: 'Drops smooth steel ball of given radius into tall glass cylinder filled with pure viscous glycerine.',
-      formula: 'v_terminal = 2 r² (ρ - σ) g / (9 η)',
       payload: {
         apparatus: 'apparatus.stokesLaw',
         experiment: 'stokes_law',
-        parameters: {
-          ballRadiusMm: 3.0,
-        },
-        readout: 'Terminal Velocity v_t (m/s), Viscous Drag Force F_v (N)',
+        parameters: { ballRadiusMm: 3.0 },
       },
     },
     {
       id: 'resonance_tube' as PhysicsExpId,
       name: 'Resonance Tube Acoustic Standing Waves',
       signature: 'apparatus.resonanceTube.tuneAcoustics({ tuningFrequencyHz, waterLevelCm })',
-      desc: 'Sets tuning fork frequency and adjusts reservoir water level to achieve quarter-wave acoustic resonance.',
-      formula: 'λ = v / f; First Resonance L₁ = λ / 4',
       payload: {
         apparatus: 'apparatus.resonanceTube',
         experiment: 'resonance_tube',
-        parameters: {
-          tuningFrequencyHz: 512,
-          waterLevelCm: 16.8,
-        },
-        readout: 'Resonance Detection Flag, Standing Wavelength λ (cm)',
+        parameters: { tuningFrequencyHz: 512, waterLevelCm: 16.8 },
       },
     },
   ];
@@ -267,7 +635,6 @@ export const PhysicsLabView: React.FC = () => {
       const targetExp =
         parsed.experiment ||
         (parsed.apparatus ? parsed.apparatus.replace('apparatus.', '') : null);
-
       if (
         targetExp &&
         ['pendulum', 'vernier', 'screw_gauge', 'spherometer', 'hookes_law', 'stokes_law', 'resonance_tube'].includes(
@@ -277,20 +644,32 @@ export const PhysicsLabView: React.FC = () => {
         setActiveExp(targetExp as PhysicsExpId);
       }
       if (parsed.parameters) {
-        if (parsed.parameters.pendulumLength !== undefined) setPendulumLength(Number(parsed.parameters.pendulumLength));
-        if (parsed.parameters.pendulumGravity !== undefined) setPendulumGravity(Number(parsed.parameters.pendulumGravity));
-        if (parsed.parameters.pendulumAmplitudeDeg !== undefined) setPendulumAmplitudeDeg(Number(parsed.parameters.pendulumAmplitudeDeg));
-        if (parsed.parameters.mainScaleMm !== undefined) setMainScaleMm(Number(parsed.parameters.mainScaleMm));
-        if (parsed.parameters.vernierCoincide !== undefined) setVernierCoincide(Number(parsed.parameters.vernierCoincide));
-        if (parsed.parameters.pitchScaleMm !== undefined) setPitchScaleMm(Number(parsed.parameters.pitchScaleMm));
-        if (parsed.parameters.circularDiv !== undefined) setCircularDiv(Number(parsed.parameters.circularDiv));
-        if (parsed.parameters.spherometerLegDist !== undefined) setSpherometerLegDist(Number(parsed.parameters.spherometerLegDist));
-        if (parsed.parameters.spherometerShedHeight !== undefined) setSpherometerShedHeight(Number(parsed.parameters.spherometerShedHeight));
-        if (parsed.parameters.springConstant !== undefined) setSpringConstant(Number(parsed.parameters.springConstant));
-        if (parsed.parameters.appliedLoadKg !== undefined) setAppliedLoadKg(Number(parsed.parameters.appliedLoadKg));
-        if (parsed.parameters.ballRadiusMm !== undefined) setBallRadiusMm(Number(parsed.parameters.ballRadiusMm));
-        if (parsed.parameters.tuningFrequencyHz !== undefined) setTuningFrequencyHz(Number(parsed.parameters.tuningFrequencyHz));
-        if (parsed.parameters.waterLevelCm !== undefined) setWaterLevelCm(Number(parsed.parameters.waterLevelCm));
+        const p = parsed.parameters;
+        if (p.pendulumLength !== undefined) setPendulumLength(Number(p.pendulumLength));
+        if (p.pendulumGravity !== undefined) setPendulumGravity(Number(p.pendulumGravity));
+        if (p.pendulumAmplitudeDeg !== undefined) setPendulumAmplitudeDeg(Number(p.pendulumAmplitudeDeg));
+        if (p.mainScaleMm !== undefined || p.vernierCoincide !== undefined) {
+          const msr = Number(p.mainScaleMm ?? 6);
+          const vsd = Number(p.vernierCoincide ?? 7);
+          const target = msr + vsd * vernierLc;
+          setVernierJawGapMm(clamp(target, vernierObjectPlaced ? VERNIER_OBJECT_TRUE_MM : 0, 22));
+        }
+        if (p.pitchScaleMm !== undefined || p.circularDiv !== undefined) {
+          const psr = Number(p.pitchScaleMm ?? 6);
+          const csr = Number(p.circularDiv ?? 45);
+          const target = psr + csr * screwLc;
+          setScrewGapMm(clamp(target, screwObjectPlaced ? SCREW_OBJECT_TRUE_MM : 0, 20));
+        }
+        if (p.spherometerLegDist !== undefined) setSpherometerLegDist(Number(p.spherometerLegDist));
+        if (p.spherometerShedHeight !== undefined) {
+          const mm = Number(p.spherometerShedHeight) * 10;
+          setSpheroScrewTipMm(clamp(mm, spheroLensPlaced ? SPHEROMETER_TRUE_SAGITTA_MM : 0, 8));
+        }
+        if (p.springConstant !== undefined) setSpringConstant(Number(p.springConstant));
+        if (p.appliedLoadKg !== undefined) setAppliedLoadKg(Number(p.appliedLoadKg));
+        if (p.ballRadiusMm !== undefined) setBallRadiusMm(Number(p.ballRadiusMm));
+        if (p.tuningFrequencyHz !== undefined) setTuningFrequencyHz(Number(p.tuningFrequencyHz));
+        if (p.waterLevelCm !== undefined) setWaterLevelCm(Number(p.waterLevelCm));
       }
       setCodeStatus('Apparatus JSON executed successfully! Visual instrument synchronized.');
       setTimeout(() => setCodeStatus(null), 4000);
@@ -305,12 +684,18 @@ export const PhysicsLabView: React.FC = () => {
     if (p.pendulumLength !== undefined) setPendulumLength(p.pendulumLength);
     if (p.pendulumGravity !== undefined) setPendulumGravity(p.pendulumGravity);
     if (p.pendulumAmplitudeDeg !== undefined) setPendulumAmplitudeDeg(p.pendulumAmplitudeDeg);
-    if (p.mainScaleMm !== undefined) setMainScaleMm(p.mainScaleMm);
-    if (p.vernierCoincide !== undefined) setVernierCoincide(p.vernierCoincide);
-    if (p.pitchScaleMm !== undefined) setPitchScaleMm(p.pitchScaleMm);
-    if (p.circularDiv !== undefined) setCircularDiv(p.circularDiv);
+    if (p.mainScaleMm !== undefined || p.vernierCoincide !== undefined) {
+      const target = (p.mainScaleMm ?? 6) + (p.vernierCoincide ?? 7) * vernierLc;
+      setVernierJawGapMm(clamp(target, vernierObjectPlaced ? VERNIER_OBJECT_TRUE_MM : 0, 22));
+    }
+    if (p.pitchScaleMm !== undefined || p.circularDiv !== undefined) {
+      const target = (p.pitchScaleMm ?? 6) + (p.circularDiv ?? 45) * screwLc;
+      setScrewGapMm(clamp(target, screwObjectPlaced ? SCREW_OBJECT_TRUE_MM : 0, 20));
+    }
     if (p.spherometerLegDist !== undefined) setSpherometerLegDist(p.spherometerLegDist);
-    if (p.spherometerShedHeight !== undefined) setSpherometerShedHeight(p.spherometerShedHeight);
+    if (p.spherometerShedHeight !== undefined) {
+      setSpheroScrewTipMm(clamp(p.spherometerShedHeight * 10, spheroLensPlaced ? SPHEROMETER_TRUE_SAGITTA_MM : 0, 8));
+    }
     if (p.springConstant !== undefined) setSpringConstant(p.springConstant);
     if (p.appliedLoadKg !== undefined) setAppliedLoadKg(p.appliedLoadKg);
     if (p.ballRadiusMm !== undefined) setBallRadiusMm(p.ballRadiusMm);
@@ -325,13 +710,13 @@ export const PhysicsLabView: React.FC = () => {
       case 'pendulum':
         return [{ id: nextLabBlockId('p'), type: 'phys_pendulum', enabled: true, param1: '1.25', param2: '9.81', param3: '15' }];
       case 'vernier':
-        return [{ id: nextLabBlockId('p'), type: 'phys_vernier', enabled: true, param1: '2.4', param2: '4' }];
+        return [{ id: nextLabBlockId('p'), type: 'phys_vernier', enabled: true, param1: '6.0', param2: '7' }];
       case 'screw_gauge':
-        return [{ id: nextLabBlockId('p'), type: 'phys_screw_gauge', enabled: true, param1: '5.5', param2: '28' }];
+        return [{ id: nextLabBlockId('p'), type: 'phys_screw_gauge', enabled: true, param1: '6.0', param2: '45' }];
       case 'spherometer':
-        return [{ id: nextLabBlockId('p'), type: 'phys_spherometer', enabled: true, param1: '4.0', param2: '0.35' }];
+        return [{ id: nextLabBlockId('p'), type: 'phys_spherometer', enabled: true, param1: '5.0', param2: '0.28' }];
       case 'hookes_law':
-        return [{ id: nextLabBlockId('p'), type: 'phys_hookes', enabled: true, param1: '40', param2: '1.2' }];
+        return [{ id: nextLabBlockId('p'), type: 'phys_hookes', enabled: true, param1: '35', param2: '0.75' }];
       case 'stokes_law':
         return [{ id: nextLabBlockId('p'), type: 'phys_stokes', enabled: true, param1: '3.0' }];
       case 'resonance_tube':
@@ -342,49 +727,49 @@ export const PhysicsLabView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div
-        className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900"
-      >
+      <div className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="asan-elite-badge rounded px-2 py-0.5 text-[10px] font-bold">PHYSICS LABORATORY</span>
-            <span className="text-xs text-blue-700 dark:text-cyan-400 font-semibold">Visual Apparatus Bench &amp; Measurement Suite</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-semibold text-blue-700 dark:text-cyan-400">Physics Virtual Laboratory</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">
+              Calibrated LC: Vernier {vernierLc} mm · Screw Gauge {screwLc} mm · Spherometer {spheroLcMm} mm · Scale {scaleLcMm} mm
+            </span>
           </div>
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-            Virtual Physics Lab &amp; Visual Instruments
+            Virtual Physics Lab &amp; Precision Instruments
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            High-fidelity visual renderings of real laboratory instruments: Simple Pendulum, Vernier Callipers with coincidence loupe, Screw Gauge micrometer, Spherometer, Hooke&apos;s Law spring stand, Stokes&apos; Law glycerine cylinder, and acoustic Resonance Tube.
+            Interactive apparatus bench with fixed-size specimens, Place/Remove object mounting, zero-error sample calibration, rotatable circular dials, and live optical magnifying glasses.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Mode Switcher */}
           <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 p-1 bg-slate-50 dark:bg-slate-950 text-xs">
             <button
               type="button"
               onClick={() => setViewMode('apparatus')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'apparatus' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
               }`}
             >
-              🔬 Visual Bench
+              Visual Bench
             </button>
             <button
               type="button"
               onClick={() => setViewMode('codeblocks')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'codeblocks' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
               }`}
             >
-              &lt;/&gt; Apparatus Code Blocks
+              Apparatus Code Blocks
             </button>
           </div>
 
           <button
             type="button"
             onClick={() => setIsSimRunning(!isSimRunning)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 whitespace-nowrap"
           >
             {isSimRunning ? <Pause className="h-4 w-4 text-amber-500" /> : <Play className="h-4 w-4 text-emerald-500" />}
             {isSimRunning ? 'Pause Dynamics' : 'Resume'}
@@ -417,12 +802,11 @@ export const PhysicsLabView: React.FC = () => {
             statusMessage={codeStatus}
           />
 
-          {/* Live Apparatus Telemetry & Real-Time Readout */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+              <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
                 <Gauge className="h-4 w-4 text-emerald-500" />
-                Live Apparatus Telemetry: {activeExp.toUpperCase()}
+                Live Apparatus Telemetry ({activeExp})
               </h4>
               <button
                 type="button"
@@ -433,564 +817,1062 @@ export const PhysicsLabView: React.FC = () => {
                 Open in Visual Bench
               </button>
             </div>
-
-            {activeExp === 'pendulum' && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Period (T)</div>
-                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{timePeriod.toFixed(3)} s</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Frequency (f)</div>
-                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{(1 / timePeriod).toFixed(3)} Hz</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Length (L)</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{pendulumLength.toFixed(2)} m</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Gravity (g)</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{pendulumGravity.toFixed(2)} m/s²</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs tabular-nums">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] text-slate-500">Vernier Corrected</div>
+                <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">
+                  {vernierCorrectedMm.toFixed(decimalsForLc(vernierLc))} mm
                 </div>
               </div>
-            )}
-
-            {activeExp === 'vernier' && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Wire Diameter</div>
-                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{vernierReadingMm.toFixed(2)} mm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Wire Radius</div>
-                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{wireRadiusMm.toFixed(2)} mm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">MSR Reading</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{mainScaleMm.toFixed(1)} mm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Coincidence Div</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">#{vernierCoincide}</div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] text-slate-500">Screw Gauge Corrected</div>
+                <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">
+                  {screwCorrectedMm.toFixed(decimalsForLc(screwLc))} mm
                 </div>
               </div>
-            )}
-
-            {activeExp === 'screw_gauge' && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Bob Diameter</div>
-                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{screwReadingMm.toFixed(2)} mm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Bob Radius</div>
-                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{(screwReadingMm / 2).toFixed(2)} mm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Pitch Scale (PSR)</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{pitchScaleMm.toFixed(1)} mm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Circular Div (HSR)</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">#{circularDiv}</div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] text-slate-500">Spherometer Focal</div>
+                <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">
+                  {estimatedFocalLength.toFixed(2)} cm
                 </div>
               </div>
-            )}
-
-            {activeExp === 'spherometer' && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Radius of Curvature</div>
-                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{radiusOfCurvature.toFixed(2)} cm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Focal Length (f)</div>
-                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{estimatedFocalLength.toFixed(2)} cm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Leg Distance (l)</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{spherometerLegDist.toFixed(1)} cm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Sagitta Height (h)</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{spherometerShedHeight.toFixed(2)} cm</div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] text-slate-500">Pendulum Period</div>
+                <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">
+                  {timePeriod.toFixed(3)} s
                 </div>
               </div>
-            )}
-
-            {activeExp === 'hookes_law' && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Applied Force</div>
-                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{loadForce.toFixed(2)} N</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Spring Extension</div>
-                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{springExtensionCm.toFixed(1)} cm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Spring Constant (k)</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{springConstant} N/m</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Applied Mass (m)</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{appliedLoadKg.toFixed(2)} kg</div>
-                </div>
-              </div>
-            )}
-
-            {activeExp === 'stokes_law' && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Terminal Velocity</div>
-                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{terminalVelocity.toFixed(3)} m/s</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Ball Radius</div>
-                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{ballRadiusMm.toFixed(1)} mm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Glycerine Viscosity</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{viscosityGlycerine} Pa·s</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Steel Density</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{densityBall} kg/m³</div>
-                </div>
-              </div>
-            )}
-
-            {activeExp === 'resonance_tube' && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Tuning Fork</div>
-                  <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">{tuningFrequencyHz} Hz</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Resonant Length L₁</div>
-                  <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">{firstResonanceLengthCm.toFixed(1)} cm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Water Level</div>
-                  <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">{waterLevelCm.toFixed(1)} cm</div>
-                </div>
-                <div className="asan-stat-card p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500">Acoustic Status</div>
-                  <div className={`font-mono font-bold text-sm mt-0.5 ${isResonating ? 'text-amber-500 animate-pulse' : 'text-slate-500'}`}>
-                    {isResonating ? 'RESONATING ⚡' : 'Damped'}
-                  </div>
-                </div>
-              </div>
-            )}
+            </div>
           </div>
         </div>
       )}
 
       {viewMode === 'apparatus' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Navigation: Experiment Selector */}
-        <div className="lg:col-span-4 space-y-2">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 px-1 mb-2">
-            Select Physical Apparatus
-          </div>
-          {(
-            [
-              { id: 'pendulum', title: 'Simple Pendulum', desc: 'Oscillating bob & gravity verification', icon: Compass },
-              { id: 'vernier', title: 'Vernier Callipers', desc: 'Jaws & coincidence loupe for thin wire', icon: Sliders },
-              { id: 'screw_gauge', title: 'Screw Gauge (Micrometer)', desc: 'Thimble pitch & spherical bob diameter', icon: Gauge },
-              { id: 'spherometer', title: 'Spherometer', desc: 'Curvature disc & lens focal length', icon: Target },
-              { id: 'hookes_law', title: 'Hooke’s Law Apparatus', desc: 'Retort stand, coil spring & weights', icon: Activity },
-              { id: 'stokes_law', title: 'Stokes’ Law & Viscosity', desc: 'Glass cylinder, glycerine & falling ball', icon: Layers },
-              { id: 'resonance_tube', title: 'Acoustic Resonance Tube', desc: 'Water reservoir, tuning fork & wave node', icon: Cpu },
-            ] as const
-          ).map((exp) => {
-            const Icon = exp.icon;
-            const isSelected = activeExp === exp.id;
-            return (
-              <button
-                key={exp.id}
-                type="button"
-                onClick={() => setActiveExp(exp.id)}
-                className={`w-full flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-all ${
-                  isSelected
-                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-950 dark:text-cyan-200 shadow-xs'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                }`}
-              >
-                <div
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                    isSelected ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+          {/* Left Navigation: Experiment Selector */}
+          <div className="lg:col-span-4 space-y-2">
+            <div className="text-xs font-bold text-slate-700 dark:text-slate-300 px-1 mb-2">
+              Select Physical Apparatus
+            </div>
+            {(
+              [
+                { id: 'vernier', title: 'Vernier Callipers', desc: 'Fixed wire specimen, rotary wheel & loupe', icon: Sliders },
+                { id: 'screw_gauge', title: 'Screw Gauge (Micrometer)', desc: 'Fixed sphere, ratchet dial & datum loupe', icon: Gauge },
+                { id: 'spherometer', title: 'Spherometer', desc: 'Curved lens sagitta & circular disc dial', icon: Target },
+                { id: 'pendulum', title: 'Simple Pendulum', desc: 'Oscillating bob & gravity verification', icon: Compass },
+                { id: 'hookes_law', title: 'Hooke’s Law Apparatus', desc: 'Retort stand, coil spring & ruler loupe', icon: Activity },
+                { id: 'stokes_law', title: 'Stokes’ Law & Viscosity', desc: 'Glass cylinder, glycerine & falling ball', icon: Layers },
+                { id: 'resonance_tube', title: 'Acoustic Resonance Tube', desc: 'Water column, scale loupe & tuning fork', icon: Cpu },
+              ] as const
+            ).map((exp) => {
+              const Icon = exp.icon;
+              const isSelected = activeExp === exp.id;
+              return (
+                <button
+                  key={exp.id}
+                  type="button"
+                  onClick={() => setActiveExp(exp.id)}
+                  className={`w-full flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-all ${
+                    isSelected
+                      ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-950 dark:text-cyan-200 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold">{exp.title}</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{exp.desc}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      isSelected ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{exp.title}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{exp.desc}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
 
-        {/* Right Workspace: Visual Instrument Stage & Controls */}
-        <div className="lg:col-span-8 space-y-4">
-          {/* 1. SIMPLE PENDULUM VISUAL */}
-          {activeExp === 'pendulum' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Simple Pendulum Visual Apparatus
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Oscillation period T = 2π√(L/g). Observe harmonic motion in real-time.
-                  </p>
-                </div>
-                <span className="font-mono text-xs font-bold px-3 py-1 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300 border border-blue-200 dark:border-blue-800">
-                  T = {timePeriod.toFixed(3)} s
-                </span>
-              </div>
-
-              {/* Visual SVG Stage */}
-              <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-4 flex flex-col items-center justify-center min-h-[300px] relative overflow-hidden shadow-inner">
-                {/* Protractor scale arc */}
-                <div className="absolute top-6 w-72 h-36 border-t-2 border-slate-700/60 rounded-t-full pointer-events-none flex justify-between px-2 text-[9px] font-mono text-slate-500">
-                  <span>-30°</span>
-                  <span>-15°</span>
-                  <span>0°</span>
-                  <span>+15°</span>
-                  <span>+30°</span>
-                </div>
-
-                {/* Ceiling Clamp Stand */}
-                <div className="w-36 h-4 bg-slate-700 rounded-b-md shadow-md z-10 flex items-center justify-center">
-                  <div className="h-3 w-3 rounded-full bg-amber-400 shadow-xs" />
-                </div>
-
-                {/* Swinging Pendulum String & Bob */}
-                <div
-                  className="relative origin-top flex flex-col items-center transition-transform"
-                  style={{
-                    height: `${Math.min(220, pendulumLength * 120)}px`,
-                    transform: `rotate(${currentPendulumAngleRad}rad)`,
-                  }}
-                >
-                  {/* String */}
-                  <div className="w-0.5 h-full bg-gradient-to-b from-amber-200 via-slate-300 to-amber-300 shadow-xs" />
-
-                  {/* Metallic Bob */}
-                  <div className="relative -mt-1 w-9 h-9 rounded-full bg-gradient-to-br from-amber-300 via-amber-500 to-amber-800 shadow-2xl border border-amber-200 flex items-center justify-center">
-                    <div className="w-2 h-2 rounded-full bg-white/60 blur-[0.5px]" />
+          {/* Right Workspace: Visual Instrument Stage & Controls */}
+          <div className="lg:col-span-8 space-y-4">
+            {/* 1. VERNIER CALLIPERS */}
+            {activeExp === 'vernier' && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Vernier Callipers Apparatus
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      Calibrated LC = {vernierLc} mm ({vernierDivCount} Vernier div) · Fixed Specimen = {VERNIER_OBJECT_TRUE_MM.toFixed(2)} mm · Radius = {wireRadiusMm.toFixed(decimalsForLc(vernierLc))} mm
+                    </p>
+                  </div>
+                  <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                    Observed {vernierObservedMm.toFixed(decimalsForLc(vernierLc))} mm
                   </div>
                 </div>
 
-                {/* Real-Time Angle Badge */}
-                <div className="absolute bottom-3 left-4 text-[11px] font-mono text-cyan-300 bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-800">
-                  θ(t) = {((currentPendulumAngleRad * 180) / Math.PI).toFixed(1)}°
-                </div>
-              </div>
-
-              {/* Controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Pendulum String Length (L)</span>
-                    <span className="font-mono">{pendulumLength.toFixed(2)} m</span>
+                {/* Place/Remove Object + Normal vs Experiment Sample Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleVernierObject(true)}
+                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                        vernierObjectPlaced
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Place Object
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleVernierObject(false)}
+                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                        !vernierObjectPlaced
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Remove Object
+                    </button>
                   </div>
-                  <input
-                    type="range"
-                    min={0.4}
-                    max={2.5}
-                    step={0.05}
-                    value={pendulumLength}
-                    onChange={(e) => setPendulumLength(Number(e.target.value))}
-                    className="w-full accent-blue-600"
-                  />
-                </label>
 
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Acceleration Due to Gravity (g)</span>
-                    <span className="font-mono">{pendulumGravity.toFixed(2)} m/s²</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1.6}
-                    max={20.0}
-                    step={0.1}
-                    value={pendulumGravity}
-                    onChange={(e) => setPendulumGravity(Number(e.target.value))}
-                    className="w-full accent-blue-600"
-                  />
-                </label>
-              </div>
-            </div>
-          )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setVernierSampleMode('normal')}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          vernierSampleMode === 'normal'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Normal (0.00 ZE)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVernierSampleMode('experiment_sample')}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          vernierSampleMode === 'experiment_sample'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Experiment Sample
+                      </button>
+                    </div>
 
-          {/* 2. VERNIER CALLIPERS VISUAL */}
-          {activeExp === 'vernier' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Vernier Callipers Instrument &amp; Coincidence Loupe
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Measuring thin copper wire diameter. Least Count = 0.1 mm (0.01 cm).
-                  </p>
-                </div>
-                <span className="font-mono text-xs font-bold px-3 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                  Radius = {wireRadiusMm.toFixed(2)} mm
-                </span>
-              </div>
-
-              {/* Visual Instrument SVG Stage */}
-              <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-6 relative overflow-hidden min-h-[280px] flex flex-col justify-center">
-                {/* Main Scale Steel Bar */}
-                <div className="relative w-full h-12 bg-gradient-to-r from-slate-400 via-slate-300 to-slate-400 rounded-sm shadow-md border-b-2 border-slate-600 flex items-center px-4 overflow-hidden">
-                  {/* Millimeter Ticks */}
-                  <div className="flex items-end w-full h-full pb-1">
-                    {Array.from({ length: 30 }).map((_, i) => (
-                      <div key={i} className="flex-1 flex flex-col items-center">
-                        <div
-                          className={`w-0.5 bg-slate-900 ${
-                            i % 10 === 0 ? 'h-6' : i % 5 === 0 ? 'h-4' : 'h-2'
+                    {vernierSampleMode === 'experiment_sample' && (
+                      <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                        <button
+                          type="button"
+                          onClick={() => setVernierSamplePolarity('pos')}
+                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
+                            vernierSamplePolarity === 'pos'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500'
                           }`}
-                        />
-                        {i % 10 === 0 && (
-                          <span className="text-[8px] font-mono text-slate-900 mt-0.5 font-bold">
-                            {i / 10}
-                          </span>
-                        )}
+                        >
+                          +0.30 mm ZE
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVernierSamplePolarity('neg')}
+                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
+                            vernierSamplePolarity === 'neg'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          -0.20 mm ZE
+                        </button>
                       </div>
-                    ))}
+                    )}
                   </div>
                 </div>
 
-                {/* Fixed Left Jaw & Clamped Thin Wire */}
-                <div className="relative flex items-start -mt-12 pl-6">
-                  {/* Fixed Jaw */}
-                  <div className="w-8 h-32 bg-slate-400 border-r border-slate-600 rounded-b-md shadow-md" />
+                {/* Instrument Stage + Circular Optical Magnifying Glass */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center rounded-2xl border border-slate-800 bg-[#09101f] p-4 sm:p-5">
+                  {/* Left: Full Physical Vernier Callipers SVG */}
+                  <div className="xl:col-span-8">
+                    <svg viewBox="0 0 560 225" className="w-full h-auto select-none">
+                      <defs>
+                        <linearGradient id="steelBar" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#e2e8f0" />
+                          <stop offset="50%" stopColor="#cbd5e1" />
+                          <stop offset="100%" stopColor="#94a3b8" />
+                        </linearGradient>
+                        <linearGradient id="copperWire" x1="0" y1="0" x2="1" y2="0">
+                          <stop offset="0%" stopColor="#b45309" />
+                          <stop offset="50%" stopColor="#f59e0b" />
+                          <stop offset="100%" stopColor="#92400e" />
+                        </linearGradient>
+                      </defs>
 
-                  {/* Clamped Thin Wire */}
-                  <div
-                    className="h-16 bg-gradient-to-r from-amber-600 via-amber-400 to-amber-700 shadow-md self-center my-auto transition-all"
-                    style={{ width: `${Math.max(6, vernierReadingMm * 6)}px` }}
-                    title={`Thin wire diameter = ${vernierReadingMm.toFixed(2)} mm`}
-                  />
+                      {/* Main Scale Beam (15 px per mm; 0 mm starts at x=82) */}
+                      <rect x="78" y="42" width="466" height="44" rx="2" fill="url(#steelBar)" stroke="#475569" strokeWidth="1.5" />
+                      {/* Fixed External Jaw & Internal Upper Jaw */}
+                      <path
+                        d="M 52 14 L 82 14 L 82 42 L 78 86 L 82 184 L 62 158 L 52 86 Z"
+                        fill="url(#steelBar)"
+                        stroke="#475569"
+                        strokeWidth="1.5"
+                      />
 
-                  {/* Sliding Vernier Jaw */}
-                  <div className="relative -ml-1">
-                    <div className="w-24 h-28 bg-gradient-to-b from-slate-200 to-slate-300 border-l border-slate-500 rounded-b-md shadow-lg p-1.5 flex flex-col justify-between">
-                      <div className="text-[9px] font-mono font-bold text-slate-800 text-center">
-                        VERNIER (0.1 mm)
-                      </div>
-                      {/* Vernier 10 scale ticks */}
-                      <div className="flex justify-between px-1 pb-1">
-                        {Array.from({ length: 11 }).map((_, k) => (
-                          <div key={k} className="flex flex-col items-center">
-                            <div
-                              className={`w-0.5 ${
-                                k === vernierCoincide ? 'bg-red-600 h-4 font-bold scale-125' : 'bg-slate-700 h-2.5'
-                              }`}
+                      {/* Main Scale millimeter ticks (0..26 mm) */}
+                      {Array.from({ length: 27 }).map((_, mm) => {
+                        const x = 82 + mm * 15;
+                        const isCm = mm % 10 === 0;
+                        const isHalf = mm % 5 === 0 && !isCm;
+                        return (
+                          <g key={mm}>
+                            <line
+                              x1={x}
+                              y1="86"
+                              x2={x}
+                              y2={isCm ? 64 : isHalf ? 70 : 75}
+                              stroke="#0f172a"
+                              strokeWidth={isCm ? 1.5 : 1}
                             />
-                            {k % 5 === 0 && <span className="text-[7px] font-mono text-slate-800">{k}</span>}
-                          </div>
-                        ))}
+                            {isCm && (
+                              <text x={x} y="59" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0f172a" fontFamily="monospace">
+                                {mm / 10}
+                              </text>
+                            )}
+                          </g>
+                        );
+                      })}
+
+                      {/* Fixed-size Test Object (Copper Wire) clamped flush to Fixed Jaw x=82 */}
+                      {vernierObjectPlaced && (
+                        <g>
+                          <rect
+                            x="82"
+                            y="108"
+                            width={VERNIER_OBJECT_TRUE_MM * 15}
+                            height="50"
+                            rx="3"
+                            fill="url(#copperWire)"
+                            stroke="#fde68a"
+                            strokeWidth="1"
+                          />
+                          <line
+                            x1="82"
+                            y1="103"
+                            x2={82 + VERNIER_OBJECT_TRUE_MM * 15}
+                            y2="103"
+                            stroke="#fbbf24"
+                            strokeWidth="1"
+                            strokeDasharray="2 2"
+                          />
+                        </g>
+                      )}
+
+                      {/* Sliding Vernier Carriage (translates strictly with observed mm relative to x=82) */}
+                      {(() => {
+                        const jawLeftX = 82 + vernierEffectiveGapMm * 15;
+                        const vernierZeroX = 82 + vernierObservedMm * 15;
+                        const carriageWidth = 148;
+                        return (
+                          <g>
+                            {/* Depth Rod trailing right */}
+                            <rect
+                              x={vernierZeroX + carriageWidth}
+                              y="60"
+                              width={Math.max(8, 540 - (vernierZeroX + carriageWidth))}
+                              height="8"
+                              fill="#cbd5e1"
+                              stroke="#64748b"
+                              strokeWidth="1"
+                            />
+                            {/* Movable Lower Jaw — physically aligned to jawLeftX so it stops flush on object right face */}
+                            <path
+                              d={`M ${jawLeftX} 86 L ${jawLeftX + 26} 86 L ${jawLeftX + 26} 145 L ${jawLeftX + 12} 170 L ${jawLeftX} 184 Z`}
+                              fill="url(#steelBar)"
+                              stroke="#334155"
+                              strokeWidth="1.5"
+                            />
+                            {/* Vernier Slider Window Body */}
+                            <rect
+                              x={vernierZeroX - 8}
+                              y="76"
+                              width={carriageWidth}
+                              height="32"
+                              rx="2"
+                              fill="#e2e8f0"
+                              fillOpacity="0.93"
+                              stroke="#334155"
+                              strokeWidth="1.5"
+                            />
+                            {/* Locking thumbscrew on top + thumbwheel indicator */}
+                            <rect x={vernierZeroX + 42} y="34" width="12" height="8" rx="1" fill="#64748b" />
+                            <circle cx={jawLeftX + 18} cy="116" r="7" fill="#475569" stroke="#cbd5e1" strokeWidth="1.5" />
+
+                            {/* Vernier Graduations anchored at vernierZeroX */}
+                            {Array.from({ length: vernierDivCount + 1 }).map((_, k) => {
+                              const spacing = 15 * (1 - vernierLc);
+                              const vx = vernierZeroX + k * spacing;
+                              const isCoinciding = k === vernierCoincideDiv;
+                              return (
+                                <line
+                                  key={k}
+                                  x1={vx}
+                                  y1="76"
+                                  x2={vx}
+                                  y2={k % 5 === 0 ? 90 : 85}
+                                  stroke={isCoinciding ? '#dc2626' : '#0f172a'}
+                                  strokeWidth={isCoinciding ? 1.8 : 0.9}
+                                />
+                              );
+                            })}
+                          </g>
+                        );
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* Right: Optical Magnifying Glass (Strictly Zoomed Readings + Scale & Movable Jaw Edge) */}
+                  <div className="xl:col-span-4 flex flex-col items-center">
+                    <div className="relative w-52 h-52 rounded-full border-4 border-amber-400/80 bg-[#050914] shadow-2xl overflow-hidden flex flex-col items-center justify-center">
+                      <svg viewBox="0 0 180 180" className="w-full h-full select-none">
+                        <defs>
+                          <clipPath id="vernierLensClip">
+                            <circle cx="90" cy="90" r="88" />
+                          </clipPath>
+                        </defs>
+                        <g clipPath="url(#vernierLensClip)">
+                          <rect x="0" y="0" width="180" height="180" fill="#070d1a" />
+                          {/* Zoomed Scale Window centered on Vernier Zero at x = 86 (36px per mm!) */}
+                          {(() => {
+                            const pxPerMm = 36;
+                            const centerMm = vernierObservedMm;
+                            const minTick = Math.max(-2, Math.floor(centerMm) - 3);
+                            const maxTick = Math.floor(centerMm) + 6;
+                            const zeroX = 76;
+                            const contactEdgeX = 76 - vernierZeroErrorMm * pxPerMm;
+                            return (
+                              <>
+                                {/* Magnified Main Scale Strip */}
+                                <rect x="0" y="34" width="180" height="44" fill="#cbd5e1" stroke="#475569" strokeWidth="1.5" />
+                                {Array.from({ length: maxTick - minTick + 1 }).map((_, idx) => {
+                                  const mm = minTick + idx;
+                                  const tx = zeroX + (mm - centerMm) * pxPerMm;
+                                  const isMajor = mm % 5 === 0;
+                                  return (
+                                    <g key={mm}>
+                                      <line
+                                        x1={tx}
+                                        y1="78"
+                                        x2={tx}
+                                        y2={mm % 10 === 0 ? 48 : isMajor ? 56 : 63}
+                                        stroke="#0f172a"
+                                        strokeWidth={isMajor ? 2 : 1.2}
+                                      />
+                                      <text
+                                        x={tx}
+                                        y="45"
+                                        textAnchor="middle"
+                                        fontSize="10"
+                                        fontWeight="700"
+                                        fill="#0f172a"
+                                        fontFamily="monospace"
+                                      >
+                                        {mm}
+                                      </text>
+                                    </g>
+                                  );
+                                })}
+
+                                {/* Magnified Vernier Scale Strip */}
+                                <rect x={zeroX - 18} y="78" width="190" height="36" fill="#e2e8f0" stroke="#334155" strokeWidth="1.5" />
+                                {Array.from({ length: Math.min(vernierDivCount + 1, 21) }).map((_, k) => {
+                                  const vx = zeroX + k * pxPerMm * (1 - vernierLc);
+                                  const isHit = k === vernierCoincideDiv;
+                                  return (
+                                    <g key={k}>
+                                      <line
+                                        x1={vx}
+                                        y1="78"
+                                        x2={vx}
+                                        y2={k % 5 === 0 ? 99 : 92}
+                                        stroke={isHit ? '#dc2626' : '#0f172a'}
+                                        strokeWidth={isHit ? 2.4 : 1.2}
+                                      />
+                                      {k % 2 === 0 && (
+                                        <text
+                                          x={vx}
+                                          y="110"
+                                          textAnchor="middle"
+                                          fontSize="8.5"
+                                          fontWeight={isHit ? '700' : '500'}
+                                          fill={isHit ? '#dc2626' : '#0f172a'}
+                                          fontFamily="monospace"
+                                        >
+                                          {k}
+                                        </text>
+                                      )}
+                                    </g>
+                                  );
+                                })}
+
+                                {/* Zoomed End of Movable Jaw & Specimen Right Edge */}
+                                {vernierObjectPlaced && (
+                                  <rect
+                                    x="0"
+                                    y="122"
+                                    width={Math.max(12, contactEdgeX - (vernierEffectiveGapMm - VERNIER_OBJECT_TRUE_MM) * pxPerMm)}
+                                    height="42"
+                                    fill="url(#copperWire)"
+                                    stroke="#fde68a"
+                                    strokeWidth="1"
+                                  />
+                                )}
+                                <path
+                                  d={`M ${contactEdgeX} 114 L ${contactEdgeX + 26} 114 L ${contactEdgeX + 26} 172 L ${contactEdgeX + 6} 172 L ${contactEdgeX} 152 Z`}
+                                  fill="#cbd5e1"
+                                  stroke="#334155"
+                                  strokeWidth="1.5"
+                                />
+                                {/* Optical Red Coincidence Hairline */}
+                                <line
+                                  x1={zeroX}
+                                  y1="30"
+                                  x2={zeroX}
+                                  y2="118"
+                                  stroke="#38bdf8"
+                                  strokeWidth="1"
+                                  strokeDasharray="3 2"
+                                />
+                              </>
+                            );
+                          })()}
+                          {/* Subtle Glass Specular Reflection */}
+                          <path d="M 22 45 Q 60 12 125 26" stroke="#ffffff" strokeOpacity="0.16" strokeWidth="6" fill="none" strokeLinecap="round" />
+                        </g>
+                      </svg>
+                      <div className="absolute bottom-2 px-2.5 py-0.5 rounded bg-slate-950/90 border border-amber-400/50 font-mono text-[11px] font-bold text-amber-300 tabular-nums">
+                        {vernierObservedMm.toFixed(decimalsForLc(vernierLc))} mm
                       </div>
                     </div>
-                  </div>
-                </div>
-
-                {/* Magnified Loupe Viewport on Coincidence */}
-                <div className="absolute right-6 top-6 w-28 h-28 rounded-full border-4 border-emerald-400 bg-slate-900/90 shadow-2xl p-2 flex flex-col items-center justify-center text-center font-mono text-xs">
-                  <div className="text-[10px] text-emerald-300 font-bold">COINCIDENCE</div>
-                  <div className="text-xl font-bold text-white my-0.5">{vernierCoincide}th div</div>
-                  <div className="text-[9px] text-slate-400">VSR = {(vernierCoincide * 0.1).toFixed(2)} mm</div>
-                </div>
-              </div>
-
-              {/* Controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Main Scale Reading (MSR)</span>
-                    <span className="font-mono">{mainScaleMm.toFixed(1)} mm</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={12}
-                    step={1}
-                    value={mainScaleMm}
-                    onChange={(e) => setMainScaleMm(Number(e.target.value))}
-                    className="w-full accent-emerald-500"
-                  />
-                </label>
-
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Vernier Coinciding Division (VSD)</span>
-                    <span className="font-mono">{vernierCoincide}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={10}
-                    step={1}
-                    value={vernierCoincide}
-                    onChange={(e) => setVernierCoincide(Number(e.target.value))}
-                    className="w-full accent-emerald-500"
-                  />
-                </label>
-              </div>
-            </div>
-          )}
-
-          {/* 3. SCREW GAUGE (MICROMETER) VISUAL */}
-          {activeExp === 'screw_gauge' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Screw Gauge (Micrometer) &amp; Clamped Bob
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Pitch = 1 mm, 100 circular divisions. Least count = 0.01 mm.
-                  </p>
-                </div>
-                <span className="font-mono text-xs font-bold px-3 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                  Bob Diameter = {screwReadingMm.toFixed(2)} mm
-                </span>
-              </div>
-
-              {/* Visual Instrument SVG Stage */}
-              <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-6 relative overflow-hidden min-h-[260px] flex items-center justify-center">
-                {/* U-Shaped Metal Frame */}
-                <div className="relative flex items-center">
-                  {/* Heavy Steel U Frame */}
-                  <div className="w-24 h-36 rounded-l-full border-8 border-slate-500 border-r-0 flex items-center justify-end pr-2">
-                    {/* Fixed Anvil */}
-                    <div className="w-4 h-6 bg-slate-300 rounded-l-xs" />
-                  </div>
-
-                  {/* Clamped Metallic Bob */}
-                  <div
-                    className="rounded-full bg-gradient-to-br from-slate-200 via-slate-400 to-slate-700 shadow-xl border border-slate-300 shrink-0 mx-1"
-                    style={{
-                      width: `${Math.max(20, screwReadingMm * 4.2)}px`,
-                      height: `${Math.max(20, screwReadingMm * 4.2)}px`,
-                    }}
-                    title={`Metallic Bob Diameter = ${screwReadingMm.toFixed(2)} mm`}
-                  />
-
-                  {/* Movable Spindle */}
-                  <div className="w-10 h-6 bg-slate-300 border-l border-slate-400 shadow-inner" />
-
-                  {/* Main Barrel with Pitch Scale & Datum Line */}
-                  <div className="w-28 h-12 bg-gradient-to-b from-slate-300 to-slate-400 border border-slate-500 relative flex items-center px-1">
-                    <div className="w-full h-0.5 bg-red-600" title="Reference Datum Line" />
-                    <div className="absolute top-1 left-2 text-[9px] font-mono text-slate-900 font-bold">
-                      {pitchScaleMm} mm
+                    <div className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-300">
+                      <ZoomIn className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Optical Loupe (Value &amp; Jaw Edge)</span>
                     </div>
                   </div>
+                </div>
 
-                  {/* Rotating Circular Thimble */}
-                  <div className="w-20 h-16 bg-gradient-to-b from-slate-200 via-slate-100 to-slate-300 border border-slate-400 rounded-r-md shadow-lg flex flex-col justify-center items-center font-mono">
-                    <div className="text-[8px] text-slate-500">CIRCULAR</div>
-                    <div className="text-xs font-bold text-slate-900">{circularDiv} div</div>
+                {/* Circular Rotatable Thumbwheel Control */}
+                <RotaryKnobControl
+                  label="Vernier Thumbwheel Roller"
+                  subtitle={`Min stop: ${vernierObjectPlaced ? `${VERNIER_OBJECT_TRUE_MM.toFixed(2)} mm (object edge)` : '0.00 mm (closed)'}`}
+                  value={vernierEffectiveGapMm}
+                  min={vernierObjectPlaced ? VERNIER_OBJECT_TRUE_MM : 0}
+                  max={22}
+                  step={vernierLc}
+                  mmPerTurn={2.0}
+                  accentColor="#10b981"
+                  touchingStop={vernierTouchingObject}
+                  onChange={(v) => setVernierJawGapMm(v)}
+                />
+
+                {/* Clean 4-Metric Tabular Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
+                    <div className="text-[11px] text-slate-500">Observed Scale</div>
+                    <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">
+                      {vernierObservedMm.toFixed(decimalsForLc(vernierLc))} mm
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
+                    <div className="text-[11px] text-slate-500">Zero Error (ZE)</div>
+                    <div className="font-mono font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                      {vernierZeroErrorMm >= 0 ? `+${vernierZeroErrorMm.toFixed(2)}` : vernierZeroErrorMm.toFixed(2)} mm
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
+                    <div className="text-[11px] text-slate-500">Corrected (Obs - ZE)</div>
+                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      {vernierCorrectedMm.toFixed(decimalsForLc(vernierLc))} mm
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
+                    <div className="text-[11px] text-slate-500">MSR / Coinciding VSD</div>
+                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                      {vernierMsrMm} mm · #{vernierCoincideDiv}
+                    </div>
                   </div>
                 </div>
               </div>
+            )}
 
-              {/* Controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Pitch Scale Reading (PSR)</span>
-                    <span className="font-mono">{pitchScaleMm} mm</span>
+            {/* 2. SCREW GAUGE (MICROMETER) */}
+            {activeExp === 'screw_gauge' && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Screw Gauge (Micrometer)
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      Pitch = {screwPitchMm} mm · {screwCircularCount} divisions · Calibrated LC = {screwLc} mm · Fixed Bob = {SCREW_OBJECT_TRUE_MM.toFixed(2)} mm
+                    </p>
                   </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={12}
-                    step={1}
-                    value={pitchScaleMm}
-                    onChange={(e) => setPitchScaleMm(Number(e.target.value))}
-                    className="w-full accent-amber-500"
-                  />
-                </label>
-
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Circular Scale Divisions (CSR)</span>
-                    <span className="font-mono">{circularDiv}</span>
+                  <div className="font-mono text-xs font-bold text-amber-600 dark:text-amber-300 tabular-nums">
+                    Observed {screwObservedMm.toFixed(decimalsForLc(screwLc))} mm
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={99}
-                    step={1}
-                    value={circularDiv}
-                    onChange={(e) => setCircularDiv(Number(e.target.value))}
-                    className="w-full accent-amber-500"
-                  />
-                </label>
-              </div>
-            </div>
-          )}
-
-          {/* 4. SPHEROMETER VISUAL */}
-          {activeExp === 'spherometer' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Spherometer &amp; Curved Glass Lens
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Formula R = (l² / 6h) + (h / 2). Radius of curvature and focal length.
-                  </p>
-                </div>
-                <span className="font-mono text-xs font-bold px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                  Focal Length ≈ {estimatedFocalLength.toFixed(2)} cm
-                </span>
-              </div>
-
-              {/* Visual Instrument SVG Stage */}
-              <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-6 relative overflow-hidden min-h-[260px] flex flex-col items-center justify-center">
-                {/* Central Screw Milled Head */}
-                <div className="w-10 h-6 bg-slate-600 rounded-t-sm shadow-md" />
-
-                {/* Circular Disc Scale (100 divisions) */}
-                <div className="w-36 h-8 bg-gradient-to-r from-slate-300 via-slate-100 to-slate-300 border-2 border-slate-500 rounded-full shadow-lg flex items-center justify-center font-mono text-[10px] text-slate-900 font-bold">
-                  CIRCULAR DISC ({spherometerShedHeight.toFixed(3)} cm)
                 </div>
 
-                {/* Vertical Central Screw Leg & 3 Outer Triangular Legs */}
-                <div className="relative w-56 flex justify-between items-end h-24">
-                  {/* Outer Leg 1 */}
-                  <div className="w-2.5 h-full bg-slate-400 rounded-b-full shadow-md" />
-                  {/* Central Screw touching curved vertex */}
-                  <div
-                    className="w-2.5 bg-amber-400 rounded-b-full shadow-md transition-all"
-                    style={{ height: `${90 - spherometerShedHeight * 40}%` }}
-                  />
-                  {/* Outer Leg 2 */}
-                  <div className="w-2.5 h-full bg-slate-400 rounded-b-full shadow-md" />
+                {/* Place/Remove Object + Normal vs Experiment Sample Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleScrewObject(true)}
+                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                        screwObjectPlaced
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Place Object
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleScrewObject(false)}
+                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                        !screwObjectPlaced
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Remove Object
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setScrewSampleMode('normal')}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          screwSampleMode === 'normal'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Normal (0.00 ZE)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setScrewSampleMode('experiment_sample')}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          screwSampleMode === 'experiment_sample'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Experiment Sample
+                      </button>
+                    </div>
+                    {screwSampleMode === 'experiment_sample' && (
+                      <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                        <button
+                          type="button"
+                          onClick={() => setScrewSamplePolarity('pos')}
+                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
+                            screwSamplePolarity === 'pos'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          +0.04 mm ZE
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScrewSamplePolarity('neg')}
+                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
+                            screwSamplePolarity === 'neg'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          -0.03 mm ZE
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                {/* Curved Glass Convex Lens */}
-                <div className="w-64 h-10 border-t-4 border-cyan-400 bg-cyan-500/20 rounded-t-full shadow-lg mt-1" />
-              </div>
+                {/* Instrument Stage + Magnifying Glass */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center rounded-2xl border border-slate-800 bg-[#09101f] p-4 sm:p-5">
+                  <div className="xl:col-span-8">
+                    <svg viewBox="0 0 540 220" className="w-full h-auto select-none">
+                      <defs>
+                        <linearGradient id="sleeveMetal" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#f1f5f9" />
+                          <stop offset="50%" stopColor="#cbd5e1" />
+                          <stop offset="100%" stopColor="#64748b" />
+                        </linearGradient>
+                        <radialGradient id="bobGrad" cx="35%" cy="30%" r="68%">
+                          <stop offset="0%" stopColor="#f8fafc" />
+                          <stop offset="55%" stopColor="#94a3b8" />
+                          <stop offset="100%" stopColor="#334155" />
+                        </radialGradient>
+                      </defs>
 
-              {/* Controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <label className="space-y-1">
+                      {/* U-Frame (Fixed Anvil face sits strictly at x = 92) */}
+                      <path
+                        d="M 86 92 C 30 92 26 205 142 205 C 235 205 256 140 256 125 L 236 125 C 236 136 218 184 142 184 C 55 184 56 112 86 112 Z"
+                        fill="#475569"
+                        stroke="#94a3b8"
+                        strokeWidth="1.5"
+                      />
+                      {/* Fixed Anvil */}
+                      <rect x="74" y="88" width="18" height="28" rx="1" fill="url(#sleeveMetal)" stroke="#475569" />
+
+                      {/* Fixed-size Metallic Bob touching Fixed Anvil x = 92 */}
+                      {screwObjectPlaced && (
+                        <circle
+                          cx={92 + (SCREW_OBJECT_TRUE_MM * 7.2) / 2}
+                          cy="102"
+                          r={(SCREW_OBJECT_TRUE_MM * 7.2) / 2}
+                          fill="url(#bobGrad)"
+                          stroke="#e2e8f0"
+                          strokeWidth="1"
+                        />
+                      )}
+
+                      {/* Movable Spindle face at 92 + screwEffectiveGapMm * 7.2 */}
+                      {(() => {
+                        const spindleTipX = 92 + screwEffectiveGapMm * 7.2;
+                        const sleeveLeftX = 248;
+                        const thimbleEdgeX = 258 + screwObservedMm * 7.2;
+                        return (
+                          <g>
+                            <rect
+                              x={spindleTipX}
+                              y="91"
+                              width={Math.max(4, sleeveLeftX - spindleTipX)}
+                              height="22"
+                              fill="url(#sleeveMetal)"
+                              stroke="#475569"
+                              strokeWidth="1"
+                            />
+                            {/* Pitch Reference Sleeve */}
+                            <rect x={sleeveLeftX} y="82" width="150" height="40" fill="url(#sleeveMetal)" stroke="#475569" strokeWidth="1.2" />
+                            <line x1={sleeveLeftX} y1="102" x2={sleeveLeftX + 148} y2="102" stroke="#dc2626" strokeWidth="1.5" />
+                            {Array.from({ length: 18 }).map((_, mm) => {
+                              const tx = sleeveLeftX + 10 + mm * 7.2;
+                              return (
+                                <line
+                                  key={mm}
+                                  x1={tx}
+                                  y1="102"
+                                  x2={tx}
+                                  y2={mm % 5 === 0 ? 89 : 95}
+                                  stroke="#0f172a"
+                                  strokeWidth={mm % 5 === 0 ? 1.4 : 0.9}
+                                />
+                              );
+                            })}
+                            {/* Rotating Thimble + Knurled Ratchet */}
+                            <polygon
+                              points={`${thimbleEdgeX},76 ${thimbleEdgeX + 18},72 ${thimbleEdgeX + 18},132 ${thimbleEdgeX},128`}
+                              fill="#e2e8f0"
+                              stroke="#334155"
+                              strokeWidth="1.2"
+                            />
+                            <rect
+                              x={thimbleEdgeX + 18}
+                              y="72"
+                              width="78"
+                              height="60"
+                              fill="url(#sleeveMetal)"
+                              stroke="#334155"
+                              strokeWidth="1.2"
+                            />
+                            <rect
+                              x={thimbleEdgeX + 96}
+                              y="82"
+                              width="28"
+                              height="40"
+                              rx="3"
+                              fill="#334155"
+                              stroke="#94a3b8"
+                              strokeWidth="1"
+                            />
+                          </g>
+                        );
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* Right: Optical Magnifying Glass (Datum Line, Circular Scale & Movable Spindle Tip) */}
+                  <div className="xl:col-span-4 flex flex-col items-center">
+                    <div className="relative w-52 h-52 rounded-full border-4 border-amber-400/80 bg-[#050914] shadow-2xl overflow-hidden flex flex-col items-center justify-center">
+                      <svg viewBox="0 0 180 180" className="w-full h-full select-none">
+                        <defs>
+                          <clipPath id="screwLensClip">
+                            <circle cx="90" cy="90" r="88" />
+                          </clipPath>
+                        </defs>
+                        <g clipPath="url(#screwLensClip)">
+                          <rect x="0" y="0" width="180" height="180" fill="#070d1a" />
+                          {/* Upper half: Magnified Sleeve Datum + Circular Thimble edge */}
+                          <rect x="0" y="28" width="112" height="66" fill="#cbd5e1" stroke="#475569" strokeWidth="1.5" />
+                          <line x1="0" y1="61" x2="112" y2="61" stroke="#dc2626" strokeWidth="2" />
+                          {Array.from({ length: 8 }).map((_, idx) => {
+                            const mmBase = Math.max(0, Math.floor(screwObservedMm) - 3 + idx);
+                            const tx = 14 + idx * 14;
+                            return (
+                              <g key={mmBase}>
+                                <line
+                                  x1={tx}
+                                  y1="61"
+                                  x2={tx}
+                                  y2={mmBase % 5 === 0 ? 43 : 51}
+                                  stroke="#0f172a"
+                                  strokeWidth={mmBase % 5 === 0 ? 1.8 : 1.1}
+                                />
+                                {mmBase % 5 === 0 && (
+                                  <text x={tx} y="39" textAnchor="middle" fontSize="9" fontWeight="700" fill="#0f172a" fontFamily="monospace">
+                                    {mmBase}
+                                  </text>
+                                )}
+                              </g>
+                            );
+                          })}
+
+                          {/* Vertical Rotating Circular Scale beside edge x=112 */}
+                          <rect x="112" y="22" width="68" height="78" fill="#e2e8f0" stroke="#334155" strokeWidth="1.5" />
+                          {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((offset) => {
+                            const divNum =
+                              ((screwCircularDiv + offset) % screwCircularCount + screwCircularCount) %
+                              screwCircularCount;
+                            const ty = 61 - offset * 9;
+                            const isDatum = offset === 0;
+                            return (
+                              <g key={offset}>
+                                <line
+                                  x1="112"
+                                  y1={ty}
+                                  x2={divNum % 5 === 0 ? 134 : 126}
+                                  y2={ty}
+                                  stroke={isDatum ? '#dc2626' : '#0f172a'}
+                                  strokeWidth={isDatum ? 2.2 : 1.1}
+                                />
+                                {(divNum % 5 === 0 || isDatum) && (
+                                  <text
+                                    x="139"
+                                    y={ty + 3}
+                                    fontSize="9.5"
+                                    fontWeight={isDatum ? '700' : '500'}
+                                    fill={isDatum ? '#dc2626' : '#0f172a'}
+                                    fontFamily="monospace"
+                                  >
+                                    {divNum}
+                                  </text>
+                                )}
+                              </g>
+                            );
+                          })}
+
+                          {/* Lower half: Magnified Spindle Face approaching Object Right Edge */}
+                          {(() => {
+                            const gapPx = (screwEffectiveGapMm - (screwObjectPlaced ? SCREW_OBJECT_TRUE_MM : 0)) * 28;
+                            const spindleEdgeX = clamp(82 + gapPx, 82, 168);
+                            return (
+                              <>
+                                {screwObjectPlaced && (
+                                  <circle cx="34" cy="136" r="48" fill="url(#bobGrad)" stroke="#e2e8f0" strokeWidth="1.2" />
+                                )}
+                                <rect
+                                  x={spindleEdgeX}
+                                  y="114"
+                                  width="110"
+                                  height="44"
+                                  fill="#cbd5e1"
+                                  stroke="#334155"
+                                  strokeWidth="1.5"
+                                />
+                              </>
+                            );
+                          })()}
+                          <path d="M 22 45 Q 60 12 125 26" stroke="#ffffff" strokeOpacity="0.16" strokeWidth="6" fill="none" strokeLinecap="round" />
+                        </g>
+                      </svg>
+                      <div className="absolute bottom-2 px-2.5 py-0.5 rounded bg-slate-950/90 border border-amber-400/50 font-mono text-[11px] font-bold text-amber-300 tabular-nums">
+                        {screwObservedMm.toFixed(decimalsForLc(screwLc))} mm
+                      </div>
+                    </div>
+                    <div className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-300">
+                      <ZoomIn className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Optical Loupe (Thimble &amp; Spindle Tip)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <RotaryKnobControl
+                  label="Micrometer Ratchet Thimble"
+                  subtitle={`1 rotation = ${screwPitchMm} mm (${screwCircularCount} div) · Min stop: ${screwObjectPlaced ? `${SCREW_OBJECT_TRUE_MM.toFixed(2)} mm` : '0.00 mm'}`}
+                  value={screwEffectiveGapMm}
+                  min={screwObjectPlaced ? SCREW_OBJECT_TRUE_MM : 0}
+                  max={20}
+                  step={screwLc}
+                  mmPerTurn={screwPitchMm}
+                  accentColor="#f59e0b"
+                  touchingStop={screwTouchingObject}
+                  onChange={(v) => setScrewGapMm(v)}
+                />
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
+                    <div className="text-[11px] text-slate-500">Observed Reading</div>
+                    <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">
+                      {screwObservedMm.toFixed(decimalsForLc(screwLc))} mm
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
+                    <div className="text-[11px] text-slate-500">Zero Error (ZE)</div>
+                    <div className="font-mono font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                      {screwZeroErrorMm >= 0 ? `+${screwZeroErrorMm.toFixed(2)}` : screwZeroErrorMm.toFixed(2)} mm
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
+                    <div className="text-[11px] text-slate-500">Corrected (Obs - ZE)</div>
+                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      {screwCorrectedMm.toFixed(decimalsForLc(screwLc))} mm
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
+                    <div className="text-[11px] text-slate-500">PSR / Circular Div</div>
+                    <div className="font-mono font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                      {screwPsrMm.toFixed(1)} mm · #{screwCircularDiv}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 3. SPHEROMETER */}
+            {activeExp === 'spherometer' && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Spherometer &amp; Convex Lens
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      Calibrated LC = {spheroLcMm} mm · R = (l² / 6h) + (h / 2) = {radiusOfCurvature.toFixed(2)} cm · Focal ≈ {estimatedFocalLength.toFixed(2)} cm
+                    </p>
+                  </div>
+                  <div className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-300 tabular-nums">
+                    h = {spheroCorrectedMm.toFixed(decimalsForLc(spheroLcMm))} mm
+                  </div>
+                </div>
+
+                {/* Place/Remove Curved Lens + Normal vs Experiment Sample Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSpheroLens(true)}
+                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                        spheroLensPlaced
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Place Lens
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSpheroLens(false)}
+                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                        !spheroLensPlaced
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Flat Base (Remove Lens)
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setSpheroSampleMode('normal')}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          spheroSampleMode === 'normal'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Normal (0.00 ZE)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSpheroSampleMode('experiment_sample')}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          spheroSampleMode === 'experiment_sample'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Experiment Sample
+                      </button>
+                    </div>
+                    {spheroSampleMode === 'experiment_sample' && (
+                      <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                        <button
+                          type="button"
+                          onClick={() => setSpheroSamplePolarity('pos')}
+                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
+                            spheroSamplePolarity === 'pos'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          +0.05 mm ZE
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSpheroSamplePolarity('neg')}
+                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
+                            spheroSamplePolarity === 'neg'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          -0.04 mm ZE
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center rounded-2xl border border-slate-800 bg-[#09101f] p-4 sm:p-5">
+                  <div className="xl:col-span-8 flex flex-col items-center">
+                    <svg viewBox="0 0 420 220" className="w-full max-w-md h-auto select-none">
+                      {/* Reference Flat Glass Plate y = 186 */}
+                      <rect x="40" y="186" width="340" height="12" rx="2" fill="#1e293b" stroke="#475569" />
+                      {/* Fixed Curved Lens when placed: Apex at y = 186 - SPHEROMETER_TRUE_SAGITTA_MM * 10 = 158 */}
+                      {spheroLensPlaced && (
+                        <path
+                          d="M 105 186 Q 210 130 315 186 Z"
+                          fill="#06b6d4"
+                          fillOpacity="0.28"
+                          stroke="#22d3ee"
+                          strokeWidth="2.2"
+                        />
+                      )}
+                      {/* 3 Fixed Outer Legs resting at y = 186 */}
+                      <rect x="115" y="102" width="8" height="84" rx="2" fill="#94a3b8" />
+                      <rect x="297" y="102" width="8" height="84" rx="2" fill="#94a3b8" />
+                      {/* Circular Graduated Disc Frame */}
+                      <rect x="108" y="92" width="204" height="12" rx="4" fill="#cbd5e1" stroke="#475569" />
+                      {/* Central Screw Moving Vertically */}
+                      {(() => {
+                        const tipY = clamp(186 - spheroEffectiveTipMm * 10, 118, 186);
+                        return (
+                          <g>
+                            <rect x="206" y={tipY - 122} width="8" height="122" fill="#fbbf24" stroke="#92400e" />
+                            <ellipse cx="210" cy={tipY - 88} rx="52" ry="9" fill="#e2e8f0" stroke="#475569" strokeWidth="1.5" />
+                            <rect x="198" y={tipY - 126} width="24" height="14" rx="2" fill="#64748b" />
+                          </g>
+                        );
+                      })()}
+                      {/* Vertical Pitch Scale Pillar */}
+                      <rect x="266" y="42" width="12" height="60" fill="#e2e8f0" stroke="#475569" />
+                    </svg>
+                  </div>
+
+                  {/* Spherometer Optical Loupe */}
+                  <div className="xl:col-span-4 flex flex-col items-center">
+                    <div className="relative w-52 h-52 rounded-full border-4 border-indigo-400/80 bg-[#050914] shadow-2xl overflow-hidden flex flex-col items-center justify-center">
+                      <svg viewBox="0 0 180 180" className="w-full h-full select-none">
+                        <defs>
+                          <clipPath id="spheroLensClip">
+                            <circle cx="90" cy="90" r="88" />
+                          </clipPath>
+                        </defs>
+                        <g clipPath="url(#spheroLensClip)">
+                          <rect x="0" y="0" width="180" height="180" fill="#070d1a" />
+                          {/* Zoomed Disc Rim & Vertical Pitch Scale */}
+                          <rect x="24" y="34" width="132" height="28" fill="#e2e8f0" stroke="#334155" strokeWidth="1.5" />
+                          <line x1="90" y1="26" x2="90" y2="70" stroke="#dc2626" strokeWidth="2" />
+                          {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((offset) => {
+                            const div = ((Math.round((spheroObservedMm * 100) + offset) % 100) + 100) % 100;
+                            const tx = 90 + offset * 14;
+                            return (
+                              <g key={offset}>
+                                <line x1={tx} y1="62" x2={tx} y2={offset === 0 ? 40 : 49} stroke={offset === 0 ? '#dc2626' : '#0f172a'} strokeWidth={offset === 0 ? 2 : 1.1} />
+                                {offset % 2 === 0 && (
+                                  <text x={tx} y="37" textAnchor="middle" fontSize="8.5" fill={offset === 0 ? '#dc2626' : '#0f172a'} fontFamily="monospace">
+                                    {div}
+                                  </text>
+                                )}
+                              </g>
+                            );
+                          })}
+
+                          {/* Zoomed Central Screw Tip Approaching Lens Apex */}
+                          {(() => {
+                            const gapAboveApexPx =
+                              (spheroEffectiveTipMm - (spheroLensPlaced ? SPHEROMETER_TRUE_SAGITTA_MM : 0)) * 22;
+                            const tipY = clamp(128 - gapAboveApexPx, 78, 128);
+                            return (
+                              <>
+                                {spheroLensPlaced ? (
+                                  <path d="M 10 156 Q 90 100 170 156 Z" fill="#06b6d4" fillOpacity="0.3" stroke="#22d3ee" strokeWidth="2" />
+                                ) : (
+                                  <rect x="0" y="128" width="180" height="16" fill="#334155" />
+                                )}
+                                <polygon
+                                  points={`83,${tipY - 56} 97,${tipY - 56} 90,${tipY}`}
+                                  fill="#fbbf24"
+                                  stroke="#92400e"
+                                  strokeWidth="1.2"
+                                />
+                              </>
+                            );
+                          })()}
+                          <path d="M 22 45 Q 60 12 125 26" stroke="#ffffff" strokeOpacity="0.16" strokeWidth="6" fill="none" strokeLinecap="round" />
+                        </g>
+                      </svg>
+                      <div className="absolute bottom-2 px-2.5 py-0.5 rounded bg-slate-950/90 border border-indigo-400/50 font-mono text-[11px] font-bold text-indigo-300 tabular-nums">
+                        {spheroObservedMm.toFixed(decimalsForLc(spheroLcMm))} mm
+                      </div>
+                    </div>
+                    <div className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-300">
+                      <ZoomIn className="h-3.5 w-3.5 text-indigo-400" />
+                      <span>Optical Loupe (Disc &amp; Screw Tip)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <RotaryKnobControl
+                  label="Spherometer Milled Screw Head"
+                  subtitle={`Min stop: ${spheroLensPlaced ? `${SPHEROMETER_TRUE_SAGITTA_MM.toFixed(2)} mm (lens apex)` : '0.00 mm (flat glass)'}`}
+                  value={spheroEffectiveTipMm}
+                  min={spheroLensPlaced ? SPHEROMETER_TRUE_SAGITTA_MM : 0}
+                  max={8}
+                  step={spheroLcMm}
+                  mmPerTurn={1.0}
+                  accentColor="#6366f1"
+                  touchingStop={spheroTouchingLens}
+                  onChange={(v) => setSpheroScrewTipMm(v)}
+                />
+
+                <label className="block space-y-1 text-xs">
                   <div className="flex justify-between font-semibold">
-                    <span>Distance Between Legs (l)</span>
-                    <span className="font-mono">{spherometerLegDist.toFixed(1)} cm</span>
+                    <span>Outer Leg Spacing (l)</span>
+                    <span className="font-mono tabular-nums">{spherometerLegDist.toFixed(1)} cm</span>
                   </div>
                   <input
                     type="range"
@@ -1002,179 +1884,221 @@ export const PhysicsLabView: React.FC = () => {
                     className="w-full accent-indigo-500"
                   />
                 </label>
+              </div>
+            )}
 
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Sagitta Elevation Height (h)</span>
-                    <span className="font-mono">{spherometerShedHeight.toFixed(3)} cm</span>
+            {/* 4. SIMPLE PENDULUM */}
+            {activeExp === 'pendulum' && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Simple Pendulum Visual Apparatus
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Oscillation period T = 2π√(L/g). Observe harmonic motion in real-time.
+                    </p>
                   </div>
-                  <input
-                    type="range"
-                    min={0.05}
-                    max={0.6}
-                    step={0.01}
-                    value={spherometerShedHeight}
-                    onChange={(e) => setSpherometerShedHeight(Number(e.target.value))}
-                    className="w-full accent-indigo-500"
-                  />
-                </label>
-              </div>
-            </div>
-          )}
-
-          {/* 5. HOOKE'S LAW VISUAL */}
-          {activeExp === 'hookes_law' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Hooke&apos;s Law Helical Spring Stand
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Restoring force F = -kx. Observe physical spring extension with slotted weights.
-                  </p>
-                </div>
-                <span className="font-mono text-xs font-bold px-3 py-1 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                  Extension = {springExtensionCm.toFixed(1)} cm
-                </span>
-              </div>
-
-              {/* Visual Instrument SVG Stage */}
-              <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-6 relative overflow-hidden min-h-[300px] flex items-center justify-center">
-                {/* Laboratory Stand Rod */}
-                <div className="absolute left-1/3 top-6 bottom-6 w-3 bg-slate-600 rounded-sm shadow-md" />
-                <div className="absolute left-1/4 bottom-6 w-36 h-4 bg-slate-700 rounded-md" />
-
-                {/* Upper Clamp Arm */}
-                <div className="absolute left-1/3 top-10 w-24 h-3 bg-slate-500 rounded-r-md" />
-
-                {/* Vertical Ruler alongside */}
-                <div className="absolute right-1/4 top-10 bottom-12 w-6 border border-slate-700 bg-slate-900/90 rounded-sm flex flex-col justify-between p-1 font-mono text-[8px] text-slate-500">
-                  <span>0cm</span>
-                  <span>10cm</span>
-                  <span>20cm</span>
-                  <span>30cm</span>
-                  <span>40cm</span>
+                  <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-300 tabular-nums">
+                    T = {timePeriod.toFixed(3)} s
+                  </span>
                 </div>
 
-                {/* Dynamic Coiled Spring */}
-                <div className="relative flex flex-col items-center ml-16">
-                  {/* Coils */}
+                <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-4 flex flex-col items-center justify-center min-h-[300px] relative overflow-hidden">
+                  <div className="w-36 h-4 bg-slate-700 rounded-b-md shadow-md z-10 flex items-center justify-center">
+                    <div className="h-3 w-3 rounded-full bg-amber-400" />
+                  </div>
                   <div
-                    className="w-8 border-x-4 border-dashed border-slate-300 transition-all duration-300"
-                    style={{ height: `${Math.min(180, 50 + springExtensionCm * 4)}px` }}
-                  />
-
-                  {/* Knife-Edge Pointer */}
-                  <div className="w-16 h-1 bg-red-500 shadow-md self-end -mr-6" title="Knife edge pointer" />
-
-                  {/* Slotted Weights Hanger */}
-                  <div className="w-10 h-10 rounded-md bg-gradient-to-b from-amber-400 to-amber-600 shadow-lg border border-amber-300 flex items-center justify-center font-mono text-[10px] font-bold text-amber-950">
-                    {appliedLoadKg.toFixed(2)}kg
-                  </div>
-                </div>
-              </div>
-
-              {/* Controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Spring Constant (k)</span>
-                    <span className="font-mono">{springConstant} N/m</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={80}
-                    step={5}
-                    value={springConstant}
-                    onChange={(e) => setSpringConstant(Number(e.target.value))}
-                    className="w-full accent-purple-500"
-                  />
-                </label>
-
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Slotted Weights Load (m)</span>
-                    <span className="font-mono">{appliedLoadKg.toFixed(2)} kg</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={2.0}
-                    step={0.1}
-                    value={appliedLoadKg}
-                    onChange={(e) => setAppliedLoadKg(Number(e.target.value))}
-                    className="w-full accent-purple-500"
-                  />
-                </label>
-              </div>
-            </div>
-          )}
-
-          {/* 6. STOKES' LAW & VISCOSITY VISUAL */}
-          {activeExp === 'stokes_law' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Stokes&apos; Law Viscous Fluid Cylinder
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Terminal velocity v = (2r²(ρ - σ)g) / 9η in pure glycerine.
-                  </p>
-                </div>
-                <span className="font-mono text-xs font-bold px-3 py-1 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-                  v = {(terminalVelocity * 100).toFixed(2)} cm/s
-                </span>
-              </div>
-
-              {/* Visual Instrument SVG Stage */}
-              <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-6 relative overflow-hidden min-h-[300px] flex items-center justify-center">
-                {/* Tall Glass Cylinder filled with Glycerine */}
-                <div className="relative w-28 h-64 border-2 border-slate-400 bg-amber-400/20 backdrop-blur-xs rounded-b-2xl overflow-hidden shadow-2xl flex flex-col justify-between">
-                  {/* Mark A */}
-                  <div className="w-full border-b border-dashed border-red-500 pt-8 px-1 text-[8px] font-mono text-red-400">
-                    MARK A
-                  </div>
-
-                  {/* Falling Steel Ball */}
-                  <div
-                    className="absolute left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-br from-slate-100 via-slate-400 to-slate-800 shadow-xl border border-slate-300 transition-all duration-75"
+                    className="relative origin-top flex flex-col items-center"
                     style={{
-                      width: `${Math.max(10, ballRadiusMm * 4.5)}px`,
-                      height: `${Math.max(10, ballRadiusMm * 4.5)}px`,
-                      top: `${Math.min(220, 15 + ballDropProgress * 200)}px`,
+                      height: `${Math.min(220, pendulumLength * 120)}px`,
+                      transform: `rotate(${currentPendulumAngleRad}rad)`,
                     }}
-                    title={`Steel sphere radius = ${ballRadiusMm} mm`}
-                  />
-
-                  {/* Mark B */}
-                  <div className="w-full border-t border-dashed border-red-500 pb-8 px-1 text-[8px] font-mono text-red-400 text-right">
-                    MARK B
+                  >
+                    <div className="w-0.5 h-full bg-gradient-to-b from-amber-200 via-slate-300 to-amber-300" />
+                    <div className="relative -mt-1 w-9 h-9 rounded-full bg-gradient-to-br from-amber-300 via-amber-500 to-amber-800 border border-amber-200 flex items-center justify-center" />
+                  </div>
+                  <div className="absolute bottom-3 left-4 text-[11px] font-mono text-cyan-300 bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-800 tabular-nums">
+                    θ(t) = {((currentPendulumAngleRad * 180) / Math.PI).toFixed(1)}°
                   </div>
                 </div>
 
-                {/* Stopwatch Readout Badge */}
-                <div className="absolute right-8 top-8 rounded-xl border border-slate-700 bg-slate-900/90 p-3 font-mono text-xs text-slate-200 space-y-1">
-                  <div className="text-teal-300 font-bold">FLUID: GLYCERINE</div>
-                  <div className="text-[11px] text-slate-400">Viscosity η = 1.41 Pa·s</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                  <label className="space-y-1">
+                    <div className="flex justify-between font-semibold">
+                      <span>Pendulum String Length (L)</span>
+                      <span className="font-mono tabular-nums">{pendulumLength.toFixed(2)} m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.4}
+                      max={2.5}
+                      step={0.05}
+                      value={pendulumLength}
+                      onChange={(e) => setPendulumLength(Number(e.target.value))}
+                      className="w-full accent-blue-600"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <div className="flex justify-between font-semibold">
+                      <span>Acceleration Due to Gravity (g)</span>
+                      <span className="font-mono tabular-nums">{pendulumGravity.toFixed(2)} m/s²</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1.6}
+                      max={20.0}
+                      step={0.1}
+                      value={pendulumGravity}
+                      onChange={(e) => setPendulumGravity(Number(e.target.value))}
+                      className="w-full accent-blue-600"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* 5. HOOKE'S LAW (WITH OPTICAL RULER LOUPE) */}
+            {activeExp === 'hookes_law' && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Hooke&apos;s Law Helical Spring Stand
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      Scale LC = {scaleLcMm} mm · Restoring force F = kx
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-purple-600 dark:text-purple-300 tabular-nums">
+                    Δx = {springExtensionCm.toFixed(2)} cm
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center rounded-2xl border border-slate-800 bg-[#09101f] p-5 min-h-[280px]">
+                  <div className="xl:col-span-8 relative min-h-[240px] flex items-center justify-center">
+                    <div className="absolute left-1/4 top-4 bottom-4 w-3 bg-slate-600 rounded-sm" />
+                    <div className="absolute left-1/4 top-6 w-24 h-3 bg-slate-500 rounded-r-md" />
+                    <div className="relative flex flex-col items-center ml-8">
+                      <div
+                        className="w-8 border-x-4 border-dashed border-slate-300 transition-all"
+                        style={{ height: `${Math.min(165, 45 + springExtensionCm * 3.8)}px` }}
+                      />
+                      <div className="w-14 h-1 bg-red-500 self-end -mr-6" />
+                      <div className="w-10 h-10 rounded-md bg-gradient-to-b from-amber-400 to-amber-600 border border-amber-300 flex items-center justify-center font-mono text-[10px] font-bold text-amber-950">
+                        {appliedLoadKg.toFixed(2)}kg
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Scale Knife-Edge Magnifier */}
+                  <div className="xl:col-span-4 flex flex-col items-center">
+                    <div className="relative w-44 h-44 rounded-full border-4 border-purple-400/80 bg-[#050914] shadow-2xl overflow-hidden flex items-center justify-center">
+                      <svg viewBox="0 0 160 160" className="w-full h-full">
+                        <rect x="82" y="0" width="52" height="160" fill="#cbd5e1" stroke="#475569" />
+                        {[-3, -2, -1, 0, 1, 2, 3].map((off) => {
+                          const cm = Math.max(0, Math.round(springExtensionCm) + off);
+                          const ty = 80 + off * 22;
+                          return (
+                            <g key={off}>
+                              <line x1="82" y1={ty} x2={cm % 5 === 0 ? 110 : 100} y2={ty} stroke="#0f172a" strokeWidth="1.6" />
+                              <text x="115" y={ty + 3} fontSize="10" fontWeight="700" fill="#0f172a" fontFamily="monospace">
+                                {cm}
+                              </text>
+                            </g>
+                          );
+                        })}
+                        <polygon points="22,76 78,80 22,84" fill="#ef4444" />
+                      </svg>
+                      <div className="absolute bottom-2 px-2 py-0.5 rounded bg-slate-950/90 border border-purple-400/50 font-mono text-[11px] font-bold text-purple-300 tabular-nums">
+                        {springExtensionCm.toFixed(2)} cm
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                  <label className="space-y-1">
+                    <div className="flex justify-between font-semibold">
+                      <span>Spring Constant (k)</span>
+                      <span className="font-mono tabular-nums">{springConstant} N/m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={80}
+                      step={5}
+                      value={springConstant}
+                      onChange={(e) => setSpringConstant(Number(e.target.value))}
+                      className="w-full accent-purple-500"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <div className="flex justify-between font-semibold">
+                      <span>Slotted Weights Load (m)</span>
+                      <span className="font-mono tabular-nums">{appliedLoadKg.toFixed(2)} kg</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={2.0}
+                      step={0.1}
+                      value={appliedLoadKg}
+                      onChange={(e) => setAppliedLoadKg(Number(e.target.value))}
+                      className="w-full accent-purple-500"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* 6. STOKES' LAW */}
+            {activeExp === 'stokes_law' && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Stokes&apos; Law Viscous Fluid Cylinder
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Terminal velocity v = 2r²(ρ - σ)g / (9η) in glycerine.
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-teal-600 dark:text-teal-300 tabular-nums">
+                    v = {(terminalVelocity * 100).toFixed(2)} cm/s
+                  </span>
+                </div>
+
+                <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-6 relative overflow-hidden min-h-[280px] flex items-center justify-center">
+                  <div className="relative w-28 h-64 border-2 border-slate-400 bg-amber-400/20 rounded-b-2xl overflow-hidden flex flex-col justify-between">
+                    <div className="w-full border-b border-dashed border-red-500 pt-8 px-1 text-[8px] font-mono text-red-400">
+                      MARK A
+                    </div>
+                    <div
+                      className="absolute left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-br from-slate-100 via-slate-400 to-slate-800 border border-slate-300"
+                      style={{
+                        width: `${Math.max(10, ballRadiusMm * 4.5)}px`,
+                        height: `${Math.max(10, ballRadiusMm * 4.5)}px`,
+                        top: `${Math.min(220, 15 + ballDropProgress * 200)}px`,
+                      }}
+                    />
+                    <div className="w-full border-t border-dashed border-red-500 pb-8 px-1 text-[8px] font-mono text-red-400 text-right">
+                      MARK B
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setBallDropProgress(0)}
-                    className="mt-2 w-full rounded-lg bg-teal-600 hover:bg-teal-500 text-white py-1 text-xs font-semibold"
+                    className="absolute right-6 bottom-6 rounded-lg bg-teal-600 hover:bg-teal-500 text-white px-3.5 py-2 text-xs font-semibold"
                   >
                     Drop New Ball
                   </button>
                 </div>
-              </div>
 
-              {/* Controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <label className="space-y-1">
+                <label className="block space-y-1 text-xs">
                   <div className="flex justify-between font-semibold">
                     <span>Steel Ball Radius (r)</span>
-                    <span className="font-mono">{ballRadiusMm.toFixed(1)} mm</span>
+                    <span className="font-mono tabular-nums">{ballRadiusMm.toFixed(1)} mm</span>
                   </div>
                   <input
                     type="range"
@@ -1187,101 +2111,114 @@ export const PhysicsLabView: React.FC = () => {
                   />
                 </label>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* 7. RESONANCE TUBE VISUAL */}
-          {activeExp === 'resonance_tube' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Acoustic Resonance Tube Apparatus
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Acoustic quarter-wave resonance (l₁ ≈ λ/4). Adjust water column to amplify sound.
-                  </p>
-                </div>
-                <span className="font-mono text-xs font-bold px-3 py-1 rounded-xl bg-cyan-50 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800">
-                  Target λ/4 ≈ {firstResonanceLengthCm.toFixed(1)} cm
-                </span>
-              </div>
-
-              {/* Visual Instrument SVG Stage */}
-              <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-6 relative overflow-hidden min-h-[320px] flex items-center justify-center">
-                {/* Vibrating Tuning Fork */}
-                <div className="absolute top-4 left-1/2 -translate-x-1/2 flex flex-col items-center">
-                  <div className={`text-xs font-mono font-bold flex items-center gap-1 ${isResonating ? 'text-emerald-400 animate-pulse' : 'text-slate-400'}`}>
-                    <Volume2 className="h-4 w-4" />
-                    {tuningFrequencyHz} Hz Tuning Fork
+            {/* 7. RESONANCE TUBE (WITH WATER MENISCUS LOUPE) */}
+            {activeExp === 'resonance_tube' && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Acoustic Resonance Tube Apparatus
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      Scale LC = {scaleLcMm} mm · First Resonance L₁ ≈ {firstResonanceLengthCm.toFixed(1)} cm
+                    </p>
                   </div>
-                  <div className="w-8 h-8 border-x-4 border-slate-300 rounded-b-md mt-1" />
+                  <span className="font-mono text-xs font-bold text-cyan-600 dark:text-cyan-300 tabular-nums">
+                    Level {quantizedWaterCm.toFixed(2)} cm
+                  </span>
                 </div>
 
-                {/* Resonance Glass Tube & Water Column */}
-                <div className="relative w-20 h-64 border-2 border-slate-300 bg-slate-900/60 rounded-b-lg overflow-hidden shadow-2xl flex flex-col justify-end mt-8">
-                  {/* Acoustic Standing Wave Pattern inside air column */}
-                  <div className="relative w-full flex-1 flex items-center justify-center overflow-hidden">
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center rounded-2xl border border-slate-800 bg-[#09101f] p-5 min-h-[280px]">
+                  <div className="xl:col-span-8 flex flex-col items-center">
+                    <div className={`text-xs font-mono font-bold flex items-center gap-1 mb-2 ${isResonating ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      <Volume2 className="h-4 w-4" />
+                      {tuningFrequencyHz} Hz Tuning Fork
+                    </div>
+                    <div className="relative w-20 h-56 border-2 border-slate-300 bg-slate-900/60 rounded-b-lg overflow-hidden flex flex-col justify-end">
+                      <div className="relative w-full flex-1 flex items-center justify-center">
+                        {isResonating && (
+                          <div className="w-12 h-full border-x-2 border-cyan-400/80 bg-cyan-400/20 rounded-full" />
+                        )}
+                      </div>
+                      <div
+                        className="w-full bg-gradient-to-t from-blue-700 to-cyan-500 transition-all"
+                        style={{ height: `${Math.min(90, Math.max(10, quantizedWaterCm * 2.2))}%` }}
+                      />
+                    </div>
                     {isResonating && (
-                      <div className="w-12 h-full border-x-2 border-cyan-400/80 bg-cyan-400/20 rounded-full animate-ping" />
+                      <div className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                        <Sparkles className="h-4 w-4 text-emerald-400" />
+                        Acoustic Resonance Detected (Node at Water Meniscus)
+                      </div>
                     )}
                   </div>
 
-                  {/* Water column */}
-                  <div
-                    className="w-full bg-gradient-to-t from-blue-700 to-cyan-500 transition-all duration-300"
-                    style={{ height: `${Math.min(90, Math.max(10, waterLevelCm * 3.5))}%` }}
-                  />
+                  {/* Meniscus Optical Loupe */}
+                  <div className="xl:col-span-4 flex flex-col items-center">
+                    <div className="relative w-44 h-44 rounded-full border-4 border-cyan-400/80 bg-[#050914] shadow-2xl overflow-hidden flex items-center justify-center">
+                      <svg viewBox="0 0 160 160" className="w-full h-full">
+                        <rect x="86" y="0" width="48" height="160" fill="#cbd5e1" stroke="#475569" />
+                        {[-3, -2, -1, 0, 1, 2, 3].map((off) => {
+                          const cm = Math.max(0, Math.round(quantizedWaterCm) + off);
+                          const ty = 80 + off * 22;
+                          return (
+                            <g key={off}>
+                              <line x1="86" y1={ty} x2={cm % 5 === 0 ? 112 : 102} y2={ty} stroke="#0f172a" strokeWidth="1.6" />
+                              <text x="116" y={ty + 3} fontSize="10" fontWeight="700" fill="#0f172a" fontFamily="monospace">
+                                {cm}
+                              </text>
+                            </g>
+                          );
+                        })}
+                        <path d="M 10 80 Q 48 87 86 80 L 86 160 L 10 160 Z" fill="#06b6d4" fillOpacity="0.45" stroke="#22d3ee" strokeWidth="1.5" />
+                      </svg>
+                      <div className="absolute bottom-2 px-2 py-0.5 rounded bg-slate-950/90 border border-cyan-400/50 font-mono text-[11px] font-bold text-cyan-300 tabular-nums">
+                        {quantizedWaterCm.toFixed(2)} cm
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Resonance Alert Banner */}
-                {isResonating && (
-                  <div className="absolute bottom-4 inset-x-8 rounded-xl border border-emerald-500 bg-emerald-950/90 p-3 text-center text-xs font-bold text-emerald-300 shadow-xl flex items-center justify-center gap-2">
-                    <Sparkles className="h-4 w-4 text-emerald-400" />
-                    ACOUSTIC RESONANCE DETECTED! Loud sound amplified (Node at water, Antinode at mouth).
-                  </div>
-                )}
-              </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                  <label className="space-y-1">
+                    <div className="flex justify-between font-semibold">
+                      <span>Tuning Fork Frequency</span>
+                      <span className="font-mono tabular-nums">{tuningFrequencyHz} Hz</span>
+                    </div>
+                    <select
+                      value={tuningFrequencyHz}
+                      onChange={(e) => setTuningFrequencyHz(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+                    >
+                      <option value={256}>256 Hz (C Tuning Fork)</option>
+                      <option value={320}>320 Hz (E Tuning Fork)</option>
+                      <option value={384}>384 Hz (G Tuning Fork)</option>
+                      <option value={512}>512 Hz (High C₂ Tuning Fork)</option>
+                    </select>
+                  </label>
 
-              {/* Controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Tuning Fork Frequency</span>
-                    <span className="font-mono">{tuningFrequencyHz} Hz</span>
-                  </div>
-                  <select
-                    value={tuningFrequencyHz}
-                    onChange={(e) => setTuningFrequencyHz(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
-                  >
-                    <option value={256}>256 Hz (C Tuning Fork)</option>
-                    <option value={320}>320 Hz (E Tuning Fork)</option>
-                    <option value={384}>384 Hz (G Tuning Fork)</option>
-                    <option value={512}>512 Hz (High C₂ Tuning Fork)</option>
-                  </select>
-                </label>
-
-                <label className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>Resonance Water Level Height</span>
-                    <span className="font-mono">{waterLevelCm.toFixed(1)} cm</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={5.0}
-                    max={40.0}
-                    step={0.2}
-                    value={waterLevelCm}
-                    onChange={(e) => setWaterLevelCm(Number(e.target.value))}
-                    className="w-full accent-cyan-500"
-                  />
-                </label>
+                  <label className="space-y-1">
+                    <div className="flex justify-between font-semibold">
+                      <span>Water Column Height</span>
+                      <span className="font-mono tabular-nums">{quantizedWaterCm.toFixed(2)} cm</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={5.0}
+                      max={40.0}
+                      step={Math.max(0.05, scaleLcMm / 10)}
+                      value={waterLevelCm}
+                      onChange={(e) => setWaterLevelCm(Number(e.target.value))}
+                      className="w-full accent-cyan-500"
+                    />
+                  </label>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
-      </div>
       )}
     </div>
   );

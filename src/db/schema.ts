@@ -554,6 +554,11 @@ export const coupons = pgTable('coupons', {
   usedCount: integer('used_count').notNull().default(0),
   expiresAt: text('expires_at').notNull().default(''),
   active: boolean('active').notNull().default(true),
+  isBroadcasted: boolean('is_broadcasted').notNull().default(false),
+  broadcastedAt: text('broadcasted_at').notNull().default(''),
+  conditionType: text('condition_type').notNull().default('none'), // 'none' | 'bogo' | 'min_spend' | 'min_units'
+  conditionValue: integer('condition_value').notNull().default(0),
+  conditionNote: text('condition_note').notNull().default(''),
   createdByUserId: integer('created_by_user_id')
     .references(() => users.id, { onDelete: 'cascade' })
     .notNull(),
@@ -601,6 +606,23 @@ export const planSubscriptions = pgTable('plan_subscriptions', {
   expiresAt: text('expires_at').notNull().default(''),
   cancelledAt: text('cancelled_at').notNull().default(''),
   refundAmount: integer('refund_amount').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const userVaultFiles = pgTable('user_vault_files', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  username: text('username').notNull().default(''),
+  planTier: text('plan_tier').notNull().default('BASIC'), // 'BASIC' | 'PRO' | 'ELITE'
+  category: text('category').notNull().default('drive_file'), // 'drive_file' | 'doc' | 'schedule_sheet' | 'tasks_sheet' | 'exam_sheet'
+  fileName: text('file_name').notNull(),
+  storedFileName: text('stored_file_name').notNull(),
+  mimeType: text('mime_type').notNull().default('application/octet-stream'),
+  fileSizeBytes: bigint('file_size_bytes', { mode: 'number' }).notNull().default(0),
+  masterDriveFileId: text('master_drive_file_id').notNull().default(''),
+  masterDriveWebLink: text('master_drive_web_link').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

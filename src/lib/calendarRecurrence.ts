@@ -2,11 +2,16 @@ export type ScheduleMode = 'single' | 'range' | 'specific' | 'recurring';
 
 export type RecurrenceFrequency = 'weekly' | 'monthly' | 'annually';
 
-export type MonthlyPatternKind = 'by_date' | 'by_weekday';
+export type MonthlyPatternKind = 'by_date' | 'specific_dates' | 'by_weekday';
 
 export type WeekdayOrdinal = 1 | 2 | 3 | 4 | -1; // 1st, 2nd, 3rd, 4th, Last
 
 export type RecurrenceBoundMode = 'until' | 'count';
+
+export interface AnnualSpecificDate {
+  month: number; // 0..11
+  day: number; // 1..31
+}
 
 export interface ScheduleGenerationConfig {
   mode: ScheduleMode;
@@ -20,12 +25,14 @@ export interface ScheduleGenerationConfig {
   weeklyDays: number[]; // 0..6
   monthlyPattern: MonthlyPatternKind;
   monthlyDay: number; // 1..31
+  monthlySpecificDays?: number[]; // multiple days 1..31 repeated monthly
   monthlySkipMissingDay: boolean; // true = skip months lacking day (e.g. Feb 30), false = clamp to last day
   monthlyOrdinal: WeekdayOrdinal;
   monthlyWeekday: number; // 0..6
   annualPattern: MonthlyPatternKind;
   annualMonth: number; // 0..11
   annualDay: number; // 1..31
+  annualSpecificDates?: AnnualSpecificDate[]; // multiple month+day pairs repeated annually
   annualOrdinal: WeekdayOrdinal;
   annualWeekday: number; // 0..6
   boundMode: RecurrenceBoundMode;
@@ -212,10 +219,46 @@ export function generateScheduleDates(config: ScheduleGenerationConfig): {
     const startYear = start.getFullYear();
     const startMonth = start.getMonth();
     const targetDay = Math.max(1, Math.min(31, Math.floor(config.monthlyDay) || start.getDate()));
-    for (let mOffset = 0; mOffset < 480; mOffset++) {
+    const multiDays =
+      config.monthlyPattern === 'specific_dates'
+        ? Array.from(
+            new Set(
+              (config.monthlySpecificDays && config.monthlySpecificDays.length > 0
+                ? config.monthlySpecificDays
+                : [targetDay]
+              ).map((d) => Math.max(1, Math.min(31, Math.floor(d) || 1)))
+            )
+          ).sort((a, b) => a - b)
+        : [targetDay];
+    const seenKeys = new Set<string>();
+    let stop = false;
+
+    for (let mOffset = 0; mOffset < 480 && !stop; mOffset++) {
       const totalM = startYear * 12 + startMonth + mOffset;
       const y = Math.floor(totalM / 12);
       const m = totalM % 12;
+
+      if (config.monthlyPattern === 'specific_dates') {
+        for (const dayNum of multiDays) {
+          const candidate = resolveMonthDay(y, m, dayNum, config.monthlySkipMissingDay);
+          if (!candidate) continue;
+          if (candidate.getTime() < start.getTime()) continue;
+          if (untilDate && candidate.getTime() > untilDate.getTime()) {
+            stop = true;
+            break;
+          }
+          const key = formatLocalDateKey(candidate);
+          if (seenKeys.has(key)) continue;
+          if (out.length >= maxTargetCount) {
+            if (config.boundMode === 'until') truncated = true;
+            stop = true;
+            break;
+          }
+          seenKeys.add(key);
+          out.push(key);
+        }
+        continue;
+      }
 
       const candidate =
         config.monthlyPattern === 'by_date'
@@ -239,8 +282,49 @@ export function generateScheduleDates(config: ScheduleGenerationConfig): {
   const startYear = start.getFullYear();
   const targetMonth = Math.max(0, Math.min(11, config.annualMonth));
   const targetDay = Math.max(1, Math.min(31, Math.floor(config.annualDay) || start.getDate()));
-  for (let yOffset = 0; yOffset < 100; yOffset++) {
+  const multiAnnualPairs =
+    config.annualPattern === 'specific_dates'
+      ? Array.from(
+          new Map(
+            (config.annualSpecificDates && config.annualSpecificDates.length > 0
+              ? config.annualSpecificDates
+              : [{ month: targetMonth, day: targetDay }]
+            ).map((p) => {
+              const m = Math.max(0, Math.min(11, Math.floor(p.month) || 0));
+              const d = Math.max(1, Math.min(31, Math.floor(p.day) || 1));
+              return [`${m}-${d}`, { month: m, day: d }] as const;
+            })
+          ).values()
+        ).sort((a, b) => a.month - b.month || a.day - b.day)
+      : [{ month: targetMonth, day: targetDay }];
+  const seenAnnualKeys = new Set<string>();
+  let stopAnnual = false;
+
+  for (let yOffset = 0; yOffset < 100 && !stopAnnual; yOffset++) {
     const y = startYear + yOffset;
+
+    if (config.annualPattern === 'specific_dates') {
+      for (const pair of multiAnnualPairs) {
+        const candidate = resolveMonthDay(y, pair.month, pair.day, config.monthlySkipMissingDay);
+        if (!candidate) continue;
+        if (candidate.getTime() < start.getTime()) continue;
+        if (untilDate && candidate.getTime() > untilDate.getTime()) {
+          stopAnnual = true;
+          break;
+        }
+        const key = formatLocalDateKey(candidate);
+        if (seenAnnualKeys.has(key)) continue;
+        if (out.length >= maxTargetCount) {
+          if (config.boundMode === 'until') truncated = true;
+          stopAnnual = true;
+          break;
+        }
+        seenAnnualKeys.add(key);
+        out.push(key);
+      }
+      continue;
+    }
+
     const candidate =
       config.annualPattern === 'by_date'
         ? resolveMonthDay(y, targetMonth, targetDay, config.monthlySkipMissingDay)

@@ -17,17 +17,13 @@ import { useAuth } from '../context/AuthContext';
 import {
   apiFetch,
   apiPublicFetch,
-  createGoogleMeetRoom,
-  ensureAppDriveFolder,
-  pullScheduleFromGoogleSheet,
-  syncScheduleToGoogleSheet,
+  downloadWorkspaceVaultFile,
+  fetchWorkspaceVault,
+  fetchWorkspaceVaultBlob,
+  saveWorkspaceVaultSheet,
 } from '../lib/api';
 import {
-  DRIVE_FILE_SCOPE,
-  MEET_SCOPES,
-  SHEETS_SCOPE,
-} from '../lib/firebase';
-import {
+  type AnnualSpecificDate,
   generateScheduleDates,
   MonthlyPatternKind,
   ORDINAL_OPTIONS,
@@ -101,14 +97,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onRefresh,
 }) => {
   const {
-    dbUser,
     isGuest,
     isWorkspaceEnabled,
     workspacePermissions,
     isEffectiveProOrAdmin,
     refreshProfile,
-    connectWorkspace,
-    updateProfile,
     error: authError,
     clearError,
   } = useAuth();
@@ -155,12 +148,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [weeklyDays, setWeeklyDays] = useState<number[]>([now.getDay()]);
   const [monthlyPattern, setMonthlyPattern] = useState<MonthlyPatternKind>('by_date');
   const [monthlyDay, setMonthlyDay] = useState<number>(now.getDate());
+  const [monthlySpecificDays, setMonthlySpecificDays] = useState<number[]>([now.getDate()]);
   const [monthlySkipMissingDay, setMonthlySkipMissingDay] = useState<boolean>(false);
   const [monthlyOrdinal, setMonthlyOrdinal] = useState<WeekdayOrdinal>(1);
   const [monthlyWeekday, setMonthlyWeekday] = useState<number>(0);
   const [annualPattern, setAnnualPattern] = useState<MonthlyPatternKind>('by_date');
   const [annualMonth, setAnnualMonth] = useState<number>(now.getMonth());
   const [annualDay, setAnnualDay] = useState<number>(now.getDate());
+  const [annualSpecificDates, setAnnualSpecificDates] = useState<AnnualSpecificDate[]>([
+    { month: now.getMonth(), day: now.getDate() },
+  ]);
+  const [annualSpecificMonthInput, setAnnualSpecificMonthInput] = useState<number>(now.getMonth());
+  const [annualSpecificDayInput, setAnnualSpecificDayInput] = useState<number>(now.getDate());
   const [annualOrdinal, setAnnualOrdinal] = useState<WeekdayOrdinal>(1);
   const [annualWeekday, setAnnualWeekday] = useState<number>(0);
   const [boundMode, setBoundMode] = useState<RecurrenceBoundMode>('count');
@@ -171,11 +170,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [creatingMeet, setCreatingMeet] = useState(false);
   const [sheetBusy, setSheetBusy] = useState(false);
   const [sheetMsg, setSheetMsg] = useState<string | null>(null);
-  const [sheetUrl, setSheetUrl] = useState<string | null>(
-    dbUser?.scheduleSheetId
-      ? `https://docs.google.com/spreadsheets/d/${dbUser.scheduleSheetId}/edit`
-      : null
-  );
+  const [savedVaultSheet, setSavedVaultSheet] = useState<{ id: number; name: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [eventRewardMsg, setEventRewardMsg] = useState<string | null>(null);
 
@@ -325,12 +320,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         weeklyDays,
         monthlyPattern,
         monthlyDay,
+        monthlySpecificDays,
         monthlySkipMissingDay,
         monthlyOrdinal,
         monthlyWeekday,
         annualPattern,
         annualMonth,
         annualDay,
+        annualSpecificDates,
         annualOrdinal,
         annualWeekday,
         boundMode,
@@ -349,12 +346,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       weeklyDays,
       monthlyPattern,
       monthlyDay,
+      monthlySpecificDays,
       monthlySkipMissingDay,
       monthlyOrdinal,
       monthlyWeekday,
       annualPattern,
       annualMonth,
       annualDay,
+      annualSpecificDates,
       annualOrdinal,
       annualWeekday,
       boundMode,
@@ -476,29 +475,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   const handleGenerateMeet = async () => {
     if (!isWorkspaceEnabled) {
-      setStatusMsg('Google Meet requires a Google-linked login.');
+      setStatusMsg('Sign in to generate or attach study Meet room links.');
       return;
     }
     if (!isProOrAdmin) {
-      setStatusMsg('Google Meet creation is excluded from the Basic plan. Upgrade to Pro or Admin.');
+      setStatusMsg('Study Meet room generation is available on Pro or Elite plans.');
       return;
     }
     setCreatingMeet(true);
     setStatusMsg(null);
     clearError();
     try {
-      const tok = await connectWorkspace(MEET_SCOPES);
-      if (!tok) {
-        setCreatingMeet(false);
-        return;
-      }
-      const space = await createGoogleMeetRoom();
-      setMeetLink(space.meetingUri);
+      const slug = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`.toUpperCase();
+      setMeetLink(`https://meet.jit.si/ASAN-Study-${slug}`);
       setCategory('meeting');
-    } catch (err) {
-      setStatusMsg(
-        err instanceof Error ? err.message : 'Unable to create Google Meet link'
-      );
+      setStatusMsg('Generated instant study room link — you may also paste a custom Google Meet URL.');
     } finally {
       setCreatingMeet(false);
     }
@@ -508,17 +499,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (!isWorkspaceEnabled || !isProOrAdmin) return;
     setSheetBusy(true);
     setSheetMsg(null);
+    setSavedVaultSheet(null);
     clearError();
     try {
-      const tok = await connectWorkspace([DRIVE_FILE_SCOPE, SHEETS_SCOPE]);
-      if (!tok) {
-        setSheetBusy(false);
-        return;
-      }
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      if (folder.id !== dbUser?.driveFolderId) {
-        await updateProfile({ driveFolderId: folder.id });
-      }
+      const headers = [
+        'Date (YYYY-MM-DD)',
+        'Time (HH:MM)',
+        'Category',
+        'Title / Subject',
+        'Details / Duration',
+        'Meet Link',
+      ];
       const combinedRows: (string | number)[][] = [
         ...events.map((ev) => [
           ev.eventDate,
@@ -540,47 +531,89 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           ]),
       ].sort((a, b) => `${a[0]} ${a[1]}`.localeCompare(`${b[0]} ${b[1]}`));
 
-      const res = await syncScheduleToGoogleSheet(
-        dbUser?.scheduleSheetId || '',
-        combinedRows,
-        folder.id
-      );
-      if (res.spreadsheetId !== dbUser?.scheduleSheetId) {
-        await updateProfile({ scheduleSheetId: res.spreadsheetId });
-      }
-      setSheetUrl(res.spreadsheetUrl);
+      const res = await saveWorkspaceVaultSheet({
+        title: `ASAN Schedule (${new Date().toISOString().slice(0, 10)})`,
+        category: 'schedule_sheet',
+        headers,
+        rows: combinedRows,
+      });
+      setSavedVaultSheet({ id: res.file.id, name: res.file.fileName });
       setSheetMsg(
-        `Synced ${combinedRows.length} schedule item(s) to Google Sheets inside your ASAN-user-content Drive folder.`
+        `Encrypted & synced ${combinedRows.length} schedule item(s) as ${res.file.encryptedDriveName || res.file.fileName} inside ASAN-Master-Folder (${res.status.masterFolderPath}).`
       );
     } catch (err) {
-      setSheetMsg(err instanceof Error ? err.message : 'Google Sheets sync failed');
+      setSheetMsg(err instanceof Error ? err.message : 'Vault schedule sync failed');
     } finally {
       setSheetBusy(false);
     }
   };
 
   const handleImportFromGoogleSheet = async () => {
-    if (!isProOrAdmin || !dbUser?.scheduleSheetId) return;
+    if (!isProOrAdmin) return;
     setSheetBusy(true);
     setSheetMsg(null);
     clearError();
     try {
-      const tok = await connectWorkspace([DRIVE_FILE_SCOPE, SHEETS_SCOPE]);
-      if (!tok) {
+      const vault = await fetchWorkspaceVault();
+      const latest = vault.files.find((f) => f.category === 'schedule_sheet');
+      if (!latest) {
+        setSheetMsg('No schedule sheet found in your Vault yet. Click "Sync Schedule to Vault" first.');
         setSheetBusy(false);
         return;
       }
-      const rows = await pullScheduleFromGoogleSheet(dbUser.scheduleSheetId);
+      const blob = await fetchWorkspaceVaultBlob(latest.id);
+      const csvText = await blob.text();
+      const parseCsvLine = (line: string): string[] => {
+        const out: string[] = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              cur += '"';
+              i += 1;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === ',' && !inQuotes) {
+            out.push(cur);
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        out.push(cur);
+        return out.map((c) => c.trim());
+      };
+
+      const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      const dataLines = lines.slice(1);
       const existingKeys = new Set(
         events.map((ev) => `${ev.eventDate}|${ev.eventTime}|${ev.title}`)
       );
       let importedCount = 0;
-      for (const row of rows) {
-        const key = `${row.eventDate}|${row.eventTime}|${row.title}`;
-        if (!existingKeys.has(key) && row.category !== 'exam') {
+      for (const line of dataLines) {
+        const cols = parseCsvLine(line);
+        const eventDate = (cols[0] || '').trim();
+        const eventTime = (cols[1] || '09:00').trim();
+        const evCat = (cols[2] || 'study').trim();
+        const evTitle = (cols[3] || '').trim();
+        const evNotes = (cols[4] || '').trim();
+        const evMeet = (cols[5] || '').trim();
+        if (!eventDate || !evTitle || evCat === 'exam') continue;
+        const key = `${eventDate}|${eventTime}|${evTitle}`;
+        if (!existingKeys.has(key)) {
           await apiFetch('/api/events', {
             method: 'POST',
-            body: JSON.stringify(row),
+            body: JSON.stringify({
+              eventDate,
+              eventTime,
+              category: evCat,
+              title: evTitle,
+              notes: evNotes,
+              meetLink: evMeet,
+            }),
           });
           importedCount += 1;
         }
@@ -588,11 +621,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       await onRefresh();
       setSheetMsg(
         importedCount > 0
-          ? `Imported ${importedCount} new schedule row(s) from Google Sheets.`
-          : 'Calendar is already up to date with your Google Schedule Sheet.'
+          ? `Imported ${importedCount} new schedule row(s) from encrypted Vault sheet.`
+          : 'Calendar is already up to date with your encrypted Vault schedule sheet.'
       );
     } catch (err) {
-      setSheetMsg(err instanceof Error ? err.message : 'Could not import from Sheet');
+      setSheetMsg(err instanceof Error ? err.message : 'Could not import from Vault sheet');
     } finally {
       setSheetBusy(false);
     }
@@ -701,10 +734,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </form>
           </div>
 
-          {/* Google Sheets Schedule Sync Bar */}
+          {/* Encrypted Schedule Sheet Sync Bar */}
           {isWorkspaceEnabled && !workspacePermissions.sheetsSync && (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-5 py-2.5 text-xs text-slate-500 dark:text-slate-400 asan-card-hover">
-              Google Sheets schedule sync is disabled in Settings → Google Workspace Function Permissions.
+              Schedule sheet sync is disabled in Settings → Workspace Function Permissions.
             </div>
           )}
           {isWorkspaceEnabled && workspacePermissions.sheetsSync && (
@@ -714,11 +747,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   {isProOrAdmin ? (
                     <span>
-                      Maintain schedules using Google Sheets (syncs events &amp; exams inside your ASAN-user-content folder).
+                      Maintain schedules as encrypted CSV spreadsheets inside your ASAN-Master-Folder vault.
                     </span>
                   ) : (
                     <span>
-                      Maintain schedules using Google Sheets · Pro &amp; Admin feature (Basic excludes Google Workspace).
+                      Maintain encrypted schedule sheets inside ASAN-Master-Folder · Pro &amp; Elite feature.
                     </span>
                   )}
                 </div>
@@ -732,29 +765,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-60 whitespace-nowrap shrink-0"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
-                      {sheetBusy ? 'Syncing...' : 'Sync Schedule to Sheet'}
+                      {sheetBusy ? 'Syncing...' : 'Sync Schedule to Vault'}
                     </button>
-                    {dbUser?.scheduleSheetId && (
+                    <button
+                      type="button"
+                      onClick={handleImportFromGoogleSheet}
+                      disabled={sheetBusy}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Pull from Vault
+                    </button>
+                    {savedVaultSheet && (
                       <button
                         type="button"
-                        onClick={handleImportFromGoogleSheet}
-                        disabled={sheetBusy}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Pull from Sheet
-                      </button>
-                    )}
-                    {sheetUrl && (
-                      <a
-                        href={sheetUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        onClick={() =>
+                          downloadWorkspaceVaultFile(savedVaultSheet.id, savedVaultSheet.name)
+                        }
                         className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
                       >
-                        Open Sheet
+                        Download CSV
                         <ExternalLink className="h-3 w-3" />
-                      </a>
+                      </button>
                     )}
                   </div>
                 ) : (
@@ -1256,7 +1288,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                     {frequency === 'monthly' && (
                       <div className="space-y-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2.5">
                           <label className="inline-flex items-center gap-1 cursor-pointer text-slate-700 dark:text-slate-200">
                             <input
                               type="radio"
@@ -1264,7 +1296,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               checked={monthlyPattern === 'by_date'}
                               onChange={() => setMonthlyPattern('by_date')}
                             />
-                            By Calendar Date
+                            Single Date
+                          </label>
+                          <label className="inline-flex items-center gap-1 cursor-pointer text-slate-700 dark:text-slate-200">
+                            <input
+                              type="radio"
+                              name="monthlyPattern"
+                              checked={monthlyPattern === 'specific_dates'}
+                              onChange={() => setMonthlyPattern('specific_dates')}
+                            />
+                            Specific Dates
                           </label>
                           <label className="inline-flex items-center gap-1 cursor-pointer text-slate-700 dark:text-slate-200">
                             <input
@@ -1273,7 +1314,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               checked={monthlyPattern === 'by_weekday'}
                               onChange={() => setMonthlyPattern('by_weekday')}
                             />
-                            By Day (e.g. First Sunday)
+                            By Day (e.g. 1st Sun)
                           </label>
                         </div>
 
@@ -1299,6 +1340,47 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 onChange={(e) => setMonthlySkipMissingDay(e.target.checked)}
                               />
                               Skip shorter months (uncheck to use last day of month)
+                            </label>
+                          </div>
+                        ) : monthlyPattern === 'specific_dates' ? (
+                          <div className="space-y-2">
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                              Select multiple dates (1–31) repeated every month:
+                            </div>
+                            <div className="grid grid-cols-7 gap-1">
+                              {Array.from({ length: 31 }, (_, i) => i + 1).map((dayNum) => {
+                                const selected = monthlySpecificDays.includes(dayNum);
+                                return (
+                                  <button
+                                    key={dayNum}
+                                    type="button"
+                                    onClick={() =>
+                                      setMonthlySpecificDays((prev) =>
+                                        prev.includes(dayNum)
+                                          ? prev.length > 1
+                                            ? prev.filter((d) => d !== dayNum)
+                                            : prev
+                                          : [...prev, dayNum].sort((a, b) => a - b)
+                                      )
+                                    }
+                                    className={`rounded py-1 text-[11px] font-medium tabular-nums border ${
+                                      selected
+                                        ? 'border-blue-600 bg-blue-600 text-white'
+                                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                    }`}
+                                  >
+                                    {dayNum}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={monthlySkipMissingDay}
+                                onChange={(e) => setMonthlySkipMissingDay(e.target.checked)}
+                              />
+                              Skip shorter months (uncheck to clamp to last day of month)
                             </label>
                           </div>
                         ) : (
@@ -1334,7 +1416,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                     {frequency === 'annually' && (
                       <div className="space-y-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2.5">
                           <label className="inline-flex items-center gap-1 cursor-pointer text-slate-700 dark:text-slate-200">
                             <input
                               type="radio"
@@ -1342,7 +1424,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               checked={annualPattern === 'by_date'}
                               onChange={() => setAnnualPattern('by_date')}
                             />
-                            By Calendar Date
+                            Single Date
+                          </label>
+                          <label className="inline-flex items-center gap-1 cursor-pointer text-slate-700 dark:text-slate-200">
+                            <input
+                              type="radio"
+                              name="annualPattern"
+                              checked={annualPattern === 'specific_dates'}
+                              onChange={() => setAnnualPattern('specific_dates')}
+                            />
+                            Specific Dates
                           </label>
                           <label className="inline-flex items-center gap-1 cursor-pointer text-slate-700 dark:text-slate-200">
                             <input
@@ -1355,57 +1446,147 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </label>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <select
-                            value={annualMonth}
-                            onChange={(e) => setAnnualMonth(Number(e.target.value))}
-                            className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-                          >
-                            {MONTH_NAMES.map((mName, idx) => (
-                              <option key={mName} value={idx}>
-                                {mName}
-                              </option>
-                            ))}
-                          </select>
-                          {annualPattern === 'by_date' ? (
-                            <input
-                              type="number"
-                              min={1}
-                              max={31}
-                              value={annualDay}
-                              onChange={(e) =>
-                                setAnnualDay(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
-                              }
-                              className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
-                            />
-                          ) : (
-                            <select
-                              value={annualOrdinal}
-                              onChange={(e) =>
-                                setAnnualOrdinal(Number(e.target.value) as WeekdayOrdinal)
-                              }
-                              className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-                            >
-                              {ORDINAL_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
+                        {annualPattern === 'specific_dates' ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                value={annualSpecificMonthInput}
+                                onChange={(e) => setAnnualSpecificMonthInput(Number(e.target.value))}
+                                className="flex-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                              >
+                                {MONTH_NAMES.map((mName, idx) => (
+                                  <option key={mName} value={idx}>
+                                    {mName}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="number"
+                                min={1}
+                                max={31}
+                                value={annualSpecificDayInput}
+                                onChange={(e) =>
+                                  setAnnualSpecificDayInput(
+                                    Math.max(1, Math.min(31, Number(e.target.value) || 1))
+                                  )
+                                }
+                                className="w-16 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const exists = annualSpecificDates.some(
+                                    (d) =>
+                                      d.month === annualSpecificMonthInput &&
+                                      d.day === annualSpecificDayInput
+                                  );
+                                  if (!exists) {
+                                    setAnnualSpecificDates((prev) =>
+                                      [
+                                        ...prev,
+                                        {
+                                          month: annualSpecificMonthInput,
+                                          day: annualSpecificDayInput,
+                                        },
+                                      ].sort((a, b) => a.month - b.month || a.day - b.day)
+                                    );
+                                  }
+                                }}
+                                className="rounded bg-blue-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                              >
+                                + Add
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {annualSpecificDates.map((d) => (
+                                <span
+                                  key={`${d.month}-${d.day}`}
+                                  className="inline-flex items-center gap-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200"
+                                >
+                                  {MONTH_NAMES[d.month]?.slice(0, 3)} {d.day}
+                                  {annualSpecificDates.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setAnnualSpecificDates((prev) =>
+                                          prev.filter(
+                                            (x) => !(x.month === d.month && x.day === d.day)
+                                          )
+                                        )
+                                      }
+                                      className="text-slate-400 hover:text-rose-600"
+                                      title="Remove date"
+                                    >
+                                      <X className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                </span>
                               ))}
-                            </select>
-                          )}
-                        </div>
-                        {annualPattern === 'by_weekday' && (
-                          <select
-                            value={annualWeekday}
-                            onChange={(e) => setAnnualWeekday(Number(e.target.value))}
-                            className="w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-                          >
-                            {WEEKDAY_FULL.map((wd, idx) => (
-                              <option key={wd} value={idx}>
-                                {wd}
-                              </option>
-                            ))}
-                          </select>
+                            </div>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={monthlySkipMissingDay}
+                                onChange={(e) => setMonthlySkipMissingDay(e.target.checked)}
+                              />
+                              Skip Feb 29 on non-leap years (uncheck to clamp to Feb 28)
+                            </label>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-2 gap-2">
+                              <select
+                                value={annualMonth}
+                                onChange={(e) => setAnnualMonth(Number(e.target.value))}
+                                className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                              >
+                                {MONTH_NAMES.map((mName, idx) => (
+                                  <option key={mName} value={idx}>
+                                    {mName}
+                                  </option>
+                                ))}
+                              </select>
+                              {annualPattern === 'by_date' ? (
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={31}
+                                  value={annualDay}
+                                  onChange={(e) =>
+                                    setAnnualDay(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
+                                  }
+                                  className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
+                                />
+                              ) : (
+                                <select
+                                  value={annualOrdinal}
+                                  onChange={(e) =>
+                                    setAnnualOrdinal(Number(e.target.value) as WeekdayOrdinal)
+                                  }
+                                  className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                                >
+                                  {ORDINAL_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                            {annualPattern === 'by_weekday' && (
+                              <select
+                                value={annualWeekday}
+                                onChange={(e) => setAnnualWeekday(Number(e.target.value))}
+                                className="w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                              >
+                                {WEEKDAY_FULL.map((wd, idx) => (
+                                  <option key={wd} value={idx}>
+                                    {wd}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </>
                         )}
                       </div>
                     )}

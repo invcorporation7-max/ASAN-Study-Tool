@@ -580,6 +580,9 @@ export interface CouponItem {
     | 'all_repository'
     | 'repository_rent'
     | 'repository_buy'
+    | 'all_customization'
+    | 'card_animations'
+    | 'loading_effects'
     | string;
   discountType: 'percent' | 'flat' | string;
   discountValue: number;
@@ -587,6 +590,11 @@ export interface CouponItem {
   usedCount: number;
   expiresAt: string;
   active: boolean;
+  isBroadcasted?: boolean;
+  broadcastedAt?: string;
+  conditionType?: 'none' | 'bogo' | 'min_spend' | 'min_units' | string;
+  conditionValue?: number;
+  conditionNote?: string;
   createdByUserId: number;
   createdAt: string;
 }
@@ -885,4 +893,30 @@ export interface ForumHighlightsResponse {
   recent: ForumHighlightItem[];
 }
 
+export interface UserVaultFileItem {
+  id: number;
+  userId: number;
+  username: string;
+  planTier: 'BASIC' | 'PRO' | 'ELITE' | string;
+  category: 'drive_file' | 'doc' | 'schedule_sheet' | 'tasks_sheet' | 'exam_sheet' | string;
+  fileName: string;
+  storedFileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  masterDriveFileId: string;
+  masterDriveWebLink: string;
+  encryptedDriveName?: string;
+  createdAt: string;
+}
 
+export interface UserVaultStatusResponse {
+  files: UserVaultFileItem[];
+  usedBytes: number;
+  quotaBytes: number;
+  quotaMb: number;
+  remainingBytes: number;
+  quotaLabel: string;
+  tierFolder: 'BASIC' | 'PRO' | 'ELITE' | string;
+  masterFolderPath: string;
+  masterFolderSegments: string[];
+}

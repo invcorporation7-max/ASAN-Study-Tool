@@ -210,6 +210,8 @@ interface AuthContextValue {
     loadingEffectSecondaryColor?: string;
     unlockLoadingCustomization?: boolean;
     unlockEffectKey?: string;
+    couponCode?: string;
+    bonusEffectKey?: string;
     workspacePermissions?: WorkspacePermissionsConfig;
   }) => Promise<void>;
   workspacePermissions: WorkspacePermissionsConfig;
@@ -842,6 +844,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       loadingEffectSecondaryColor?: string;
       unlockLoadingCustomization?: boolean;
       unlockEffectKey?: string;
+      couponCode?: string;
+      bonusEffectKey?: string;
       workspacePermissions?: WorkspacePermissionsConfig;
     }) => {
       try {
@@ -864,68 +868,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const acceptDriveFolderPermissionStep = useCallback(async () => {
     setError(null);
-    const token = await connectBasicDrive();
-    if (!token) return;
-    try {
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      await updateProfile({ driveFolderId: folder.id });
-      const proCapable =
-        dbUser?.plan === 'pro' ||
-        dbUser?.plan === 'elite' ||
-        dbUser?.role === 'admin' ||
-        dbUser?.role === 'super';
-      if (proCapable) {
-        setPermissionStep('workspace');
-      } else {
-        setPermissionStep(null);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create ASAN-user-content Drive folder.');
-    }
-  }, [connectBasicDrive, dbUser, updateProfile]);
+    setPermissionStep(null);
+  }, []);
 
   const acceptWorkspacePermissionStep = useCallback(async () => {
     setError(null);
-    const token = await connectWorkspace();
-    if (token) {
-      if (dbUser && !dbUser.driveFolderId) {
-        try {
-          const folder = await ensureAppDriveFolder();
-          await updateProfile({ driveFolderId: folder.id });
-        } catch {
-          // ignore
-        }
-      }
-      setPermissionStep(null);
-    }
-  }, [connectWorkspace, dbUser, updateProfile]);
+    setPermissionStep(null);
+  }, []);
 
   const skipPermissionStep = useCallback(() => {
     setError(null);
-    if (permissionStep === 'drive') {
-      const proCapable =
-        dbUser?.plan === 'pro' ||
-        dbUser?.plan === 'elite' ||
-        dbUser?.role === 'admin' ||
-        dbUser?.role === 'super';
-      if (proCapable) {
-        setPermissionStep('workspace');
-        return;
-      }
-    }
-    if (dbUser?.uid) {
-      try {
-        localStorage.setItem(`${PERM_PROMPT_DISMISSED_PREFIX}${dbUser.uid}`, '1');
-      } catch {
-        // ignore
-      }
-    }
     setPermissionStep(null);
-  }, [dbUser, permissionStep]);
+  }, []);
 
   const openPermissionFlow = useCallback(() => {
     setError(null);
-    setPermissionStep('drive');
+    setPermissionStep(null);
   }, []);
 
   const clearError = useCallback(() => {
@@ -998,7 +956,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       ? 'password'
       : 'google';
 
-  const isWorkspaceEnabled = !isGuest && authMode === 'google';
+  const isWorkspaceEnabled = !isGuest;
   const isRealSuper =
     !isGuest &&
     dbUser?.role === 'super' &&

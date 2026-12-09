@@ -275,6 +275,11 @@ export interface StoreCoupon {
   usedCount: number;
   expiresAt: string;
   active: boolean;
+  isBroadcasted?: boolean;
+  broadcastedAt?: string;
+  conditionType?: string;
+  conditionValue?: number;
+  conditionNote?: string;
   createdByUserId: number;
   createdAt: Date;
 }
@@ -527,6 +532,23 @@ interface LocalStoreData {
   coupons?: StoreCoupon[];
   appSubscriptions?: StoreAppSubscription[];
   planSubscriptions?: StorePlanSubscription[];
+  userVaultFiles?: StoreUserVaultFile[];
+}
+
+export interface StoreUserVaultFile {
+  id: number;
+  userId: number;
+  username: string;
+  planTier: string;
+  category: string;
+  fileName: string;
+  storedFileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  masterDriveFileId: string;
+  masterDriveWebLink: string;
+  encryptedDriveName?: string;
+  createdAt: Date;
 }
 
 export interface StoreFormulaMeteredSession {
@@ -643,6 +665,9 @@ function reviveDates(data: LocalStoreData): LocalStoreData {
     eb.createdAt = toDate(eb.createdAt);
     eb.updatedAt = toDate(eb.updatedAt);
   });
+  (data.userVaultFiles || []).forEach((vf) => {
+    vf.createdAt = toDate(vf.createdAt);
+  });
   (data.contributorFolders || []).forEach((cf) => {
     cf.createdAt = toDate(cf.createdAt);
   });
@@ -703,6 +728,10 @@ function reviveDates(data: LocalStoreData): LocalStoreData {
     ...p,
     createdAt: toDate(p.createdAt),
   }));
+  data.userVaultFiles = (data.userVaultFiles || []).map((vf) => ({
+    ...vf,
+    createdAt: toDate(vf.createdAt),
+  }));
   if (!data.settings || typeof data.settings.contributorWeeklyPoints !== 'number') {
     data.settings = { contributorWeeklyPoints: 120 };
   }
@@ -751,6 +780,7 @@ export function getLocalStore(): LocalStoreData {
         coupons: parsed.coupons || [],
         appSubscriptions: parsed.appSubscriptions || [],
         planSubscriptions: parsed.planSubscriptions || [],
+        userVaultFiles: parsed.userVaultFiles || [],
       });
       return cachedStore;
     } catch {
@@ -791,6 +821,7 @@ export function getLocalStore(): LocalStoreData {
     coupons: [],
     appSubscriptions: [],
     planSubscriptions: [],
+    userVaultFiles: [],
   };
   persistLocalStore();
   return cachedStore;

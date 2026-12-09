@@ -22,10 +22,9 @@ import {
   apiFetch,
   apiPublicFetch,
   downloadStudyMaterialFile,
-  ensureNamedDriveFolder,
   fetchStudyMaterialBlob,
-  uploadFileToDriveFolder,
   uploadStudyMaterialBinary,
+  uploadWorkspaceVaultFile,
 } from '../lib/api';
 import {
   INFINITE_POINTS_SENTINEL,
@@ -35,6 +34,7 @@ import {
 } from '../lib/pricing';
 import type { MaterialPurchaseItem, PointRewardsConfig, StudyMaterialItem } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { CouponSuggestionsBar } from './CouponSuggestionsBar';
 import { AuthMediaPreview } from './ForumAttachmentViewer';
 
 function formatBytes(bytes: number): string {
@@ -118,12 +118,9 @@ export const StudyMaterialView: React.FC = () => {
     dbUser,
     isGuest,
     effectivePlan,
-    isWorkspaceEnabled,
     workspacePermissions,
     signIn,
     refreshProfile,
-    workspaceToken,
-    connectBasicDrive,
     error: authError,
     clearError,
   } = useAuth();
@@ -473,37 +470,24 @@ export const StudyMaterialView: React.FC = () => {
   };
 
   const handleMirrorToAsanUserContentDrive = async (item: StudyMaterialItem) => {
-    if (!isWorkspaceEnabled) {
-      setErrorMsg('Google Drive sync is hidden in private Email & Password mode.');
-      return;
-    }
     if (!workspacePermissions.driveSync) {
-      setErrorMsg('Google Drive sync is disabled under Settings → Google Workspace Function Permissions.');
+      setErrorMsg('Encrypted Vault archival is disabled under Settings → Google Workspace Function Permissions.');
       return;
     }
     setErrorMsg(null);
     setStatusMsg(null);
     clearError();
     try {
-      if (!workspaceToken) {
-        const tok = await connectBasicDrive();
-        if (!tok) return;
-      }
-      const folder = await ensureNamedDriveFolder('ASAN-user-content');
       const blob = await fetchStudyMaterialBlob(item.id);
-      const driveFile = new File([blob], item.fileName, { type: item.mimeType });
-      const uploaded = await uploadFileToDriveFolder(driveFile, folder.id);
-      await apiFetch(`/api/study-materials/${item.id}/drive`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          driveFileId: uploaded.id,
-          driveWebLink: uploaded.webViewLink || '',
-        }),
+      const vaultFile = new File([blob], item.fileName, {
+        type: item.mimeType || 'application/octet-stream',
       });
-      await loadMaterials();
-      setStatusMsg(`Mirrored "${item.fileName}" to Google Drive folder "ASAN-user-content".`);
+      const res = await uploadWorkspaceVaultFile(vaultFile, 'drive_file');
+      setStatusMsg(
+        `Saved encrypted copy "${item.fileName}" (${res.file.encryptedDriveName || res.file.fileName}) to your ASAN-Master-Folder vault.`
+      );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Drive mirror failed');
+      setErrorMsg(err instanceof Error ? err.message : 'Encrypted vault save failed');
     }
   };
 
@@ -852,7 +836,7 @@ export const StudyMaterialView: React.FC = () => {
 
           {!contributorAccess && (
             <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              <strong>Contributor-Only Note Repository:</strong> Full Study Material Notes archive access (browsing and uploading large multi-MB study packs stored in server storage &amp; <code className="font-mono">ASAN-user-content</code>) unlocks once an Admin approves your Contributor application.
+              <strong>Contributor-Only Note Repository:</strong> Full Study Material Notes archive access (browsing and uploading large multi-MB study packs stored in encrypted server storage &amp; <code className="font-mono">ASAN-Master-Folder</code>) unlocks once an Admin approves your Contributor application.
             </div>
           )}
         </form>
@@ -917,6 +901,19 @@ export const StudyMaterialView: React.FC = () => {
               )}
             </div>
           </div>
+
+          <CouponSuggestionsBar
+            targetScope="repository_rent"
+            selectedCode={couponInput}
+            onSelectCoupon={(code, coupon) => {
+              setCouponInput(code);
+              if (coupon) {
+                setAppliedCoupon(coupon);
+                setStatusMsg(`Selected repository coupon "${code}".`);
+              }
+            }}
+            compact
+          />
 
           <div className="flex flex-wrap items-center gap-1.5">
             {(
@@ -1044,7 +1041,7 @@ export const StudyMaterialView: React.FC = () => {
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
                         >
-                          Synced in ASAN-user-content
+                          Archived in ASAN-Master-Folder
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
@@ -1110,15 +1107,15 @@ export const StudyMaterialView: React.FC = () => {
                         </div>
                       )}
 
-                      {isOwnerOrAdmin && isWorkspaceEnabled && workspacePermissions.driveSync && (
+                      {isOwnerOrAdmin && !isGuest && workspacePermissions.driveSync && (
                         <button
                           type="button"
                           onClick={() => handleMirrorToAsanUserContentDrive(m)}
-                          title="Sync copy to Google Drive folder ASAN-user-content"
+                          title="Save encrypted copy into your ASAN-Master-Folder vault"
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
                         >
                           <CloudUpload className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                          Drive Sync
+                          Save to Vault
                         </button>
                       )}
 

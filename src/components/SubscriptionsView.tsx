@@ -44,6 +44,7 @@ import type {
   ProRefundRequestItem,
 } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { CouponSuggestionsBar } from './CouponSuggestionsBar';
 
 type DetailTarget =
   | { kind: 'plan'; sub: PlanSubscriptionItem; linkedKey?: LicenseKeyItem }
@@ -86,6 +87,7 @@ export const SubscriptionsView: React.FC = () => {
   // Upgrade Plan modal state
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [upgradeTerm, setUpgradeTerm] = useState<'monthly' | 'annual'>('monthly');
+  const [upgradeCouponTarget, setUpgradeCouponTarget] = useState<'pro' | 'elite'>('elite');
   const [upgradeCouponInput, setUpgradeCouponInput] = useState('');
   const [upgradeValidatedCoupon, setUpgradeValidatedCoupon] = useState<{
     tier: 'pro' | 'elite';
@@ -1003,6 +1005,16 @@ export const SubscriptionsView: React.FC = () => {
               ? `${eliteDaysLeft} day(s) remaining · 50% off Repo & Apps`
               : '750 pts/mo · 8,000 pts/yr (12-char key)'}
           </div>
+          {(() => {
+            const activeEliteSub = planSubscriptions.find(
+              (s) => s.tier === 'elite' && s.status === 'active' && s.keyCode
+            );
+            return activeEliteSub?.keyCode ? (
+              <div className="mt-1.5 font-mono text-[11px] font-semibold text-cyan-700 dark:text-cyan-300">
+                Key: {activeEliteSub.keyCode}
+              </div>
+            ) : null;
+          })()}
         </div>
 
         <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
@@ -1015,6 +1027,16 @@ export const SubscriptionsView: React.FC = () => {
               ? `${proDaysLeft} day(s) left${dbUser?.activeProGifted ? ' · Admin Gift (No Refund)' : ''}`
               : '500 pts/mo · 5,250 pts/yr (8-char key)'}
           </div>
+          {(() => {
+            const activeProSub = planSubscriptions.find(
+              (s) => s.tier === 'pro' && s.status === 'active' && s.keyCode
+            );
+            return activeProSub?.keyCode ? (
+              <div className="mt-1.5 font-mono text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                Key: {activeProSub.keyCode}
+              </div>
+            ) : null;
+          })()}
         </div>
 
         <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 asan-card-hover">
@@ -1114,6 +1136,14 @@ export const SubscriptionsView: React.FC = () => {
               Buy Key
             </button>
           </div>
+          <CouponSuggestionsBar
+            targetScope={giftTier === 'elite' ? 'elite_plan' : 'pro_plan'}
+            subtotal={giftQuote.totalBeforeDiscount}
+            units={giftTerm === 'annual' ? 12 : 1}
+            selectedCode={giftCoupon}
+            onSelectCoupon={(code) => setGiftCoupon(code)}
+            compact
+          />
         </form>
       </div>
 
@@ -1473,6 +1503,49 @@ export const SubscriptionsView: React.FC = () => {
               </div>
             </div>
 
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  Broadcasted Plan Coupons:
+                </span>
+                <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5">
+                  {(['pro', 'elite'] as const).map((tierTab) => (
+                    <button
+                      key={tierTab}
+                      type="button"
+                      onClick={() => setUpgradeCouponTarget(tierTab)}
+                      className={`rounded px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
+                        upgradeCouponTarget === tierTab
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {tierTab} Coupons
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <CouponSuggestionsBar
+                targetScope={upgradeCouponTarget === 'elite' ? 'elite_plan' : 'pro_plan'}
+                subtotal={
+                  upgradeCouponTarget === 'elite'
+                    ? eliteQuote.totalBeforeDiscount
+                    : proQuote.totalBeforeDiscount
+                }
+                units={upgradeTerm === 'annual' ? 12 : 1}
+                selectedCode={upgradeCouponInput}
+                onSelectCoupon={(code, coupon) => {
+                  setUpgradeCouponInput(code);
+                  if (coupon) {
+                    setUpgradeValidatedCoupon({ tier: upgradeCouponTarget, coupon: coupon as CouponItem });
+                    setUpgradeCouponMsg(`Selected coupon ${code} for ${upgradeCouponTarget.toUpperCase()}.`);
+                  } else {
+                    setUpgradeValidatedCoupon(null);
+                  }
+                }}
+              />
+            </div>
+
             {upgradeCouponMsg && (
               <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 px-3.5 py-2 text-xs text-blue-800 dark:text-blue-200">
                 {upgradeCouponMsg}
@@ -1764,6 +1837,29 @@ export const SubscriptionsView: React.FC = () => {
                     Extend ({detailMeta.currentQuote.finalCost.toLocaleString()} pts)
                   </button>
                 </div>
+                <CouponSuggestionsBar
+                  targetScope={
+                    detailMeta.kind === 'plan' || detailMeta.kind === 'key'
+                      ? detailMeta.tier === 'elite'
+                        ? 'elite_plan'
+                        : 'pro_plan'
+                      : detailMeta.kind === 'app'
+                        ? 'apps_metered'
+                        : detailTarget.kind === 'repo' && detailTarget.purchase.accessType === 'buy'
+                          ? 'repository_buy'
+                          : 'repository_rent'
+                  }
+                  subtotal={detailMeta.currentQuote.totalBeforeDiscount}
+                  units={detailExtendUnits}
+                  selectedCode={detailCouponInput}
+                  onSelectCoupon={(code, coupon) => {
+                    setDetailCouponInput(code);
+                    if (coupon) {
+                      setDetailValidatedCoupon(coupon as CouponItem);
+                    }
+                  }}
+                  compact
+                />
               </div>
             )}
 

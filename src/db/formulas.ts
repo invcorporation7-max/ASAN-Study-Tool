@@ -778,11 +778,14 @@ export async function startFormulaMeteredSession(
     return buildStatusResponse(user, session, info.points);
   }
 
-  const coupon = opts.couponCode
-    ? await resolveValidCouponForScope(opts.couponCode, 'apps_metered')
-    : null;
   const nextQuarter = session.quarterNumber + 1;
   const rawQuarterCost = getQuarterCost(nextQuarter);
+  const coupon = opts.couponCode
+    ? await resolveValidCouponForScope(opts.couponCode, 'apps_metered', {
+        subtotal: rawQuarterCost,
+        units: 1,
+      })
+    : null;
   const effectivePlan = resolveFormulaEffectivePlan(user);
   const quote = calculateRepoOrAppQuote({
     targetScope: 'apps_metered',
@@ -790,6 +793,7 @@ export async function startFormulaMeteredSession(
     effectivePlan,
     role: user.role || 'user',
     coupon,
+    units: 1,
   });
 
   const ptsInfo = await getCurrentUserPointsInfo(user.id);
@@ -904,11 +908,14 @@ export async function renewFormulaMeteredSession(
     return buildStatusResponse(user, session, info.points);
   }
 
-  const coupon = opts.couponCode
-    ? await resolveValidCouponForScope(opts.couponCode, 'apps_metered')
-    : null;
   const nextQuarter = session.quarterNumber + 1;
   const rawCost = getQuarterCost(nextQuarter);
+  const coupon = opts.couponCode
+    ? await resolveValidCouponForScope(opts.couponCode, 'apps_metered', {
+        subtotal: rawCost,
+        units: 1,
+      })
+    : null;
   const effectivePlan = resolveFormulaEffectivePlan(user);
   // Apply Admin/Elite/Coupon discount on quarter renewal without repeating initial app fee inside continuous session
   const dummyQuote = calculateRepoOrAppQuote({
@@ -917,6 +924,7 @@ export async function renewFormulaMeteredSession(
     effectivePlan,
     role: user.role || 'user',
     coupon,
+    units: 1,
   });
   const renewalCost = Math.max(0, dummyQuote.finalCost - dummyQuote.platformFee);
 
@@ -1163,9 +1171,6 @@ export async function extendAppSubscription(
   opts: { quarters?: number; couponCode?: string } = {}
 ) {
   const quarters = Math.max(1, Math.min(16, Math.round(Number(opts.quarters) || 1)));
-  const coupon = opts.couponCode
-    ? await resolveValidCouponForScope(opts.couponCode, 'apps_metered')
-    : null;
 
   try {
     const [sub] = await db
@@ -1182,12 +1187,19 @@ export async function extendAppSubscription(
     for (let i = 1; i <= quarters; i += 1) {
       rawBase += getQuarterCost(i);
     }
+    const coupon = opts.couponCode
+      ? await resolveValidCouponForScope(opts.couponCode, 'apps_metered', {
+          subtotal: rawBase,
+          units: quarters,
+        })
+      : null;
     const quote = calculateRepoOrAppQuote({
       targetScope: 'apps_metered',
       baseSubtotal: rawBase,
       effectivePlan: resolveFormulaEffectivePlan(buyer),
       role: buyer.role,
       coupon,
+      units: quarters,
     });
     if (!buyer.infinitePoints && (buyer.points || 0) < quote.finalCost) {
       throw new Error(
@@ -1251,12 +1263,19 @@ export async function extendAppSubscription(
     for (let i = 1; i <= quarters; i += 1) {
       rawBase += getQuarterCost(i);
     }
+    const coupon = opts.couponCode
+      ? await resolveValidCouponForScope(opts.couponCode, 'apps_metered', {
+          subtotal: rawBase,
+          units: quarters,
+        })
+      : null;
     const quote = calculateRepoOrAppQuote({
       targetScope: 'apps_metered',
       baseSubtotal: rawBase,
       effectivePlan: resolveFormulaEffectivePlan(buyer),
       role: buyer.role,
       coupon,
+      units: quarters,
     });
     if (!buyer.infinitePoints && (buyer.points || 0) < quote.finalCost) {
       throw new Error(

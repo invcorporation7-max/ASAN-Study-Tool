@@ -26,7 +26,9 @@ import {
   users,
 } from './schema.ts';
 import {
+  BASIC_THEME_COLOR_COST,
   calculateCancellationRefund,
+  calculateCustomizationQuote,
   calculatePlanQuote,
   CARD_ANIMATION_OPTIONS,
   CARD_FREE_ANIMATION_LIMIT,
@@ -1586,6 +1588,8 @@ export async function updateUserProfile(
     loadingEffectSecondaryColor?: string;
     unlockLoadingCustomization?: boolean;
     unlockEffectKey?: string;
+    bonusEffectKey?: string;
+    couponCode?: string;
     workspacePermissions?: Partial<WorkspacePermissionsConfig>;
   }
 ) {
@@ -1765,23 +1769,50 @@ export async function updateUserProfile(
     const neededUnlockKeys = currentUserRow
       ? collectNeededUnlockKeys(currentUserRow.unlockedLoadingCustomization, existingEffects)
       : [];
+    const bonusUnlockKey =
+      updates.bonusEffectKey && updates.bonusEffectKey.trim()
+        ? normalizeUnlockEffectKey(updates.bonusEffectKey)
+        : undefined;
+
     let chargePointsForLoading = 0;
+    let appliedLoadingCouponId: number | undefined;
     let nextUnlockedEffectsJson: string | undefined;
     if (neededUnlockKeys.length > 0 && currentUserRow) {
       const effectNames = neededUnlockKeys.map(formatUnlockEffectLabel).join(', ');
-      const requiredCost = neededUnlockKeys.length * LOADING_CUSTOMIZATION_COST;
+      const baseCost = neededUnlockKeys.length * LOADING_CUSTOMIZATION_COST;
       if (!updates.unlockLoadingCustomization) {
         throw new Error(
-          `Unlocking "${effectNames}" costs ${requiredCost} points (${LOADING_CUSTOMIZATION_COST} pts per effect). Preview it before buying.`
+          `Unlocking "${effectNames}" costs ${baseCost} points (${LOADING_CUSTOMIZATION_COST} pts per effect). Preview it before buying.`
         );
       }
+      const loadingCoupon = updates.couponCode
+        ? await resolveValidCouponForScope(updates.couponCode, 'loading_effects', {
+            subtotal: baseCost,
+            units: neededUnlockKeys.length,
+          })
+        : null;
+      const loadingQuote = calculateCustomizationQuote({
+        targetScope: 'loading_effects',
+        baseCost,
+        coupon: loadingCoupon,
+      });
+      const requiredCost = loadingQuote.finalCost;
       if (!currentUserRow.infinitePoints && currentUserRow.points < requiredCost) {
         throw new Error(
           `Insufficient points (${currentUserRow.points} pts available). Unlocking "${effectNames}" costs ${requiredCost} points.`
         );
       }
+      const unlockedBatch = [...existingEffects, ...neededUnlockKeys];
+      if (
+        loadingQuote.bogoEligible &&
+        bonusUnlockKey &&
+        !unlockedBatch.includes(bonusUnlockKey)
+      ) {
+        unlockedBatch.push(bonusUnlockKey);
+      }
       chargePointsForLoading = currentUserRow.infinitePoints ? 0 : requiredCost;
-      nextUnlockedEffectsJson = JSON.stringify([...existingEffects, ...neededUnlockKeys]);
+      appliedLoadingCouponId = loadingCoupon?.id;
+      nextUnlockedEffectsJson = JSON.stringify(unlockedBatch);
     }
 
     const hasAnyLoadingUnlock =
@@ -1790,7 +1821,7 @@ export async function updateUserProfile(
       neededUnlockKeys.length > 0;
 
     if (
-      (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
+      (cleanLoadingColor !== undefined || cleanLoadingSecondaryColor !== undefined) &&
       currentUserRow &&
       currentUserRow.uid !== 'dev_test_1' &&
       !isElevatedRole &&
@@ -1798,42 +1829,79 @@ export async function updateUserProfile(
       !hasAnyLoadingUnlock
     ) {
       throw new Error(
-        'Visual effect color customization requires Pro, Elite, Admin, Super role, or unlocking a Loading Studio effect.'
+        'Separate loading screen color set requires Pro, Elite, Admin, Super role, or unlocking a Loading Studio effect.'
       );
     }
 
+    let chargePointsForBasicTheme = 0;
+    const isBasicThemeClick =
+      (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
+      Boolean(currentUserRow) &&
+      currentUserRow!.uid !== 'dev_test_1' &&
+      !isElevatedRole &&
+      !isActivePaidPlanTenure(currentUserRow!);
+
+    if (isBasicThemeClick && currentUserRow) {
+      const availableBeforeTheme = Math.max(0, currentUserRow.points - chargePointsForLoading);
+      if (!currentUserRow.infinitePoints && availableBeforeTheme < BASIC_THEME_COLOR_COST) {
+        throw new Error(
+          `Insufficient points (${availableBeforeTheme} pts available). Applying a Visual Effect Color theme as Basic costs ${BASIC_THEME_COLOR_COST} points per Set Theme click.`
+        );
+      }
+      chargePointsForBasicTheme = currentUserRow.infinitePoints ? 0 : BASIC_THEME_COLOR_COST;
+    }
+
     let chargePointsForThirdSlot = 0;
+    let appliedThirdCouponId: number | undefined;
     let nextThirdUnlocked = Boolean(currentUserRow?.cardThirdAnimUnlocked);
-    const availablePointsAfterLoading = Math.max(0, (currentUserRow?.points ?? 0) - chargePointsForLoading);
-    if (
-      cleanCardAnims !== undefined &&
-      cleanCardAnims.length > CARD_FREE_ANIMATION_LIMIT &&
-      currentUserRow &&
-      !currentUserRow.cardThirdAnimUnlocked
-    ) {
+    const availablePointsAfterLoading = Math.max(
+      0,
+      (currentUserRow?.points ?? 0) - chargePointsForLoading - chargePointsForBasicTheme
+    );
+    const wantsThirdUnlock =
+      ((cleanCardAnims !== undefined && cleanCardAnims.length > CARD_FREE_ANIMATION_LIMIT) ||
+        Boolean(updates.unlockThirdCardAnimation)) &&
+      Boolean(currentUserRow) &&
+      !currentUserRow?.cardThirdAnimUnlocked;
+
+    if (wantsThirdUnlock && currentUserRow) {
       if (!updates.unlockThirdCardAnimation) {
         throw new Error(
           `Up to ${CARD_FREE_ANIMATION_LIMIT} card animations can be applied for free. Pay ${CARD_THIRD_ANIMATION_COST} points to unlock and apply a 3rd card animation.`
         );
       }
-      if (!currentUserRow.infinitePoints && availablePointsAfterLoading < CARD_THIRD_ANIMATION_COST) {
+      const cardCoupon = updates.couponCode
+        ? await resolveValidCouponForScope(updates.couponCode, 'card_animations', {
+            subtotal: CARD_THIRD_ANIMATION_COST,
+            units: 1,
+          })
+        : null;
+      const cardQuote = calculateCustomizationQuote({
+        targetScope: 'card_animations',
+        baseCost: CARD_THIRD_ANIMATION_COST,
+        coupon: cardCoupon,
+      });
+      if (!currentUserRow.infinitePoints && availablePointsAfterLoading < cardQuote.finalCost) {
         throw new Error(
-          `Insufficient points (${availablePointsAfterLoading} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
+          `Insufficient points (${availablePointsAfterLoading} pts available). Unlocking a 3rd card animation costs ${cardQuote.finalCost} points.`
         );
       }
-      chargePointsForThirdSlot = currentUserRow.infinitePoints ? 0 : CARD_THIRD_ANIMATION_COST;
+      chargePointsForThirdSlot = currentUserRow.infinitePoints ? 0 : cardQuote.finalCost;
+      appliedThirdCouponId = cardCoupon?.id;
       nextThirdUnlocked = true;
-    } else if (updates.unlockThirdCardAnimation && currentUserRow && !currentUserRow.cardThirdAnimUnlocked) {
-      if (!currentUserRow.infinitePoints && availablePointsAfterLoading < CARD_THIRD_ANIMATION_COST) {
-        throw new Error(
-          `Insufficient points (${availablePointsAfterLoading} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
-        );
+      if (cardQuote.bogoEligible && bonusUnlockKey) {
+        const baseList = nextUnlockedEffectsJson
+          ? (JSON.parse(nextUnlockedEffectsJson) as string[])
+          : [...existingEffects];
+        if (!baseList.includes(bonusUnlockKey)) {
+          baseList.push(bonusUnlockKey);
+          nextUnlockedEffectsJson = JSON.stringify(baseList);
+        }
       }
-      chargePointsForThirdSlot = currentUserRow.infinitePoints ? 0 : CARD_THIRD_ANIMATION_COST;
-      nextThirdUnlocked = true;
     }
 
-    const totalPointsCharge = chargePointsForThirdSlot + chargePointsForLoading;
+    const totalPointsCharge =
+      chargePointsForThirdSlot + chargePointsForLoading + chargePointsForBasicTheme;
 
     let nextWorkspacePermJson: string | undefined;
     if (updates.workspacePermissions !== undefined) {
@@ -1898,11 +1966,21 @@ export async function updateUserProfile(
       .where(eq(users.id, userId))
       .returning();
 
+    if (chargePointsForBasicTheme > 0) {
+      await db.insert(pointTransactions).values({
+        userId,
+        amount: -chargePointsForBasicTheme,
+        reason: `Set Visual Effect Color Theme (Basic Plan -${chargePointsForBasicTheme} pts)`,
+        category: 'customization',
+      });
+    }
     if (chargePointsForThirdSlot > 0) {
       await db.insert(pointTransactions).values({
         userId,
         amount: -chargePointsForThirdSlot,
-        reason: `Unlocked 3rd Card Animation Slot (-${chargePointsForThirdSlot} pts)`,
+        reason: `Unlocked 3rd Card Animation Slot (-${chargePointsForThirdSlot} pts${
+          appliedThirdCouponId && updates.couponCode ? `, coupon ${updates.couponCode.toUpperCase()}` : ''
+        })`,
         category: 'customization',
       });
     }
@@ -1911,9 +1989,15 @@ export async function updateUserProfile(
       await db.insert(pointTransactions).values({
         userId,
         amount: -chargePointsForLoading,
-        reason: `Unlocked Loading Effect: ${effectNames} (-${chargePointsForLoading} pts)`,
+        reason: `Unlocked Loading Effect: ${effectNames} (-${chargePointsForLoading} pts${
+          appliedLoadingCouponId && updates.couponCode ? `, coupon ${updates.couponCode.toUpperCase()}` : ''
+        })`,
         category: 'customization',
       });
+    }
+    if (appliedLoadingCouponId) await incrementCouponUsage(appliedLoadingCouponId);
+    if (appliedThirdCouponId && appliedThirdCouponId !== appliedLoadingCouponId) {
+      await incrementCouponUsage(appliedThirdCouponId);
     }
     return decryptUserRow(updated);
   } catch (error) {
@@ -1942,20 +2026,37 @@ export async function updateUserProfile(
       user.unlockedLoadingCustomization,
       existingEffects
     );
+    const bonusUnlockKey =
+      updates.bonusEffectKey && updates.bonusEffectKey.trim()
+        ? normalizeUnlockEffectKey(updates.bonusEffectKey)
+        : undefined;
+    let appliedLoadingCouponId: number | undefined;
     if (neededUnlockKeys.length > 0) {
       const effectNames = neededUnlockKeys.map(formatUnlockEffectLabel).join(', ');
-      const requiredCost = neededUnlockKeys.length * LOADING_CUSTOMIZATION_COST;
+      const baseCost = neededUnlockKeys.length * LOADING_CUSTOMIZATION_COST;
       if (!updates.unlockLoadingCustomization) {
         throw new Error(
-          `Unlocking "${effectNames}" costs ${requiredCost} points (${LOADING_CUSTOMIZATION_COST} pts per effect). Preview it before buying.`
+          `Unlocking "${effectNames}" costs ${baseCost} points (${LOADING_CUSTOMIZATION_COST} pts per effect). Preview it before buying.`
         );
       }
+      const loadingCoupon = updates.couponCode
+        ? await resolveValidCouponForScope(updates.couponCode, 'loading_effects', {
+            subtotal: baseCost,
+            units: neededUnlockKeys.length,
+          })
+        : null;
+      const loadingQuote = calculateCustomizationQuote({
+        targetScope: 'loading_effects',
+        baseCost,
+        coupon: loadingCoupon,
+      });
+      const requiredCost = loadingQuote.finalCost;
       if (!user.infinitePoints && user.points < requiredCost) {
         throw new Error(
           `Insufficient points (${user.points} pts available). Unlocking "${effectNames}" costs ${requiredCost} points.`
         );
       }
-      if (!user.infinitePoints) {
+      if (!user.infinitePoints && requiredCost > 0) {
         user.points = Math.max(0, user.points - requiredCost);
         store.pointTransactions.unshift({
           id: nextSeq('pointTransactions'),
@@ -1966,23 +2067,52 @@ export async function updateUserProfile(
           createdAt: new Date(),
         });
       }
-      user.unlockedLoadingEffects = JSON.stringify([...existingEffects, ...neededUnlockKeys]);
+      const nextList = [...existingEffects, ...neededUnlockKeys];
+      if (loadingQuote.bogoEligible && bonusUnlockKey && !nextList.includes(bonusUnlockKey)) {
+        nextList.push(bonusUnlockKey);
+      }
+      user.unlockedLoadingEffects = JSON.stringify(nextList);
+      appliedLoadingCouponId = loadingCoupon?.id;
     }
     const hasAnyLoadingUnlock =
       Boolean(user.unlockedLoadingCustomization) ||
       existingEffects.length > 0 ||
       neededUnlockKeys.length > 0;
     if (
-      (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
+      (cleanLoadingColor !== undefined || cleanLoadingSecondaryColor !== undefined) &&
       user.uid !== 'dev_test_1' &&
       !isElevatedRole &&
       !isActivePaidPlanTenure(user) &&
       !hasAnyLoadingUnlock
     ) {
       throw new Error(
-        'Visual effect color customization requires Pro, Elite, Admin, Super role, or unlocking a Loading Studio effect.'
+        'Separate loading screen color set requires Pro, Elite, Admin, Super role, or unlocking a Loading Studio effect.'
       );
     }
+    if (
+      (cleanFxColor !== undefined || cleanFxSecondaryColor !== undefined) &&
+      user.uid !== 'dev_test_1' &&
+      !isElevatedRole &&
+      !isActivePaidPlanTenure(user)
+    ) {
+      if (!user.infinitePoints && user.points < BASIC_THEME_COLOR_COST) {
+        throw new Error(
+          `Insufficient points (${user.points} pts available). Setting Visual Effect Color theme as Basic costs ${BASIC_THEME_COLOR_COST} points.`
+        );
+      }
+      if (!user.infinitePoints) {
+        user.points = Math.max(0, user.points - BASIC_THEME_COLOR_COST);
+        store.pointTransactions.unshift({
+          id: nextSeq('pointTransactions'),
+          userId: user.id,
+          amount: -BASIC_THEME_COLOR_COST,
+          reason: `Set Visual Effect Color Theme (Basic Plan -${BASIC_THEME_COLOR_COST} pts)`,
+          category: 'customization',
+          createdAt: new Date(),
+        });
+      }
+    }
+    let appliedThirdCouponId: number | undefined;
     if (
       ((cleanCardAnims !== undefined && cleanCardAnims.length > CARD_FREE_ANIMATION_LIMIT) ||
         updates.unlockThirdCardAnimation) &&
@@ -1993,23 +2123,46 @@ export async function updateUserProfile(
           `Up to ${CARD_FREE_ANIMATION_LIMIT} card animations can be applied for free. Pay ${CARD_THIRD_ANIMATION_COST} points to unlock and apply a 3rd card animation.`
         );
       }
-      if (!user.infinitePoints && user.points < CARD_THIRD_ANIMATION_COST) {
+      const cardCoupon = updates.couponCode
+        ? await resolveValidCouponForScope(updates.couponCode, 'card_animations', {
+            subtotal: CARD_THIRD_ANIMATION_COST,
+            units: 1,
+          })
+        : null;
+      const cardQuote = calculateCustomizationQuote({
+        targetScope: 'card_animations',
+        baseCost: CARD_THIRD_ANIMATION_COST,
+        coupon: cardCoupon,
+      });
+      if (!user.infinitePoints && user.points < cardQuote.finalCost) {
         throw new Error(
-          `Insufficient points (${user.points} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
+          `Insufficient points (${user.points} pts available). Unlocking a 3rd card animation costs ${cardQuote.finalCost} points.`
         );
       }
-      if (!user.infinitePoints) {
-        user.points = Math.max(0, user.points - CARD_THIRD_ANIMATION_COST);
+      if (!user.infinitePoints && cardQuote.finalCost > 0) {
+        user.points = Math.max(0, user.points - cardQuote.finalCost);
         store.pointTransactions.unshift({
           id: nextSeq('pointTransactions'),
           userId: user.id,
-          amount: -CARD_THIRD_ANIMATION_COST,
-          reason: `Unlocked 3rd Card Animation Slot (-${CARD_THIRD_ANIMATION_COST} pts)`,
+          amount: -cardQuote.finalCost,
+          reason: `Unlocked 3rd Card Animation Slot (-${cardQuote.finalCost} pts)`,
           category: 'customization',
           createdAt: new Date(),
         });
       }
       user.cardThirdAnimUnlocked = true;
+      appliedThirdCouponId = cardCoupon?.id;
+      if (cardQuote.bogoEligible && bonusUnlockKey) {
+        const curList = parseUnlockedLoadingEffects(user.unlockedLoadingEffects);
+        if (!curList.includes(bonusUnlockKey)) {
+          curList.push(bonusUnlockKey);
+          user.unlockedLoadingEffects = JSON.stringify(curList);
+        }
+      }
+    }
+    if (appliedLoadingCouponId) await incrementCouponUsage(appliedLoadingCouponId);
+    if (appliedThirdCouponId && appliedThirdCouponId !== appliedLoadingCouponId) {
+      await incrementCouponUsage(appliedThirdCouponId);
     }
     if (cleanUsername) {
       const clash = store.users.find(
@@ -2067,6 +2220,152 @@ export async function updateUserProfile(
   }
 }
 
+/**
+ * Guarantees that every active PRO (8-char) and ELITE (12-char) subscription
+ * on an account necessarily has an active linked license key record.
+ */
+export async function ensureActivePlanHasLicenseKey(userId: number) {
+  const now = new Date();
+  const ensureForTier = async (
+    tier: 'pro' | 'elite',
+    userRow: {
+      id: number;
+      email: string;
+      username: string;
+      proStartedAt: string;
+      proExpiresAt: string;
+      eliteStartedAt?: string | null;
+      eliteExpiresAt?: string | null;
+      activeProGifted?: boolean | null;
+    },
+    existingKeys: { id: number; keyCode: string; keyType: string; status: string }[],
+    existingSubs: { id: number; tier: string; status: string; keyCode: string }[],
+    createKeyFn: (code: string, startsAt: string, endsAt: string) => Promise<void>,
+    patchSubKeyFn: (subId: number, code: string) => Promise<void>
+  ) => {
+    const activeKey = existingKeys.find((k) => k.keyType === tier && k.status === 'active');
+    const startsAt =
+      (tier === 'elite' ? userRow.eliteStartedAt : userRow.proStartedAt) || now.toISOString();
+    const endsAt =
+      (tier === 'elite' ? userRow.eliteExpiresAt : userRow.proExpiresAt) || addMonthsIso(now, 1);
+
+    let keyCode = activeKey?.keyCode || '';
+    if (!keyCode) {
+      keyCode = generateLicenseKeyCode(tier === 'elite' ? 12 : 8);
+      await createKeyFn(keyCode, startsAt, endsAt);
+    }
+    for (const sub of existingSubs) {
+      if (sub.tier === tier && sub.status === 'active' && !sub.keyCode) {
+        await patchSubKeyFn(sub.id, keyCode);
+      }
+    }
+  };
+
+  try {
+    const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!u) return;
+    const [userKeys, userSubs] = await Promise.all([
+      db
+        .select()
+        .from(licenseKeys)
+        .where(or(eq(licenseKeys.activatedByUserId, userId), eq(licenseKeys.issuedToUserId, userId))),
+      db.select().from(planSubscriptions).where(eq(planSubscriptions.userId, userId)),
+    ]);
+
+    const tiersToCheck: ('pro' | 'elite')[] = [];
+    if (isActiveProTenure(u)) tiersToCheck.push('pro');
+    if (isActiveEliteTenure(u)) tiersToCheck.push('elite');
+
+    for (const tier of tiersToCheck) {
+      await ensureForTier(
+        tier,
+        u,
+        userKeys,
+        userSubs,
+        async (code, startsAt, endsAt) => {
+          await db.insert(licenseKeys).values({
+            keyCode: code,
+            keyType: tier,
+            durationMonths: 1,
+            sourceType: u.activeProGifted && tier === 'pro' ? 'admin_gift' : 'points',
+            noRefund: Boolean(u.activeProGifted && tier === 'pro'),
+            purchaseCost: 0,
+            platformFee: PLAN_PLATFORM_FEE,
+            couponCode: '',
+            issuedToUserId: u.id,
+            issuedToEmail: u.email,
+            issuedByUserId: u.id,
+            activationExpiresAt: endsAt,
+            activatedByUserId: u.id,
+            activatedAt: startsAt,
+            subStartsAt: startsAt,
+            subEndsAt: endsAt,
+            status: 'active',
+          });
+        },
+        async (subId, code) => {
+          await db.update(planSubscriptions).set({ keyCode: code }).where(eq(planSubscriptions.id, subId));
+        }
+      );
+    }
+  } catch (error) {
+    if (!isDbUnavailableError(error)) return;
+    const store = getLocalStore();
+    const u = store.users.find((x) => x.id === userId);
+    if (!u) return;
+    const userKeys = store.licenseKeys.filter(
+      (k) => k.activatedByUserId === userId || k.issuedToUserId === userId
+    );
+    const userSubs = (store.planSubscriptions || []).filter((s) => s.userId === userId);
+    const tiersToCheck: ('pro' | 'elite')[] = [];
+    if (isActiveProTenure(u)) tiersToCheck.push('pro');
+    if (isActiveEliteTenure(u)) tiersToCheck.push('elite');
+
+    let changed = false;
+    for (const tier of tiersToCheck) {
+      await ensureForTier(
+        tier,
+        u,
+        userKeys,
+        userSubs,
+        async (code, startsAt, endsAt) => {
+          changed = true;
+          store.licenseKeys.unshift({
+            id: nextSeq('licenseKeys'),
+            keyCode: code,
+            keyType: tier,
+            durationMonths: 1,
+            sourceType: u.activeProGifted && tier === 'pro' ? 'admin_gift' : 'points',
+            noRefund: Boolean(u.activeProGifted && tier === 'pro'),
+            purchaseCost: 0,
+            platformFee: PLAN_PLATFORM_FEE,
+            couponCode: '',
+            issuedToUserId: u.id,
+            issuedToEmail: u.email,
+            issuedByUserId: u.id,
+            activationExpiresAt: endsAt,
+            activatedByUserId: u.id,
+            activatedAt: startsAt,
+            subStartsAt: startsAt,
+            subEndsAt: endsAt,
+            cancelledAt: '',
+            status: 'active',
+            createdAt: now,
+          });
+        },
+        async (subId, code) => {
+          const targetSub = (store.planSubscriptions || []).find((s) => s.id === subId);
+          if (targetSub) {
+            targetSub.keyCode = code;
+            changed = true;
+          }
+        }
+      );
+    }
+    if (changed) persistLocalStore();
+  }
+}
+
 export async function updateUserPlan(userId: number, plan: 'basic' | 'pro') {
   const now = new Date();
   const proStartedAt = plan === 'pro' ? now.toISOString() : '';
@@ -2093,6 +2392,9 @@ export async function updateUserPlan(userId: number, plan: 'basic' | 'pro') {
       .set({ plan, viewPlanMode: 'auto', proStartedAt, proExpiresAt, updatedAt: now })
       .where(eq(users.id, userId))
       .returning();
+    if (plan === 'pro') {
+      await ensureActivePlanHasLicenseKey(userId);
+    }
     return decryptUserRow(updated);
   } catch (error) {
     if (!isDbUnavailableError(error)) {
@@ -2112,6 +2414,9 @@ export async function updateUserPlan(userId: number, plan: 'basic' | 'pro') {
     user.proExpiresAt = proExpiresAt;
     user.updatedAt = now;
     persistLocalStore();
+    if (plan === 'pro') {
+      await ensureActivePlanHasLicenseKey(userId);
+    }
     return user;
   }
 }
@@ -2286,6 +2591,10 @@ export async function createCoupon(
     discountValue: number;
     maxUses?: number;
     expiresAt?: string;
+    conditionType?: string;
+    conditionValue?: number;
+    conditionNote?: string;
+    broadcastNow?: boolean;
   }
 ) {
   const cleanCode = String(params.code || '')
@@ -2305,17 +2614,32 @@ export async function createCoupon(
     'all_repository',
     'repository_rent',
     'repository_buy',
+    'all_customization',
+    'card_animations',
+    'loading_effects',
   ]);
   const scope = allowedScopes.has(String(params.scope || ''))
     ? String(params.scope)
     : 'all';
   const discountType = params.discountType === 'flat' ? 'flat' : 'percent';
+  const allowedConditions = new Set(['none', 'bogo', 'min_spend', 'min_units']);
+  const conditionType = allowedConditions.has(String(params.conditionType || 'none'))
+    ? String(params.conditionType || 'none')
+    : 'none';
+  const conditionValue = Math.max(0, Math.round(Number(params.conditionValue) || 0));
+  const conditionNote = String(params.conditionNote || '').trim().slice(0, 160);
   const rawVal = Math.round(Number(params.discountValue) || 0);
   const discountValue =
-    discountType === 'percent' ? Math.max(1, Math.min(100, rawVal)) : Math.max(1, rawVal);
+    conditionType === 'bogo'
+      ? Math.max(0, discountType === 'percent' ? Math.min(100, rawVal) : rawVal)
+      : discountType === 'percent'
+        ? Math.max(1, Math.min(100, rawVal))
+        : Math.max(1, rawVal);
   const maxUses = Math.max(0, Math.round(Number(params.maxUses) || 0));
   const expiresAt = params.expiresAt ? String(params.expiresAt).trim().slice(0, 40) : '';
   const description = String(params.description || '').trim().slice(0, 200);
+  const isBroadcasted = Boolean(params.broadcastNow);
+  const broadcastedAt = isBroadcasted ? new Date().toISOString() : '';
 
   try {
     const existing = await db
@@ -2338,6 +2662,11 @@ export async function createCoupon(
         usedCount: 0,
         expiresAt,
         active: true,
+        isBroadcasted,
+        broadcastedAt,
+        conditionType,
+        conditionValue,
+        conditionNote,
         createdByUserId: superUserId,
       })
       .returning();
@@ -2362,6 +2691,11 @@ export async function createCoupon(
       usedCount: 0,
       expiresAt,
       active: true,
+      isBroadcasted,
+      broadcastedAt,
+      conditionType,
+      conditionValue,
+      conditionNote,
       createdByUserId: superUserId,
       createdAt: new Date(),
     };
@@ -2407,7 +2741,7 @@ export async function deleteCouponById(id: number) {
 function formatCouponScopeLabel(scope: string): string {
   switch (scope) {
     case 'all':
-      return 'all Plans, Metered Apps & Study Repository items';
+      return 'all Plans, Customization Effects, Metered Apps & Study Repository items';
     case 'all_plans':
       return 'Pro & Elite Plans';
     case 'pro_plan':
@@ -2422,6 +2756,12 @@ function formatCouponScopeLabel(scope: string): string {
       return 'Repository Hourly Rentals';
     case 'repository_buy':
       return 'Repository Permanent Buys';
+    case 'all_customization':
+      return 'Card Animations & Loading Screen Studio';
+    case 'card_animations':
+      return 'Card Animation Studio (3rd Slot)';
+    case 'loading_effects':
+      return 'Loading Screen & Transition Studio';
     default:
       return scope.replace(/_/g, ' ');
   }
@@ -2467,9 +2807,11 @@ export async function notifyUsersAboutCoupon(params: {
 
   const buildPayload = (coupon: CouponLike & { id: number }) => {
     const discountLabel =
-      coupon.discountType === 'percent'
-        ? `${coupon.discountValue}% OFF`
-        : `${coupon.discountValue} pts OFF`;
+      coupon.conditionType === 'bogo' && (coupon.discountValue || 0) === 0
+        ? 'Buy 1 Get 1 Free'
+        : coupon.discountType === 'percent'
+          ? `${coupon.discountValue}% OFF`
+          : `${coupon.discountValue} pts OFF`;
     const scopeLabel = formatCouponScopeLabel(coupon.scope);
     const expiryLabel = coupon.expiresAt
       ? `Valid until ${new Date(coupon.expiresAt).toLocaleString()}`
@@ -2499,7 +2841,7 @@ export async function notifyUsersAboutCoupon(params: {
       coupon.description ? `\nDetails: ${coupon.description}` : '',
       customNote ? `\nNote from Super Oversight: ${customNote}` : '',
       ``,
-      `Apply code "${coupon.code}" during checkout in Subscriptions, Metered Apps, or Study Material Repository.`,
+      `Apply code "${coupon.code}" during checkout in Subscriptions, Personalization Studio, Metered Apps, or Study Material Repository.`,
     ]
       .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
       .join('\n');
@@ -2543,6 +2885,13 @@ export async function notifyUsersAboutCoupon(params: {
       );
     }
 
+    if (audience === 'all') {
+      await db
+        .update(coupons)
+        .set({ isBroadcasted: true, broadcastedAt: new Date().toISOString() })
+        .where(eq(coupons.id, coupon.id));
+    }
+
     const { title, message, mailSubject, mailBody } = buildPayload(coupon);
 
     if (deliverNotification) {
@@ -2551,8 +2900,8 @@ export async function notifyUsersAboutCoupon(params: {
           userId: null,
           senderId: params.superUserId,
           senderLabel: 'ASAN Promo · Super',
-          title,
-          message,
+          title: encryptText(title),
+          message: encryptText(message),
           type: 'coupon',
         });
       } else {
@@ -2561,8 +2910,8 @@ export async function notifyUsersAboutCoupon(params: {
             userId: rec.id,
             senderId: params.superUserId,
             senderLabel: 'ASAN Promo · Super',
-            title,
-            message,
+            title: encryptText(title),
+            message: encryptText(message),
             type: 'coupon',
           }))
         );
@@ -2580,9 +2929,9 @@ export async function notifyUsersAboutCoupon(params: {
           recipientUsername: rec.username,
           visibility: 'direct',
           isAdminMail: true,
-          recipientSummary: `@${rec.username}`,
-          subject: mailSubject,
-          body: mailBody,
+          recipientSummary: encryptText(`@${rec.username}`),
+          subject: encryptText(mailSubject),
+          body: encryptText(mailBody),
         }))
       );
     }
@@ -2624,6 +2973,11 @@ export async function notifyUsersAboutCoupon(params: {
           ? `Recipient "${targetRecipient}" not found.`
           : 'No matching users found for the selected audience.'
       );
+    }
+
+    if (audience === 'all') {
+      coupon.isBroadcasted = true;
+      coupon.broadcastedAt = new Date().toISOString();
     }
 
     const { title, message, mailSubject, mailBody } = buildPayload(coupon);
@@ -2695,9 +3049,34 @@ export async function notifyUsersAboutCoupon(params: {
   }
 }
 
+export async function listAvailableBroadcastedCoupons(
+  targetScope?: PricingTargetScope,
+  context?: { subtotal?: number; units?: number }
+) {
+  const all = await listCoupons();
+  const matching = all.filter((c) => {
+    if (!c.isBroadcasted) return false;
+    if (!targetScope) {
+      return isCouponCurrentlyValid(c, 'pro_plan', { nowMs: Date.now() }).valid ||
+        isCouponCurrentlyValid(c, 'elite_plan', { nowMs: Date.now() }).valid ||
+        isCouponCurrentlyValid(c, 'apps_metered', { nowMs: Date.now() }).valid ||
+        isCouponCurrentlyValid(c, 'repository_rent', { nowMs: Date.now() }).valid ||
+        isCouponCurrentlyValid(c, 'repository_buy', { nowMs: Date.now() }).valid ||
+        isCouponCurrentlyValid(c, 'card_animations', { nowMs: Date.now() }).valid ||
+        isCouponCurrentlyValid(c, 'loading_effects', { nowMs: Date.now() }).valid;
+    }
+    return isCouponCurrentlyValid(c, targetScope, context).valid;
+  });
+  return {
+    totalAvailable: matching.length,
+    coupons: matching,
+  };
+}
+
 export async function resolveValidCouponForScope(
   rawCode: string | undefined | null,
-  targetScope: PricingTargetScope
+  targetScope: PricingTargetScope,
+  context?: { subtotal?: number; units?: number }
 ): Promise<(CouponLike & { id: number }) | null> {
   const clean = String(rawCode || '').trim().toUpperCase();
   if (!clean) return null;
@@ -2713,7 +3092,7 @@ export async function resolveValidCouponForScope(
     if (!isDbUnavailableError(error)) throw error;
     couponRow = (getLocalStore().coupons || []).find((c) => c.code.toUpperCase() === clean);
   }
-  const check = isCouponCurrentlyValid(couponRow, targetScope);
+  const check = isCouponCurrentlyValid(couponRow, targetScope, context);
   if (!check.valid || !couponRow) {
     throw new Error(check.reason || 'Invalid coupon code.');
   }
@@ -2740,6 +3119,7 @@ export async function incrementCouponUsage(couponId: number) {
 }
 
 export async function getUserPlanSubscriptions(userId: number) {
+  await ensureActivePlanHasLicenseKey(userId);
   try {
     return await db
       .select()
@@ -2885,12 +3265,34 @@ export async function purchasePlanWithPoints(
       .where(eq(users.id, userId))
       .returning();
 
+    const generatedKeyCode = generateLicenseKeyCode(tier === 'elite' ? 12 : 8);
+    await db.insert(licenseKeys).values({
+      keyCode: generatedKeyCode,
+      keyType: tier,
+      durationMonths,
+      sourceType: 'points',
+      noRefund: false,
+      purchaseCost: quote.finalCost,
+      platformFee: quote.platformFee,
+      couponCode: quote.appliedCouponCode,
+      issuedToUserId: userId,
+      issuedToEmail: u.email,
+      issuedByUserId: userId,
+      activationExpiresAt: expiresAt,
+      activatedByUserId: userId,
+      activatedAt: now.toISOString(),
+      subStartsAt: startsAt,
+      subEndsAt: expiresAt,
+      cancelledAt: '',
+      status: 'active',
+    });
+
     await db.insert(planSubscriptions).values({
       userId,
       tier,
       term,
       sourceType: 'points',
-      keyCode: '',
+      keyCode: generatedKeyCode,
       noRefund: false,
       baseCost: quote.baseSubtotal,
       platformFee: quote.platformFee,
@@ -2923,17 +3325,23 @@ export async function purchasePlanWithPoints(
       recipientUsername: u.username,
       visibility: 'direct',
       isAdminMail: true,
-      recipientSummary: `@${u.username}`,
-      subject: `${tierLabel} Plan Purchase Confirmation — ${termLabel}`,
-      body: `Hello ${u.displayName},\n\nThank you for upgrading to ASAN-Study_tool ${termLabel}.\n\nBase Cost: ${quote.baseSubtotal} pts\nPlatform Fee (Non-Refundable): ${quote.platformFee} pts${
-        quote.couponDiscount > 0 ? `\nCoupon (${quote.appliedCouponCode}): -${quote.couponDiscount} pts` : ''
-      }\nTotal Paid: ${quote.finalCost.toLocaleString()} pts\nActive Until: ${expiresAt.slice(0, 10)}`,
+      recipientSummary: encryptText(`@${u.username}`),
+      subject: encryptText(`${tierLabel} Plan Purchase Confirmation — ${termLabel}`),
+      body: encryptText(
+        `Hello ${u.displayName},\n\nThank you for upgrading to ASAN-Study_tool ${termLabel}.\n\nActive ${
+          tier === 'elite' ? '12-Char' : '8-Char'
+        } License Key: ${generatedKeyCode}\nBase Cost: ${quote.baseSubtotal} pts\nPlatform Fee (Non-Refundable): ${quote.platformFee} pts${
+          quote.couponDiscount > 0 ? `\nCoupon (${quote.appliedCouponCode}): -${quote.couponDiscount} pts` : ''
+        }\nTotal Paid: ${quote.finalCost.toLocaleString()} pts\nActive Until: ${expiresAt.slice(0, 10)}`
+      ),
     });
     await db.insert(notifications).values({
       userId,
       senderLabel: 'Subscriptions',
-      title: `${isAnnual ? 'Annual' : 'Monthly'} ${tierLabel} Activated`,
-      message: `${tierLabel} active until ${expiresAt.slice(0, 10)} (${quote.finalCost.toLocaleString()} pts).`,
+      title: encryptText(`${isAnnual ? 'Annual' : 'Monthly'} ${tierLabel} Activated`),
+      message: encryptText(
+        `${tierLabel} (${generatedKeyCode}) active until ${expiresAt.slice(0, 10)} (${quote.finalCost.toLocaleString()} pts).`
+      ),
       type: 'subscription',
     });
     return updated;
@@ -3006,6 +3414,30 @@ export async function purchasePlanWithPoints(
     u.lastExpiryReminderFor = '';
     u.updatedAt = now;
 
+    const generatedKeyCode = generateLicenseKeyCode(tier === 'elite' ? 12 : 8);
+    store.licenseKeys.unshift({
+      id: nextSeq('licenseKeys'),
+      keyCode: generatedKeyCode,
+      keyType: tier,
+      durationMonths,
+      sourceType: 'points',
+      noRefund: false,
+      purchaseCost: quote.finalCost,
+      platformFee: quote.platformFee,
+      couponCode: quote.appliedCouponCode,
+      issuedToUserId: userId,
+      issuedToEmail: u.email,
+      issuedByUserId: userId,
+      activationExpiresAt: expiresAt,
+      activatedByUserId: userId,
+      activatedAt: now.toISOString(),
+      subStartsAt: startsAt,
+      subEndsAt: expiresAt,
+      cancelledAt: '',
+      status: 'active',
+      createdAt: now,
+    });
+
     if (!store.planSubscriptions) store.planSubscriptions = [];
     store.planSubscriptions.unshift({
       id: nextSeq('planSubscriptions'),
@@ -3013,7 +3445,7 @@ export async function purchasePlanWithPoints(
       tier,
       term,
       sourceType: 'points',
-      keyCode: '',
+      keyCode: generatedKeyCode,
       noRefund: false,
       baseCost: quote.baseSubtotal,
       platformFee: quote.platformFee,
@@ -3041,9 +3473,11 @@ export async function purchasePlanWithPoints(
       recipient: u,
       senderLabel: 'Subscriptions',
       subject: `${tierLabel} Plan Purchase Confirmation — ${termLabel}`,
-      body: `Hello ${u.displayName},\n\nPoints Deducted: ${quote.finalCost.toLocaleString()} pts (incl. ${quote.platformFee} non-refundable fee)\nActive Until: ${expiresAt.slice(0, 10)}.`,
+      body: `Hello ${u.displayName},\n\nActive ${
+        tier === 'elite' ? '12-Char' : '8-Char'
+      } License Key: ${generatedKeyCode}\nPoints Deducted: ${quote.finalCost.toLocaleString()} pts (incl. ${quote.platformFee} non-refundable fee)\nActive Until: ${expiresAt.slice(0, 10)}.`,
       notifTitle: `${isAnnual ? 'Annual' : 'Monthly'} ${tierLabel} Activated`,
-      notifMessage: `${tierLabel} active until ${expiresAt.slice(0, 10)} (${quote.finalCost.toLocaleString()} pts).`,
+      notifMessage: `${tierLabel} (${generatedKeyCode}) active until ${expiresAt.slice(0, 10)} (${quote.finalCost.toLocaleString()} pts).`,
       notifType: 'subscription',
     });
     persistLocalStore();
@@ -3599,6 +4033,7 @@ export async function redeemLicenseKey(
 }
 
 export async function getUserLicenseKeys(userId: number, email: string) {
+  await ensureActivePlanHasLicenseKey(userId);
   try {
     return await db
       .select()

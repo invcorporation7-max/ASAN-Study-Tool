@@ -3,14 +3,10 @@ import { Check, CloudUpload, FileSpreadsheet, Lock, Plus, Search, Trash2 } from 
 import { useAuth } from '../context/AuthContext';
 import {
   apiFetch,
-  ensureAppDriveFolder,
-  exportRowsToGoogleSheet,
-  saveTextToDriveFolder,
+  downloadWorkspaceVaultFile,
+  saveWorkspaceVaultSheet,
+  uploadWorkspaceVaultFile,
 } from '../lib/api';
-import {
-  DRIVE_FILE_SCOPE,
-  SHEETS_SCOPE,
-} from '../lib/firebase';
 import {
   FREE_TIER_MAX_TASKS,
   guestCreateTask,
@@ -27,14 +23,10 @@ interface TasksViewProps {
 
 export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
   const {
-    dbUser,
     isGuest,
     isWorkspaceEnabled,
     workspacePermissions,
     isEffectiveProOrAdmin,
-    connectWorkspace,
-    connectBasicDrive,
-    updateProfile,
     error: authError,
     clearError,
   } = useAuth();
@@ -55,7 +47,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
   const [deletingTask, setDeletingTask] = useState(false);
 
   const [sheetExporting, setSheetExporting] = useState(false);
-  const [sheetUrl, setSheetUrl] = useState<string | null>(null);
+  const [savedVaultFile, setSavedVaultFile] = useState<{ id: number; name: string } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const filteredTasks = useMemo(() => {
@@ -144,31 +136,27 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
     if (isGuest) return;
     setDriveTxtSaving(true);
     setFeedback(null);
+    setSavedVaultFile(null);
     clearError();
     try {
-      const tok = await connectBasicDrive();
-      if (!tok) {
-        setDriveTxtSaving(false);
-        return;
-      }
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      if (folder.id !== dbUser?.driveFolderId) {
-        await updateProfile({ driveFolderId: folder.id });
-      }
       const txtLines = tasks.map(
         (t) =>
           `[${t.status.toUpperCase()}] ${t.title} | Subject: ${t.subject} | Priority: ${t.priority} | Due: ${t.dueDate || '-'} | Notes: ${t.description || '-'}`
       );
-      const saved = await saveTextToDriveFolder(
+      const txtFile = new File(
+        [
+          `ASAN-Study_tool Tasks Backup (${new Date().toISOString()})\nTotal Tasks: ${tasks.length}\n\n${txtLines.join('\n')}\n`,
+        ],
         'asan_tasks.txt',
-        `ASAN-Study_tool Tasks Backup (${new Date().toISOString()})\nTotal Tasks: ${tasks.length}\n\n${txtLines.join('\n')}\n`,
-        folder.id
+        { type: 'text/plain' }
       );
+      const saved = await uploadWorkspaceVaultFile(txtFile, 'tasks_txt');
+      setSavedVaultFile({ id: saved.file.id, name: saved.file.fileName });
       setFeedback(
-        `Saved unlimited tasks as "${saved.name}" inside your ASAN-user-content Google Drive folder.`
+        `Encrypted & saved unlimited tasks (${saved.file.encryptedDriveName || saved.file.fileName}) inside ASAN-Master-Folder (${saved.status.masterFolderPath}).`
       );
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'Drive .txt backup failed');
+      setFeedback(err instanceof Error ? err.message : 'Vault .txt backup failed');
     } finally {
       setDriveTxtSaving(false);
     }
@@ -176,23 +164,14 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
 
   const handleExportToSheets = async () => {
     if (!isProOrAdmin) {
-      setFeedback('Google Sheets export is excluded from the Basic plan. Upgrade to Pro or Admin to sync with Google Workspace.');
+      setFeedback('Task Sheet export is available on Pro or Elite plans.');
       return;
     }
     setSheetExporting(true);
     setFeedback(null);
-    setSheetUrl(null);
+    setSavedVaultFile(null);
     clearError();
     try {
-      const tok = await connectWorkspace([DRIVE_FILE_SCOPE, SHEETS_SCOPE]);
-      if (!tok) {
-        setSheetExporting(false);
-        return;
-      }
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      if (folder.id !== dbUser?.driveFolderId) {
-        await updateProfile({ driveFolderId: folder.id });
-      }
       const headers = ['ID', 'Title', 'Subject', 'Priority', 'Status', 'Due Date', 'Notes'];
       const rows = tasks.map((t) => [
         t.id,
@@ -203,16 +182,18 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
         t.dueDate || '-',
         t.description || '',
       ]);
-      const res = await exportRowsToGoogleSheet(
-        `ASAN Study Tasks (${new Date().toISOString().slice(0, 10)})`,
+      const res = await saveWorkspaceVaultSheet({
+        title: `ASAN Study Tasks (${new Date().toISOString().slice(0, 10)})`,
+        category: 'tasks_sheet',
         headers,
         rows,
-        folder.id
+      });
+      setSavedVaultFile({ id: res.file.id, name: res.file.fileName });
+      setFeedback(
+        `Encrypted & exported task log sheet (${res.file.encryptedDriveName || res.file.fileName}) inside ASAN-Master-Folder (${res.status.masterFolderPath}).`
       );
-      setSheetUrl(res.spreadsheetUrl);
-      setFeedback('Exported task log to Google Sheets inside ASAN-user-content.');
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'Failed to export to Google Sheets');
+      setFeedback(err instanceof Error ? err.message : 'Failed to export task sheet to Vault');
     } finally {
       setSheetExporting(false);
     }
@@ -225,8 +206,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">My Tasks</h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             {isGuest
-              ? `Free Tier: ${tasks.length} / ${FREE_TIER_MAX_TASKS} tasks used locally. Sign in (Basic) for unlimited tasks & Drive .txt folder storage.`
-              : `Unlimited tasks synced (${tasks.length} total). Optionally store as .txt inside your ASAN-user-content Drive folder.`}
+              ? `Free Tier: ${tasks.length} / ${FREE_TIER_MAX_TASKS} tasks used locally. Sign in for unlimited encrypted tasks & Vault .txt backups.`
+              : `Unlimited tasks synced (${tasks.length} total). Save encrypted .txt or CSV backups directly to ASAN-Master-Folder.`}
           </p>
         </div>
 
@@ -240,7 +221,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <CloudUpload className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                {driveTxtSaving ? 'Saving .txt...' : 'Save as .txt in Drive Folder'}
+                {driveTxtSaving ? 'Saving .txt...' : 'Save .txt to Vault'}
               </button>
             )}
             {isProOrAdmin ? (
@@ -252,7 +233,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
                   className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
                   <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                  {sheetExporting ? 'Exporting...' : 'Export to Google Sheets'}
+                  {sheetExporting ? 'Exporting...' : 'Export Sheet to Vault'}
                 </button>
               ) : (
                 <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
@@ -262,7 +243,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
             ) : (
               <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
                 <Lock className="h-3.5 w-3.5" />
-                Google Sheets export (Pro)
+                Task Sheet export (Pro)
               </div>
             )}
           </div>
@@ -278,15 +259,14 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
           }`}
         >
           <span>{feedback || authError}</span>
-          {sheetUrl && (
-            <a
-              href={sheetUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+          {savedVaultFile && (
+            <button
+              type="button"
+              onClick={() => downloadWorkspaceVaultFile(savedVaultFile.id, savedVaultFile.name)}
               className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
             >
-              Open Google Sheet
-            </a>
+              Download Saved File
+            </button>
           )}
         </div>
       )}

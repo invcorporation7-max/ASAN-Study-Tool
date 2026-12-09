@@ -36,6 +36,7 @@ import {
   StopwatchPrefs,
   formatLeastCountLabel,
   getCountdownRemaining,
+  getEffectiveStopwatchLeastCountUs,
   isCountdownPinned,
   loadCountdownPins,
   loadStopwatchPrefs,
@@ -1015,7 +1016,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
     const rawUs = swRunning
       ? swAccumulatedUsRef.current + (performance.now() - swStartPerfRef.current) * 1000
       : swElapsedUs;
-    const currentUs = quantizeUsToLeastCount(rawUs, stopwatchPrefs.measuredMinUs);
+    const currentUs = quantizeUsToLeastCount(rawUs, getEffectiveStopwatchLeastCountUs(stopwatchPrefs));
     const prevTotal = laps[0]?.totalUs ?? 0;
     setLaps((prev) => [
       {
@@ -1102,9 +1103,10 @@ export const TimersView: React.FC<TimersViewProps> = ({
     }
   };
 
+  const swEffectiveLeastCountUs = getEffectiveStopwatchLeastCountUs(stopwatchPrefs);
   const swQuantizedElapsedUs = quantizeUsToLeastCount(
     swElapsedUs,
-    stopwatchPrefs.measuredMinUs
+    swEffectiveLeastCountUs
   );
   const swFormatted = formatMicrosecondStopwatch(swQuantizedElapsedUs);
 
@@ -2204,7 +2206,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
             <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-300">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1 font-mono tabular-nums">
                 <Gauge className="h-3.5 w-3.5 text-cyan-400" />
-                Least Count: {formatLeastCountLabel(stopwatchPrefs.measuredMinUs)}
+                Least Count: {formatLeastCountLabel(swEffectiveLeastCountUs)}
               </span>
               <label className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1 cursor-pointer">
                 <Monitor className="h-3.5 w-3.5 text-emerald-400" />

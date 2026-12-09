@@ -4,11 +4,13 @@ import {
   inbuiltGetContributorBlob,
   inbuiltGetForumAttachmentBlob,
   inbuiltGetMaterialBlob,
+  inbuiltGetVaultBlob,
   inbuiltUploadContributorFile,
   inbuiltUploadForumAttachment,
   inbuiltUploadStudyMaterial,
+  inbuiltUploadVaultFile,
 } from './inbuiltApi';
-import type { ExamBlueprintItem } from '../types';
+import type { ExamBlueprintItem, UserVaultStatusResponse } from '../types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || '';
 const PASSWORD_TOKEN_KEY = 'asan_password_session_token';
@@ -680,6 +682,196 @@ export async function downloadContributorFile(id: number, fileName: string): Pro
   URL.revokeObjectURL(url);
 }
 
+// --- MASTER-FOLDER ENCRYPTED WORKSPACE VAULT (No personal Google Drive needed) ---
+export async function fetchWorkspaceVault(): Promise<UserVaultStatusResponse> {
+  return apiFetch<UserVaultStatusResponse>('/api/workspace/vault');
+}
+
+export async function uploadWorkspaceVaultFile(
+  file: File,
+  category = 'drive_file'
+): Promise<{ file: UserVaultStatusResponse['files'][number]; status: UserVaultStatusResponse }> {
+  const token = await getActiveAuthToken(false);
+  if (!token) {
+    throw new Error('Sign in required to save files into your encrypted ASAN-Master-Folder vault.');
+  }
+  const useExpress = await isExpressBackendAvailable();
+  if (!useExpress || token.startsWith('inbuilt.')) {
+    return inbuiltUploadVaultFile(file, category, token);
+  }
+  const sendUpload = async (forceRefresh: boolean) => {
+    const activeToken = await getActiveAuthToken(forceRefresh);
+    if (!activeToken) throw new Error('Session expired. Please sign in again.');
+    return fetchWithTimeout(
+      apiUrl('/api/workspace/vault/upload'),
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${activeToken}`,
+          'Content-Type': 'application/octet-stream',
+          'x-vault-category': encodeURIComponent(category || 'drive_file'),
+          'x-file-name': encodeURIComponent(file.name),
+          'x-mime-type': encodeURIComponent(file.type || 'application/octet-stream'),
+        },
+        body: file,
+      },
+      60000
+    );
+  };
+  let res = await sendUpload(false);
+  if (res.status === 401 && !getPasswordSessionToken()) {
+    res = await sendUpload(true);
+  }
+  const coldMsg = gatewayColdStartMessage(res.status);
+  if (coldMsg) throw new Error(coldMsg);
+  if (!res.ok) {
+    const data = await safeJson<{ error?: string }>(res);
+    throw new Error(data.error || `Vault upload failed (${res.status})`);
+  }
+  return await safeJson<{ file: UserVaultStatusResponse['files'][number]; status: UserVaultStatusResponse }>(res);
+}
+
+export async function saveWorkspaceVaultDoc(payload: {
+  title: string;
+  content: string;
+  format?: 'txt' | 'html';
+}): Promise<{ file: UserVaultStatusResponse['files'][number]; status: UserVaultStatusResponse }> {
+  return apiFetch('/api/workspace/vault/save-doc', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function saveWorkspaceVaultSheet(payload: {
+  title: string;
+  category?: 'schedule_sheet' | 'tasks_sheet' | 'exam_sheet' | 'sheet';
+  headers: string[];
+  rows: (string | number)[][];
+}): Promise<{ file: UserVaultStatusResponse['files'][number]; status: UserVaultStatusResponse }> {
+  return apiFetch('/api/workspace/vault/save-sheet', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchWorkspaceVaultBlob(id: number): Promise<Blob> {
+  const token = await getActiveAuthToken(false);
+  if (!token) throw new Error('Sign in required to access encrypted workspace files.');
+  const useExpress = await isExpressBackendAvailable();
+  if (!useExpress || token.startsWith('inbuilt.')) {
+    const res = await inbuiltGetVaultBlob(id);
+    return res.blob;
+  }
+  const res = await fetchWithTimeout(
+    apiUrl(`/api/workspace/vault/${id}/download`),
+    { headers: { Authorization: `Bearer ${token}` } },
+    60000
+  );
+  const coldMsg = gatewayColdStartMessage(res.status);
+  if (coldMsg) throw new Error(coldMsg);
+  if (!res.ok) {
+    const data = await safeJson<{ error?: string }>(res);
+    throw new Error(data.error || 'Failed to decrypt vault file');
+  }
+  return await res.blob();
+}
+
+export async function fetchWorkspaceVaultEncryptedBlob(id: number): Promise<{
+  blob: Blob;
+  encryptedFileName: string;
+}> {
+  const token = await getActiveAuthToken(false);
+  if (!token) throw new Error('Sign in required to access encrypted workspace files.');
+  const useExpress = await isExpressBackendAvailable();
+  if (!useExpress || token.startsWith('inbuilt.')) {
+    const res = await inbuiltGetVaultBlob(id);
+    return { blob: res.blob, encryptedFileName: `APD-${res.fileName}` };
+  }
+  const res = await fetchWithTimeout(
+    apiUrl(`/api/workspace/vault/${id}/encrypted-blob`),
+    { headers: { Authorization: `Bearer ${token}` } },
+    60000
+  );
+  const coldMsg = gatewayColdStartMessage(res.status);
+  if (coldMsg) throw new Error(coldMsg);
+  if (!res.ok) {
+    const data = await safeJson<{ error?: string }>(res);
+    throw new Error(data.error || 'Failed to read encrypted vault file');
+  }
+  const encryptedFileName = (res.headers.get('x-encrypted-filename') || '').trim();
+  return { blob: await res.blob(), encryptedFileName };
+}
+
+export async function fetchStudyMaterialEncryptedBlob(id: number): Promise<{
+  blob: Blob;
+  encryptedFileName: string;
+}> {
+  const token = await getActiveAuthToken(false);
+  if (!token) throw new Error('Sign in required to access encrypted study materials.');
+  const useExpress = await isExpressBackendAvailable();
+  if (!useExpress || token.startsWith('inbuilt.')) {
+    const blob = await inbuiltGetMaterialBlob(id);
+    return { blob, encryptedFileName: `APD-material-${id}` };
+  }
+  const res = await fetchWithTimeout(
+    apiUrl(`/api/study-materials/${id}/encrypted-blob`),
+    { headers: { Authorization: `Bearer ${token}` } },
+    60000
+  );
+  const coldMsg = gatewayColdStartMessage(res.status);
+  if (coldMsg) throw new Error(coldMsg);
+  if (!res.ok) {
+    const data = await safeJson<{ error?: string }>(res);
+    throw new Error(data.error || 'Failed to read encrypted repository file');
+  }
+  const encryptedFileName = (res.headers.get('x-encrypted-filename') || '').trim();
+  return { blob: await res.blob(), encryptedFileName };
+}
+
+export async function fetchContributorFileEncryptedBlob(id: number): Promise<{
+  blob: Blob;
+  encryptedFileName: string;
+}> {
+  const token = await getActiveAuthToken(false);
+  if (!token) throw new Error('Sign in required to access encrypted contributor files.');
+  const useExpress = await isExpressBackendAvailable();
+  if (!useExpress || token.startsWith('inbuilt.')) {
+    const res = await inbuiltGetContributorBlob(id);
+    return { blob: res.blob, encryptedFileName: `APD-contrib-${id}` };
+  }
+  const res = await fetchWithTimeout(
+    apiUrl(`/api/contributor-console/files/${id}/encrypted-blob`),
+    { headers: { Authorization: `Bearer ${token}` } },
+    60000
+  );
+  const coldMsg = gatewayColdStartMessage(res.status);
+  if (coldMsg) throw new Error(coldMsg);
+  if (!res.ok) {
+    const data = await safeJson<{ error?: string }>(res);
+    throw new Error(data.error || 'Failed to read encrypted contributor file');
+  }
+  const encryptedFileName = (res.headers.get('x-encrypted-filename') || '').trim();
+  return { blob: await res.blob(), encryptedFileName };
+}
+
+export async function downloadWorkspaceVaultFile(id: number, fileName: string): Promise<void> {
+  const blob = await fetchWorkspaceVaultBlob(id);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export async function deleteWorkspaceVaultFile(
+  id: number
+): Promise<{ ok: boolean; status: UserVaultStatusResponse }> {
+  return apiFetch(`/api/workspace/vault/${id}`, { method: 'DELETE' });
+}
+
 export function buildGmailLicenseComposeUrl(params: {
   recipientEmail: string;
   keyCode: string;
@@ -1009,6 +1201,186 @@ export async function deleteDriveFile(fileId: string): Promise<void> {
     const data = await safeJson<{ error?: { message?: string } }>(res);
     throw new Error(data.error?.message || 'Failed to delete Drive file');
   }
+}
+
+export async function ensureNestedDrivePath(
+  rootFolderId: string,
+  segments: readonly string[],
+  folderCache?: Map<string, string>
+): Promise<string> {
+  let parentId = rootFolderId;
+  let pathKey = rootFolderId;
+  for (const rawSeg of segments) {
+    const seg = rawSeg.trim();
+    if (!seg) continue;
+    pathKey = `${pathKey}/${seg}`;
+    const cached = folderCache?.get(pathKey);
+    if (cached) {
+      parentId = cached;
+      continue;
+    }
+    const createdOrFound = await ensureSubfolderInDrive(seg, parentId);
+    folderCache?.set(pathKey, createdOrFound.id);
+    parentId = createdOrFound.id;
+  }
+  return parentId;
+}
+
+export async function reconcileDriveUidFolderAcrossTiers(params: {
+  tierFolderIds: Record<'BASIC' | 'PRO' | 'ELITE', string>;
+  targetTier: 'BASIC' | 'PRO' | 'ELITE';
+  uidFolderName: string;
+  description?: string;
+  folderCache?: Map<string, string>;
+}): Promise<string> {
+  const token = requireWorkspaceToken();
+  const targetParentId = params.tierFolderIds[params.targetTier];
+  const safeName = params.uidFolderName.replace(/'/g, "\\'");
+  const targetCacheKey = `${targetParentId}/${params.uidFolderName}`;
+
+  const qTarget = encodeURIComponent(
+    `'${targetParentId}' in parents and mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false`
+  );
+  const existingTargetRes = await fetchWithTimeout(
+    `https://www.googleapis.com/drive/v3/files?q=${qTarget}&fields=files(id,name,description)&pageSize=1`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  checkGoogleApiUnauthorized(existingTargetRes);
+  const existingTargetData = existingTargetRes.ok
+    ? await safeJson<{ files?: { id: string; description?: string }[] }>(existingTargetRes)
+    : { files: [] };
+
+  let resolvedFolderId = existingTargetData.files?.[0]?.id || '';
+
+  if (!resolvedFolderId) {
+    for (const tier of ['BASIC', 'PRO', 'ELITE'] as const) {
+      if (tier === params.targetTier) continue;
+      const oldParentId = params.tierFolderIds[tier];
+      if (!oldParentId) continue;
+      const qOld = encodeURIComponent(
+        `'${oldParentId}' in parents and mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false`
+      );
+      const oldRes = await fetchWithTimeout(
+        `https://www.googleapis.com/drive/v3/files?q=${qOld}&fields=files(id)&pageSize=1`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      checkGoogleApiUnauthorized(oldRes);
+      const oldData = oldRes.ok
+        ? await safeJson<{ files?: { id: string }[] }>(oldRes)
+        : { files: [] };
+      const oldFolderId = oldData.files?.[0]?.id;
+      if (oldFolderId) {
+        const moveRes = await fetchWithTimeout(
+          `https://www.googleapis.com/drive/v3/files/${oldFolderId}?addParents=${encodeURIComponent(
+            targetParentId
+          )}&removeParents=${encodeURIComponent(oldParentId)}&fields=id`,
+          {
+            method: 'PATCH',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(
+              params.description ? { description: params.description } : {}
+            ),
+          }
+        );
+        checkGoogleApiUnauthorized(moveRes);
+        if (moveRes.ok) {
+          resolvedFolderId = oldFolderId;
+          break;
+        }
+      }
+    }
+  } else if (
+    params.description &&
+    existingTargetData.files?.[0]?.description !== params.description
+  ) {
+    await fetchWithTimeout(`https://www.googleapis.com/drive/v3/files/${resolvedFolderId}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ description: params.description }),
+    }).catch(() => null);
+  }
+
+  if (!resolvedFolderId) {
+    const createRes = await fetchWithTimeout(
+      'https://www.googleapis.com/drive/v3/files?fields=id,name',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: params.uidFolderName,
+          mimeType: 'application/vnd.google-apps.folder',
+          parents: [targetParentId],
+          ...(params.description ? { description: params.description } : {}),
+        }),
+      }
+    );
+    checkGoogleApiUnauthorized(createRes);
+    const created = await safeJson<{ id?: string; error?: { message?: string } }>(createRes);
+    if (!createRes.ok || !created.id) {
+      throw new Error(
+        created.error?.message || `Failed to create UID folder "${params.uidFolderName}"`
+      );
+    }
+    resolvedFolderId = created.id;
+  }
+
+  params.folderCache?.set(targetCacheKey, resolvedFolderId);
+  return resolvedFolderId;
+}
+
+export async function upsertEncryptedDriveFile(
+  folderId: string,
+  encryptedFileName: string,
+  blob: Blob
+): Promise<{ id: string; webViewLink?: string; name: string }> {
+  const token = requireWorkspaceToken();
+  const safeName = encryptedFileName.replace(/'/g, "\\'");
+  const q = encodeURIComponent(
+    `'${folderId}' in parents and name='${safeName}' and trashed=false`
+  );
+  const searchRes = await fetchWithTimeout(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)&pageSize=1`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  checkGoogleApiUnauthorized(searchRes);
+  const searchData = searchRes.ok
+    ? await safeJson<{ files?: { id: string; name: string; webViewLink?: string }[] }>(searchRes)
+    : { files: [] };
+  const existing = searchData.files?.[0];
+  if (existing?.id) {
+    const patchRes = await fetchWithTimeout(
+      `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=media&fields=id,name,webViewLink`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/octet-stream',
+        },
+        body: blob,
+      },
+      60000
+    );
+    checkGoogleApiUnauthorized(patchRes);
+    const updated = await safeJson<{ id?: string; name?: string; webViewLink?: string; error?: { message?: string } }>(patchRes);
+    if (patchRes.ok && updated.id) {
+      return {
+        id: updated.id,
+        name: updated.name || encryptedFileName,
+        webViewLink: updated.webViewLink,
+      };
+    }
+  }
+  const encFile = new File([blob], encryptedFileName, { type: 'application/octet-stream' });
+  return uploadFileToDriveFolder(encFile, folderId);
 }
 
 // --- GOOGLE DOCS (Created strictly inside ASAN-user-content) ---

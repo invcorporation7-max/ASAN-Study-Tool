@@ -16,15 +16,10 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   apiFetch,
-  ensureAppDriveFolder,
-  exportNoteToGoogleDoc,
-  saveTextToDriveFolder,
-  uploadFileToDriveFolder,
+  downloadWorkspaceVaultFile,
+  saveWorkspaceVaultDoc,
+  uploadWorkspaceVaultFile,
 } from '../lib/api';
-import {
-  DOCS_SCOPE,
-  DRIVE_FILE_SCOPE,
-} from '../lib/firebase';
 import {
   FREE_TIER_MAX_NOTES,
   guestCreateNotebook,
@@ -60,17 +55,13 @@ export const NotesView: React.FC<NotesViewProps> = ({
   onShareViaMessage,
 }) => {
   const {
-    dbUser,
     isGuest,
     isWorkspaceEnabled,
     workspacePermissions,
     isEffectiveProOrAdmin,
-    connectBasicDrive,
-    connectWorkspace,
     error: authError,
     clearError,
     refreshProfile,
-    updateProfile,
   } = useAuth();
   const isProOrAdmin = isEffectiveProOrAdmin;
 
@@ -95,7 +86,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [externalLink, setExternalLink] = useState<{ label: string; url: string } | null>(null);
+  const [vaultSavedFile, setVaultSavedFile] = useState<{ id: number; name: string } | null>(null);
 
   // Delete confirmation state
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -469,26 +460,17 @@ export const NotesView: React.FC<NotesViewProps> = ({
     if (!activeDoc || !isProOrAdmin) return;
     setExporting(true);
     setStatusMsg(null);
-    setExternalLink(null);
+    setVaultSavedFile(null);
     clearError();
     try {
-      const tok = await connectBasicDrive();
-      if (!tok) {
-        setExporting(false);
-        return;
-      }
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      if (folder.id !== dbUser?.driveFolderId) {
-        await updateProfile({ driveFolderId: folder.id });
-      }
       const pdfFile = await buildOneNoteA4Pdf(docTitle || 'Study_Note', sectionName, pages);
-      const uploaded = await uploadFileToDriveFolder(pdfFile, folder.id);
-      setStatusMsg(`Saved "${uploaded.name}" inside Drive folder "ASAN-user-content".`);
-      if (uploaded.webViewLink) {
-        setExternalLink({ label: 'Open in Google Drive', url: uploaded.webViewLink });
-      }
+      const uploaded = await uploadWorkspaceVaultFile(pdfFile, 'note_pdf');
+      setStatusMsg(
+        `Encrypted & saved "${uploaded.file.fileName}" (${uploaded.file.encryptedDriveName || uploaded.file.fileName}) inside ASAN-Master-Folder (${uploaded.status.masterFolderPath}).`
+      );
+      setVaultSavedFile({ id: uploaded.file.id, name: uploaded.file.fileName });
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Google Drive upload failed');
+      setStatusMsg(err instanceof Error ? err.message : 'Vault PDF save failed');
     } finally {
       setExporting(false);
     }
@@ -498,18 +480,9 @@ export const NotesView: React.FC<NotesViewProps> = ({
     if (!activeDoc || !isProOrAdmin) return;
     setExporting(true);
     setStatusMsg(null);
-    setExternalLink(null);
+    setVaultSavedFile(null);
     clearError();
     try {
-      const tok = await connectWorkspace([DRIVE_FILE_SCOPE, DOCS_SCOPE]);
-      if (!tok) {
-        setExporting(false);
-        return;
-      }
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      if (folder.id !== dbUser?.driveFolderId) {
-        await updateProfile({ driveFolderId: folder.id });
-      }
       const plainText = pages
         .map((p, idx) => {
           const body = p.blocks
@@ -522,15 +495,17 @@ export const NotesView: React.FC<NotesViewProps> = ({
           return `--- Page ${idx + 1} ---\n${body}`;
         })
         .join('\n\n');
-      const created = await exportNoteToGoogleDoc(
-        `${docTitle || 'Study Notes'} (${sectionName})`,
-        plainText,
-        folder.id
+      const created = await saveWorkspaceVaultDoc({
+        title: `${docTitle || 'Study Notes'} (${sectionName})`,
+        content: plainText,
+        format: 'txt',
+      });
+      setStatusMsg(
+        `Encrypted & exported document "${created.file.fileName}" (${created.file.encryptedDriveName || created.file.fileName}) inside ASAN-Master-Folder (${created.status.masterFolderPath}).`
       );
-      setStatusMsg('Exported note document to Google Docs inside ASAN-user-content.');
-      setExternalLink({ label: 'Open Google Doc', url: created.url });
+      setVaultSavedFile({ id: created.file.id, name: created.file.fileName });
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Google Docs export failed');
+      setStatusMsg(err instanceof Error ? err.message : 'Vault document export failed');
     } finally {
       setExporting(false);
     }
@@ -540,19 +515,9 @@ export const NotesView: React.FC<NotesViewProps> = ({
     if (isGuest) return;
     setExporting(true);
     setStatusMsg(null);
-    setExternalLink(null);
+    setVaultSavedFile(null);
     clearError();
     try {
-      const tok = await connectBasicDrive();
-      if (!tok) {
-        setExporting(false);
-        return;
-      }
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      if (folder.id !== dbUser?.driveFolderId) {
-        await updateProfile({ driveFolderId: folder.id });
-      }
-
       const txtBody = notePages
         .map((doc) => {
           const docPages = (doc.pagesData || [])
@@ -571,19 +536,16 @@ export const NotesView: React.FC<NotesViewProps> = ({
         })
         .join('\n\n\n');
 
-      const uploaded = await saveTextToDriveFolder(
-        'asan_notes.txt',
-        txtBody || 'No notes yet.',
-        folder.id
-      );
+      const txtFile = new File([txtBody || 'No notes yet.'], 'asan_notes.txt', {
+        type: 'text/plain',
+      });
+      const uploaded = await uploadWorkspaceVaultFile(txtFile, 'notes_txt');
       setStatusMsg(
-        `Saved unlimited notes (.txt) as "${uploaded.name}" inside your Google Drive folder "ASAN-user-content".`
+        `Encrypted & saved all notes (.txt) as "${uploaded.file.encryptedDriveName || uploaded.file.fileName}" inside ASAN-Master-Folder (${uploaded.status.masterFolderPath}).`
       );
-      if (uploaded.webViewLink) {
-        setExternalLink({ label: 'Open in Google Drive', url: uploaded.webViewLink });
-      }
+      setVaultSavedFile({ id: uploaded.file.id, name: uploaded.file.fileName });
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Google Drive .txt save failed');
+      setStatusMsg(err instanceof Error ? err.message : 'Vault .txt backup failed');
     } finally {
       setExporting(false);
     }
@@ -632,7 +594,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
             >
               <CloudUpload className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              Save Notes (.txt) to Drive
+              Save Notes (.txt) to Vault
             </button>
           )}
           {activeDoc && (
@@ -672,7 +634,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                 >
                   <CloudUpload className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  Save PDF to Drive
+                  Save PDF to Vault
                 </button>
               )}
               {isProOrAdmin && isWorkspaceEnabled && workspacePermissions.docsExport && (
@@ -683,7 +645,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                 >
                   <FileText className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  To Docs
+                  Save Doc to Vault
                 </button>
               )}
               {!isGuest && onShareViaMessage && (
@@ -710,15 +672,14 @@ export const NotesView: React.FC<NotesViewProps> = ({
           }`}
         >
           <span>{statusMsg || authError}</span>
-          {externalLink && (
-            <a
-              href={externalLink.url}
-              target="_blank"
-              rel="noopener noreferrer"
+          {vaultSavedFile && (
+            <button
+              type="button"
+              onClick={() => downloadWorkspaceVaultFile(vaultSavedFile.id, vaultSavedFile.name)}
               className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
             >
-              {externalLink.label}
-            </a>
+              Download Encrypted Copy
+            </button>
           )}
         </div>
       )}

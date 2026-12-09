@@ -33,13 +33,16 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
+  BASIC_THEME_COLOR_COST,
   CARD_ANIMATION_OPTIONS,
   CARD_FREE_ANIMATION_LIMIT,
   CARD_MAX_ANIMATION_LIMIT,
   CARD_THIRD_ANIMATION_COST,
+  type CouponLike,
   ELITE_ANNUAL_TOTAL,
   ELITE_MONTHLY_TOTAL,
   FX_COLOR_PRESETS,
+  calculateCustomizationQuote,
   isLoadingStyleUnlocked,
   isTransitionEffectUnlocked,
   LOADING_CUSTOMIZATION_COST,
@@ -55,17 +58,9 @@ import {
 import {
   apiFetch,
   apiPublicFetch,
-  ensureAppDriveFolder,
   fetchPublicCredits,
-  saveJsonToDriveFolder,
+  uploadWorkspaceVaultFile,
 } from '../lib/api';
-import {
-  DOCS_SCOPE,
-  DRIVE_FILE_SCOPE,
-  MEET_SCOPES,
-  SHEETS_SCOPE,
-  WORKSPACE_SCOPES,
-} from '../lib/firebase';
 import { buildAllLocalBackupBundle } from '../lib/localWorkspaceStore';
 import {
   APP_SHORTCUT_CATALOG,
@@ -76,18 +71,24 @@ import {
   SUGGESTED_APP_SHORTCUTS,
   type GeneralActionShortcutId,
   type GeneralActionShortcutMap,
+  type MeasurementLeastCounts,
   type StopwatchPrefs,
   type StudioShortcutId,
   type StudioShortcutMap,
   formatKeyboardEventCombo,
   formatLeastCountLabel,
+  getEffectiveStopwatchLeastCountUs,
   loadAppShortcuts,
   loadGeneralActionShortcuts,
+  loadMeasurementLeastCounts,
   loadStopwatchPrefs,
   loadStudioShortcuts,
   remeasureComputerStopwatchLeastCount,
+  resetMeasurementLeastCounts,
   saveAppShortcuts,
   saveGeneralActionShortcuts,
+  saveManualStopwatchLeastCount,
+  saveMeasurementLeastCounts,
   saveStudioShortcuts,
 } from '../lib/workspacePrefs';
 import type {
@@ -104,7 +105,7 @@ import type {
   UiDensityOption,
   WorkspacePermissionsConfig,
 } from '../types';
-import { ConfirmDialog } from './ConfirmDialog';
+import { CouponSuggestionsBar } from './CouponSuggestionsBar';
 import { TechnicalLoadingScreen } from './TechnicalLoadingScreen';
 import { ELITE_RING_STYLE_OPTIONS, UserAvatarBadge } from './UserAvatarBadge';
 
@@ -785,18 +786,15 @@ export const PlansView: React.FC<PlansViewProps> = ({
     isWorkspaceEnabled,
     isSuper,
     isApprovedContributor,
-    workspaceToken,
-    connectBasicDrive,
-    connectWorkspace,
     effectivePlan,
     setViewPlanMode,
     signIn,
     setAccountPassword,
     switchPlanAdmin,
     updateProfile,
-    refreshProfile,
     workspacePermissions,
     updateWorkspacePermissions,
+    refreshProfile,
   } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const currentPlan = effectivePlan;
@@ -816,13 +814,14 @@ export const PlansView: React.FC<PlansViewProps> = ({
     [dbUser?.unlockedLoadingEffects]
   );
   const hasAnyLoadingUnlock = loadingStudioUnlocked || unlockedLoadingEffects.length > 0;
-  const canCustomizeColors =
+  const isPaidThemeColorFree =
     !isGuest &&
     (currentPlan === 'pro' ||
       currentPlan === 'elite' ||
       isAdmin ||
-      isDevAccount ||
-      hasAnyLoadingUnlock);
+      isDevAccount);
+  const canCustomizeColors = !isGuest;
+  const canCustomizeLoadingColors = isPaidThemeColorFree || hasAnyLoadingUnlock;
   const canCustomizeEliteRing = !isGuest && (currentPlan === 'elite' || isAdmin || isDevAccount);
   const canToggleAnimatedFx = !isGuest && (currentPlan === 'elite' || isAdmin || isDevAccount);
   const canPreviewBasic = !isGuest && !isActivePaid && isAdmin;
@@ -836,11 +835,6 @@ export const PlansView: React.FC<PlansViewProps> = ({
   const [keyError, setKeyError] = useState<string | null>(null);
   const [permBusyKey, setPermBusyKey] = useState<string | null>(null);
   const [permStatusMsg, setPermStatusMsg] = useState<string | null>(null);
-  const [pendingPermConfirm, setPendingPermConfirm] = useState<
-    | { type: 'single'; key: keyof WorkspacePermissionsConfig; title: string; desc: string }
-    | { type: 'all' }
-    | null
-  >(null);
 
   // Personalize Account state (Display Name, Username, Password, Bio/Goal/Status/UI, Visual FX Colors, Card Animations, Profile Ring, Loading Studio)
   const [editDisplayName, setEditDisplayName] = useState(dbUser?.displayName || '');
@@ -880,6 +874,9 @@ export const PlansView: React.FC<PlansViewProps> = ({
   const [cardAnimNotice, setCardAnimNotice] = useState<string | null>(null);
   const [cardAnimError, setCardAnimError] = useState<string | null>(null);
   const [pendingThirdAnimId, setPendingThirdAnimId] = useState<string | null>(null);
+  const [cardCouponInput, setCardCouponInput] = useState('');
+  const [cardCouponObj, setCardCouponObj] = useState<CouponLike | null>(null);
+  const [cardBogoBonusKey, setCardBogoBonusKey] = useState('');
 
   // Loading Screen & Transition Customization Studio (30 Pts per single effect)
   const [loadingStudioSaving, setLoadingStudioSaving] = useState(false);
@@ -891,6 +888,9 @@ export const PlansView: React.FC<PlansViewProps> = ({
   );
   const [loadingColorBusy, setLoadingColorBusy] = useState(false);
   const [loadingColorNotice, setLoadingColorNotice] = useState<string | null>(null);
+  const [loadingCouponInput, setLoadingCouponInput] = useState('');
+  const [loadingCouponObj, setLoadingCouponObj] = useState<CouponLike | null>(null);
+  const [loadingBogoBonusKey, setLoadingBogoBonusKey] = useState('');
   const [previewEffectState, setPreviewEffectState] = useState<{
     style?: LoadingScreenStyle;
     transition?: TransitionEffectStyle;
@@ -903,12 +903,21 @@ export const PlansView: React.FC<PlansViewProps> = ({
     name: string;
   } | null>(null);
 
-  // Stopwatch Calibration Preferences
+  // Stopwatch & Measurement Device Least Count Preferences
   const [stopwatchPrefs, setStopwatchPrefs] = useState<StopwatchPrefs>(() =>
     loadStopwatchPrefs(userKey)
   );
   const [stopwatchCalibrating, setStopwatchCalibrating] = useState(false);
   const [stopwatchNotice, setStopwatchNotice] = useState<string | null>(null);
+  const [swManualUnit, setSwManualUnit] = useState<'us' | 'ms' | 's'>('ms');
+  const [swManualValue, setSwManualValue] = useState<string>(() => {
+    const initial = getEffectiveStopwatchLeastCountUs(loadStopwatchPrefs(userKey));
+    return String(Number((initial / 1000).toFixed(3)));
+  });
+  const [measurementLc, setMeasurementLc] = useState<MeasurementLeastCounts>(() =>
+    loadMeasurementLeastCounts(userKey)
+  );
+  const [deviceLcNotice, setDeviceLcNotice] = useState<string | null>(null);
 
   // Keyboard Shortcuts state (General vs. App-Specific)
   const [shortcutCategoryTab, setShortcutCategoryTab] = useState<'general' | 'app-specific'>('general');
@@ -968,7 +977,12 @@ export const PlansView: React.FC<PlansViewProps> = ({
     setShortcutMap(loadAppShortcuts(userKey));
     setGeneralActionMap(loadGeneralActionShortcuts(userKey));
     setStudioShortcutMap(loadStudioShortcuts(userKey));
-    setStopwatchPrefs(loadStopwatchPrefs(userKey));
+    const sw = loadStopwatchPrefs(userKey);
+    setStopwatchPrefs(sw);
+    setMeasurementLc(loadMeasurementLeastCounts(userKey));
+    const effUs = getEffectiveStopwatchLeastCountUs(sw);
+    setSwManualUnit('ms');
+    setSwManualValue(String(Number((effUs / 1000).toFixed(3))));
   }, [userKey]);
 
   useEffect(() => {
@@ -1124,19 +1138,14 @@ export const PlansView: React.FC<PlansViewProps> = ({
     nextVal: boolean
   ) => {
     setPermStatusMsg(null);
-    if (nextVal) {
-      setPendingPermConfirm({
-        type: 'single',
-        key: item.key,
-        title: item.title,
-        desc: item.desc,
-      });
-      return;
-    }
     setPermBusyKey(item.key);
     try {
-      await updateWorkspacePermissions({ [item.key]: false });
-      setPermStatusMsg(`Disabled ${item.title}.`);
+      await updateWorkspacePermissions({ [item.key]: nextVal });
+      setPermStatusMsg(
+        nextVal
+          ? `Enabled ${item.title} inside your Encrypted ASAN-Master-Folder Workspace.`
+          : `Disabled ${item.title}.`
+      );
     } finally {
       setPermBusyKey(null);
     }
@@ -1144,64 +1153,19 @@ export const PlansView: React.FC<PlansViewProps> = ({
 
   const handleSetAllWorkspacePerms = async (enabled: boolean) => {
     setPermStatusMsg(null);
-    if (enabled) {
-      setPendingPermConfirm({ type: 'all' });
-      return;
-    }
     setPermBusyKey('all');
     try {
       await updateWorkspacePermissions({
-        driveSync: false,
-        docsExport: false,
-        sheetsSync: false,
-        meetRooms: false,
+        driveSync: enabled,
+        docsExport: enabled,
+        sheetsSync: enabled,
+        meetRooms: enabled,
       });
-      setPermStatusMsg('All Google Workspace features have been disabled.');
-    } finally {
-      setPermBusyKey(null);
-    }
-  };
-
-  const handleConfirmWorkspacePermEnable = async () => {
-    if (!pendingPermConfirm) return;
-    const action = pendingPermConfirm;
-    setPermBusyKey(action.type === 'all' ? 'all' : action.key);
-    try {
-      if (isWorkspaceEnabled && !isGuest) {
-        let tok: string | null = null;
-        if (action.type === 'all') {
-          tok = await connectWorkspace(WORKSPACE_SCOPES);
-        } else if (action.key === 'driveSync') {
-          tok = await connectBasicDrive();
-        } else if (action.key === 'docsExport') {
-          tok = await connectWorkspace([DRIVE_FILE_SCOPE, DOCS_SCOPE]);
-        } else if (action.key === 'sheetsSync') {
-          tok = await connectWorkspace([DRIVE_FILE_SCOPE, SHEETS_SCOPE]);
-        } else if (action.key === 'meetRooms') {
-          tok = await connectWorkspace(MEET_SCOPES);
-        }
-        if (!tok) {
-          setPermStatusMsg(
-            'Google Workspace authorization was cancelled or blocked. Permission was not turned on.'
-          );
-          setPendingPermConfirm(null);
-          return;
-        }
-      }
-
-      if (action.type === 'all') {
-        await updateWorkspacePermissions({
-          driveSync: true,
-          docsExport: true,
-          sheetsSync: true,
-          meetRooms: true,
-        });
-        setPermStatusMsg('Permission granted: all Google Workspace features are now enabled.');
-      } else {
-        await updateWorkspacePermissions({ [action.key]: true });
-        setPermStatusMsg(`Permission granted: ${action.title} is now enabled.`);
-      }
-      setPendingPermConfirm(null);
+      setPermStatusMsg(
+        enabled
+          ? 'Enabled all Encrypted Workspace features (zero Google OAuth prompts).'
+          : 'All Workspace functions have been disabled.'
+      );
     } finally {
       setPermBusyKey(null);
     }
@@ -1378,13 +1342,19 @@ export const PlansView: React.FC<PlansViewProps> = ({
 
     setCardAnimSaving(true);
     try {
+      const couponClean = cardCouponInput.trim().toUpperCase();
       await updateProfile({
         cardAnimations: next,
         unlockThirdCardAnimation: true,
+        ...(couponClean ? { couponCode: couponClean } : {}),
+        ...(cardBogoBonusKey ? { bonusEffectKey: cardBogoBonusKey } : {}),
       });
       setPendingThirdAnimId(null);
+      setCardCouponInput('');
+      setCardCouponObj(null);
+      setCardBogoBonusKey('');
       setCardAnimNotice(
-        `Unlocked 3rd card animation slot (${CARD_THIRD_ANIMATION_COST} pts) and applied ${next.length}/3 card animations!`
+        `Unlocked 3rd card animation slot and applied ${next.length}/3 card animations!`
       );
     } catch (err) {
       setCardAnimError(err instanceof Error ? err.message : 'Failed to unlock 3rd card animation.');
@@ -1456,7 +1426,13 @@ export const PlansView: React.FC<PlansViewProps> = ({
         visualEffectColor: primary,
         visualEffectSecondaryColor: secondary,
       });
-      setFxColorStatus(primary ? 'Custom visual effect colors applied.' : 'Restored theme default effect colors.');
+      if (!isPaidThemeColorFree) {
+        setFxColorStatus(
+          `Theme applied (-${BASIC_THEME_COLOR_COST} pts). Your color accents are now saved across your account.`
+        );
+      } else {
+        setFxColorStatus(primary ? 'Custom visual effect colors applied.' : 'Restored theme default effect colors.');
+      }
     } catch (err) {
       setFxColorStatus(err instanceof Error ? err.message : 'Failed to update visual effect colors.');
     } finally {
@@ -1651,9 +1627,12 @@ export const PlansView: React.FC<PlansViewProps> = ({
     setLoadingStudioNotice(null);
     setLoadingStudioSaving(true);
     try {
+      const couponClean = loadingCouponInput.trim().toUpperCase();
       await updateProfile({
         unlockLoadingCustomization: true,
         unlockEffectKey: pendingLoadingUnlock.key,
+        ...(couponClean ? { couponCode: couponClean } : {}),
+        ...(loadingBogoBonusKey ? { bonusEffectKey: loadingBogoBonusKey } : {}),
         ...(pendingLoadingUnlock.style ? { loadingScreenStyle: pendingLoadingUnlock.style } : {}),
         ...(pendingLoadingUnlock.transition
           ? { transitionEffect: pendingLoadingUnlock.transition, gatewayTransitions: true }
@@ -1661,9 +1640,12 @@ export const PlansView: React.FC<PlansViewProps> = ({
       });
       const boughtName = pendingLoadingUnlock.name;
       setPendingLoadingUnlock(null);
+      setLoadingCouponInput('');
+      setLoadingCouponObj(null);
+      setLoadingBogoBonusKey('');
       setPreviewEffectState(null);
       setLoadingStudioNotice(
-        `Unlocked "${boughtName}" (-${LOADING_CUSTOMIZATION_COST} pts) and applied it to your gateway!`
+        `Unlocked "${boughtName}" and applied it to your gateway!`
       );
     } catch (err) {
       setLoadingStudioError(err instanceof Error ? err.message : 'Failed to unlock effect.');
@@ -2020,15 +2002,19 @@ export const PlansView: React.FC<PlansViewProps> = ({
               </form>
             </div>
 
-            {/* Visual Effect Color Customizer (Pro, Elite, Admin & Super) */}
+            {/* Visual Effect Color Customizer (Free on Pro/Elite/Admin · 5 Pts/Set Theme Click on Basic) */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
                     <Palette className="h-4 w-4 text-indigo-600 dark:text-cyan-400" />
                     <span>Visual Effect Colors</span>
-                    <span className="asan-pro-badge rounded px-1.5 py-0.5 text-[9px]">PRO</span>
-                    <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[9px]">ELITE</span>
+                    <span className="asan-pro-badge rounded px-1.5 py-0.5 text-[9px]">PRO / ELITE FREE</span>
+                    {!isPaidThemeColorFree && (
+                      <span className="rounded bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                        BASIC: {BASIC_THEME_COLOR_COST} PTS / SET THEME
+                      </span>
+                    )}
                     {isAdmin && (
                       <span className="rounded bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
                         ADMIN/SUPER
@@ -2036,16 +2022,24 @@ export const PlansView: React.FC<PlansViewProps> = ({
                     )}
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    {canCustomizeColors
+                    {isPaidThemeColorFree
                       ? 'Customize primary and secondary glow colors applied to your card animations, badges, loading gateway, and profile ring (16 palettes + custom pickers).'
-                      : `Upgrade to Pro/Elite — or unlock the Loading Screen Studio (${LOADING_CUSTOMIZATION_COST} pts) — to unlock 16 dual-tone color palettes and custom hex accents.`}
+                      : `Preview all 16 dual-tone palettes or custom hex colors below. Clicking "Set Theme (${BASIC_THEME_COLOR_COST} Pts)" applies them on your Basic account (${BASIC_THEME_COLOR_COST} pts per click; free on Pro & Elite).`}
                   </p>
                 </div>
                 {canCustomizeColors && (fxPrimaryColor || fxSecondaryColor) && (
                   <button
                     type="button"
                     disabled={fxBusy}
-                    onClick={() => void handleSaveFxColors('', '')}
+                    onClick={() => {
+                      if (!isPaidThemeColorFree) {
+                        setFxPrimaryColor('');
+                        setFxSecondaryColor('');
+                        setFxColorStatus('Preview reset locally. Click Set Theme (5 Pts) to clear saved colors.');
+                      } else {
+                        void handleSaveFxColors('', '');
+                      }
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <RotateCcw className="h-3 w-3" />
@@ -2064,7 +2058,17 @@ export const PlansView: React.FC<PlansViewProps> = ({
                       key={preset.label}
                       type="button"
                       disabled={!canCustomizeColors || fxBusy}
-                      onClick={() => void handleSaveFxColors(preset.primary, preset.secondary)}
+                      onClick={() => {
+                        if (isPaidThemeColorFree) {
+                          void handleSaveFxColors(preset.primary, preset.secondary);
+                        } else {
+                          setFxPrimaryColor(preset.primary);
+                          setFxSecondaryColor(preset.secondary);
+                          setFxColorStatus(
+                            `Previewing "${preset.label}". Click "Set Theme (${BASIC_THEME_COLOR_COST} Pts)" to apply.`
+                          );
+                        }
+                      }}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-45 ${
                         active
                           ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
@@ -2119,7 +2123,9 @@ export const PlansView: React.FC<PlansViewProps> = ({
                   }
                   className="rounded-lg bg-indigo-600 dark:bg-cyan-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 dark:hover:bg-cyan-500 disabled:opacity-45"
                 >
-                  Apply Custom Colors
+                  {isPaidThemeColorFree
+                    ? 'Apply Custom Colors'
+                    : `Set Theme (${BASIC_THEME_COLOR_COST} Pts)`}
                 </button>
                 {fxColorStatus && (
                   <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
@@ -2226,45 +2232,105 @@ export const PlansView: React.FC<PlansViewProps> = ({
                 })}
               </div>
 
-              {pendingThirdAnimId && !thirdCardSlotUnlocked && (
-                <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/50 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="text-xs font-bold text-amber-950 dark:text-amber-200">
-                      Unlock 3rd Simultaneous Card Animation ({CARD_THIRD_ANIMATION_COST} Pts)
+              {pendingThirdAnimId && !thirdCardSlotUnlocked && (() => {
+                const quote = calculateCustomizationQuote({
+                  targetScope: 'card_animations',
+                  baseCost: CARD_THIRD_ANIMATION_COST,
+                  coupon: cardCouponObj,
+                });
+                const bonusOptions = [
+                  ...LOADING_SCREEN_OPTIONS.filter(
+                    (o) => !isLoadingStyleUnlocked(o.id, loadingStudioUnlocked, unlockedLoadingEffects)
+                  ).map((o) => ({ key: loadingStyleEffectKey(o.id), label: `Loader: ${o.name}` })),
+                  ...TRANSITION_EFFECT_OPTIONS.filter(
+                    (t) => !isTransitionEffectUnlocked(t.id, loadingStudioUnlocked, unlockedLoadingEffects)
+                  ).map((t) => ({ key: transitionEffectKey(t.id), label: `Transition: ${t.name}` })),
+                ];
+                return (
+                  <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/50 p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-xs font-bold text-amber-950 dark:text-amber-200">
+                          Unlock 3rd Simultaneous Card Animation ({quote.finalCost} Pts
+                          {quote.couponDiscount > 0 ? ` · Saved ${quote.couponDiscount} pts` : ''})
+                        </div>
+                        <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                          You already have 2 free animations active. Unlock the 3rd animation slot and add{' '}
+                          <strong>
+                            {CARD_ANIMATION_OPTIONS.find((o) => o.id === pendingThirdAnimId)?.name}
+                          </strong>
+                          . Balance: <strong>{dbUser.infinitePoints ? '∞' : dbUser.points} pts</strong>.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="text"
+                          value={cardCouponInput}
+                          onChange={(e) => {
+                            setCardCouponInput(e.target.value.toUpperCase());
+                            setCardCouponObj(null);
+                          }}
+                          placeholder="Coupon code"
+                          className="w-28 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] uppercase"
+                        />
+                        <button
+                          type="button"
+                          disabled={cardAnimSaving}
+                          onClick={() => setPendingThirdAnimId(null)}
+                          className="rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            cardAnimSaving ||
+                            (!dbUser.infinitePoints && dbUser.points < quote.finalCost)
+                          }
+                          onClick={() => void handleUnlockAndApplyThirdAnim()}
+                          className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                        >
+                          {cardAnimSaving
+                            ? 'Unlocking...'
+                            : `Pay ${quote.finalCost} Pts & Apply 3rd`}
+                        </button>
+                      </div>
                     </div>
-                    <p className="text-[11px] text-amber-800 dark:text-amber-300">
-                      You already have 2 free animations active. Pay <strong>{CARD_THIRD_ANIMATION_COST} points</strong> once to unlock the 3rd animation slot and add{' '}
-                      <strong>
-                        {CARD_ANIMATION_OPTIONS.find((o) => o.id === pendingThirdAnimId)?.name}
-                      </strong>
-                      . Balance: <strong>{dbUser.infinitePoints ? '∞' : dbUser.points} pts</strong>.
-                    </p>
+
+                    {quote.bogoEligible && bonusOptions.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50/90 dark:bg-emerald-950/50 px-3 py-2 text-[11px]">
+                        <span className="font-semibold text-emerald-800 dark:text-emerald-200">
+                          BOGO Free Bonus Effect:
+                        </span>
+                        <select
+                          value={cardBogoBonusKey}
+                          onChange={(e) => setCardBogoBonusKey(e.target.value)}
+                          className="rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                        >
+                          <option value="">Choose free bonus loading/transition effect...</option>
+                          {bonusOptions.map((b) => (
+                            <option key={b.key} value={b.key}>
+                              {b.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <CouponSuggestionsBar
+                      targetScope="card_animations"
+                      subtotal={CARD_THIRD_ANIMATION_COST}
+                      units={1}
+                      selectedCode={cardCouponInput}
+                      onSelectCoupon={(code, coupon) => {
+                        setCardCouponInput(code);
+                        setCardCouponObj(coupon || null);
+                      }}
+                      compact
+                    />
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={cardAnimSaving}
-                      onClick={() => setPendingThirdAnimId(null)}
-                      className="rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        cardAnimSaving ||
-                        (!dbUser.infinitePoints && dbUser.points < CARD_THIRD_ANIMATION_COST)
-                      }
-                      onClick={() => void handleUnlockAndApplyThirdAnim()}
-                      className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-                    >
-                      {cardAnimSaving
-                        ? 'Unlocking...'
-                        : `Pay ${CARD_THIRD_ANIMATION_COST} Pts & Apply 3rd`}
-                    </button>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {cardAnimNotice && (
                 <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
@@ -2804,10 +2870,12 @@ export const PlansView: React.FC<PlansViewProps> = ({
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      Optionally set a separate Primary and Secondary color palette strictly for the Loading Screen &amp; Gateway Portal, independent from Visual Effect Colors.
+                      {canCustomizeLoadingColors
+                        ? 'Optionally set a separate Primary and Secondary color palette strictly for the Loading Screen & Gateway Portal, independent from Visual Effect Colors.'
+                        : 'Unlock any single Loading Screen or Transition effect above (or upgrade to Pro/Elite) to save a separate Loading Screen palette.'}
                     </p>
                   </div>
-                  {(loadingPrimaryColor || loadingSecondaryColor) && (
+                  {(loadingPrimaryColor || loadingSecondaryColor) && canCustomizeLoadingColors && (
                     <button
                       type="button"
                       disabled={loadingColorBusy}
@@ -2829,9 +2897,9 @@ export const PlansView: React.FC<PlansViewProps> = ({
                       <button
                         key={`ld-${preset.label}`}
                         type="button"
-                        disabled={loadingColorBusy}
+                        disabled={loadingColorBusy || !canCustomizeLoadingColors}
                         onClick={() => void handleSaveLoadingColors(preset.primary, preset.secondary)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-45 ${
                           active
                             ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
                             : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -2876,14 +2944,14 @@ export const PlansView: React.FC<PlansViewProps> = ({
                   </label>
                   <button
                     type="button"
-                    disabled={loadingColorBusy}
+                    disabled={loadingColorBusy || !canCustomizeLoadingColors}
                     onClick={() =>
                       void handleSaveLoadingColors(
                         loadingPrimaryColor || (theme === 'dark' ? '#38bdf8' : '#1e3a8a'),
                         loadingSecondaryColor || (theme === 'dark' ? '#7dd3fc' : '#3b82f6')
                       )
                     }
-                    className="rounded-lg bg-indigo-600 dark:bg-cyan-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 dark:hover:bg-cyan-500 disabled:opacity-50"
+                    className="rounded-lg bg-indigo-600 dark:bg-cyan-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 dark:hover:bg-cyan-500 disabled:opacity-45"
                   >
                     Apply Loader Colors
                   </button>
@@ -2895,43 +2963,107 @@ export const PlansView: React.FC<PlansViewProps> = ({
                 </div>
               </div>
 
-              {pendingLoadingUnlock && (
-                <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/50 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="text-xs font-bold text-amber-950 dark:text-amber-200">
-                      Unlock &ldquo;{pendingLoadingUnlock.name}&rdquo; ({LOADING_CUSTOMIZATION_COST} Pts)
+              {pendingLoadingUnlock && (() => {
+                const quote = calculateCustomizationQuote({
+                  targetScope: 'loading_effects',
+                  baseCost: LOADING_CUSTOMIZATION_COST,
+                  coupon: loadingCouponObj,
+                });
+                const bogoBonusOptions = [
+                  ...LOADING_SCREEN_OPTIONS.filter(
+                    (o) =>
+                      loadingStyleEffectKey(o.id) !== pendingLoadingUnlock.key &&
+                      !isLoadingStyleUnlocked(o.id, loadingStudioUnlocked, unlockedLoadingEffects)
+                  ).map((o) => ({ key: loadingStyleEffectKey(o.id), label: `Loader: ${o.name}` })),
+                  ...TRANSITION_EFFECT_OPTIONS.filter(
+                    (t) =>
+                      transitionEffectKey(t.id) !== pendingLoadingUnlock.key &&
+                      !isTransitionEffectUnlocked(t.id, loadingStudioUnlocked, unlockedLoadingEffects)
+                  ).map((t) => ({ key: transitionEffectKey(t.id), label: `Transition: ${t.name}` })),
+                ];
+                return (
+                  <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/50 p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-xs font-bold text-amber-950 dark:text-amber-200">
+                          Unlock &ldquo;{pendingLoadingUnlock.name}&rdquo; ({quote.finalCost} Pts
+                          {quote.couponDiscount > 0 ? ` · Saved ${quote.couponDiscount} pts` : ''})
+                        </div>
+                        <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                          Pay <strong>{quote.finalCost} points</strong> to permanently unlock{' '}
+                          <strong>{pendingLoadingUnlock.name}</strong> (this single effect only). Preview it above or click Preview Gateway before purchasing. Balance:{' '}
+                          <strong>{dbUser.infinitePoints ? '∞' : dbUser.points} pts</strong>.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="text"
+                          value={loadingCouponInput}
+                          onChange={(e) => {
+                            setLoadingCouponInput(e.target.value.toUpperCase());
+                            setLoadingCouponObj(null);
+                          }}
+                          placeholder="Coupon code"
+                          className="w-28 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] uppercase"
+                        />
+                        <button
+                          type="button"
+                          disabled={loadingStudioSaving}
+                          onClick={() => setPendingLoadingUnlock(null)}
+                          className="rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            loadingStudioSaving ||
+                            (!dbUser.infinitePoints && dbUser.points < quote.finalCost)
+                          }
+                          onClick={() => void handleUnlockLoadingStudio()}
+                          className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                        >
+                          {loadingStudioSaving
+                            ? 'Unlocking...'
+                            : `Pay ${quote.finalCost} Pts & Apply`}
+                        </button>
+                      </div>
                     </div>
-                    <p className="text-[11px] text-amber-800 dark:text-amber-300">
-                      Pay <strong>{LOADING_CUSTOMIZATION_COST} points</strong> to permanently unlock{' '}
-                      <strong>{pendingLoadingUnlock.name}</strong> (this single effect only). Preview it above or click Preview Gateway before purchasing. Balance:{' '}
-                      <strong>{dbUser.infinitePoints ? '∞' : dbUser.points} pts</strong>.
-                    </p>
+
+                    {quote.bogoEligible && bogoBonusOptions.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50/90 dark:bg-emerald-950/50 px-3 py-2 text-[11px]">
+                        <span className="font-semibold text-emerald-800 dark:text-emerald-200">
+                          BOGO Free 2nd Effect:
+                        </span>
+                        <select
+                          value={loadingBogoBonusKey}
+                          onChange={(e) => setLoadingBogoBonusKey(e.target.value)}
+                          className="rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                        >
+                          <option value="">Choose 2nd effect unlocked free...</option>
+                          {bogoBonusOptions.map((b) => (
+                            <option key={b.key} value={b.key}>
+                              {b.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <CouponSuggestionsBar
+                      targetScope="loading_effects"
+                      subtotal={LOADING_CUSTOMIZATION_COST}
+                      units={1}
+                      selectedCode={loadingCouponInput}
+                      onSelectCoupon={(code, coupon) => {
+                        setLoadingCouponInput(code);
+                        setLoadingCouponObj(coupon || null);
+                      }}
+                      compact
+                    />
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={loadingStudioSaving}
-                      onClick={() => setPendingLoadingUnlock(null)}
-                      className="rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        loadingStudioSaving ||
-                        (!dbUser.infinitePoints && dbUser.points < LOADING_CUSTOMIZATION_COST)
-                      }
-                      onClick={() => void handleUnlockLoadingStudio()}
-                      className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-                    >
-                      {loadingStudioSaving
-                        ? 'Unlocking...'
-                        : `Pay ${LOADING_CUSTOMIZATION_COST} Pts & Apply`}
-                    </button>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {loadingStudioNotice && (
                 <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
@@ -3159,21 +3291,15 @@ export const PlansView: React.FC<PlansViewProps> = ({
         </form>
       )}
 
-      {/* Google Workspace Function Permissions */}
+      {/* Encrypted Master Workspace Function Permissions (Zero OAuth Popups) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              Google Workspace Function Permissions
+              Encrypted Workspace Function Permissions
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Enable or disable individual Google Workspace actions across Notes, Tasks, Calendar, Study Materials, and Contact.
-              {!isWorkspaceEnabled && (
-                <span className="text-amber-700 dark:text-amber-400 font-medium">
-                  {' '}
-                  (Active only when signed in with Google; preferences are saved to your account/browser.)
-                </span>
-              )}
+              Enable or disable individual Workspace actions across Notes, Tasks, Calendar, Study Materials, and Contact inside your AES-256-GCM <code className="font-mono">ASAN-Master-Folder</code> vault. Saved directly to your account with no external Google Drive login prompts.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -3207,23 +3333,23 @@ export const PlansView: React.FC<PlansViewProps> = ({
             [
               {
                 key: 'driveSync',
-                title: 'Google Drive Folder & File Sync',
-                desc: 'Upload PDFs, backup .txt tasks/notes, and mirror files into ASAN-user-content.',
+                title: 'Encrypted Vault Folder & File Storage',
+                desc: 'Upload PDFs, backup .txt tasks/notes, and archive files inside Users/(plan)/(username) with APD- encrypted filenames.',
               },
               {
                 key: 'docsExport',
-                title: 'Google Docs Export',
-                desc: 'Export A4 study notes and summaries as Google Docs inside ASAN-user-content.',
+                title: 'Encrypted Document Export',
+                desc: 'Export A4 study notes and summaries cleanly into your encrypted ASAN-Master-Folder workspace.',
               },
               {
                 key: 'sheetsSync',
-                title: 'Google Sheets Sync (Schedule / Master / Tasks)',
-                desc: 'Push or pull Calendar schedules, Tasks tables, and master -> test_dates sheets.',
+                title: 'Encrypted Schedule & CSV Sheet Sync',
+                desc: 'Save Calendar schedules, Tasks tables, and Exam Test Dates CSV sheets into your encrypted vault.',
               },
               {
                 key: 'meetRooms',
-                title: 'Google Meet Study Rooms',
-                desc: 'Create instant Google Meet study links from Workspace or Calendar events.',
+                title: 'Study Room Meet Links',
+                desc: 'Enable instant study room Meet links from Workspace or Calendar events without requesting OAuth consent.',
               },
             ] as const
           ).map((item) => {
@@ -3270,66 +3396,267 @@ export const PlansView: React.FC<PlansViewProps> = ({
         </div>
       </div>
 
-      {/* Stopwatch Settings (Computer Hardware Least Count) */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 asan-card-hover">
+      {/* Stopwatch & Measurement Device Least Count Settings */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-3.5">
           <div>
             <div className="flex items-center gap-2">
               <Gauge className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
               <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                Stopwatch Settings
+                Stopwatch &amp; Measurement Device Least Counts
               </h2>
             </div>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Your Stopwatch locks its precision to the smallest non-zero time interval reliably captured by your computer&apos;s high-resolution hardware clock.
+              Auto-calibrate or manually set the least count for timekeeping devices (Stopwatch) and precision length apparatus (Vernier Callipers, Screw Gauge, Spherometer, Meter Scale, Travelling Microscope).
             </p>
           </div>
-          <button
-            type="button"
-            disabled={stopwatchCalibrating}
-            onClick={() => {
-              setStopwatchCalibrating(true);
-              setStopwatchNotice(null);
-              window.setTimeout(() => {
-                const updated = remeasureComputerStopwatchLeastCount(userKey);
-                setStopwatchPrefs(updated);
-                setStopwatchCalibrating(false);
-                setStopwatchNotice(
-                  `Calibrated least count to ${formatLeastCountLabel(updated.measuredMinUs)}.`
-                );
-              }, 30);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 disabled:opacity-60"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            {stopwatchCalibrating ? 'Measuring...' : 'Re-measure Computer Least Count'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={stopwatchCalibrating}
+              onClick={() => {
+                setStopwatchCalibrating(true);
+                setStopwatchNotice(null);
+                window.setTimeout(() => {
+                  const updated = remeasureComputerStopwatchLeastCount(userKey);
+                  setStopwatchPrefs(updated);
+                  setSwManualUnit('us');
+                  setSwManualValue(String(updated.measuredMinUs));
+                  setStopwatchCalibrating(false);
+                  setStopwatchNotice(
+                    `Calibrated Stopwatch to computer minimum clock step: ${formatLeastCountLabel(updated.measuredMinUs)}.`
+                  );
+                }, 30);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {stopwatchCalibrating ? 'Measuring...' : 'Auto-Measure Clock'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = resetMeasurementLeastCounts(userKey);
+                setMeasurementLc(next);
+                setDeviceLcNotice('Reset all length apparatus least counts to textbook defaults.');
+              }}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+            >
+              Reset Lab Defaults
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3.5">
-            <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              Least Count of Stopwatch
+        {/* Stopwatch & Time Devices */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-4">
+          <div className="lg:col-span-5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Stopwatch &amp; Time Devices
+              </span>
+              <span className="rounded bg-blue-50 dark:bg-cyan-950/60 border border-blue-200 dark:border-cyan-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-cyan-300">
+                {stopwatchPrefs.mode === 'manual' ? 'Manual' : 'Auto Hardware'}
+              </span>
             </div>
-            <div className="mt-1 font-mono text-lg font-bold text-blue-700 dark:text-cyan-300 tabular-nums">
-              {formatLeastCountLabel(stopwatchPrefs.measuredMinUs)}
+            <div className="font-mono text-lg font-bold text-blue-700 dark:text-cyan-300 tabular-nums">
+              {formatLeastCountLabel(getEffectiveStopwatchLeastCountUs(stopwatchPrefs))}
             </div>
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Active tick quantum: {stopwatchPrefs.measuredMinUs} µs (calibrated from your device timer).
-            </p>
-          </div>
-          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 flex flex-col justify-center">
-            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              Last Calibrated
-            </div>
-            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-              {new Date(stopwatchPrefs.lastMeasuredAt).toLocaleString()}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Hardware min: {formatLeastCountLabel(stopwatchPrefs.measuredMinUs)} · Updated{' '}
+              {new Date(stopwatchPrefs.lastMeasuredAt).toLocaleTimeString()}
             </p>
             {stopwatchNotice && (
-              <p className="mt-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+              <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                 {stopwatchNotice}
               </p>
             )}
+          </div>
+
+          <div className="lg:col-span-7 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { label: '100 µs', us: 100 },
+                  { label: '1 ms', us: 1000 },
+                  { label: '10 ms (0.01 s)', us: 10_000 },
+                  { label: '100 ms (0.1 s)', us: 100_000 },
+                  { label: '1 s', us: 1_000_000 },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    const saved = saveManualStopwatchLeastCount(userKey, preset.us);
+                    setStopwatchPrefs(saved);
+                    setSwManualUnit(preset.us >= 1_000_000 ? 's' : preset.us >= 1000 ? 'ms' : 'us');
+                    setSwManualValue(
+                      String(
+                        preset.us >= 1_000_000
+                          ? preset.us / 1_000_000
+                          : preset.us >= 1000
+                            ? preset.us / 1000
+                            : preset.us
+                      )
+                    );
+                    setStopwatchNotice(`Manual stopwatch least count set to ${preset.label}.`);
+                  }}
+                  className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 dark:hover:border-cyan-400"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                step="any"
+                min="0.001"
+                value={swManualValue}
+                onChange={(e) => setSwManualValue(e.target.value)}
+                placeholder="Least count"
+                className="w-28 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100"
+              />
+              <select
+                value={swManualUnit}
+                onChange={(e) => setSwManualUnit(e.target.value as 'us' | 'ms' | 's')}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="us">µs</option>
+                <option value="ms">ms</option>
+                <option value="s">s</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const val = Number(swManualValue);
+                  if (!Number.isFinite(val) || val <= 0) return;
+                  const mult = swManualUnit === 's' ? 1_000_000 : swManualUnit === 'ms' ? 1000 : 1;
+                  const us = Math.max(1, Math.round(val * mult));
+                  const saved = saveManualStopwatchLeastCount(userKey, us);
+                  setStopwatchPrefs(saved);
+                  setStopwatchNotice(`Applied manual stopwatch least count: ${formatLeastCountLabel(us)}.`);
+                }}
+                className="rounded-lg bg-slate-900 dark:bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-500"
+              >
+                Set Time LC
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Length & Optical Apparatus Least Counts (synced to Physics Virtual Lab) */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              Length &amp; Physics Apparatus Least Counts (mm — synced automatically to Virtual Lab)
+            </span>
+            {deviceLcNotice && (
+              <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                {deviceLcNotice}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {(
+              [
+                {
+                  key: 'vernierMm',
+                  label: 'Vernier Callipers',
+                  presets: [0.1, 0.05, 0.02],
+                  step: '0.005',
+                  hint: 'e.g. 0.1 mm (10 VSD = 9 MSD) or 0.02 mm (50 VSD)',
+                },
+                {
+                  key: 'screwGaugeMm',
+                  label: 'Screw Gauge / Micrometer',
+                  presets: [0.01, 0.005, 0.001],
+                  step: '0.001',
+                  hint: 'e.g. 0.01 mm (1 mm pitch / 100 div) or 0.005 mm',
+                },
+                {
+                  key: 'spherometerMm',
+                  label: 'Spherometer',
+                  presets: [0.01, 0.005, 0.001],
+                  step: '0.001',
+                  hint: 'Curvature pitch/division resolution in mm',
+                },
+                {
+                  key: 'scaleMm',
+                  label: 'Meter Scale / Hooke & Tube',
+                  presets: [1, 0.5, 0.1],
+                  step: '0.05',
+                  hint: 'Linear ruler resolution for spring & resonance tube',
+                },
+                {
+                  key: 'microscopeMm',
+                  label: 'Travelling Microscope',
+                  presets: [0.01, 0.005, 0.001],
+                  step: '0.001',
+                  hint: 'Fine optical vernier carriage least count in mm',
+                },
+              ] as const
+            ).map((dev) => {
+              const curVal = measurementLc[dev.key];
+              return (
+                <div
+                  key={dev.key}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {dev.label}
+                    </span>
+                    <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-300 tabular-nums">
+                      {curVal} mm
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">{dev.hint}</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {dev.presets.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => {
+                          const updated = saveMeasurementLeastCounts(userKey, { [dev.key]: p });
+                          setMeasurementLc(updated);
+                          setDeviceLcNotice(`Updated ${dev.label} least count to ${p} mm.`);
+                        }}
+                        className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                          Math.abs(curVal - p) < 1e-6
+                            ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/60 text-blue-800 dark:text-cyan-200'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {p} mm
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5 pt-0.5">
+                    <input
+                      type="number"
+                      step={dev.step}
+                      min="0.001"
+                      max="10"
+                      value={curVal}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        if (Number.isFinite(n) && n > 0) {
+                          const updated = saveMeasurementLeastCounts(userKey, { [dev.key]: n });
+                          setMeasurementLc(updated);
+                          setDeviceLcNotice(`Set ${dev.label} least count to ${updated[dev.key]} mm.`);
+                        }
+                      }}
+                      aria-label={`${dev.label} least count in mm`}
+                      className="w-24 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-xs text-slate-900 dark:text-slate-100"
+                    />
+                    <span className="text-[11px] font-mono text-slate-500">mm</span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -3735,7 +4062,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
             Extra Role · Study Material Contributors
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            Contributors upload large Study Material Notes into the server storage pool (3 GB+ usable, mirrored to <code className="font-mono">ASAN-user-content</code>). Approved contributors receive <strong>+{rewards.contributorWeekly} points every week (starting Sunday)</strong> as long as Admins are satisfied with their work.
+            Contributors upload Study Material Notes encrypted and routed into <code className="font-mono">ASAN-Master-Folder</code> (with 800 MB vault quota). Approved contributors receive <strong>+{rewards.contributorWeekly} points every week (starting Sunday)</strong> as long as Admins are satisfied with their work.
           </p>
         </div>
 
@@ -3748,28 +4075,6 @@ export const PlansView: React.FC<PlansViewProps> = ({
           </p>
         </div>
       </div>
-
-      <ConfirmDialog
-        open={pendingPermConfirm !== null}
-        title={
-          pendingPermConfirm?.type === 'all'
-            ? 'Allow All Google Workspace Features?'
-            : `Allow ${pendingPermConfirm?.title || 'Google Workspace Feature'}?`
-        }
-        description={
-          pendingPermConfirm?.type === 'all'
-            ? 'Grant permission for ASAN-Study_tool to use Google Drive (ASAN-user-content folder), Google Docs export, Google Sheets sync, and Google Meet rooms on your Google account. You can revoke any toggle anytime here.'
-            : `${pendingPermConfirm?.desc || ''} Do you grant permission for ASAN-Study_tool to enable this Google Workspace feature on your account?`
-        }
-        confirmLabel={
-          isWorkspaceEnabled && !workspaceToken && !isGuest
-            ? 'Allow & Connect Google'
-            : 'Allow & Enable'
-        }
-        busy={permBusyKey !== null}
-        onConfirm={() => void handleConfirmWorkspacePermEnable()}
-        onCancel={() => setPendingPermConfirm(null)}
-      />
     </div>
   );
 };
@@ -4091,8 +4396,6 @@ export const ContactView: React.FC = () => {
     isWorkspaceEnabled,
     workspacePermissions,
     signIn,
-    connectBasicDrive,
-    updateProfile,
     error: authError,
     clearError,
   } = useAuth();
@@ -4148,22 +4451,16 @@ export const ContactView: React.FC = () => {
     setError(null);
     clearError();
     try {
-      const tok = await connectBasicDrive();
-      if (!tok) return;
-      const folder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-      if (folder.id !== dbUser?.driveFolderId) {
-        await updateProfile({ driveFolderId: folder.id });
-      }
-      const saved = await saveJsonToDriveFolder(
-        `asan_contact_inquiries_${new Date().toISOString().slice(0, 10)}.json`,
-        history,
-        folder.id
-      );
+      const fileName = `asan_contact_inquiries_${new Date().toISOString().slice(0, 10)}.json`;
+      const file = new File([JSON.stringify(history, null, 2)], fileName, {
+        type: 'application/json',
+      });
+      const saved = await uploadWorkspaceVaultFile(file, 'drive_file');
       setBackupMsg(
-        `Backed up ${history.length} inquiry record(s) into Drive folder "ASAN-user-content" (${saved.name}).`
+        `Saved encrypted backup of ${history.length} inquiry record(s) into ASAN-Master-Folder (${saved.file.encryptedDriveName || saved.file.fileName}).`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Drive backup failed');
+      setError(err instanceof Error ? err.message : 'Encrypted vault backup failed');
     }
   };
 
@@ -4200,7 +4497,7 @@ export const ContactView: React.FC = () => {
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">Contact</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Inquiries are stored directly in the ASAN-Study_tool server database and reviewed in-app—no external email required.
+            Inquiries are encrypted and stored directly in the ASAN-Study_tool server database and reviewed in-app—no external email required.
           </p>
         </div>
 
@@ -4211,7 +4508,7 @@ export const ContactView: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
           >
             <CloudUpload className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            Backup Inquiries to Drive Folder
+            Save Backup to Encrypted Vault
           </button>
         )}
       </div>

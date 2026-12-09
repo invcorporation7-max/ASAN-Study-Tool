@@ -39,6 +39,7 @@ import type {
   FormulaSymbolDef,
   NavSection,
 } from '../types';
+import { CouponSuggestionsBar } from './CouponSuggestionsBar';
 
 interface FormulaCalculatorViewProps {
   onNavigate?: (section: NavSection) => void;
@@ -857,6 +858,22 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
           ) : null}
         </div>
       </div>
+
+      {!isGuest && !isProIncluded && !accessStatus?.enabled && (
+        <CouponSuggestionsBar
+          targetScope="apps_metered"
+          subtotal={accessStatus?.nextQuarterCost ?? 8}
+          selectedCode={couponInput}
+          onSelectCoupon={(code, coupon) => {
+            setCouponInput(code);
+            if (coupon) {
+              setAppliedCoupon(coupon);
+              setStatusMsg(`Selected coupon "${code}" for metered formula access.`);
+            }
+          }}
+          compact
+        />
+      )}
 
       {statusMsg && (
         <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-300">

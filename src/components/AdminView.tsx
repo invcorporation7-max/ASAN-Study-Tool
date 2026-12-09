@@ -24,11 +24,6 @@ import {
   apiFetch,
   apiOptionalAuthFetch,
   buildGmailLicenseComposeUrl,
-  ensureNamedDriveFolder,
-  ensureSubfolderInDrive,
-  fetchContributorFileBlob,
-  fetchStudyMaterialBlob,
-  uploadFileToDriveFolder,
 } from '../lib/api';
 import {
   CARD_ANIMATION_OPTIONS,
@@ -111,11 +106,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
     dbUser,
     isAdmin,
     isSuper,
-    isWorkspaceEnabled,
-    workspaceToken,
-    connectBasicDrive,
     error: authError,
-    clearError,
     refreshProfile,
   } = useAuth();
   const [data, setData] = useState<AdminOverviewResponse | null>(null);
@@ -467,175 +458,29 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
     }
   };
 
-  const handleSyncAllContributorsToMasterDrive = async () => {
-    if (!isSuper || !isWorkspaceEnabled) return;
+  const handleReconcileMasterFolderTree = async () => {
     setSyncingMaster(true);
     setErrorMsg(null);
     setStatusMsg(null);
-    clearError();
     try {
-      if (!workspaceToken) {
-        const tok = await connectBasicDrive();
-        if (!tok) {
-          setSyncingMaster(false);
-          return;
-        }
-      }
-      const queue = await apiFetch<{
-        materials?: StudyMaterialItem[];
-        folders: ContributorFolderItem[];
-        files: ContributorFileItem[];
-      }>('/api/super/master-sync-queue');
-
-      const ownerFolder = await ensureNamedDriveFolder('ASAN-user-content');
-      await apiFetch('/api/admin/master-drive/register', {
+      const res = await apiFetch<{
+        ok: boolean;
+        rootName: string;
+        seededFilesCount?: number;
+        reconciledUsersCount?: number;
+      }>('/api/admin/master-drive/init-tree', {
         method: 'POST',
-        body: JSON.stringify({ folderId: ownerFolder.id }),
-      }).catch(() => null);
-
-      const repoRoot = await ensureSubfolderInDrive('Study-Material-Repository', ownerFolder.id);
-      const contribContainer = await ensureSubfolderInDrive('Contributors-Console', ownerFolder.id);
-      const userRootCache = new Map<string, string>();
-      const folderDriveCache = new Map<string, string>();
-
-      const getUsernameFolderId = async (username: string) => {
-        const key = username.toLowerCase();
-        if (userRootCache.has(key)) return userRootCache.get(key)!;
-        const sub = await ensureSubfolderInDrive(username || 'contributor', contribContainer.id);
-        userRootCache.set(key, sub.id);
-        return sub.id;
-      };
-
-      let repoSyncedCount = 0;
-      for (const mat of queue.materials || []) {
-        if (mat.masterDriveFileId) continue;
-        const blob = await fetchStudyMaterialBlob(mat.id);
-        const fileObj = new File([blob], mat.fileName, {
-          type: mat.mimeType || 'application/octet-stream',
-        });
-        const uploaded = await uploadFileToDriveFolder(fileObj, repoRoot.id);
-        await apiFetch(`/api/study-materials/${mat.id}/drive`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            driveFileId: mat.driveFileId || uploaded.id,
-            driveWebLink: mat.driveWebLink || uploaded.webViewLink || '',
-            masterDriveFileId: uploaded.id,
-            masterDriveWebLink: uploaded.webViewLink || '',
-          }),
-        });
-        repoSyncedCount += 1;
-      }
-
-      const sortedFolders = [...(queue.folders || [])].sort(
-        (a, b) => a.path.split('/').length - b.path.split('/').length
-      );
-      for (const f of sortedFolders) {
-        const userDriveId = await getUsernameFolderId(f.username);
-        const segments = f.path.split('/').filter(Boolean);
-        let parentId = userDriveId;
-        let runningPath = '';
-        for (const seg of segments) {
-          runningPath = runningPath ? `${runningPath}/${seg}` : seg;
-          const cacheKey = `${f.username.toLowerCase()}::${runningPath}`;
-          if (folderDriveCache.has(cacheKey)) {
-            parentId = folderDriveCache.get(cacheKey)!;
-          } else {
-            const sub = await ensureSubfolderInDrive(seg, parentId);
-            folderDriveCache.set(cacheKey, sub.id);
-            parentId = sub.id;
-          }
-        }
-        if (!f.masterDriveFolderId) {
-          await apiFetch(`/api/contributor-console/folders/${f.id}/drive`, {
-            method: 'PATCH',
-            body: JSON.stringify({ masterDriveFolderId: parentId }),
-          });
-        }
-      }
-
-      let syncedCount = 0;
-      for (const fileItem of queue.files || []) {
-        if (fileItem.masterDriveFileId) continue;
-        const userDriveId = await getUsernameFolderId(fileItem.username);
-        let targetParentId = userDriveId;
-        if (fileItem.folderPath) {
-          const cacheKey = `${fileItem.username.toLowerCase()}::${fileItem.folderPath}`;
-          if (folderDriveCache.has(cacheKey)) {
-            targetParentId = folderDriveCache.get(cacheKey)!;
-          } else {
-            let p = userDriveId;
-            let rp = '';
-            for (const seg of fileItem.folderPath.split('/').filter(Boolean)) {
-              rp = rp ? `${rp}/${seg}` : seg;
-              const ck = `${fileItem.username.toLowerCase()}::${rp}`;
-              if (folderDriveCache.has(ck)) {
-                p = folderDriveCache.get(ck)!;
-              } else {
-                const sub = await ensureSubfolderInDrive(seg, p);
-                folderDriveCache.set(ck, sub.id);
-                p = sub.id;
-              }
-            }
-            targetParentId = p;
-          }
-        }
-        const blob = await fetchContributorFileBlob(fileItem.id);
-        const fileObj = new File([blob], fileItem.fileName, {
-          type: fileItem.mimeType || 'application/octet-stream',
-        });
-        const uploaded = await uploadFileToDriveFolder(fileObj, targetParentId);
-        await apiFetch(`/api/contributor-console/files/${fileItem.id}/drive`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            masterDriveFileId: uploaded.id,
-            masterDriveWebLink: uploaded.webViewLink || '',
-          }),
-        });
-        syncedCount += 1;
-      }
-
+      });
       setStatusMsg(
-        `Synced ${repoSyncedCount} repository file(s) and ${syncedCount} contributor file(s) into ASAN-user-content in invcorporation7@gmail.com Google Drive!`
+        res.ok
+          ? `Reconciled ${res.rootName} hierarchy (${res.reconciledUsersCount ?? 0} UID user folder(s) & ${res.seededFilesCount ?? 0} encrypted APD- snapshot(s)).`
+          : `Prepared ${res.rootName} metadata structure. Connect invcorporation7@gmail.com in Super Mode for direct browser Drive sync.`
       );
       await loadOverview();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Master Drive sync failed');
+      setErrorMsg(err instanceof Error ? err.message : 'Master Folder reconciliation failed');
     } finally {
       setSyncingMaster(false);
-    }
-  };
-
-  const handleSyncToAsanUserContent = async (item: StudyMaterialItem) => {
-    if (!isWorkspaceEnabled) {
-      setErrorMsg('Google Drive sync is only available when signed in with Google.');
-      return;
-    }
-    setErrorMsg(null);
-    setStatusMsg(null);
-    clearError();
-    try {
-      if (!workspaceToken) {
-        const tok = await connectBasicDrive();
-        if (!tok) return;
-      }
-      const folder = await ensureNamedDriveFolder('ASAN-user-content');
-      const repoFolder = await ensureSubfolderInDrive('Study-Material-Repository', folder.id);
-      const blob = await fetchStudyMaterialBlob(item.id);
-      const driveFile = new File([blob], item.fileName, { type: item.mimeType });
-      const uploaded = await uploadFileToDriveFolder(driveFile, repoFolder.id);
-      await apiFetch(`/api/study-materials/${item.id}/drive`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          driveFileId: uploaded.id,
-          driveWebLink: uploaded.webViewLink || '',
-          masterDriveFileId: uploaded.id,
-          masterDriveWebLink: uploaded.webViewLink || '',
-        }),
-      });
-      setStatusMsg(`Mirrored "${item.fileName}" into Drive folder ASAN-user-content/Study-Material-Repository.`);
-      await loadOverview();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to mirror file to Drive');
     }
   };
 
@@ -750,7 +595,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                 />
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                {data.storage.fileCount} files · Mirror: {data.storage.driveMirrorFolder}
+                {data.storage.fileCount} files · Master Root: ASAN-Master-Folder (AES-256-GCM)
               </div>
             </div>
 
@@ -1045,24 +890,22 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                       Super / Developer Mode Controls ({dbUser?.email})
                     </h2>
                     <p className="text-xs text-slate-600 dark:text-slate-300">
-                      Adjust any user&apos;s points with mandatory Tool Mail reason, terminate plans/approvals/keys, configure contributor weekly income, and mirror all repository files &amp; contributor uploads into <code className="rounded bg-white dark:bg-slate-800 px-1 py-0.5">ASAN-user-content</code> (<span className="font-mono">invcorporation7@gmail.com</span>).
+                      Adjust any user&apos;s points with mandatory Tool Mail reason, terminate plans/approvals/keys, configure contributor weekly income, and reconcile the encrypted <code className="rounded bg-white dark:bg-slate-800 px-1 py-0.5">ASAN-Master-Folder</code> (<span className="font-mono">invcorporation7@gmail.com</span>).
                     </p>
                   </div>
                 </div>
 
-                {isWorkspaceEnabled && (
-                  <button
-                    type="button"
-                    disabled={syncingMaster}
-                    onClick={() => void handleSyncAllContributorsToMasterDrive()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
-                  >
-                    <CloudUpload className="h-3.5 w-3.5" />
-                    {syncingMaster
-                      ? 'Syncing to ASAN-user-content...'
-                      : 'Sync Repo & Contributors → ASAN-user-content'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={syncingMaster}
+                  onClick={() => void handleReconcileMasterFolderTree()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
+                >
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  {syncingMaster
+                    ? 'Reconciling ASAN-Master-Folder...'
+                    : 'Reconcile ASAN-Master-Folder Tree'}
+                </button>
               </div>
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -1658,7 +1501,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
             </div>
           </div>
 
-          {/* Server Storage Files & ASAN-user-content Mirror */}
+          {/* Server Storage Files & ASAN-Master-Folder Status */}
           <div className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1666,7 +1509,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                   Study Material Notes &amp; Server Storage Files ({data.materials.length})
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Mirror uploaded contributor materials to Drive folder <code className="font-mono">ASAN-user-content</code> or prune server disk usage.
+                  AES-256-GCM encrypted repository files under <code className="font-mono">ASAN-Master-Folder/Public/Study Material Repository</code> or prune server disk usage.
                 </p>
               </div>
             </div>
@@ -1694,26 +1537,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {m.driveWebLink ? (
-                        <a
-                          href={m.driveWebLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium hover:underline"
-                        >
-                          In ASAN-user-content
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      ) : isWorkspaceEnabled ? (
-                        <button
-                          type="button"
-                          onClick={() => handleSyncToAsanUserContent(m)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
-                        >
-                          <CloudUpload className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                          Sync to ASAN-user-content
-                        </button>
-                      ) : null}
+                      <span
+                        className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                          m.masterDriveFileId || m.driveFileId
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                        }`}
+                      >
+                        {m.masterDriveFileId || m.driveFileId
+                          ? 'Encrypted · Master Synced'
+                          : 'Encrypted · In ASAN Pool'}
+                      </span>
                       <button
                         type="button"
                         onClick={() => setDeleteMaterialTarget(m)}

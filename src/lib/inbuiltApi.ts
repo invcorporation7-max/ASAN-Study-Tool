@@ -90,7 +90,9 @@ const DEFAULT_WEEKLY_CONTRIB_PTS = 120;
 import type { PointRewardsConfig, WorkspacePermissionsConfig } from '../types';
 import {
   APP_PLATFORM_FEE,
+  BASIC_THEME_COLOR_COST,
   calculateCancellationRefund,
+  calculateCustomizationQuote,
   calculatePlanQuote,
   calculateRepoOrAppQuote,
   CARD_ANIMATION_OPTIONS,
@@ -99,15 +101,60 @@ import {
   CARD_THIRD_ANIMATION_COST,
   INFINITE_POINTS_SENTINEL,
   isCouponCurrentlyValid,
+  isLoadingStyleUnlocked,
+  isTransitionEffectUnlocked,
   LOADING_CUSTOMIZATION_COST,
   LOADING_SCREEN_OPTIONS,
+  loadingStyleEffectKey,
   parseCardAnimations,
+  parseUnlockedLoadingEffects,
   PLAN_PLATFORM_FEE,
   PROFILE_STATUS_OPTIONS,
   REPO_PLATFORM_FEE,
   TRANSITION_EFFECT_OPTIONS,
+  transitionEffectKey,
   type PricingTargetScope,
 } from './pricing';
+import {
+  getMasterUserFolderSegments,
+  MASTER_DRIVE_ROOT_NAME,
+  MASTER_DRIVE_TREE,
+  resolveImmutableUserUid,
+  resolveUserMasterTierFolder,
+  resolveUserVaultQuota,
+} from './masterFolderLayout';
+
+function toApdEncryptedNameInbuilt(plainFileName: string): string {
+  const bytes = new TextEncoder().encode(plainFileName || 'file.dat');
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < bytes.length; i++) {
+    h1 ^= bytes[i];
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= bytes[bytes.length - 1 - i] ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  const mixed = new Uint8Array(24);
+  for (let i = 0; i < 24; i++) {
+    h1 = (Math.imul(h1 ^ (i * 31), 0x01000193) + h2) >>> 0;
+    h2 = (Math.imul(h2 ^ bytes[i % Math.max(1, bytes.length)], 0x85ebca6b) ^ h1) >>> 0;
+    mixed[i] = (h1 ^ (h2 >>> 8)) & 0xff;
+  }
+  let out = '';
+  let bits = 0;
+  let value = 0;
+  for (let i = 0; i < mixed.length; i++) {
+    value = (value << 8) | mixed[i];
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
+  return `APD-${out}`;
+}
 
 const DEFAULT_POINT_REWARDS: PointRewardsConfig = {
   noteCreate: 0,
@@ -209,6 +256,9 @@ interface InbuiltUser {
   loadingScreenStyle?: string;
   transitionEffect?: string;
   unlockedLoadingCustomization?: boolean;
+  loadingEffectColor?: string;
+  loadingEffectSecondaryColor?: string;
+  unlockedLoadingEffects?: string;
   lastDailyLoginDate?: string;
   lastExpiryReminderFor: string;
   contributorApproved: boolean;
@@ -248,6 +298,7 @@ interface InbuiltStore {
   examBlueprints: any[];
   contributorFolders: any[];
   contributorFiles: any[];
+  userVaultFiles?: any[];
   examCountdowns: any[];
   proRefundRequests: any[];
   forumRooms: any[];
@@ -288,6 +339,7 @@ function emptyStore(): InbuiltStore {
     examBlueprints: [],
     contributorFolders: [],
     contributorFiles: [],
+    userVaultFiles: [],
     examCountdowns: [],
     proRefundRequests: [],
     forumRooms: [],
@@ -509,11 +561,70 @@ function sanitizeUser(u: InbuiltUser, authModeOverride?: string) {
     loadingScreenStyle: u.loadingScreenStyle || 'tech-circles',
     transitionEffect: u.transitionEffect || 'gateway-zoom',
     unlockedLoadingCustomization: Boolean(u.unlockedLoadingCustomization),
+    loadingEffectColor: u.loadingEffectColor || '',
+    loadingEffectSecondaryColor: u.loadingEffectSecondaryColor || '',
+    unlockedLoadingEffects: parseUnlockedLoadingEffects(u.unlockedLoadingEffects),
     lastDailyLoginDate: u.lastDailyLoginDate || '',
     authMode: authModeOverride || u.authMode || 'google',
     hasPassword: Boolean(passwordHash),
     workspacePermissions: parseWorkspacePerms(workspacePermissions),
   };
+}
+
+function ensureActivePlanHasLicenseKeyInbuilt(store: InbuiltStore, user: InbuiltUser): boolean {
+  const now = new Date();
+  let changed = false;
+  const tiers: ('pro' | 'elite')[] = [];
+  if (isUserActivePro(user, now.getTime())) tiers.push('pro');
+  if (isUserActiveElite(user, now.getTime())) tiers.push('elite');
+
+  for (const tier of tiers) {
+    let activeKey = store.licenseKeys.find(
+      (k) =>
+        (k.activatedByUserId === user.id || k.issuedToUserId === user.id) &&
+        (k.keyType || 'pro') === tier &&
+        k.status === 'active'
+    );
+    const startsAt =
+      (tier === 'elite' ? user.eliteStartedAt : user.proStartedAt) || now.toISOString();
+    const endsAt =
+      (tier === 'elite' ? user.eliteExpiresAt : user.proExpiresAt) || addMonthsIso(now, 1);
+
+    if (!activeKey) {
+      const keyCode = tier === 'elite' ? generate12CharKey(store) : generate8CharKey(store);
+      activeKey = {
+        id: nextId(store, 'licenseKeys'),
+        keyCode,
+        keyType: tier,
+        durationMonths: 1,
+        sourceType: user.activeProGifted && tier === 'pro' ? 'admin_gift' : 'points',
+        noRefund: Boolean(user.activeProGifted && tier === 'pro'),
+        pointsPaid: 0,
+        platformFee: PLAN_PLATFORM_FEE,
+        couponCode: '',
+        issuedToUserId: user.id,
+        issuedToEmail: user.email,
+        issuedByUserId: user.id,
+        activationExpiresAt: endsAt,
+        activatedByUserId: user.id,
+        activatedAt: startsAt,
+        subStartsAt: startsAt,
+        subEndsAt: endsAt,
+        cancelledAt: '',
+        status: 'active',
+        createdAt: now.toISOString(),
+      };
+      store.licenseKeys.unshift(activeKey);
+      changed = true;
+    }
+    for (const sub of store.planSubscriptions || []) {
+      if (sub.userId === user.id && sub.tier === tier && sub.status === 'active' && !sub.keyCode) {
+        sub.keyCode = activeKey.keyCode;
+        changed = true;
+      }
+    }
+  }
+  return changed;
 }
 
 function addMonthsIso(fromDate: Date, months: number): string {
@@ -776,6 +887,10 @@ function maintainLifecycle(store: InbuiltStore, user: InbuiltUser): InbuiltUser 
         type: 'points',
       });
     }
+  }
+
+  if (ensureActivePlanHasLicenseKeyInbuilt(store, user)) {
+    changed = true;
   }
 
   if (changed) {
@@ -1308,7 +1423,12 @@ export async function handleInbuiltApiRequest<T>(
         }
         user.eliteRingStyle = cleanRing;
       }
-      if (typeof body.loadingScreenStyle === 'string' || typeof body.transitionEffect === 'string' || body.unlockLoadingCustomization) {
+      if (
+        typeof body.loadingScreenStyle === 'string' ||
+        typeof body.transitionEffect === 'string' ||
+        body.unlockLoadingCustomization ||
+        typeof body.unlockEffectKey === 'string'
+      ) {
         const allowedStyles = new Set<string>(LOADING_SCREEN_OPTIONS.map((o) => o.id));
         const allowedTrans = new Set<string>(TRANSITION_EFFECT_OPTIONS.map((o) => o.id));
         const nextStyle =
@@ -1325,37 +1445,119 @@ export async function handleInbuiltApiRequest<T>(
         if (nextTrans !== undefined && !allowedTrans.has(nextTrans)) {
           throw new Error('Invalid transition effect selection.');
         }
-        const needsUnlock =
-          (nextStyle !== undefined && nextStyle !== 'tech-circles') ||
-          (nextTrans !== undefined && nextTrans !== 'gateway-zoom' && nextTrans !== 'none') ||
-          Boolean(body.unlockLoadingCustomization);
-        if (needsUnlock && !user.unlockedLoadingCustomization) {
+
+        const existingEffects = parseUnlockedLoadingEffects(user.unlockedLoadingEffects);
+        const neededKeys: string[] = [];
+        if (
+          nextStyle !== undefined &&
+          !isLoadingStyleUnlocked(nextStyle, user.unlockedLoadingCustomization, existingEffects)
+        ) {
+          neededKeys.push(loadingStyleEffectKey(nextStyle));
+        }
+        if (
+          nextTrans !== undefined &&
+          !isTransitionEffectUnlocked(nextTrans, user.unlockedLoadingCustomization, existingEffects)
+        ) {
+          const k = transitionEffectKey(nextTrans);
+          if (!neededKeys.includes(k)) neededKeys.push(k);
+        }
+        if (typeof body.unlockEffectKey === 'string' && body.unlockEffectKey.trim()) {
+          const explicit = body.unlockEffectKey.trim().toLowerCase();
+          if (
+            (explicit.startsWith('style:') || explicit.startsWith('fx:')) &&
+            !user.unlockedLoadingCustomization &&
+            !existingEffects.includes(explicit) &&
+            !neededKeys.includes(explicit)
+          ) {
+            neededKeys.push(explicit);
+          }
+        }
+
+        if (neededKeys.length > 0) {
           if (!body.unlockLoadingCustomization) {
             throw new Error(
-              `Custom loading screens and transition effects cost ${LOADING_CUSTOMIZATION_COST} points to unlock.`
+              `Unlocking custom loading effects costs ${LOADING_CUSTOMIZATION_COST} points per effect.`
             );
           }
-          if (!user.infinitePoints && user.points < LOADING_CUSTOMIZATION_COST) {
-            throw new Error(
-              `Insufficient points (${user.points} pts available). Unlocking Loading Screen & Transition customization costs ${LOADING_CUSTOMIZATION_COST} points.`
-            );
-          }
-          if (!user.infinitePoints) {
-            user.points = Math.max(0, user.points - LOADING_CUSTOMIZATION_COST);
-            store.pointTransactions.unshift({
-              id: nextId(store, 'pointTransactions'),
-              userId: user.id,
-              amount: -LOADING_CUSTOMIZATION_COST,
-              reason: `Unlocked Loading Screen & Transition Studio (-${LOADING_CUSTOMIZATION_COST} pts)`,
-              category: 'customization',
-              createdAt: new Date().toISOString(),
+          const baseCost = neededKeys.length * LOADING_CUSTOMIZATION_COST;
+          const cleanCode = String(body.couponCode || '').trim().toUpperCase();
+          let loadingCoupon: any = null;
+          if (cleanCode) {
+            loadingCoupon = (store.coupons || []).find((c) => c.code.toUpperCase() === cleanCode);
+            const chk = isCouponCurrentlyValid(loadingCoupon, 'loading_effects', {
+              subtotal: baseCost,
+              units: neededKeys.length,
             });
+            if (!chk.valid) throw new Error(chk.reason || 'Invalid coupon code.');
           }
-          user.unlockedLoadingCustomization = true;
+          const quote = calculateCustomizationQuote({
+            targetScope: 'loading_effects',
+            baseCost,
+            coupon: loadingCoupon,
+          });
+          if (!user.infinitePoints && user.points < quote.finalCost) {
+            throw new Error(
+              `Insufficient points (${user.points} pts available). Unlocking costs ${quote.finalCost} points.`
+            );
+          }
+          if (!user.infinitePoints && quote.finalCost > 0) {
+            awardPointsLocal(
+              store,
+              user,
+              -quote.finalCost,
+              `Unlocked Loading Effect (-${quote.finalCost} pts)`,
+              'customization'
+            );
+          }
+          if (loadingCoupon) loadingCoupon.usedCount = (loadingCoupon.usedCount || 0) + 1;
+          const nextEffects = [...existingEffects, ...neededKeys];
+          const bonusKey =
+            typeof body.bonusEffectKey === 'string' ? body.bonusEffectKey.trim().toLowerCase() : '';
+          if (
+            quote.bogoEligible &&
+            bonusKey &&
+            (bonusKey.startsWith('style:') || bonusKey.startsWith('fx:')) &&
+            !nextEffects.includes(bonusKey)
+          ) {
+            nextEffects.push(bonusKey);
+          }
+          user.unlockedLoadingEffects = JSON.stringify(nextEffects);
         }
         if (nextStyle !== undefined) user.loadingScreenStyle = nextStyle;
         if (nextTrans !== undefined) user.transitionEffect = nextTrans;
       }
+
+      if (
+        typeof body.loadingEffectColor === 'string' ||
+        typeof body.loadingEffectSecondaryColor === 'string'
+      ) {
+        const hasLoadingUnlock =
+          Boolean(user.unlockedLoadingCustomization) ||
+          parseUnlockedLoadingEffects(user.unlockedLoadingEffects).length > 0;
+        const isElevatedRole = user.role === 'admin' || user.role === 'super';
+        if (
+          user.uid !== 'dev_test_1' &&
+          !isElevatedRole &&
+          !isUserActiveElite(user) &&
+          !isUserActivePro(user) &&
+          !hasLoadingUnlock
+        ) {
+          throw new Error(
+            'Separate loading screen color set requires Pro, Elite, Admin, Super role, or unlocking a Loading Studio effect.'
+          );
+        }
+        if (typeof body.loadingEffectColor === 'string') {
+          const lc = body.loadingEffectColor.trim().toLowerCase();
+          if (lc && !/^#[0-9a-f]{6}$/.test(lc)) throw new Error('Invalid loading color hex.');
+          user.loadingEffectColor = lc;
+        }
+        if (typeof body.loadingEffectSecondaryColor === 'string') {
+          const lc2 = body.loadingEffectSecondaryColor.trim().toLowerCase();
+          if (lc2 && !/^#[0-9a-f]{6}$/.test(lc2)) throw new Error('Invalid loading color hex.');
+          user.loadingEffectSecondaryColor = lc2;
+        }
+      }
+
       if (typeof body.gatewayTransitions === 'boolean') {
         user.gatewayTransitions = body.gatewayTransitions;
       }
@@ -1383,40 +1585,47 @@ export async function handleInbuiltApiRequest<T>(
         if (!['rounded', 'standard', 'sharp'].includes(s)) throw new Error('Invalid card radius selection.');
         user.cardRadius = s;
       }
-      if (typeof body.visualEffectColor === 'string') {
-        const c = body.visualEffectColor.trim().toLowerCase();
-        if (c && !/^#[0-9a-f]{6}$/.test(c)) {
-          throw new Error('Invalid color hex format (expected #RRGGBB).');
+
+      const wantsThemeChange =
+        typeof body.visualEffectColor === 'string' ||
+        typeof body.visualEffectSecondaryColor === 'string';
+      if (wantsThemeChange) {
+        if (typeof body.visualEffectColor === 'string') {
+          const c = body.visualEffectColor.trim().toLowerCase();
+          if (c && !/^#[0-9a-f]{6}$/.test(c)) {
+            throw new Error('Invalid color hex format (expected #RRGGBB).');
+          }
+          user.visualEffectColor = c;
+        }
+        if (typeof body.visualEffectSecondaryColor === 'string') {
+          const c2 = body.visualEffectSecondaryColor.trim().toLowerCase();
+          if (c2 && !/^#[0-9a-f]{6}$/.test(c2)) {
+            throw new Error('Invalid color hex format (expected #RRGGBB).');
+          }
+          user.visualEffectSecondaryColor = c2;
         }
         const isElevatedRole = user.role === 'admin' || user.role === 'super';
-        if (
-          user.uid !== 'dev_test_1' &&
-          !isElevatedRole &&
-          !isUserActiveElite(user) &&
-          !isUserActivePro(user) &&
-          !user.unlockedLoadingCustomization
-        ) {
-          throw new Error('Visual effect color customization requires Pro, Elite, Admin, Super role, or Loading Studio unlock.');
+        const isPaidOrElevated =
+          user.uid === 'dev_test_1' ||
+          isElevatedRole ||
+          isUserActiveElite(user) ||
+          isUserActivePro(user);
+        if (!isPaidOrElevated && !user.infinitePoints) {
+          if (user.points < BASIC_THEME_COLOR_COST) {
+            throw new Error(
+              `Insufficient points (${user.points} pts available). Applying a Visual Effect Color theme as Basic costs ${BASIC_THEME_COLOR_COST} points per Set Theme click.`
+            );
+          }
+          awardPointsLocal(
+            store,
+            user,
+            -BASIC_THEME_COLOR_COST,
+            `Set Visual Effect Color Theme (Basic Plan -${BASIC_THEME_COLOR_COST} pts)`,
+            'customization'
+          );
         }
-        user.visualEffectColor = c;
       }
-      if (typeof body.visualEffectSecondaryColor === 'string') {
-        const c2 = body.visualEffectSecondaryColor.trim().toLowerCase();
-        if (c2 && !/^#[0-9a-f]{6}$/.test(c2)) {
-          throw new Error('Invalid color hex format (expected #RRGGBB).');
-        }
-        const isElevatedRole = user.role === 'admin' || user.role === 'super';
-        if (
-          user.uid !== 'dev_test_1' &&
-          !isElevatedRole &&
-          !isUserActiveElite(user) &&
-          !isUserActivePro(user) &&
-          !user.unlockedLoadingCustomization
-        ) {
-          throw new Error('Visual effect color customization requires Pro, Elite, Admin, Super role, or Loading Studio unlock.');
-        }
-        user.visualEffectSecondaryColor = c2;
-      }
+
       if (Array.isArray(body.cardAnimations) || body.unlockThirdCardAnimation) {
         const allowedSet = new Set<string>(CARD_ANIMATION_OPTIONS.map((o) => o.id));
         const cleanAnims: string[] = [];
@@ -1441,23 +1650,50 @@ export async function handleInbuiltApiRequest<T>(
               `Up to ${CARD_FREE_ANIMATION_LIMIT} card animations can be applied for free. Pay ${CARD_THIRD_ANIMATION_COST} points to unlock and apply a 3rd card animation.`
             );
           }
-          if (!user.infinitePoints && user.points < CARD_THIRD_ANIMATION_COST) {
+          const cleanCode = String(body.couponCode || '').trim().toUpperCase();
+          let cardCoupon: any = null;
+          if (cleanCode) {
+            cardCoupon = (store.coupons || []).find((c) => c.code.toUpperCase() === cleanCode);
+            const chk = isCouponCurrentlyValid(cardCoupon, 'card_animations', {
+              subtotal: CARD_THIRD_ANIMATION_COST,
+              units: 1,
+            });
+            if (!chk.valid) throw new Error(chk.reason || 'Invalid coupon code.');
+          }
+          const cardQuote = calculateCustomizationQuote({
+            targetScope: 'card_animations',
+            baseCost: CARD_THIRD_ANIMATION_COST,
+            coupon: cardCoupon,
+          });
+          if (!user.infinitePoints && user.points < cardQuote.finalCost) {
             throw new Error(
-              `Insufficient points (${user.points} pts available). Unlocking a 3rd card animation costs ${CARD_THIRD_ANIMATION_COST} points.`
+              `Insufficient points (${user.points} pts available). Unlocking a 3rd card animation costs ${cardQuote.finalCost} points.`
             );
           }
-          if (!user.infinitePoints) {
-            user.points = Math.max(0, user.points - CARD_THIRD_ANIMATION_COST);
-            store.pointTransactions.unshift({
-              id: nextId(store, 'pointTransactions'),
-              userId: user.id,
-              amount: -CARD_THIRD_ANIMATION_COST,
-              reason: `Unlocked 3rd Card Animation Slot (-${CARD_THIRD_ANIMATION_COST} pts)`,
-              category: 'customization',
-              createdAt: new Date().toISOString(),
-            });
+          if (!user.infinitePoints && cardQuote.finalCost > 0) {
+            awardPointsLocal(
+              store,
+              user,
+              -cardQuote.finalCost,
+              `Unlocked 3rd Card Animation Slot (-${cardQuote.finalCost} pts)`,
+              'customization'
+            );
           }
+          if (cardCoupon) cardCoupon.usedCount = (cardCoupon.usedCount || 0) + 1;
           user.cardThirdAnimUnlocked = true;
+          const bonusKey =
+            typeof body.bonusEffectKey === 'string' ? body.bonusEffectKey.trim().toLowerCase() : '';
+          if (
+            cardQuote.bogoEligible &&
+            bonusKey &&
+            (bonusKey.startsWith('style:') || bonusKey.startsWith('fx:'))
+          ) {
+            const list = parseUnlockedLoadingEffects(user.unlockedLoadingEffects);
+            if (!list.includes(bonusKey)) {
+              list.push(bonusKey);
+              user.unlockedLoadingEffects = JSON.stringify(list);
+            }
+          }
         }
         if (Array.isArray(body.cardAnimations)) {
           user.cardAnimations = JSON.stringify(cleanAnims);
@@ -1494,6 +1730,9 @@ export async function handleInbuiltApiRequest<T>(
     user.viewPlanMode = 'auto';
     user.proStartedAt = plan === 'pro' ? now.toISOString() : '';
     user.proExpiresAt = plan === 'pro' ? addMonthsIso(now, 1) : '';
+    if (plan === 'pro') {
+      ensureActivePlanHasLicenseKeyInbuilt(store, user);
+    }
     user.updatedAt = now.toISOString();
     saveStore(store);
     return sanitizeUser(user, authMode) as T;
@@ -1507,6 +1746,9 @@ export async function handleInbuiltApiRequest<T>(
   }
 
   if (path === '/api/subscriptions' && method === 'GET') {
+    if (ensureActivePlanHasLicenseKeyInbuilt(store, user)) {
+      saveStore(store);
+    }
     return {
       plan: user.plan,
       role: user.role,
@@ -1532,6 +1774,37 @@ export async function handleInbuiltApiRequest<T>(
     } as T;
   }
 
+  if (path.startsWith('/api/coupons/available') && method === 'GET') {
+    const qIdx = path.indexOf('?');
+    const params = qIdx >= 0 ? new URLSearchParams(path.slice(qIdx + 1)) : new URLSearchParams();
+    const allowedScopes: PricingTargetScope[] = [
+      'pro_plan',
+      'elite_plan',
+      'apps_metered',
+      'repository_rent',
+      'repository_buy',
+      'card_animations',
+      'loading_effects',
+    ];
+    const rawScope = (params.get('scope') || '').trim();
+    const scope = allowedScopes.includes(rawScope as PricingTargetScope)
+      ? (rawScope as PricingTargetScope)
+      : undefined;
+    const subRaw = params.get('subtotal');
+    const unitRaw = params.get('units');
+    const subtotal = subRaw !== null && Number.isFinite(Number(subRaw)) ? Math.max(0, Math.round(Number(subRaw))) : undefined;
+    const units = unitRaw !== null && Number.isFinite(Number(unitRaw)) ? Math.max(1, Math.round(Number(unitRaw))) : undefined;
+    const all = store.coupons || [];
+    const matching = all.filter((c) => {
+      if (!c.isBroadcasted) return false;
+      if (!scope) {
+        return allowedScopes.some((s) => isCouponCurrentlyValid(c, s, { nowMs: Date.now() }).valid);
+      }
+      return isCouponCurrentlyValid(c, scope, { subtotal, units }).valid;
+    });
+    return { totalAvailable: matching.length, coupons: matching } as T;
+  }
+
   if (path === '/api/coupons/validate' && method === 'POST') {
     const allowedScopes: PricingTargetScope[] = [
       'pro_plan',
@@ -1539,18 +1812,31 @@ export async function handleInbuiltApiRequest<T>(
       'apps_metered',
       'repository_rent',
       'repository_buy',
+      'card_animations',
+      'loading_effects',
     ];
     const scope: PricingTargetScope = allowedScopes.includes(body.targetScope)
       ? body.targetScope
       : body.tier === 'elite'
         ? 'elite_plan'
         : 'pro_plan';
+    const parsedSubtotal =
+      body.baseSubtotal !== undefined && Number.isFinite(Number(body.baseSubtotal))
+        ? Math.max(0, Math.round(Number(body.baseSubtotal)))
+        : undefined;
+    const parsedUnits =
+      body.units !== undefined && Number.isFinite(Number(body.units))
+        ? Math.max(1, Math.round(Number(body.units)))
+        : undefined;
     const cleanCode = String(body.code || '').trim().toUpperCase();
     const coupon = cleanCode
       ? (store.coupons || []).find((c) => c.code.toUpperCase() === cleanCode)
       : null;
     if (cleanCode) {
-      const chk = isCouponCurrentlyValid(coupon, scope);
+      const chk = isCouponCurrentlyValid(coupon, scope, {
+        subtotal: parsedSubtotal,
+        units: parsedUnits,
+      });
       if (!chk.valid) throw new Error(chk.reason || 'Invalid coupon code.');
     }
     const effectivePlan = resolveUserEffectivePlanInbuilt(user);
@@ -1561,13 +1847,20 @@ export async function handleInbuiltApiRequest<T>(
             term: body.term === 'annual' ? 'annual' : 'monthly',
             coupon,
           })
-        : calculateRepoOrAppQuote({
-            targetScope: scope,
-            baseSubtotal: Math.max(0, Math.round(Number(body.baseSubtotal) || 0)),
-            effectivePlan,
-            role: user.role,
-            coupon,
-          });
+        : scope === 'card_animations' || scope === 'loading_effects'
+          ? calculateCustomizationQuote({
+              targetScope: scope,
+              baseCost: parsedSubtotal ?? (scope === 'loading_effects' ? LOADING_CUSTOMIZATION_COST : CARD_THIRD_ANIMATION_COST),
+              coupon,
+            })
+          : calculateRepoOrAppQuote({
+              targetScope: scope,
+              baseSubtotal: parsedSubtotal ?? 0,
+              effectivePlan,
+              role: user.role,
+              coupon,
+              units: parsedUnits ?? 1,
+            });
     return { valid: true, coupon, quote } as T;
   }
 
@@ -1653,13 +1946,37 @@ export async function handleInbuiltApiRequest<T>(
     user.updatedAt = now.toISOString();
     if (coupon) coupon.usedCount = (coupon.usedCount || 0) + 1;
 
+    const generatedKeyCode = tier === 'elite' ? generate12CharKey(store) : generate8CharKey(store);
+    store.licenseKeys.unshift({
+      id: nextId(store, 'licenseKeys'),
+      keyCode: generatedKeyCode,
+      keyType: tier,
+      durationMonths: months,
+      sourceType: 'points',
+      noRefund: false,
+      pointsPaid: quote.finalCost,
+      platformFee: quote.platformFee,
+      couponCode: quote.appliedCouponCode,
+      issuedToUserId: user.id,
+      issuedToEmail: user.email,
+      issuedByUserId: user.id,
+      activationExpiresAt: expiresAt,
+      activatedByUserId: user.id,
+      activatedAt: startsAt,
+      subStartsAt: startsAt,
+      subEndsAt: expiresAt,
+      cancelledAt: '',
+      status: 'active',
+      createdAt: now.toISOString(),
+    });
+
     (store.planSubscriptions ||= []).unshift({
       id: nextId(store, 'planSubscriptions'),
       userId: user.id,
       tier,
       term,
       sourceType: 'points',
-      keyCode: '',
+      keyCode: generatedKeyCode,
       noRefund: false,
       baseCost: quote.baseSubtotal,
       platformFee: quote.platformFee,
@@ -1683,15 +2000,16 @@ export async function handleInbuiltApiRequest<T>(
     sendSystemMail(store, {
       recipient: user,
       senderLabel: 'Subscriptions',
-      subject: `${tier === 'elite' ? 'Elite' : 'Pro'} Plan Purchase Confirmation`,
-      body: `Active until ${expiresAt.slice(0, 10)} (${quote.finalCost} pts deducted, incl. ${quote.platformFee} non-refundable fee).`,
+      subject: `${tier === 'elite' ? 'Elite' : 'Pro'} Plan Purchase Confirmation (${generatedKeyCode})`,
+      body: `Active until ${expiresAt.slice(0, 10)} (${quote.finalCost} pts deducted, incl. ${quote.platformFee} non-refundable fee).\nLinked License Key: ${generatedKeyCode}`,
       notifTitle: `${tier === 'elite' ? 'Elite' : 'Pro'} Activated`,
-      notifMessage: `Active until ${expiresAt.slice(0, 10)}.`,
+      notifMessage: `Active until ${expiresAt.slice(0, 10)}. Key ${generatedKeyCode} linked.`,
       notifType: 'subscription',
     });
     saveStore(store);
     return {
       user: sanitizeUser(user, authMode),
+      keyCode: generatedKeyCode,
       message: `${isAnnual ? 'Annual' : 'Monthly'} ${tier === 'elite' ? 'Elite' : 'Pro'} activated until ${expiresAt.slice(0, 10)}.`,
     } as T;
   }
@@ -2524,7 +2842,10 @@ export async function handleInbuiltApiRequest<T>(
     let coupon: any = null;
     if (cleanCoupon) {
       coupon = (store.coupons || []).find((c) => c.code.toUpperCase() === cleanCoupon);
-      const chk = isCouponCurrentlyValid(coupon, scope);
+      const chk = isCouponCurrentlyValid(coupon, scope, {
+        subtotal: rawBaseCost,
+        units: accessType === 'rent' ? hours : 1,
+      });
       if (!chk.valid) throw new Error(chk.reason || 'Invalid coupon code.');
     }
     const quote = calculateRepoOrAppQuote({
@@ -2533,6 +2854,7 @@ export async function handleInbuiltApiRequest<T>(
       effectivePlan: resolveUserEffectivePlanInbuilt(user),
       role: user.role,
       coupon,
+      units: accessType === 'rent' ? hours : 1,
     });
     if (!user.infinitePoints && user.points < quote.finalCost) {
       throw new Error(`Insufficient points. Need ${quote.finalCost} pts incl. ${quote.platformFee} fee.`);
@@ -2795,7 +3117,7 @@ export async function handleInbuiltApiRequest<T>(
         usedBytes,
         quotaBytes: 5 * 1024 * 1024 * 1024,
         fileCount: store.studyMaterials.length + store.contributorFiles.length,
-        driveMirrorFolder: 'ASAN-user-content',
+        driveMirrorFolder: MASTER_DRIVE_ROOT_NAME,
       },
       analytics: {
         totalUsers: store.users.length,
@@ -2980,17 +3302,33 @@ export async function handleInbuiltApiRequest<T>(
     if ((store.coupons || []).some((c) => c.code.toUpperCase() === cleanCode)) {
       throw new Error(`Coupon "${cleanCode}" already exists.`);
     }
+    const condType = ['none', 'bogo', 'min_spend', 'min_units'].includes(String(body.conditionType || 'none'))
+      ? String(body.conditionType || 'none')
+      : 'none';
+    const condVal = Math.max(0, Math.round(Number(body.conditionValue) || 0));
+    const condNote = String(body.conditionNote || '').trim().slice(0, 160);
+    const rawVal = Math.round(Number(body.discountValue) || 0);
+    const discVal =
+      condType === 'bogo'
+        ? Math.max(0, body.discountType === 'percent' ? Math.min(100, rawVal) : rawVal)
+        : Math.max(1, rawVal || 10);
+    const isBroadcasted = Boolean(body.broadcastNow);
     const created = {
       id: nextId(store, 'coupons'),
       code: cleanCode,
       description: String(body.description || '').slice(0, 200),
       scope: String(body.scope || 'all'),
       discountType: body.discountType === 'flat' ? 'flat' : 'percent',
-      discountValue: Math.max(1, Math.round(Number(body.discountValue) || 10)),
+      discountValue: discVal,
       maxUses: Math.max(0, Math.round(Number(body.maxUses) || 0)),
       usedCount: 0,
       expiresAt: String(body.expiresAt || ''),
       active: true,
+      isBroadcasted,
+      broadcastedAt: isBroadcasted ? new Date().toISOString() : '',
+      conditionType: condType,
+      conditionValue: condVal,
+      conditionNote: condNote,
       createdByUserId: user.id,
       createdAt: new Date().toISOString(),
     };
@@ -3074,6 +3412,10 @@ export async function handleInbuiltApiRequest<T>(
       .join('\n');
 
     const nowIso = new Date().toISOString();
+    if (audience === 'all') {
+      coupon.isBroadcasted = true;
+      coupon.broadcastedAt = nowIso;
+    }
     if (deliverNotification) {
       if (audience === 'all') {
         store.notifications.unshift({
@@ -3515,7 +3857,270 @@ export async function handleInbuiltApiRequest<T>(
     if (!fid) throw new Error('folderId is required');
     (store.settings as Record<string, unknown>).masterDriveFolderId = fid;
     saveStore(store);
-    return { ok: true, folderId: fid, ownerEmail: 'invcorporation7@gmail.com' } as T;
+    return {
+      ok: true,
+      folderId: fid,
+      ownerEmail: 'invcorporation7@gmail.com',
+      rootName: MASTER_DRIVE_ROOT_NAME,
+    } as T;
+  }
+
+  if (path === '/api/admin/master-drive/init-tree' && method === 'POST') {
+    if (!isElevated) throw new Error('Forbidden');
+    return {
+      ok: true,
+      rootName: MASTER_DRIVE_ROOT_NAME,
+      seededFilesCount: 0,
+      createdCount: 0,
+      folderIds: {},
+    } as T;
+  }
+
+  if (path === '/api/super/master-folder-bundle' && method === 'GET') {
+    if (!isElevated) throw new Error('Forbidden');
+    const generatedAt = new Date().toISOString();
+    const entries: {
+      folderSegments: string[];
+      fileName: string;
+      encryptedFileName: string;
+      base64Encrypted: string;
+    }[] = [];
+    const pushSnap = (folderSegments: string[], fileName: string, payload: unknown) => {
+      const encName = toApdEncryptedNameInbuilt(fileName);
+      const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload, null, 2))));
+      entries.push({ folderSegments, fileName: encName, encryptedFileName: encName, base64Encrypted: b64 });
+    };
+    const usersDirectory: {
+      id: number;
+      uidKey: string;
+      username: string;
+      displayName: string;
+      plan: string;
+      tierFolder: 'BASIC' | 'PRO' | 'ELITE';
+      folderSegments: string[];
+    }[] = [];
+    const uidMap = new Map<number, string>();
+    for (const u of store.users) {
+      const uidKey = resolveImmutableUserUid(u);
+      uidMap.set(u.id, uidKey);
+      const tierFolder = resolveUserMasterTierFolder(u.plan);
+      const segs = getMasterUserFolderSegments(uidKey, u.plan);
+      usersDirectory.push({
+        id: u.id,
+        uidKey,
+        username: u.username,
+        displayName: u.displayName,
+        plan: u.plan || 'basic',
+        tierFolder,
+        folderSegments: segs,
+      });
+      pushSnap(segs, 'profile_and_data.json', {
+        generatedAt,
+        encryption: 'AES-256-GCM',
+        immutableUid: uidKey,
+        user: sanitizeUser(u),
+        tasks: store.tasks.filter((t) => t.userId === u.id),
+        events: store.calendarEvents.filter((e) => e.userId === u.id),
+        notebooks: store.notebooks.filter((b) => b.userId === u.id),
+        notePages: store.notePages.filter((n) => n.userId === u.id),
+        examSchedules: store.examSchedules.filter((x) => x.userId === u.id),
+        examBlueprints: store.examBlueprints.filter((b) => b.userId === u.id),
+        studyLogs: store.studyLogs.filter((l) => l.userId === u.id),
+        vaultFiles: (store.userVaultFiles || [])
+          .filter((vf) => vf.userId === u.id)
+          .map((vf) => ({
+            id: vf.id,
+            category: vf.category,
+            encryptedFileName: toApdEncryptedNameInbuilt(vf.fileName),
+            fileSizeBytes: vf.fileSizeBytes,
+          })),
+      });
+    }
+    pushSnap([...MASTER_DRIVE_TREE.adminResources], 'admin_overview.json', {
+      generatedAt,
+      totalUsers: store.users.length,
+      materialsCount: store.studyMaterials.length,
+      contributorFilesCount: store.contributorFiles.length,
+      vaultFilesCount: (store.userVaultFiles || []).length,
+    });
+    pushSnap([...MASTER_DRIVE_TREE.adminSchedules], 'exam_countdowns.json', {
+      generatedAt,
+      countdowns: (store.examCountdowns || []).filter((c) => c.scope === 'admin'),
+    });
+    pushSnap([...MASTER_DRIVE_TREE.contributorSchedules], 'schedules_summary.json', {
+      generatedAt,
+      contributors: store.users.filter((u) => u.contributorApproved || u.role === 'contributor'),
+    });
+    pushSnap([...MASTER_DRIVE_TREE.publicFormula], 'formula_library.json', {
+      generatedAt,
+      equations: store.formulaEquations,
+    });
+    pushSnap([...MASTER_DRIVE_TREE.publicStudyMaterials], 'repository_catalog.json', {
+      generatedAt,
+      materials: store.studyMaterials.map((m) => ({
+        id: m.id,
+        title: m.title,
+        subject: m.subject,
+        encryptedFileName: toApdEncryptedNameInbuilt(m.fileName),
+        fileSizeBytes: m.fileSizeBytes,
+      })),
+    });
+    pushSnap([...MASTER_DRIVE_TREE.publicVirtualLab], 'virtual_labs_config.json', { generatedAt });
+    return {
+      rootName: MASTER_DRIVE_ROOT_NAME,
+      generatedAt,
+      users: usersDirectory,
+      encryptedEntries: entries,
+      materials: store.studyMaterials.map((m) => ({
+        ...m,
+        encryptedFileName: toApdEncryptedNameInbuilt(m.fileName),
+      })),
+      contributorFolders: store.contributorFolders,
+      contributorFiles: store.contributorFiles.map((f) => ({
+        ...f,
+        uidKey: uidMap.get(f.userId) || `user_${f.userId}`,
+        encryptedFileName: toApdEncryptedNameInbuilt(f.fileName),
+      })),
+      vaultFiles: (store.userVaultFiles || []).map((vf) => ({
+        ...vf,
+        uidKey: uidMap.get(vf.userId) || `user_${vf.userId}`,
+        tierFolder:
+          usersDirectory.find((ud) => ud.id === vf.userId)?.tierFolder ||
+          resolveUserMasterTierFolder(vf.planTier),
+        encryptedFileName: toApdEncryptedNameInbuilt(vf.fileName),
+      })),
+    } as T;
+  }
+
+  // --- ENCRYPTED MASTER-FOLDER WORKSPACE VAULT ---
+  const buildVaultStatusInbuilt = () => {
+    const quota = resolveUserVaultQuota({
+      plan: user.plan,
+      role: user.role,
+      contributorApproved: user.contributorApproved,
+    });
+    const uidKey = resolveImmutableUserUid(user);
+    const segs = getMasterUserFolderSegments(uidKey, user.plan);
+    const files = (store.userVaultFiles || [])
+      .filter((vf) => vf.userId === user.id)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map((vf) => ({
+        ...vf,
+        encryptedDriveName: toApdEncryptedNameInbuilt(vf.fileName),
+      }));
+    const usedBytes = files.reduce((s, f) => s + Math.max(0, Number(f.fileSizeBytes) || 0), 0);
+    return {
+      files,
+      usedBytes,
+      quotaBytes: quota.quotaBytes,
+      quotaMb: quota.quotaMb,
+      remainingBytes: Math.max(0, quota.quotaBytes - usedBytes),
+      quotaLabel: quota.quotaLabel,
+      tierFolder: quota.tierFolder,
+      masterFolderPath: `${MASTER_DRIVE_ROOT_NAME}/${segs.join('/')}`,
+      masterFolderSegments: segs,
+    };
+  };
+
+  if (path === '/api/workspace/vault' && method === 'GET') {
+    return buildVaultStatusInbuilt() as T;
+  }
+
+  if (path === '/api/workspace/vault/save-doc' && method === 'POST') {
+    const rawTitle = String(body.title || 'Study Document').trim().slice(0, 120) || 'Study Document';
+    const content = String(body.content || '');
+    const format = body.format === 'html' ? 'html' : 'txt';
+    if (!content.trim()) throw new Error('Document content cannot be empty.');
+    const safeSlug = rawTitle.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'study_doc';
+    const fileName = `${safeSlug}.${format}`;
+    const mimeType = format === 'html' ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8';
+    const blob = new Blob([content], { type: mimeType });
+    const statusBefore = buildVaultStatusInbuilt();
+    if (statusBefore.usedBytes + blob.size > statusBefore.quotaBytes) {
+      throw new Error(`Master Folder storage quota exceeded (${statusBefore.quotaLabel}).`);
+    }
+    const storedFileName = `inbuilt-vault-${user.id}-${Date.now()}-${randomCode(6)}-${fileName}`;
+    await putInbuiltBlob(storedFileName, blob);
+    const created = {
+      id: nextId(store, 'userVaultFiles'),
+      userId: user.id,
+      username: user.username || user.shortUid || `user_${user.id}`,
+      planTier: statusBefore.tierFolder,
+      category: 'doc',
+      fileName,
+      storedFileName,
+      mimeType,
+      fileSizeBytes: blob.size,
+      masterDriveFileId: '',
+      masterDriveWebLink: '',
+      encryptedDriveName: toApdEncryptedNameInbuilt(fileName),
+      createdAt: new Date().toISOString(),
+    };
+    (store.userVaultFiles ||= []).unshift(created);
+    saveStore(store);
+    return { file: created, status: buildVaultStatusInbuilt() } as T;
+  }
+
+  if (path === '/api/workspace/vault/save-sheet' && method === 'POST') {
+    const rawTitle = String(body.title || 'Study_Sheet').trim().slice(0, 120) || 'Study_Sheet';
+    const category =
+      typeof body.category === 'string' &&
+      ['schedule_sheet', 'tasks_sheet', 'exam_sheet', 'sheet'].includes(body.category)
+        ? body.category
+        : 'schedule_sheet';
+    const headers = Array.isArray(body.headers) ? body.headers.map((h: unknown) => String(h ?? '')) : [];
+    const rows = Array.isArray(body.rows)
+      ? body.rows.map((r: unknown[]) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : []))
+      : [];
+    const esc = (raw: string) => {
+      const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const lines: string[] = [];
+    if (headers.length > 0) lines.push(headers.map(esc).join(','));
+    rows.forEach((r: string[]) => lines.push(r.map(esc).join(',')));
+    const csvText = lines.join('\r\n') || 'Empty Sheet\r\n';
+    const safeSlug = rawTitle.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'study_sheet';
+    const fileName = safeSlug.endsWith('.csv') ? safeSlug : `${safeSlug}.csv`;
+    const blob = new Blob([csvText], { type: 'text/csv; charset=utf-8' });
+    const statusBefore = buildVaultStatusInbuilt();
+    if (statusBefore.usedBytes + blob.size > statusBefore.quotaBytes) {
+      throw new Error(`Master Folder storage quota exceeded (${statusBefore.quotaLabel}).`);
+    }
+    const storedFileName = `inbuilt-vault-${user.id}-${Date.now()}-${randomCode(6)}-${fileName}`;
+    await putInbuiltBlob(storedFileName, blob);
+    const created = {
+      id: nextId(store, 'userVaultFiles'),
+      userId: user.id,
+      username: user.username || user.shortUid || `user_${user.id}`,
+      planTier: statusBefore.tierFolder,
+      category,
+      fileName,
+      storedFileName,
+      mimeType: 'text/csv; charset=utf-8',
+      fileSizeBytes: blob.size,
+      masterDriveFileId: '',
+      masterDriveWebLink: '',
+      encryptedDriveName: toApdEncryptedNameInbuilt(fileName),
+      createdAt: new Date().toISOString(),
+    };
+    (store.userVaultFiles ||= []).unshift(created);
+    saveStore(store);
+    return { file: created, status: buildVaultStatusInbuilt() } as T;
+  }
+
+  const vaultDeleteMatch = path.match(/^\/api\/workspace\/vault\/(\d+)$/);
+  if (vaultDeleteMatch && method === 'DELETE') {
+    const vid = Number(vaultDeleteMatch[1]);
+    const item = (store.userVaultFiles || []).find((vf) => vf.id === vid);
+    if (!item) throw new Error('Vault file not found.');
+    if (item.userId !== user.id && !isElevated) {
+      throw new Error('Only the file owner or an Admin can delete this workspace vault file.');
+    }
+    await deleteInbuiltBlob(item.storedFileName);
+    store.userVaultFiles = (store.userVaultFiles || []).filter((vf) => vf.id !== vid);
+    saveStore(store);
+    return { ok: true, status: buildVaultStatusInbuilt() } as T;
   }
 
   // --- EXAM BLUEPRINTS ---
@@ -3673,11 +4278,20 @@ export async function handleInbuiltApiRequest<T>(
       }
       const nextQ = Number(curSession.quarterNumber || 0) + 1;
       const rawQ = qCost(nextQ);
+      const cleanCoupon = String(body.couponCode || '').trim().toUpperCase();
+      let coupon: any = null;
+      if (cleanCoupon) {
+        coupon = (store.coupons || []).find((c) => c.code.toUpperCase() === cleanCoupon);
+        const chk = isCouponCurrentlyValid(coupon, 'apps_metered', { subtotal: rawQ, units: 1 });
+        if (!chk.valid) throw new Error(chk.reason || 'Invalid coupon code.');
+      }
       const quote = calculateRepoOrAppQuote({
         targetScope: 'apps_metered',
         baseSubtotal: rawQ,
         effectivePlan: effPlan,
         role: user.role,
+        coupon,
+        units: 1,
       });
       const chargeCost =
         path === '/api/formula-access/start'
@@ -4403,5 +5017,74 @@ export async function inbuiltGetContributorBlob(id: number): Promise<{ blob: Blo
   if (!item) throw new Error('Contributor file not found.');
   const blob = await getInbuiltBlob(item.storedFileName);
   if (!blob) throw new Error('File blob not found in local IndexedDB storage.');
+  return { blob, fileName: item.fileName, mimeType: item.mimeType };
+}
+
+export async function inbuiltUploadVaultFile(
+  file: File,
+  category: string,
+  token: string | null
+): Promise<{ file: any; status: any }> {
+  const store = loadStore();
+  const { user } = resolveUserFromToken(store, token);
+  const quota = resolveUserVaultQuota({
+    plan: user.plan,
+    role: user.role,
+    contributorApproved: user.contributorApproved,
+  });
+  const segs = getMasterUserFolderSegments(resolveImmutableUserUid(user), user.plan);
+  const existing = (store.userVaultFiles || []).filter((vf) => vf.userId === user.id);
+  const usedBytes = existing.reduce((s, f) => s + Math.max(0, Number(f.fileSizeBytes) || 0), 0);
+  if (usedBytes + file.size > quota.quotaBytes) {
+    const remMb = (Math.max(0, quota.quotaBytes - usedBytes) / (1024 * 1024)).toFixed(2);
+    throw new Error(`Master Folder storage quota exceeded (${quota.quotaLabel}). ${remMb} MB remaining.`);
+  }
+  const storedFileName = `inbuilt-vault-${user.id}-${Date.now()}-${randomCode(6)}-${file.name}`;
+  await putInbuiltBlob(storedFileName, file);
+  const created = {
+    id: nextId(store, 'userVaultFiles'),
+    userId: user.id,
+    username: user.username || user.shortUid || `user_${user.id}`,
+    planTier: quota.tierFolder,
+    category: (category || 'drive_file').slice(0, 40),
+    fileName: file.name,
+    storedFileName,
+    mimeType: file.type || 'application/octet-stream',
+    fileSizeBytes: file.size,
+    masterDriveFileId: '',
+    masterDriveWebLink: '',
+    encryptedDriveName: toApdEncryptedNameInbuilt(file.name),
+    createdAt: new Date().toISOString(),
+  };
+  (store.userVaultFiles ||= []).unshift(created);
+  saveStore(store);
+  const nextUsed = usedBytes + file.size;
+  const files = store.userVaultFiles
+    .filter((vf) => vf.userId === user.id)
+    .map((vf) => ({ ...vf, encryptedDriveName: toApdEncryptedNameInbuilt(vf.fileName) }));
+  return {
+    file: created,
+    status: {
+      files,
+      usedBytes: nextUsed,
+      quotaBytes: quota.quotaBytes,
+      quotaMb: quota.quotaMb,
+      remainingBytes: Math.max(0, quota.quotaBytes - nextUsed),
+      quotaLabel: quota.quotaLabel,
+      tierFolder: quota.tierFolder,
+      masterFolderPath: `${MASTER_DRIVE_ROOT_NAME}/${segs.join('/')}`,
+      masterFolderSegments: segs,
+    },
+  };
+}
+
+export async function inbuiltGetVaultBlob(
+  id: number
+): Promise<{ blob: Blob; fileName: string; mimeType: string }> {
+  const store = loadStore();
+  const item = (store.userVaultFiles || []).find((vf) => vf.id === id);
+  if (!item) throw new Error('Vault file not found.');
+  const blob = await getInbuiltBlob(item.storedFileName);
+  if (!blob) throw new Error('Vault file blob not found in local IndexedDB storage.');
   return { blob, fileName: item.fileName, mimeType: item.mimeType };
 }

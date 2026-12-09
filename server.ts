@@ -24,13 +24,29 @@ import { CONSTANT_ADMIN_LICENSE_KEY, UPLOADS_DIR } from './src/db/localStore.ts'
 import { fetchGa4Report, getPublicMeasurementId } from './src/lib/ga4.ts';
 import {
   downloadFileFromMasterDrive,
+  ensureMasterDriveHierarchy,
   getMasterDriveStatus,
   getOwnerDriveEmail,
+  mirrorBufferToMasterDrive,
   mirrorLocalFileToMasterDrive,
   saveConfiguredMasterDriveFolderId,
+  syncUserChangesToMasterDrive,
 } from './src/lib/masterDrive.ts';
+import {
+  decryptBuffer,
+  encryptBuffer,
+  encryptMasterDriveFileName,
+} from './src/lib/cryptoDb.ts';
+import {
+  getMasterContributorResourceSegments,
+  getMasterRepositoryMaterialSegments,
+  getMasterUserFolderSegments,
+  MASTER_DRIVE_ROOT_NAME,
+  resolveImmutableUserUid,
+} from './src/lib/masterFolderLayout.ts';
 import { richHtmlToPlainText, sanitizeRichHtmlServer } from './src/lib/htmlSanitizer.ts';
 import {
+  calculateCustomizationQuote,
   calculatePlanQuote,
   calculateRepoOrAppQuote,
   type PricingTargetScope,
@@ -47,6 +63,7 @@ import {
   getUserLicenseKeys,
   getUserPlanSubscriptions,
   getUserRefundRequests,
+  listAvailableBroadcastedCoupons,
   listCoupons,
   listPublicCreditsContributors,
   listRefundRequestsForAdmin,
@@ -87,6 +104,7 @@ import {
   createStudyLog,
   createStudyMaterial,
   createTask,
+  createUserVaultFile,
   deleteCalendarEvent,
   deleteContributorFile,
   deleteContributorFolder,
@@ -98,6 +116,7 @@ import {
   deleteStudyMaterial,
   deleteTask,
   deleteToolMessage,
+  deleteUserVaultFile,
   detectPdfPageCountFromBuffer,
   detectStudyMediaKind,
   extendMaterialPurchase,
@@ -105,6 +124,7 @@ import {
   getContactMessages,
   getContributorFileById,
   getContributorFolderById,
+  getMasterFolderSnapshotBundle,
   getNotificationsForUser,
   getStudyMaterialById,
   getSuperUsersAndPointsLedger,
@@ -117,12 +137,14 @@ import {
   getUserNotePages,
   getUserStudyLogs,
   getUserTasks,
+  getUserVaultFileById,
   hasActiveMaterialAccess,
   listAllContributorAssetsForMasterSync,
   listContributorWorkspace,
   listExamCountdowns,
   listPointTransactionsForAdmin,
   listStudyMaterials,
+  listUserVaultFiles,
   markNotificationRead,
   markToolMessageRead,
   reviewPointTransaction,
@@ -135,6 +157,7 @@ import {
   updateNotePage,
   updateStudyMaterialDriveInfo,
   updateTask,
+  updateUserVaultFileDrive,
 } from './src/db/study.ts';
 import {
   addMembersToForumGroup,
@@ -383,6 +406,10 @@ async function startServer() {
             }
           }
 
+          // Encrypt stored file on disk with AES-256-GCM before recording & mirroring
+          const plainUploadBuf = await fs.promises.readFile(fullPath);
+          await fs.promises.writeFile(fullPath, encryptBuffer(plainUploadBuf));
+
           const result = await createStudyMaterial({
             uploaderId: req.dbUser!.id,
             uploaderEmail: req.dbUser!.email,
@@ -400,13 +427,13 @@ async function startServer() {
             hourlyRentCost: Math.round(rawHourlyRent),
             buyCost: Number.isFinite(rawBuyCost) && rawBuyCost >= 5 ? Math.round(rawBuyCost) : undefined,
           });
-          // Auto-mirror repository upload to owner's Master Drive folder (invcorporation7@gmail.com) when configured
+          // Auto-mirror encrypted repository upload to owner's ASAN-Master-Folder (invcorporation7@gmail.com)
           try {
             const mirrored = await mirrorLocalFileToMasterDrive({
               localPath: fullPath,
               fileName: originalFileName,
               mimeType,
-              subfolderSegments: ['Study-Material-Repository'],
+              subfolderSegments: getMasterRepositoryMaterialSegments(subject),
             });
             if (mirrored && result?.material?.id) {
               const updatedMat = await updateStudyMaterialDriveInfo(result.material.id, {
@@ -495,6 +522,10 @@ async function startServer() {
           return res.status(400).json({ error: 'Uploaded file is empty.' });
         }
         try {
+          // Encrypt contributor file on disk with AES-256-GCM
+          const plainContribBuf = await fs.promises.readFile(fullPath);
+          await fs.promises.writeFile(fullPath, encryptBuffer(plainContribBuf));
+
           let created = await createContributorFile({
             userId: req.dbUser!.id,
             username: req.dbUser!.username || 'contributor',
@@ -505,13 +536,12 @@ async function startServer() {
             mimeType,
             fileSizeBytes: totalBytes,
           });
-          // Auto-mirror contributor upload to owner's Master Drive folder (invcorporation7@gmail.com)
+          // Auto-mirror encrypted contributor upload to owner's ASAN-Master-Folder/Contributor/Resources/<UID>
           try {
-            const contribSubSegments = [
-              'Contributors-Console',
-              req.dbUser!.username || 'contributor',
-              ...folderPath.split('/').filter(Boolean),
-            ];
+            const contribSubSegments = getMasterContributorResourceSegments(
+              resolveImmutableUserUid(req.dbUser!),
+              folderPath
+            );
             const mirrored = await mirrorLocalFileToMasterDrive({
               localPath: fullPath,
               fileName: originalFileName,
@@ -649,6 +679,10 @@ async function startServer() {
                     ? 'image/webp'
                     : 'image/jpeg';
 
+          // Encrypt forum attachment on disk with AES-256-GCM after magic-byte & PDF checks
+          const plainAttBuf = await fs.promises.readFile(fullPath);
+          await fs.promises.writeFile(fullPath, encryptBuffer(plainAttBuf));
+
           const record = await createForumAttachmentRecord({
             uploaderId: req.dbUser!.id,
             fileName: originalFileName,
@@ -663,6 +697,120 @@ async function startServer() {
           if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
           res.status(500).json({
             error: err instanceof Error ? err.message : 'Failed to save attachment',
+          });
+        }
+      });
+    });
+
+    req.on('error', () => {
+      aborted = true;
+      writeStream.destroy();
+      if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+    });
+  });
+
+  // Streaming binary upload route for User Workspace Vault (encrypted in ASAN-Master-Folder/Users/<PLAN>/<username>)
+  app.post('/api/workspace/vault/upload', requireAuth, async (req: AuthRequest, res) => {
+    let vaultQuotaStatus;
+    try {
+      vaultQuotaStatus = await listUserVaultFiles(req.dbUser!);
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to verify Master Folder storage quota.',
+      });
+    }
+    const remainingBytes = vaultQuotaStatus.remainingBytes;
+    if (remainingBytes <= 0) {
+      return res.status(413).json({
+        error: `Master Folder quota full (${vaultQuotaStatus.quotaLabel}). Delete old vault files or upgrade your plan.`,
+      });
+    }
+
+    const originalFileName = path
+      .basename(safeHeaderDecode(req.headers['x-file-name'], 'workspace-file.bin'))
+      .replace(/[^a-zA-Z0-9._-]/g, '_');
+    const mimeType = safeHeaderDecode(
+      req.headers['x-mime-type'],
+      'application/octet-stream'
+    ).slice(0, 120);
+    const category = safeHeaderDecode(req.headers['x-vault-category'], 'drive_file')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 40) || 'drive_file';
+
+    const storedFileName = `vault-${req.dbUser!.id}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${originalFileName}`;
+    const fullPath = path.resolve(UPLOADS_DIR, storedFileName);
+    if (!fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) {
+      return res.status(400).json({ error: 'Invalid vault upload target path.' });
+    }
+    const writeStream = fs.createWriteStream(fullPath);
+    let totalBytes = 0;
+    let aborted = false;
+
+    req.on('data', (chunk: Buffer) => {
+      if (aborted) return;
+      totalBytes += chunk.length;
+      if (totalBytes > remainingBytes) {
+        aborted = true;
+        writeStream.destroy();
+        if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+        res.status(413).json({
+          error: `Upload exceeds remaining Master Folder quota (${(remainingBytes / (1024 * 1024)).toFixed(2)} MB available under ${vaultQuotaStatus.quotaLabel}).`,
+        });
+        return;
+      }
+      writeStream.write(chunk);
+    });
+
+    req.on('end', async () => {
+      if (aborted) return;
+      writeStream.end(async () => {
+        if (totalBytes === 0) {
+          if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+          return res.status(400).json({ error: 'Uploaded file is empty.' });
+        }
+        try {
+          const plainBuf = await fs.promises.readFile(fullPath);
+          await fs.promises.writeFile(fullPath, encryptBuffer(plainBuf));
+
+          let created = await createUserVaultFile(req.dbUser!, {
+            category,
+            fileName: originalFileName,
+            storedFileName,
+            mimeType,
+            fileSizeBytes: totalBytes,
+          });
+
+          try {
+            const userFolderSegs = getMasterUserFolderSegments(
+              resolveImmutableUserUid(req.dbUser!),
+              req.dbUser!.plan
+            );
+            const mirrored = await mirrorLocalFileToMasterDrive({
+              localPath: fullPath,
+              fileName: originalFileName,
+              mimeType,
+              subfolderSegments: [...userFolderSegs, 'Files'],
+            });
+            if (mirrored && created?.id) {
+              const updated = await updateUserVaultFileDrive(created.id, {
+                masterDriveFileId: mirrored.fileId,
+                masterDriveWebLink: mirrored.webViewLink,
+              });
+              if (updated) created = { ...created, ...updated };
+            }
+          } catch (mirrorErr) {
+            console.warn(
+              'Master Drive mirror skipped for user vault upload:',
+              mirrorErr instanceof Error ? mirrorErr.message : mirrorErr
+            );
+          }
+
+          const latestStatus = await listUserVaultFiles(req.dbUser!);
+          res.status(201).json({ file: created, status: latestStatus });
+        } catch (err) {
+          if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Failed to save encrypted workspace file',
           });
         }
       });
@@ -779,6 +927,8 @@ async function startServer() {
         loadingEffectSecondaryColor,
         unlockLoadingCustomization,
         unlockEffectKey,
+        bonusEffectKey,
+        couponCode,
       } = req.body || {};
       const parsedWorkspacePerms =
         workspacePermissions && typeof workspacePermissions === 'object'
@@ -837,7 +987,12 @@ async function startServer() {
           ? { unlockLoadingCustomization }
           : {}),
         ...(typeof unlockEffectKey === 'string' ? { unlockEffectKey } : {}),
+        ...(typeof bonusEffectKey === 'string' ? { bonusEffectKey } : {}),
+        ...(typeof couponCode === 'string' ? { couponCode } : {}),
       });
+      if (updated) {
+        syncUserChangesToMasterDrive({ user: updated }).catch(() => null);
+      }
       res.json({
         ...sanitizeUserForClient(updated),
         authMode: req.authMode || req.dbUser?.authMode || 'google',
@@ -855,7 +1010,11 @@ async function startServer() {
               msg.includes('Insufficient') ||
               msg.includes('Maximum of') ||
               msg.includes('Pay 20 points') ||
-              msg.includes('cost 30 points')
+              msg.includes('cost 30 points') ||
+              msg.includes('costs 30 points') ||
+              msg.includes('Coupon') ||
+              msg.includes('coupon') ||
+              msg.includes('condition')
             ? 400
             : 500;
       res.status(status).json({ error: msg });
@@ -872,6 +1031,9 @@ async function startServer() {
           .json({ error: 'Invalid plan tier. Admin is a role; plans are basic or pro.' });
       }
       const updated = await updateUserPlan(req.dbUser!.id, plan);
+      if (updated) {
+        syncUserChangesToMasterDrive({ user: updated }).catch(() => null);
+      }
       res.json({
         ...sanitizeUserForClient(updated),
         authMode: req.authMode || req.dbUser?.authMode || 'google',
@@ -929,23 +1091,70 @@ async function startServer() {
     }
   });
 
-  app.post('/api/coupons/validate', requireAuth, async (req: AuthRequest, res) => {
+  app.get('/api/coupons/available', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const { code, targetScope, tier, term, baseSubtotal } = req.body || {};
       const allowedScopes: PricingTargetScope[] = [
         'pro_plan',
         'elite_plan',
         'apps_metered',
         'repository_rent',
         'repository_buy',
+        'card_animations',
+        'loading_effects',
+      ];
+      const rawScope = typeof req.query.scope === 'string' ? req.query.scope.trim() : '';
+      const scope = allowedScopes.includes(rawScope as PricingTargetScope)
+        ? (rawScope as PricingTargetScope)
+        : undefined;
+      const subtotal =
+        req.query.subtotal !== undefined && Number.isFinite(Number(req.query.subtotal))
+          ? Math.max(0, Math.round(Number(req.query.subtotal)))
+          : undefined;
+      const units =
+        req.query.units !== undefined && Number.isFinite(Number(req.query.units))
+          ? Math.max(1, Math.round(Number(req.query.units)))
+          : undefined;
+      const data = await listAvailableBroadcastedCoupons(scope, { subtotal, units });
+      res.json(data);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load available coupons',
+      });
+    }
+  });
+
+  app.post('/api/coupons/validate', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const { code, targetScope, tier, term, baseSubtotal, units } = req.body || {};
+      const allowedScopes: PricingTargetScope[] = [
+        'pro_plan',
+        'elite_plan',
+        'apps_metered',
+        'repository_rent',
+        'repository_buy',
+        'card_animations',
+        'loading_effects',
       ];
       const scope: PricingTargetScope = allowedScopes.includes(targetScope)
         ? targetScope
         : tier === 'elite'
           ? 'elite_plan'
           : 'pro_plan';
+      const parsedSubtotal =
+        baseSubtotal !== undefined && Number.isFinite(Number(baseSubtotal))
+          ? Math.max(0, Math.round(Number(baseSubtotal)))
+          : undefined;
+      const parsedUnits =
+        units !== undefined && Number.isFinite(Number(units))
+          ? Math.max(1, Math.round(Number(units)))
+          : undefined;
       const cleanCode = typeof code === 'string' ? code.trim() : '';
-      const coupon = cleanCode ? await resolveValidCouponForScope(cleanCode, scope) : null;
+      const coupon = cleanCode
+        ? await resolveValidCouponForScope(cleanCode, scope, {
+            subtotal: parsedSubtotal,
+            units: parsedUnits,
+          })
+        : null;
       const nowMs = Date.now();
       const u = req.dbUser!;
       let effectivePlan = 'basic';
@@ -962,13 +1171,20 @@ async function startServer() {
               term: term === 'annual' ? 'annual' : 'monthly',
               coupon,
             })
-          : calculateRepoOrAppQuote({
-              targetScope: scope,
-              baseSubtotal: Math.max(0, Math.round(Number(baseSubtotal) || 0)),
-              effectivePlan,
-              role: u.role,
-              coupon,
-            });
+          : scope === 'card_animations' || scope === 'loading_effects'
+            ? calculateCustomizationQuote({
+                targetScope: scope,
+                baseCost: parsedSubtotal ?? (scope === 'loading_effects' ? 30 : 20),
+                coupon,
+              })
+            : calculateRepoOrAppQuote({
+                targetScope: scope,
+                baseSubtotal: parsedSubtotal ?? 0,
+                effectivePlan,
+                role: u.role,
+                coupon,
+                units: parsedUnits ?? 1,
+              });
       res.json({ valid: true, coupon, quote });
     } catch (error: unknown) {
       res.status(400).json({
@@ -991,6 +1207,9 @@ async function startServer() {
         couponCode: typeof couponCode === 'string' ? couponCode : undefined,
         proHandling: handling,
       });
+      if (updatedUser) {
+        syncUserChangesToMasterDrive({ user: updatedUser }).catch(() => null);
+      }
       const tierLabel = planTier === 'elite' ? 'Elite' : 'Pro';
       res.json({
         user: sanitizeUserForClient(updatedUser),
@@ -1031,6 +1250,9 @@ async function startServer() {
         couponCode: typeof couponCode === 'string' ? couponCode : undefined,
         proHandling: 'keep',
       });
+      if (updatedUser) {
+        syncUserChangesToMasterDrive({ user: updatedUser }).catch(() => null);
+      }
       res.json({
         user: sanitizeUserForClient(updatedUser),
         message: `Extended ${planTier === 'elite' ? 'Elite' : 'Pro'} (${planTerm}) successfully.`,
@@ -1086,6 +1308,9 @@ async function startServer() {
       const handling =
         proHandling === 'keep' || proHandling === 'cancel' ? proHandling : undefined;
       const result = await redeemLicenseKey(req.dbUser!.id, keyCode, handling);
+      if (result.user) {
+        syncUserChangesToMasterDrive({ user: result.user }).catch(() => null);
+      }
       res.json({
         ...result,
         user: result.user ? sanitizeUserForClient(result.user) : undefined,
@@ -1123,6 +1348,9 @@ async function startServer() {
         purchaseType: purchaseType === 'non_timed' ? 'non_timed' : 'timed',
         tier: tier === 'elite' ? 'elite' : tier === 'pro' ? 'pro' : undefined,
       });
+      if (result.user) {
+        syncUserChangesToMasterDrive({ user: result.user }).catch(() => null);
+      }
       res.json({
         user: sanitizeUserForClient(result.user),
         refundRequest: result.refundRequest,
@@ -1797,24 +2025,54 @@ async function startServer() {
         if (driveId) {
           const restored = await downloadFileFromMasterDrive(driveId).catch(() => null);
           if (restored) {
-            await fs.promises.writeFile(fullPath, restored);
+            await fs.promises.writeFile(fullPath, encryptBuffer(restored));
           }
         }
       }
       if (!fs.existsSync(fullPath)) {
         return res.status(404).json({ error: 'Stored file missing on server disk.' });
       }
+      const storedBytes = await fs.promises.readFile(fullPath);
+      const plainBytes = decryptBuffer(storedBytes);
+      const safeName = item.fileName.replace(/["\r\n]/g, '');
       const isInline = req.query.inline === '1' || req.query.inline === 'true';
-      if (isInline) {
-        res.setHeader('Content-Type', item.mimeType || 'application/octet-stream');
-        res.setHeader('Content-Disposition', `inline; filename="${item.fileName.replace(/"/g, '')}"`);
-        res.setHeader('Cache-Control', 'private, max-age=300');
-        return res.sendFile(fullPath);
-      }
-      res.download(fullPath, item.fileName);
+      res.setHeader('Content-Type', item.mimeType || 'application/octet-stream');
+      res.setHeader(
+        'Content-Disposition',
+        `${isInline ? 'inline' : 'attachment'}; filename="${safeName}"`
+      );
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      return res.send(plainBytes);
     } catch (error: unknown) {
       res.status(500).json({
         error: error instanceof Error ? error.message : 'Failed to download file',
+      });
+    }
+  });
+
+  app.get('/api/study-materials/:id/encrypted-blob', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const item = await getStudyMaterialById(id);
+      if (!item) return res.status(404).json({ error: 'Study material not found.' });
+      const isElevated = req.dbUser?.role === 'admin' || req.dbUser?.role === 'super';
+      if (!isElevated && item.uploaderId !== req.dbUser!.id) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+      const fullPath = path.resolve(UPLOADS_DIR, path.basename(item.storedFileName));
+      if (!fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep) || !fs.existsSync(fullPath)) {
+        return res.status(404).json({ error: 'Stored file missing on server disk.' });
+      }
+      const rawBytes = await fs.promises.readFile(fullPath);
+      const encryptedBytes = encryptBuffer(decryptBuffer(rawBytes));
+      const encDriveName = encryptMasterDriveFileName(item.fileName, { deterministic: true });
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('x-encrypted-filename', encDriveName);
+      res.setHeader('Content-Disposition', `attachment; filename="${encDriveName}"`);
+      return res.send(encryptedBytes);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to read encrypted study material',
       });
     }
   });
@@ -1987,17 +2245,49 @@ async function startServer() {
         if (driveId) {
           const restored = await downloadFileFromMasterDrive(driveId).catch(() => null);
           if (restored) {
-            await fs.promises.writeFile(fullPath, restored);
+            await fs.promises.writeFile(fullPath, encryptBuffer(restored));
           }
         }
       }
       if (!fs.existsSync(fullPath)) {
         return res.status(404).json({ error: 'File missing on server disk.' });
       }
-      res.download(fullPath, item.fileName);
+      const storedBytes = await fs.promises.readFile(fullPath);
+      const plainBytes = decryptBuffer(storedBytes);
+      const safeName = item.fileName.replace(/["\r\n]/g, '');
+      res.setHeader('Content-Type', item.mimeType || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+      return res.send(plainBytes);
     } catch (error: unknown) {
       res.status(500).json({
         error: error instanceof Error ? error.message : 'Failed to download contributor file',
+      });
+    }
+  });
+
+  app.get('/api/contributor-console/files/:id/encrypted-blob', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const item = await getContributorFileById(id);
+      if (!item) return res.status(404).json({ error: 'Contributor file not found.' });
+      const isElevated = req.dbUser?.role === 'super' || req.dbUser?.role === 'admin';
+      if (!isElevated && item.userId !== req.dbUser!.id) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+      const fullPath = path.resolve(UPLOADS_DIR, path.basename(item.storedFileName));
+      if (!fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep) || !fs.existsSync(fullPath)) {
+        return res.status(404).json({ error: 'File missing on server disk.' });
+      }
+      const rawBytes = await fs.promises.readFile(fullPath);
+      const encryptedBytes = encryptBuffer(decryptBuffer(rawBytes));
+      const encDriveName = encryptMasterDriveFileName(item.fileName, { deterministic: true });
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('x-encrypted-filename', encDriveName);
+      res.setHeader('Content-Disposition', `attachment; filename="${encDriveName}"`);
+      return res.send(encryptedBytes);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to read encrypted contributor file',
       });
     }
   });
@@ -2140,8 +2430,19 @@ async function startServer() {
 
   app.post('/api/super/coupons', requireAuth, requireSuper, async (req: AuthRequest, res) => {
     try {
-      const { code, description, scope, discountType, discountValue, maxUses, expiresAt } =
-        req.body || {};
+      const {
+        code,
+        description,
+        scope,
+        discountType,
+        discountValue,
+        maxUses,
+        expiresAt,
+        conditionType,
+        conditionValue,
+        conditionNote,
+        broadcastNow,
+      } = req.body || {};
       const created = await createCoupon(req.dbUser!.id, {
         code: String(code || ''),
         description: typeof description === 'string' ? description : '',
@@ -2150,6 +2451,10 @@ async function startServer() {
         discountValue: Number(discountValue) || 10,
         maxUses: Number(maxUses) || 0,
         expiresAt: typeof expiresAt === 'string' ? expiresAt : '',
+        conditionType: typeof conditionType === 'string' ? conditionType : 'none',
+        conditionValue: Number(conditionValue) || 0,
+        conditionNote: typeof conditionNote === 'string' ? conditionNote : '',
+        broadcastNow: Boolean(broadcastNow),
       });
       res.status(201).json(created);
     } catch (error: unknown) {
@@ -2249,6 +2554,9 @@ async function startServer() {
         keyId: keyId ? Number(keyId) : undefined,
         reason: typeof reason === 'string' ? reason : '',
       });
+      if (result.user) {
+        syncUserChangesToMasterDrive({ user: result.user }).catch(() => null);
+      }
       res.json({
         ...result,
         user: result.user ? sanitizeUserForClient(result.user) : undefined,
@@ -2437,6 +2745,240 @@ async function startServer() {
     }
   });
 
+  // --- ENCRYPTED MASTER-FOLDER WORKSPACE VAULT ROUTES (No personal Google Drive needed) ---
+  app.get('/api/workspace/vault', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const status = await listUserVaultFiles(req.dbUser!);
+      res.json(status);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load Master Folder Workspace vault',
+      });
+    }
+  });
+
+  app.post('/api/workspace/vault/save-doc', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const rawTitle = String(req.body?.title || 'Study Document').trim().slice(0, 120) || 'Study Document';
+      const content = String(req.body?.content || '');
+      const format = req.body?.format === 'html' ? 'html' : 'txt';
+      if (!content.trim()) {
+        return res.status(400).json({ error: 'Document content cannot be empty.' });
+      }
+      const safeSlug = rawTitle.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'study_doc';
+      const fileName = `${safeSlug}.${format}`;
+      const mimeType = format === 'html' ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8';
+      const plainBuf = Buffer.from(content, 'utf8');
+      const storedFileName = `vault-${req.dbUser!.id}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${fileName}`;
+      const fullPath = path.resolve(UPLOADS_DIR, storedFileName);
+      if (!fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) {
+        return res.status(400).json({ error: 'Invalid vault path.' });
+      }
+      await fs.promises.writeFile(fullPath, encryptBuffer(plainBuf));
+      let created;
+      try {
+        created = await createUserVaultFile(req.dbUser!, {
+          category: 'doc',
+          fileName,
+          storedFileName,
+          mimeType,
+          fileSizeBytes: plainBuf.length,
+        });
+      } catch (err) {
+        if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+        throw err;
+      }
+      try {
+        const userFolderSegs = getMasterUserFolderSegments(
+          resolveImmutableUserUid(req.dbUser!),
+          req.dbUser!.plan
+        );
+        const mirrored = await mirrorBufferToMasterDrive({
+          bytes: plainBuf,
+          fileName,
+          mimeType,
+          subfolderSegments: [...userFolderSegs, 'Docs'],
+        });
+        if (mirrored && created?.id) {
+          const updated = await updateUserVaultFileDrive(created.id, {
+            masterDriveFileId: mirrored.fileId,
+            masterDriveWebLink: mirrored.webViewLink,
+          });
+          if (updated) created = updated;
+        }
+      } catch (mirrorErr) {
+        console.warn('Master Drive doc mirror skipped:', mirrorErr instanceof Error ? mirrorErr.message : mirrorErr);
+      }
+      const status = await listUserVaultFiles(req.dbUser!);
+      res.status(201).json({ file: created, status });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Failed to save encrypted document';
+      res.status(msg.includes('quota') ? 413 : 400).json({ error: msg });
+    }
+  });
+
+  app.post('/api/workspace/vault/save-sheet', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const rawTitle = String(req.body?.title || 'Study_Sheet').trim().slice(0, 120) || 'Study_Sheet';
+      const category =
+        typeof req.body?.category === 'string' &&
+        ['schedule_sheet', 'tasks_sheet', 'exam_sheet', 'sheet'].includes(req.body.category)
+          ? req.body.category
+          : 'schedule_sheet';
+      const headers = Array.isArray(req.body?.headers)
+        ? (req.body.headers as unknown[]).map((h) => String(h ?? ''))
+        : [];
+      const rows = Array.isArray(req.body?.rows)
+        ? (req.body.rows as unknown[][]).map((r) =>
+            Array.isArray(r) ? r.map((cell) => String(cell ?? '')) : []
+          )
+        : [];
+
+      const escapeCsvCell = (raw: string): string => {
+        // Prevent CSV formula injection (=, +, -, @, tab, CR)
+        const trimmed = raw;
+        const safe = /^[=+\-@\t\r]/.test(trimmed) ? `'${trimmed}` : trimmed;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
+
+      const csvLines: string[] = [];
+      if (headers.length > 0) {
+        csvLines.push(headers.map(escapeCsvCell).join(','));
+      }
+      for (const r of rows) {
+        csvLines.push(r.map(escapeCsvCell).join(','));
+      }
+      const csvText = csvLines.join('\r\n') || 'Empty Sheet\r\n';
+      const safeSlug = rawTitle.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'study_sheet';
+      const fileName = safeSlug.endsWith('.csv') ? safeSlug : `${safeSlug}.csv`;
+      const plainBuf = Buffer.from(csvText, 'utf8');
+      const storedFileName = `vault-${req.dbUser!.id}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${fileName}`;
+      const fullPath = path.resolve(UPLOADS_DIR, storedFileName);
+      if (!fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) {
+        return res.status(400).json({ error: 'Invalid vault path.' });
+      }
+      await fs.promises.writeFile(fullPath, encryptBuffer(plainBuf));
+      let created;
+      try {
+        created = await createUserVaultFile(req.dbUser!, {
+          category,
+          fileName,
+          storedFileName,
+          mimeType: 'text/csv; charset=utf-8',
+          fileSizeBytes: plainBuf.length,
+        });
+      } catch (err) {
+        if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+        throw err;
+      }
+      try {
+        const userFolderSegs = getMasterUserFolderSegments(
+          resolveImmutableUserUid(req.dbUser!),
+          req.dbUser!.plan
+        );
+        const mirrored = await mirrorBufferToMasterDrive({
+          bytes: plainBuf,
+          fileName,
+          mimeType: 'text/csv; charset=utf-8',
+          subfolderSegments: [...userFolderSegs, 'Sheets'],
+        });
+        if (mirrored && created?.id) {
+          const updated = await updateUserVaultFileDrive(created.id, {
+            masterDriveFileId: mirrored.fileId,
+            masterDriveWebLink: mirrored.webViewLink,
+          });
+          if (updated) created = updated;
+        }
+      } catch (mirrorErr) {
+        console.warn('Master Drive sheet mirror skipped:', mirrorErr instanceof Error ? mirrorErr.message : mirrorErr);
+      }
+      const status = await listUserVaultFiles(req.dbUser!);
+      res.status(201).json({ file: created, status });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Failed to save encrypted spreadsheet';
+      res.status(msg.includes('quota') ? 413 : 400).json({ error: msg });
+    }
+  });
+
+  app.get('/api/workspace/vault/:id/download', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid vault file ID' });
+      const item = await getUserVaultFileById(id);
+      if (!item) return res.status(404).json({ error: 'Vault file not found.' });
+      const isElevated = req.dbUser?.role === 'admin' || req.dbUser?.role === 'super';
+      if (item.userId !== req.dbUser!.id && !isElevated) {
+        return res.status(403).json({ error: 'Access denied to this workspace file.' });
+      }
+      const fullPath = path.resolve(UPLOADS_DIR, path.basename(item.storedFileName));
+      if (!fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) {
+        return res.status(400).json({ error: 'Invalid storage path.' });
+      }
+      if (!fs.existsSync(fullPath) && item.masterDriveFileId) {
+        const restored = await downloadFileFromMasterDrive(item.masterDriveFileId);
+        if (restored) {
+          await fs.promises.writeFile(fullPath, encryptBuffer(restored));
+        }
+      }
+      if (!fs.existsSync(fullPath)) {
+        return res.status(404).json({ error: 'Encrypted file not found on server.' });
+      }
+      const rawBytes = await fs.promises.readFile(fullPath);
+      const plainBytes = decryptBuffer(rawBytes);
+      const safeName = item.fileName.replace(/["\r\n]/g, '');
+      res.setHeader('Content-Type', item.mimeType || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+      return res.send(plainBytes);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to download vault file',
+      });
+    }
+  });
+
+  app.get('/api/workspace/vault/:id/encrypted-blob', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid vault file ID' });
+      const item = await getUserVaultFileById(id);
+      if (!item) return res.status(404).json({ error: 'Vault file not found.' });
+      const isElevated = req.dbUser?.role === 'admin' || req.dbUser?.role === 'super';
+      if (item.userId !== req.dbUser!.id && !isElevated) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+      const fullPath = path.resolve(UPLOADS_DIR, path.basename(item.storedFileName));
+      if (!fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep) || !fs.existsSync(fullPath)) {
+        return res.status(404).json({ error: 'Vault file missing on server disk.' });
+      }
+      const rawBytes = await fs.promises.readFile(fullPath);
+      const encryptedBytes = encryptBuffer(decryptBuffer(rawBytes));
+      const encDriveName = encryptMasterDriveFileName(item.fileName, { deterministic: true });
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('x-encrypted-filename', encDriveName);
+      res.setHeader('Content-Disposition', `attachment; filename="${encDriveName}"`);
+      return res.send(encryptedBytes);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to read encrypted vault file',
+      });
+    }
+  });
+
+  app.delete('/api/workspace/vault/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid vault file ID' });
+      const isAdmin = req.dbUser!.role === 'admin' || req.dbUser!.role === 'super';
+      const deleted = await deleteUserVaultFile(req.dbUser!.id, id, isAdmin);
+      if (!deleted) return res.status(404).json({ error: 'Vault file not found.' });
+      const status = await listUserVaultFiles(req.dbUser!);
+      res.json({ ok: true, status });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Failed to delete vault file';
+      res.status(msg.includes('Only the') ? 403 : 500).json({ error: msg });
+    }
+  });
+
   app.post('/api/admin/master-drive/register', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     try {
       const ownerEmail = getOwnerDriveEmail().toLowerCase();
@@ -2448,10 +2990,81 @@ async function startServer() {
       }
       const folderId = String(req.body?.folderId || '').trim();
       const saved = await saveConfiguredMasterDriveFolderId(folderId);
-      res.json({ ok: true, folderId: saved, ownerEmail });
+      const treeResult = await ensureMasterDriveHierarchy().catch(() => null);
+      res.json({
+        ok: true,
+        folderId: saved,
+        ownerEmail,
+        rootName: MASTER_DRIVE_ROOT_NAME,
+        treeInitialized: Boolean(treeResult),
+      });
     } catch (error: unknown) {
       res.status(400).json({
         error: error instanceof Error ? error.message : 'Failed to save Master Drive folder ID',
+      });
+    }
+  });
+
+  app.post('/api/admin/master-drive/init-tree', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+    try {
+      const tree = await ensureMasterDriveHierarchy();
+      let seededFilesCount = 0;
+      let reconciledUsersCount = 0;
+      if (tree) {
+        const bundle = await getMasterFolderSnapshotBundle();
+        for (const ud of bundle.users || []) {
+          try {
+            const moved = await syncUserChangesToMasterDrive({
+              user: {
+                id: ud.id,
+                shortUid: ud.uidKey,
+                username: ud.username,
+                displayName: ud.displayName,
+                plan: ud.plan,
+              },
+            });
+            if (moved?.synced) reconciledUsersCount += 1;
+          } catch {
+            // continue reconciling remaining users
+          }
+        }
+        for (const entry of bundle.encryptedEntries) {
+          try {
+            const bytes = Buffer.from(entry.base64Encrypted, 'base64');
+            await mirrorBufferToMasterDrive({
+              bytes,
+              fileName: entry.encryptedFileName || entry.fileName,
+              mimeType: 'application/octet-stream',
+              subfolderSegments: entry.folderSegments,
+              alreadyEncrypted: true,
+            });
+            seededFilesCount += 1;
+          } catch {
+            // continue seeding remaining folders/files
+          }
+        }
+      }
+      res.json({
+        ok: Boolean(tree),
+        rootName: MASTER_DRIVE_ROOT_NAME,
+        seededFilesCount,
+        reconciledUsersCount,
+        ...(tree || { createdCount: 0, folderIds: {} }),
+      });
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to initialize ASAN-Master-Folder hierarchy',
+      });
+    }
+  });
+
+  app.get('/api/super/master-folder-bundle', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+    try {
+      const bundle = await getMasterFolderSnapshotBundle();
+      res.json(bundle);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to build encrypted Master Folder bundle',
       });
     }
   });
@@ -2726,10 +3339,12 @@ async function startServer() {
       if (!fullPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep) || !fs.existsSync(fullPath)) {
         return res.status(404).json({ error: 'Attachment file missing.' });
       }
+      const rawBytes = await fs.promises.readFile(fullPath);
+      const plainBytes = decryptBuffer(rawBytes);
       res.setHeader('Content-Type', att.mimeType || 'application/octet-stream');
-      res.setHeader('Content-Disposition', `inline; filename="${att.fileName.replace(/"/g, '')}"`);
+      res.setHeader('Content-Disposition', `inline; filename="${att.fileName.replace(/["\r\n]/g, '')}"`);
       res.setHeader('Cache-Control', 'private, max-age=300');
-      res.sendFile(fullPath);
+      return res.send(plainBytes);
     } catch (error: unknown) {
       res.status(500).json({
         error: error instanceof Error ? error.message : 'Failed to stream attachment',

@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
-  CloudUpload,
   Download,
-  ExternalLink,
   FileImage,
   FileText,
   Folder,
@@ -12,6 +10,7 @@ import {
   HardDrive,
   RefreshCw,
   Send,
+  ShieldCheck,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -19,13 +18,9 @@ import { useAuth } from '../context/AuthContext';
 import {
   apiFetch,
   downloadContributorFile,
-  ensureAppDriveFolder,
-  ensureNamedDriveFolder,
-  ensureSubfolderInDrive,
-  fetchContributorFileBlob,
   uploadContributorFileBinary,
-  uploadFileToDriveFolder,
 } from '../lib/api';
+import { resolveImmutableUserUid } from '../lib/masterFolderLayout';
 import type { ContributorFileItem, ContributorFolderItem } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -63,15 +58,10 @@ export const ContributorConsoleView: React.FC = () => {
     isApprovedContributor,
     isRealApprovedContributor,
     isDevAccount,
-    isSuper,
-    isWorkspaceEnabled,
-    workspaceToken,
-    connectBasicDrive,
-    updateProfile,
     refreshProfile,
     error: authError,
-    clearError,
   } = useAuth();
+  const contributorUidKey = dbUser ? resolveImmutableUserUid(dbUser) : 'UID';
 
   const [folders, setFolders] = useState<ContributorFolderItem[]>([]);
   const [files, setFiles] = useState<ContributorFileItem[]>([]);
@@ -426,7 +416,7 @@ export const ContributorConsoleView: React.FC = () => {
       }
 
       setNotice(
-        `Uploaded ${uploadedCount} file(s) successfully into "${currentFolder?.path || 'Contributions Root'}".`
+        `Uploaded ${uploadedCount} file(s) encrypted with AES-256-GCM into "${currentFolder?.path || 'Contributions Root'}".`
       );
       await loadWorkspace();
     } catch (err) {
@@ -435,119 +425,6 @@ export const ContributorConsoleView: React.FC = () => {
       setBusyMessage(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       if (folderInputRef.current) folderInputRef.current.value = '';
-    }
-  };
-
-  const handleSyncTreeToDrive = async (target: 'personal' | 'master') => {
-    if (!isWorkspaceEnabled) return;
-    setError(null);
-    setNotice(null);
-    clearError();
-    setBusyMessage(
-      target === 'master'
-        ? 'Syncing folder tree to ASAN-Master-Folder...'
-        : 'Syncing folder tree to ASAN-user-content/Contributions...'
-    );
-
-    try {
-      let token = workspaceToken;
-      if (!token) {
-        token = await connectBasicDrive();
-      }
-      if (!token) {
-        setBusyMessage(null);
-        return;
-      }
-
-      let baseDriveFolderId = '';
-      if (target === 'master') {
-        const masterRoot = await ensureNamedDriveFolder('ASAN-Master-Folder');
-        const userFolder = await ensureSubfolderInDrive(
-          dbUser?.username || 'contributor',
-          masterRoot.id
-        );
-        baseDriveFolderId = userFolder.id;
-      } else {
-        const appFolder = await ensureAppDriveFolder(dbUser?.driveFolderId);
-        if (!dbUser?.driveFolderId) {
-          await updateProfile({ driveFolderId: appFolder.id }).catch(() => {});
-        }
-        const contribFolder = await ensureSubfolderInDrive('Contributions', appFolder.id);
-        baseDriveFolderId = contribFolder.id;
-      }
-
-      // Sort folders shallow-to-deep by segment count
-      const sortedFolders = [...folders].sort(
-        (a, b) => a.path.split('/').length - b.path.split('/').length
-      );
-      const pathToDriveId = new Map<string, string>();
-      pathToDriveId.set('', baseDriveFolderId);
-
-      for (const folder of sortedFolders) {
-        const segments = folder.path.split('/').filter(Boolean);
-        let parentDriveId = baseDriveFolderId;
-        let runningPath = '';
-        for (const seg of segments) {
-          runningPath = runningPath ? `${runningPath}/${seg}` : seg;
-          const existingId = pathToDriveId.get(runningPath);
-          if (existingId) {
-            parentDriveId = existingId;
-          } else {
-            const sub = await ensureSubfolderInDrive(seg, parentDriveId);
-            pathToDriveId.set(runningPath, sub.id);
-            parentDriveId = sub.id;
-          }
-        }
-        const finalId = pathToDriveId.get(folder.path) || parentDriveId;
-        await apiFetch(`/api/contributor-console/folders/${folder.id}/drive`, {
-          method: 'PATCH',
-          body: JSON.stringify(
-            target === 'master'
-              ? { masterDriveFolderId: finalId }
-              : { driveFolderId: finalId }
-          ),
-        });
-      }
-
-      let syncedFiles = 0;
-      for (const fileItem of files) {
-        const alreadySynced =
-          target === 'master' ? Boolean(fileItem.masterDriveFileId) : Boolean(fileItem.driveFileId);
-        if (alreadySynced) continue;
-        const parentDriveId = pathToDriveId.get(fileItem.folderPath || '') || baseDriveFolderId;
-        const blob = await fetchContributorFileBlob(fileItem.id);
-        const fileObj = new File([blob], fileItem.fileName, {
-          type: fileItem.mimeType || 'application/octet-stream',
-        });
-        const uploaded = await uploadFileToDriveFolder(fileObj, parentDriveId);
-        await apiFetch(`/api/contributor-console/files/${fileItem.id}/drive`, {
-          method: 'PATCH',
-          body: JSON.stringify(
-            target === 'master'
-              ? {
-                  masterDriveFileId: uploaded.id,
-                  masterDriveWebLink: uploaded.webViewLink || '',
-                }
-              : {
-                  driveFileId: uploaded.id,
-                  driveWebLink: uploaded.webViewLink || '',
-                }
-          ),
-        });
-        syncedFiles += 1;
-        setBusyMessage(`Synced ${syncedFiles} file(s) to Drive...`);
-      }
-
-      setNotice(
-        target === 'master'
-          ? `Synced ${syncedFiles} file(s) & subfolders into ASAN-Master-Folder/${dbUser?.username || 'contributor'}.`
-          : `Synced ${syncedFiles} file(s) & subfolders into ASAN-user-content/Contributions.`
-      );
-      await loadWorkspace();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Drive sync failed');
-    } finally {
-      setBusyMessage(null);
     }
   };
 
@@ -701,12 +578,15 @@ export const ContributorConsoleView: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Organize PDFs, Word docs, and images inside nested subfolders.
-              Personal Drive target: <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-slate-800 dark:text-slate-200">ASAN-user-content/Contributions</code> · Master Drive folder: <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-slate-800 dark:text-slate-200">ASAN-Master-Folder/{dbUser?.username || 'username'}</code>
+              Organize PDFs, Word docs, and images inside nested subfolders. All files are AES-256-GCM encrypted and routed cleanly under <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-slate-800 dark:text-slate-200">ASAN-Master-Folder/Contributor/Resources/{contributorUidKey}</code> without requesting personal Drive permissions.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              AES-256-GCM · UID: {contributorUidKey}
+            </span>
             <button
               type="button"
               onClick={() => void loadWorkspace()}
@@ -715,42 +595,12 @@ export const ContributorConsoleView: React.FC = () => {
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh
             </button>
-
-            {isWorkspaceEnabled && (
-              <button
-                type="button"
-                onClick={() => void handleSyncTreeToDrive('personal')}
-                disabled={Boolean(busyMessage)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-              >
-                <CloudUpload className="h-3.5 w-3.5" />
-                Sync to Drive (ASAN-user-content/Contributions)
-              </button>
-            )}
-
-            {isWorkspaceEnabled && isSuper && (
-              <button
-                type="button"
-                onClick={() => void handleSyncTreeToDrive('master')}
-                disabled={Boolean(busyMessage)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
-              >
-                <HardDrive className="h-3.5 w-3.5" />
-                Sync My Tree to ASAN-Master-Folder
-              </button>
-            )}
           </div>
         </div>
 
         {sandboxMode && (
           <div className="rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200">
             Sandbox Contributor Workspace active — folder and upload operations are isolated in browser session storage for testing and do not modify production database records.
-          </div>
-        )}
-
-        {!isWorkspaceEnabled && !sandboxMode && (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-3.5 py-2 text-xs text-slate-600 dark:text-slate-300">
-            Logged in with Email &amp; Password: Google Drive sync is hidden. All subfolders and uploaded files are stored cleanly in ASAN storage and queued for Admin Master Folder sync.
           </div>
         )}
 
@@ -962,7 +812,7 @@ export const ContributorConsoleView: React.FC = () => {
                     <th className="py-2 pr-3 font-semibold">File</th>
                     <th className="py-2 pr-3 font-semibold">Type</th>
                     <th className="py-2 pr-3 font-semibold">Size</th>
-                    <th className="py-2 pr-3 font-semibold">Drive / Master Status</th>
+                    <th className="py-2 pr-3 font-semibold">Master Pool Status</th>
                     <th className="py-2 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
@@ -994,32 +844,15 @@ export const ContributorConsoleView: React.FC = () => {
                           {formatBytes(f.fileSizeBytes)}
                         </td>
                         <td className="py-2.5 pr-3">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {f.driveWebLink ? (
-                              <a
-                                href={f.driveWebLink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline"
-                              >
-                                My Drive <ExternalLink className="h-3 w-3" />
-                              </a>
-                            ) : (
-                              <span className="text-slate-400 dark:text-slate-500">ASAN Storage</span>
-                            )}
-                            {f.masterDriveWebLink ? (
-                              <a
-                                href={f.masterDriveWebLink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-violet-700 dark:text-violet-400 hover:underline"
-                              >
-                                Master Folder <ExternalLink className="h-3 w-3" />
-                              </a>
-                            ) : (
-                              <span className="text-amber-600 dark:text-amber-400">· Queued for Master</span>
-                            )}
-                          </div>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium ${
+                              f.masterDriveFileId
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                            }`}
+                          >
+                            {f.masterDriveFileId ? 'Encrypted · Master Synced' : 'Encrypted · In ASAN Pool'}
+                          </span>
                         </td>
                         <td className="py-2.5 text-right">
                           <div className="inline-flex items-center gap-1.5">

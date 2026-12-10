@@ -19,6 +19,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   DEFAULT_MEASUREMENT_LEAST_COUNTS,
   loadMeasurementLeastCounts,
@@ -42,20 +43,7 @@ type PhysicsExpId =
   | 'stokes_law'
   | 'resonance_tube';
 
-// Fixed physical dimensions of laboratory test specimens (never change when jaws move or zero error changes)
-const VERNIER_OBJECT_TRUE_MM = 6.7; // Fixed copper wire diameter
-const SCREW_OBJECT_TRUE_MM = 6.45; // Fixed metallic bob diameter
-const SPHEROMETER_TRUE_SAGITTA_MM = 2.8; // Fixed convex lens vertex elevation h (0.28 cm)
-
-const EXP_SAMPLE_ZERO_ERROR = {
-  vernierPositive: 0.3,
-  vernierNegative: -0.2,
-  screwPositive: 0.04,
-  screwNegative: -0.03,
-  spherometerPositive: 0.05,
-  spherometerNegative: -0.04,
-};
-
+// Random specimen & zero-error generators for experimental calibration
 function quantizeStep(value: number, step: number): number {
   const safeStep = step > 0 ? step : 0.01;
   const decimals = Math.max(0, Math.min(4, Math.ceil(-Math.log10(safeStep)) + 1));
@@ -72,6 +60,215 @@ function decimalsForLc(lc: number): number {
   if (lc >= 0.01) return 2;
   return 3;
 }
+
+function rollRandomSpecimenMm(minMm: number, maxMm: number, stepMm: number): number {
+  const raw = minMm + Math.random() * Math.max(stepMm, maxMm - minMm);
+  return quantizeStep(clamp(raw, minMm, maxMm), Math.max(stepMm, 0.01));
+}
+
+function rollRandomZeroErrorMm(lc: number, maxSteps: number): number {
+  const safeLc = lc > 0 ? lc : 0.01;
+  const stepsBound = Math.max(2, maxSteps);
+  const magSteps = 1 + Math.floor(Math.random() * stepsBound);
+  const sign = Math.random() < 0.5 ? -1 : 1;
+  return quantizeStep(sign * magSteps * safeLc, safeLc);
+}
+
+function rollNearZeroGapMm(lc: number): number {
+  const safeLc = lc > 0 ? lc : 0.1;
+  // Partially closed just above 0 lock (0.15 mm to 0.55 mm)
+  const raw = 0.15 + Math.random() * 0.4;
+  return quantizeStep(clamp(raw, safeLc, 0.65), safeLc);
+}
+
+interface ObsColumnDef {
+  key: string;
+  heading: string;
+  placeholder?: string;
+  isSummary?: boolean;
+}
+
+const EXPERIMENT_OBS_COLUMNS: Record<PhysicsExpId, ObsColumnDef[]> = {
+  vernier: [
+    { key: 'msr', heading: 'MSR (mm)', placeholder: 'e.g. 8.0' },
+    { key: 'vsd', heading: 'Coinciding VSD', placeholder: 'e.g. 4' },
+    { key: 'ze', heading: 'Zero Error (mm)', placeholder: 'e.g. -0.30' },
+    { key: 'obs', heading: 'Observed (mm)', placeholder: 'MSR + VSD·LC' },
+    { key: 'corr', heading: 'Corrected Dia (mm)', placeholder: 'Obs − ZE', isSummary: true },
+  ],
+  screw_gauge: [
+    { key: 'psr', heading: 'PSR (mm)', placeholder: 'e.g. 6.0' },
+    { key: 'csr', heading: 'Circular Div (CSR)', placeholder: 'e.g. 42' },
+    { key: 'ze', heading: 'Zero Error (mm)', placeholder: 'e.g. +0.05' },
+    { key: 'obs', heading: 'Observed (mm)', placeholder: 'PSR + CSR·LC' },
+    { key: 'corr', heading: 'Corrected Dia (mm)', placeholder: 'Obs − ZE', isSummary: true },
+  ],
+  spherometer: [
+    { key: 'psr', heading: 'Pitch Scale (mm)', placeholder: 'e.g. 2.0' },
+    { key: 'csr', heading: 'Disc Div', placeholder: 'e.g. 64' },
+    { key: 'ze', heading: 'Zero Error (mm)', placeholder: 'e.g. +0.04' },
+    { key: 'h', heading: 'Sagitta h (mm)', placeholder: 'h = Obs − ZE' },
+    { key: 'radius', heading: 'Radius R (cm)', placeholder: 'l²/6h + h/2', isSummary: true },
+  ],
+  pendulum: [
+    { key: 'length', heading: 'Length L (m)', placeholder: 'e.g. 1.20' },
+    { key: 't20', heading: 'Time 20 Osc (s)', placeholder: 'e.g. 43.9' },
+    { key: 'period', heading: 'Period T = t/20 (s)', placeholder: 'e.g. 2.195' },
+    { key: 'g', heading: 'Computed g (m/s²)', placeholder: '4π²L / T²', isSummary: true },
+  ],
+  hookes_law: [
+    { key: 'mass', heading: 'Load Mass m (kg)', placeholder: 'e.g. 0.60' },
+    { key: 'force', heading: 'Force F = mg (N)', placeholder: 'e.g. 5.89' },
+    { key: 'ext', heading: 'Extension Δx (cm)', placeholder: 'e.g. 19.6' },
+    { key: 'k', heading: 'Constant k (N/m)', placeholder: 'F / Δx(m)', isSummary: true },
+  ],
+  stokes_law: [
+    { key: 'radius', heading: 'Ball Radius r (mm)', placeholder: 'e.g. 2.5' },
+    { key: 'dist', heading: 'Distance d (cm)', placeholder: 'e.g. 40.0' },
+    { key: 'time', heading: 'Fall Time t (s)', placeholder: 'e.g. 4.20' },
+    { key: 'vel', heading: 'Terminal v (cm/s)', placeholder: 'd / t', isSummary: true },
+  ],
+  resonance_tube: [
+    { key: 'freq', heading: 'Fork Freq f (Hz)', placeholder: 'e.g. 512' },
+    { key: 'l1', heading: '1st Res L₁ (cm)', placeholder: 'e.g. 16.7' },
+    { key: 'l2', heading: '2nd Res L₂ (cm)', placeholder: 'e.g. 50.2' },
+    { key: 'speed', heading: 'Speed v (m/s)', placeholder: '2f(L₂−L₁)', isSummary: true },
+  ],
+};
+
+type ObservationRow = Record<string, string>;
+type ObservationTableStore = Record<PhysicsExpId, [ObservationRow, ObservationRow, ObservationRow]>;
+
+function createEmptyObsStore(): ObservationTableStore {
+  return {
+    vernier: [{}, {}, {}],
+    screw_gauge: [{}, {}, {}],
+    spherometer: [{}, {}, {}],
+    pendulum: [{}, {}, {}],
+    hookes_law: [{}, {}, {}],
+    stokes_law: [{}, {}, {}],
+    resonance_tube: [{}, {}, {}],
+  };
+}
+
+function loadObsStore(userKey: string): ObservationTableStore {
+  const base = createEmptyObsStore();
+  try {
+    const raw = localStorage.getItem(`asan_physics_obs_rows_v1_${userKey}`);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<ObservationTableStore>;
+    (Object.keys(base) as PhysicsExpId[]).forEach((expId) => {
+      const savedRows = parsed?.[expId];
+      if (Array.isArray(savedRows)) {
+        base[expId] = [
+          { ...(savedRows[0] || {}) },
+          { ...(savedRows[1] || {}) },
+          { ...(savedRows[2] || {}) },
+        ];
+      }
+    });
+  } catch {
+    // ignore corrupted local storage
+  }
+  return base;
+}
+
+interface ExperimentObservationTableProps {
+  expId: PhysicsExpId;
+  rows: [ObservationRow, ObservationRow, ObservationRow];
+  onUpdateCell: (rowIdx: 0 | 1 | 2, key: string, value: string) => void;
+  onClearRows: () => void;
+}
+
+const ExperimentObservationTable: React.FC<ExperimentObservationTableProps> = ({
+  expId,
+  rows,
+  onUpdateCell,
+  onClearRows,
+}) => {
+  const columns = EXPERIMENT_OBS_COLUMNS[expId];
+  const summaryCol = columns.find((c) => c.isSummary) || columns[columns.length - 1];
+
+  const numericSummaries = rows
+    .map((r) => {
+      const raw = (r[summaryCol.key] || '').trim().replace(',', '.');
+      if (!raw) return NaN;
+      return Number(raw);
+    })
+    .filter((n) => Number.isFinite(n));
+
+  const meanValue =
+    numericSummaries.length > 0
+      ? numericSummaries.reduce((acc, n) => acc + n, 0) / numericSummaries.length
+      : null;
+
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+            Experimental Observation Table (3 Manual Trials)
+          </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Record your scale readings and calculated values directly into the 3 rows under each column heading.
+          </p>
+        </div>
+        <div className="flex items-center gap-3 text-xs tabular-nums">
+          {meanValue !== null && (
+            <span className="font-mono font-semibold text-blue-700 dark:text-cyan-300">
+              Mean ({summaryCol.heading}): {meanValue.toFixed(3)}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onClearRows}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <RefreshCcw className="h-3 w-3" />
+            Clear 3 Rows
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[540px] border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <th className="py-2 pr-2 w-16">Trial #</th>
+              {columns.map((col) => (
+                <th key={col.key} className="py-2 px-1.5 whitespace-nowrap">
+                  {col.heading}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+            {([0, 1, 2] as const).map((rowIdx) => (
+              <tr key={rowIdx}>
+                <td className="py-2 pr-2 font-mono font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
+                  Obs {rowIdx + 1}
+                </td>
+                {columns.map((col) => (
+                  <td key={col.key} className="py-1.5 px-1.5">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={`Trial ${rowIdx + 1} ${col.heading}`}
+                      value={rows[rowIdx]?.[col.key] || ''}
+                      onChange={(e) => onUpdateCell(rowIdx, col.key, e.target.value)}
+                      placeholder={col.placeholder || 'Enter value'}
+                      className="w-full min-w-[84px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 tabular-nums"
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
 
 interface RotaryKnobProps {
   label: string;
@@ -349,8 +546,38 @@ export const PhysicsLabView: React.FC = () => {
     return () => window.removeEventListener(MEASUREMENT_LEAST_COUNTS_UPDATED_EVENT, onUpdate);
   }, [userKey]);
 
-  const [activeExp, setActiveExp] = useState<PhysicsExpId>('vernier');
-  const [viewMode, setViewMode] = useState<'apparatus' | 'codeblocks'>('apparatus');
+  const { subViewByApp, setAppSubView } = useSuperNav();
+  const [activeExp, setActiveExp] = useState<PhysicsExpId>(() => {
+    const sv = subViewByApp['physics-lab'];
+    if (
+      sv &&
+      ['pendulum', 'vernier', 'screw_gauge', 'spherometer', 'hookes_law', 'stokes_law', 'resonance_tube'].includes(sv)
+    ) {
+      return sv as PhysicsExpId;
+    }
+    return 'vernier';
+  });
+  const [viewMode, setViewMode] = useState<'apparatus' | 'codeblocks'>(() =>
+    subViewByApp['physics-lab:mode'] === 'codeblocks' ? 'codeblocks' : 'apparatus'
+  );
+
+  const superExpSub = subViewByApp['physics-lab'];
+  const superModeSub = subViewByApp['physics-lab:mode'];
+  useEffect(() => {
+    if (
+      superExpSub &&
+      ['pendulum', 'vernier', 'screw_gauge', 'spherometer', 'hookes_law', 'stokes_law', 'resonance_tube'].includes(
+        superExpSub
+      )
+    ) {
+      setActiveExp(superExpSub as PhysicsExpId);
+    }
+  }, [superExpSub]);
+  useEffect(() => {
+    if (superModeSub === 'apparatus' || superModeSub === 'codeblocks') {
+      setViewMode(superModeSub);
+    }
+  }, [superModeSub]);
 
   // Animation clocks
   const [animTime, setAnimTime] = useState<number>(0);
@@ -380,22 +607,75 @@ export const PhysicsLabView: React.FC = () => {
   const [pendulumAmplitudeDeg, setPendulumAmplitudeDeg] = useState<number>(18);
   const timePeriod = 2 * Math.PI * Math.sqrt(pendulumLength / Math.max(0.1, pendulumGravity));
 
-  // 2. Vernier Callipers State (Fixed Specimen + Place/Remove + Zero Error / Experiment Sample)
-  const vernierLc = leastCounts.vernierMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.vernierMm;
-  const [vernierObjectPlaced, setVernierObjectPlaced] = useState<boolean>(true);
-  const [vernierSampleMode, setVernierSampleMode] = useState<'normal' | 'experiment_sample'>('normal');
-  const [vernierSamplePolarity, setVernierSamplePolarity] = useState<'pos' | 'neg'>('pos');
-  const [vernierJawGapMm, setVernierJawGapMm] = useState<number>(VERNIER_OBJECT_TRUE_MM);
+  // 3-Row Manual Observation Log persisted per user
+  const [obsStore, setObsStore] = useState<ObservationTableStore>(() => loadObsStore(userKey));
 
-  const vernierZeroErrorMm =
-    vernierSampleMode === 'normal'
-      ? 0
-      : vernierSamplePolarity === 'pos'
-        ? EXP_SAMPLE_ZERO_ERROR.vernierPositive
-        : EXP_SAMPLE_ZERO_ERROR.vernierNegative;
+  useEffect(() => {
+    setObsStore(loadObsStore(userKey));
+  }, [userKey]);
+
+  const handleUpdateObsCell = useCallback(
+    (expId: PhysicsExpId, rowIdx: 0 | 1 | 2, key: string, value: string) => {
+      setObsStore((prev) => {
+        const nextRows: [ObservationRow, ObservationRow, ObservationRow] = [
+          { ...prev[expId][0] },
+          { ...prev[expId][1] },
+          { ...prev[expId][2] },
+        ];
+        nextRows[rowIdx][key] = value;
+        const next = { ...prev, [expId]: nextRows };
+        try {
+          localStorage.setItem(`asan_physics_obs_rows_v1_${userKey}`, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [userKey]
+  );
+
+  const handleClearObsRows = useCallback(
+    (expId: PhysicsExpId) => {
+      setObsStore((prev) => {
+        const next = {
+          ...prev,
+          [expId]: [{}, {}, {}] as [ObservationRow, ObservationRow, ObservationRow],
+        };
+        try {
+          localStorage.setItem(`asan_physics_obs_rows_v1_${userKey}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [userKey]
+  );
+
+  // 2. Vernier Callipers State (Randomized Specimen + Partially Closed Reset Near 0 Lock + Random Zero Error + Scrollable Loupe)
+  const vernierLc = leastCounts.vernierMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.vernierMm;
+  const [vernierObjectTrueMm, setVernierObjectTrueMm] = useState<number>(() =>
+    rollRandomSpecimenMm(4.4, 15.2, Math.max(vernierLc, 0.1))
+  );
+  const [vernierObjectPlaced, setVernierObjectPlaced] = useState<boolean>(false);
+  const [vernierSampleMode, setVernierSampleMode] = useState<'normal' | 'experiment_sample'>('experiment_sample');
+  const [vernierRandomZeMm, setVernierRandomZeMm] = useState<number>(() =>
+    rollRandomZeroErrorMm(vernierLc, 9)
+  );
+  const [vernierJawGapMm, setVernierJawGapMm] = useState<number>(() => rollNearZeroGapMm(vernierLc));
+  // Horizontal position along the scale (mm) currently under the Vernier optical magnifying glass
+  const [vernierLoupePanMm, setVernierLoupePanMm] = useState<number>(0.4);
+  const vernierLoupeDragRef = useRef<{ active: boolean; startX: number; startPan: number }>({
+    active: false,
+    startX: 0,
+    startPan: 0.4,
+  });
+
+  const vernierZeroErrorMm = vernierSampleMode === 'normal' ? 0 : vernierRandomZeMm;
 
   const vernierEffectiveGapMm = vernierObjectPlaced
-    ? Math.max(VERNIER_OBJECT_TRUE_MM, vernierJawGapMm)
+    ? Math.max(vernierObjectTrueMm, vernierJawGapMm)
     : Math.max(0, vernierJawGapMm);
 
   const vernierObservedMm = quantizeStep(vernierEffectiveGapMm + vernierZeroErrorMm, vernierLc);
@@ -410,25 +690,28 @@ export const PhysicsLabView: React.FC = () => {
     )
   );
   const vernierTouchingObject =
-    vernierObjectPlaced && Math.abs(vernierEffectiveGapMm - VERNIER_OBJECT_TRUE_MM) < vernierLc * 0.6;
+    vernierObjectPlaced && Math.abs(vernierEffectiveGapMm - vernierObjectTrueMm) < vernierLc * 0.6;
   const wireRadiusMm = Math.max(0, vernierCorrectedMm / 2);
 
-  // 3. Screw Gauge State (Fixed Metallic Bob + Place/Remove + Zero Error / Experiment Sample)
+  // 3. Screw Gauge State (Randomized Metallic Bob + Partially Closed Reset + Random Zero Error + Scrollable Loupe)
   const screwLc = leastCounts.screwGaugeMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.screwGaugeMm;
-  const [screwObjectPlaced, setScrewObjectPlaced] = useState<boolean>(true);
-  const [screwSampleMode, setScrewSampleMode] = useState<'normal' | 'experiment_sample'>('normal');
-  const [screwSamplePolarity, setScrewSamplePolarity] = useState<'pos' | 'neg'>('pos');
-  const [screwGapMm, setScrewGapMm] = useState<number>(SCREW_OBJECT_TRUE_MM);
+  const [screwObjectTrueMm, setScrewObjectTrueMm] = useState<number>(() =>
+    rollRandomSpecimenMm(3.4, 11.8, Math.max(screwLc, 0.02))
+  );
+  const [screwObjectPlaced, setScrewObjectPlaced] = useState<boolean>(false);
+  const [screwSampleMode, setScrewSampleMode] = useState<'normal' | 'experiment_sample'>('experiment_sample');
+  const [screwRandomZeMm, setScrewRandomZeMm] = useState<number>(() =>
+    rollRandomZeroErrorMm(screwLc, 14)
+  );
+  const [screwGapMm, setScrewGapMm] = useState<number>(() =>
+    quantizeStep(0.15 + Math.random() * 0.35, screwLc)
+  );
+  const [screwLoupeDivOffset, setScrewLoupeDivOffset] = useState<number>(0);
 
-  const screwZeroErrorMm =
-    screwSampleMode === 'normal'
-      ? 0
-      : screwSamplePolarity === 'pos'
-        ? EXP_SAMPLE_ZERO_ERROR.screwPositive
-        : EXP_SAMPLE_ZERO_ERROR.screwNegative;
+  const screwZeroErrorMm = screwSampleMode === 'normal' ? 0 : screwRandomZeMm;
 
   const screwEffectiveGapMm = screwObjectPlaced
-    ? Math.max(SCREW_OBJECT_TRUE_MM, screwGapMm)
+    ? Math.max(screwObjectTrueMm, screwGapMm)
     : Math.max(0, screwGapMm);
 
   const screwObservedMm = quantizeStep(screwEffectiveGapMm + screwZeroErrorMm, screwLc);
@@ -441,38 +724,41 @@ export const PhysicsLabView: React.FC = () => {
       screwCircularCount) %
     screwCircularCount;
   const screwTouchingObject =
-    screwObjectPlaced && Math.abs(screwEffectiveGapMm - SCREW_OBJECT_TRUE_MM) < screwLc * 0.6;
+    screwObjectPlaced && Math.abs(screwEffectiveGapMm - screwObjectTrueMm) < screwLc * 0.6;
 
-  // 4. Spherometer State (Fixed Convex Lens + Place/Remove + Zero Error / Experiment Sample)
+  // 4. Spherometer State (Randomized Convex Lens Sagitta + Place/Remove + Random Zero Error + Scrollable Loupe)
   const spheroLcMm = leastCounts.spherometerMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.spherometerMm;
-  const [spheroLensPlaced, setSpheroLensPlaced] = useState<boolean>(true);
-  const [spheroSampleMode, setSpheroSampleMode] = useState<'normal' | 'experiment_sample'>('normal');
-  const [spheroSamplePolarity, setSpheroSamplePolarity] = useState<'pos' | 'neg'>('pos');
+  const [spheroTrueSagittaMm, setSpheroTrueSagittaMm] = useState<number>(() =>
+    rollRandomSpecimenMm(1.6, 4.4, Math.max(spheroLcMm, 0.02))
+  );
+  const [spheroLensPlaced, setSpheroLensPlaced] = useState<boolean>(false);
+  const [spheroSampleMode, setSpheroSampleMode] = useState<'normal' | 'experiment_sample'>('experiment_sample');
+  const [spheroRandomZeMm, setSpheroRandomZeMm] = useState<number>(() =>
+    rollRandomZeroErrorMm(spheroLcMm, 12)
+  );
   const [spherometerLegDist, setSpherometerLegDist] = useState<number>(5.0); // cm
-  const [spheroScrewTipMm, setSpheroScrewTipMm] = useState<number>(SPHEROMETER_TRUE_SAGITTA_MM);
+  const [spheroScrewTipMm, setSpheroScrewTipMm] = useState<number>(() =>
+    quantizeStep(0.15 + Math.random() * 0.35, spheroLcMm)
+  );
+  const [spheroLoupeScrollOffset, setSpheroLoupeScrollOffset] = useState<number>(0);
 
-  const spheroZeroErrorMm =
-    spheroSampleMode === 'normal'
-      ? 0
-      : spheroSamplePolarity === 'pos'
-        ? EXP_SAMPLE_ZERO_ERROR.spherometerPositive
-        : EXP_SAMPLE_ZERO_ERROR.spherometerNegative;
+  const spheroZeroErrorMm = spheroSampleMode === 'normal' ? 0 : spheroRandomZeMm;
 
   const spheroEffectiveTipMm = spheroLensPlaced
-    ? Math.max(SPHEROMETER_TRUE_SAGITTA_MM, spheroScrewTipMm)
+    ? Math.max(spheroTrueSagittaMm, spheroScrewTipMm)
     : Math.max(0, spheroScrewTipMm);
 
   const spheroObservedMm = quantizeStep(spheroEffectiveTipMm + spheroZeroErrorMm, spheroLcMm);
   const spheroCorrectedMm = quantizeStep(spheroObservedMm - spheroZeroErrorMm, spheroLcMm);
   const spherometerShedHeightCm = Math.max(0.01, spheroCorrectedMm / 10);
   const spheroTouchingLens =
-    spheroLensPlaced && Math.abs(spheroEffectiveTipMm - SPHEROMETER_TRUE_SAGITTA_MM) < spheroLcMm * 0.6;
+    spheroLensPlaced && Math.abs(spheroEffectiveTipMm - spheroTrueSagittaMm) < spheroLcMm * 0.6;
   const radiusOfCurvature =
     (spherometerLegDist * spherometerLegDist) / (6 * spherometerShedHeightCm) +
     spherometerShedHeightCm / 2;
   const estimatedFocalLength = radiusOfCurvature / 2;
 
-  // 5. Hooke's Law State (Scale least count synced + Damped Harmonic Oscillator)
+  // 5. Hooke's Law State (Scale least count synced + Damped Harmonic Oscillator + Scrollable Scale Loupe)
   const scaleLcMm = leastCounts.scaleMm || DEFAULT_MEASUREMENT_LEAST_COUNTS.scaleMm;
   const [springConstant, setSpringConstant] = useState<number>(30); // N/m
   const [appliedLoadKg, setAppliedLoadKg] = useState<number>(0.6); // kg
@@ -481,6 +767,7 @@ export const PhysicsLabView: React.FC = () => {
   const springExtensionCm = quantizeStep(rawExtensionCm, scaleLcMm / 10);
   const springNaturalPeriodSec = 2 * Math.PI * Math.sqrt(Math.max(0.05, appliedLoadKg) / springConstant);
   const [springOscSustained, setSpringOscSustained] = useState<boolean>(false);
+  const [hookesLoupePanOffsetCm, setHookesLoupePanOffsetCm] = useState<number>(0);
   const [liveSpringExtCm, setLiveSpringExtCm] = useState<number>(springExtensionCm);
   const springOscRef = useRef<{
     eqCm: number;
@@ -580,29 +867,80 @@ export const PhysicsLabView: React.FC = () => {
   const expectedWaveLength = speedOfSound / tuningFrequencyHz;
   const firstResonanceLengthCm = (expectedWaveLength / 4) * 100;
   const [waterLevelCm, setWaterLevelCm] = useState<number>(16.8);
+  const [resonanceLoupeOffsetCm, setResonanceLoupeOffsetCm] = useState<number>(0);
   const quantizedWaterCm = quantizeStep(waterLevelCm, scaleLcMm / 10);
   const isResonating = Math.abs(quantizedWaterCm - firstResonanceLengthCm) < 1.5;
 
-  // Enforce specimen collision when placing objects
+  // Enforce specimen collision when placing objects & provide partial-close near-0 reset
   const handleToggleVernierObject = (place: boolean) => {
     setVernierObjectPlaced(place);
-    if (place && vernierJawGapMm < VERNIER_OBJECT_TRUE_MM) {
-      setVernierJawGapMm(VERNIER_OBJECT_TRUE_MM);
+    if (place) {
+      const targetGap = clamp(
+        Math.max(vernierJawGapMm, quantizeStep(vernierObjectTrueMm + 1.4, vernierLc)),
+        vernierObjectTrueMm,
+        22
+      );
+      setVernierJawGapMm(targetGap);
+      setVernierLoupePanMm(clamp(vernierObjectTrueMm, -1, 24));
     }
+  };
+
+  const handleResetVernierNearZero = (randomizeSpecimenToo = false) => {
+    const nextObjectSize = randomizeSpecimenToo
+      ? rollRandomSpecimenMm(4.4, 15.2, Math.max(vernierLc, 0.1))
+      : vernierObjectTrueMm;
+    if (randomizeSpecimenToo) {
+      setVernierObjectTrueMm(nextObjectSize);
+    }
+    const nextZe = rollRandomZeroErrorMm(vernierLc, 9);
+    const nextNearZero = rollNearZeroGapMm(vernierLc);
+    setVernierObjectPlaced(false);
+    setVernierSampleMode('experiment_sample');
+    setVernierRandomZeMm(nextZe);
+    setVernierJawGapMm(nextNearZero);
+    setVernierLoupePanMm(clamp(nextNearZero + nextZe, -1.2, 24));
   };
 
   const handleToggleScrewObject = (place: boolean) => {
     setScrewObjectPlaced(place);
-    if (place && screwGapMm < SCREW_OBJECT_TRUE_MM) {
-      setScrewGapMm(SCREW_OBJECT_TRUE_MM);
+    if (place) {
+      setScrewGapMm(
+        clamp(Math.max(screwGapMm, quantizeStep(screwObjectTrueMm + 0.8, screwLc)), screwObjectTrueMm, 20)
+      );
+      setScrewLoupeDivOffset(0);
     }
+  };
+
+  const handleResetScrewNearZero = (randomizeSpecimenToo = false) => {
+    if (randomizeSpecimenToo) {
+      setScrewObjectTrueMm(rollRandomSpecimenMm(3.4, 11.8, Math.max(screwLc, 0.02)));
+    }
+    setScrewObjectPlaced(false);
+    setScrewSampleMode('experiment_sample');
+    setScrewRandomZeMm(rollRandomZeroErrorMm(screwLc, 14));
+    setScrewGapMm(quantizeStep(0.15 + Math.random() * 0.35, screwLc));
+    setScrewLoupeDivOffset(0);
   };
 
   const handleToggleSpheroLens = (place: boolean) => {
     setSpheroLensPlaced(place);
-    if (place && spheroScrewTipMm < SPHEROMETER_TRUE_SAGITTA_MM) {
-      setSpheroScrewTipMm(SPHEROMETER_TRUE_SAGITTA_MM);
+    if (place) {
+      setSpheroScrewTipMm(
+        clamp(Math.max(spheroScrewTipMm, quantizeStep(spheroTrueSagittaMm + 0.6, spheroLcMm)), spheroTrueSagittaMm, 8)
+      );
+      setSpheroLoupeScrollOffset(0);
     }
+  };
+
+  const handleResetSpheroNearZero = (randomizeSpecimenToo = false) => {
+    if (randomizeSpecimenToo) {
+      setSpheroTrueSagittaMm(rollRandomSpecimenMm(1.6, 4.4, Math.max(spheroLcMm, 0.02)));
+    }
+    setSpheroLensPlaced(false);
+    setSpheroSampleMode('experiment_sample');
+    setSpheroRandomZeMm(rollRandomZeroErrorMm(spheroLcMm, 12));
+    setSpheroScrewTipMm(quantizeStep(0.15 + Math.random() * 0.35, spheroLcMm));
+    setSpheroLoupeScrollOffset(0);
   };
 
   // Continuous animation loop for pendulum + Hooke's law damped harmonic oscillator
@@ -752,18 +1090,18 @@ export const PhysicsLabView: React.FC = () => {
           const msr = Number(p.mainScaleMm ?? 6);
           const vsd = Number(p.vernierCoincide ?? 7);
           const target = msr + vsd * vernierLc;
-          setVernierJawGapMm(clamp(target, vernierObjectPlaced ? VERNIER_OBJECT_TRUE_MM : 0, 22));
+          setVernierJawGapMm(clamp(target, vernierObjectPlaced ? vernierObjectTrueMm : 0, 22));
         }
         if (p.pitchScaleMm !== undefined || p.circularDiv !== undefined) {
           const psr = Number(p.pitchScaleMm ?? 6);
           const csr = Number(p.circularDiv ?? 45);
           const target = psr + csr * screwLc;
-          setScrewGapMm(clamp(target, screwObjectPlaced ? SCREW_OBJECT_TRUE_MM : 0, 20));
+          setScrewGapMm(clamp(target, screwObjectPlaced ? screwObjectTrueMm : 0, 20));
         }
         if (p.spherometerLegDist !== undefined) setSpherometerLegDist(Number(p.spherometerLegDist));
         if (p.spherometerShedHeight !== undefined) {
           const mm = Number(p.spherometerShedHeight) * 10;
-          setSpheroScrewTipMm(clamp(mm, spheroLensPlaced ? SPHEROMETER_TRUE_SAGITTA_MM : 0, 8));
+          setSpheroScrewTipMm(clamp(mm, spheroLensPlaced ? spheroTrueSagittaMm : 0, 8));
         }
         if (p.springConstant !== undefined) setSpringConstant(Number(p.springConstant));
         if (p.appliedLoadKg !== undefined) setAppliedLoadKg(Number(p.appliedLoadKg));
@@ -786,15 +1124,15 @@ export const PhysicsLabView: React.FC = () => {
     if (p.pendulumAmplitudeDeg !== undefined) setPendulumAmplitudeDeg(p.pendulumAmplitudeDeg);
     if (p.mainScaleMm !== undefined || p.vernierCoincide !== undefined) {
       const target = (p.mainScaleMm ?? 6) + (p.vernierCoincide ?? 7) * vernierLc;
-      setVernierJawGapMm(clamp(target, vernierObjectPlaced ? VERNIER_OBJECT_TRUE_MM : 0, 22));
+      setVernierJawGapMm(clamp(target, vernierObjectPlaced ? vernierObjectTrueMm : 0, 22));
     }
     if (p.pitchScaleMm !== undefined || p.circularDiv !== undefined) {
       const target = (p.pitchScaleMm ?? 6) + (p.circularDiv ?? 45) * screwLc;
-      setScrewGapMm(clamp(target, screwObjectPlaced ? SCREW_OBJECT_TRUE_MM : 0, 20));
+      setScrewGapMm(clamp(target, screwObjectPlaced ? screwObjectTrueMm : 0, 20));
     }
     if (p.spherometerLegDist !== undefined) setSpherometerLegDist(p.spherometerLegDist);
     if (p.spherometerShedHeight !== undefined) {
-      setSpheroScrewTipMm(clamp(p.spherometerShedHeight * 10, spheroLensPlaced ? SPHEROMETER_TRUE_SAGITTA_MM : 0, 8));
+      setSpheroScrewTipMm(clamp(p.spherometerShedHeight * 10, spheroLensPlaced ? spheroTrueSagittaMm : 0, 8));
     }
     if (p.springConstant !== undefined) setSpringConstant(p.springConstant);
     if (p.appliedLoadKg !== undefined) setAppliedLoadKg(p.appliedLoadKg);
@@ -848,7 +1186,10 @@ export const PhysicsLabView: React.FC = () => {
           <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 p-1 bg-slate-50 dark:bg-slate-950 text-xs">
             <button
               type="button"
-              onClick={() => setViewMode('apparatus')}
+              onClick={() => {
+                setViewMode('apparatus');
+                setAppSubView('physics-lab', 'mode:apparatus', { triggerAction: false });
+              }}
               className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'apparatus' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
               }`}
@@ -857,7 +1198,10 @@ export const PhysicsLabView: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('codeblocks')}
+              onClick={() => {
+                setViewMode('codeblocks');
+                setAppSubView('physics-lab', 'mode:codeblocks', { triggerAction: false });
+              }}
               className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'codeblocks' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
               }`}
@@ -971,7 +1315,10 @@ export const PhysicsLabView: React.FC = () => {
                 <button
                   key={exp.id}
                   type="button"
-                  onClick={() => setActiveExp(exp.id)}
+                  onClick={() => {
+                    setActiveExp(exp.id);
+                    setAppSubView('physics-lab', exp.id, { triggerAction: false });
+                  }}
                   className={`w-full flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-all ${
                     isSelected
                       ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-950 dark:text-cyan-200 shadow-xs'
@@ -1005,7 +1352,7 @@ export const PhysicsLabView: React.FC = () => {
                       Vernier Callipers Apparatus
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Calibrated LC = {vernierLc} mm ({vernierDivCount} Vernier div) · Fixed Specimen = {VERNIER_OBJECT_TRUE_MM.toFixed(2)} mm · Radius = {wireRadiusMm.toFixed(decimalsForLc(vernierLc))} mm
+                      Calibrated LC = {vernierLc} mm ({vernierDivCount} Vernier div) · Randomized Copper Specimen · Radius (corrected/2) = {wireRadiusMm.toFixed(decimalsForLc(vernierLc))} mm
                     </p>
                   </div>
                   <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
@@ -1013,30 +1360,46 @@ export const PhysicsLabView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Place/Remove Object + Normal vs Experiment Sample Toolbar */}
+                {/* Place/Remove Object + Near-0 Lock Reset + Normal vs Experiment Sample (Random ZE) */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleVernierObject(true)}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          vernierObjectPlaced
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Place Object
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleVernierObject(false)}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          !vernierObjectPlaced
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Remove Object
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleToggleVernierObject(true)}
-                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
-                        vernierObjectPlaced
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
+                      onClick={() => handleResetVernierNearZero(false)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
                     >
-                      Place Object
+                      Reset Near 0 Lock
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleToggleVernierObject(false)}
-                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
-                        !vernierObjectPlaced
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
+                      onClick={() => handleResetVernierNearZero(true)}
+                      className="rounded-lg border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-1.5 font-medium text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/50 whitespace-nowrap"
                     >
-                      Remove Object
+                      New Random Object
                     </button>
                   </div>
 
@@ -1062,40 +1425,23 @@ export const PhysicsLabView: React.FC = () => {
                             : 'text-slate-600 dark:text-slate-300'
                         }`}
                       >
-                        Experiment Sample
+                        Experiment Sample (Random ZE)
                       </button>
                     </div>
 
                     {vernierSampleMode === 'experiment_sample' && (
-                      <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
-                        <button
-                          type="button"
-                          onClick={() => setVernierSamplePolarity('pos')}
-                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
-                            vernierSamplePolarity === 'pos'
-                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          +0.30 mm ZE
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setVernierSamplePolarity('neg')}
-                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
-                            vernierSamplePolarity === 'neg'
-                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          -0.20 mm ZE
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setVernierRandomZeMm(rollRandomZeroErrorMm(vernierLc, 9))}
+                        className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/80 whitespace-nowrap tabular-nums"
+                      >
+                        Re-roll ZE ({vernierRandomZeMm >= 0 ? `+${vernierRandomZeMm.toFixed(2)}` : vernierRandomZeMm.toFixed(2)})
+                      </button>
                     )}
                   </div>
                 </div>
 
-                {/* Instrument Stage + Circular Optical Magnifying Glass */}
+                {/* Instrument Stage + Scrollable Optical Magnifying Glass */}
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center rounded-2xl border border-slate-800 bg-[#09101f] p-4 sm:p-5">
                   {/* Left: Full Physical Vernier Callipers SVG */}
                   <div className="xl:col-span-8">
@@ -1147,13 +1493,13 @@ export const PhysicsLabView: React.FC = () => {
                         );
                       })}
 
-                      {/* Fixed-size Test Object (Copper Wire) clamped flush to Fixed Jaw x=82 */}
+                      {/* Randomized Test Object (Copper Specimen) clamped flush to Fixed Jaw x=82 */}
                       {vernierObjectPlaced && (
                         <g>
                           <rect
                             x="82"
                             y="108"
-                            width={VERNIER_OBJECT_TRUE_MM * 15}
+                            width={vernierObjectTrueMm * 15}
                             height="50"
                             rx="3"
                             fill="url(#copperWire)"
@@ -1163,7 +1509,7 @@ export const PhysicsLabView: React.FC = () => {
                           <line
                             x1="82"
                             y1="103"
-                            x2={82 + VERNIER_OBJECT_TRUE_MM * 15}
+                            x2={82 + vernierObjectTrueMm * 15}
                             y2="103"
                             stroke="#fbbf24"
                             strokeWidth="1"
@@ -1176,7 +1522,8 @@ export const PhysicsLabView: React.FC = () => {
                       {(() => {
                         const jawLeftX = 82 + vernierEffectiveGapMm * 15;
                         const vernierZeroX = 82 + vernierObservedMm * 15;
-                        const carriageWidth = 148;
+                        const carriageWidth = 156;
+                        const loupeBoxCenterX = 82 + vernierLoupePanMm * 15;
                         return (
                           <g>
                             {/* Depth Rod trailing right */}
@@ -1189,7 +1536,7 @@ export const PhysicsLabView: React.FC = () => {
                               stroke="#64748b"
                               strokeWidth="1"
                             />
-                            {/* Movable Lower Jaw — physically aligned to jawLeftX so it stops flush on object right face */}
+                            {/* Movable Lower Jaw — physically aligned to jawLeftX */}
                             <path
                               d={`M ${jawLeftX} 86 L ${jawLeftX + 26} 86 L ${jawLeftX + 26} 145 L ${jawLeftX + 12} 170 L ${jawLeftX} 184 Z`}
                               fill="url(#steelBar)"
@@ -1229,16 +1576,59 @@ export const PhysicsLabView: React.FC = () => {
                                 />
                               );
                             })}
+
+                            {/* Amber Optical Loupe Reticle Field Marker */}
+                            <rect
+                              x={clamp(loupeBoxCenterX - 38, 36, 480)}
+                              y="38"
+                              width="76"
+                              height="112"
+                              rx="6"
+                              fill="#fbbf24"
+                              fillOpacity="0.08"
+                              stroke="#f59e0b"
+                              strokeWidth="1.3"
+                              strokeDasharray="3 2"
+                            />
                           </g>
                         );
                       })()}
                     </svg>
                   </div>
 
-                  {/* Right: Optical Magnifying Glass (Strictly Zoomed Readings + Scale & Movable Jaw Edge) */}
-                  <div className="xl:col-span-4 flex flex-col items-center">
-                    <div className="relative w-52 h-52 rounded-full border-4 border-amber-400/80 bg-[#050914] shadow-2xl overflow-hidden flex flex-col items-center justify-center">
-                      <svg viewBox="0 0 180 180" className="w-full h-full select-none">
+                  {/* Right: Scrollable Optical Magnifying Glass (Drag or Scroll Horizontally Across Reading Values) */}
+                  <div className="xl:col-span-4 flex flex-col items-center gap-2">
+                    <div
+                      onWheel={(e) => {
+                        e.preventDefault();
+                        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                        setVernierLoupePanMm((prev) => clamp(Number((prev + delta * 0.015).toFixed(2)), -1.5, 25));
+                      }}
+                      onPointerDown={(e) => {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        vernierLoupeDragRef.current = {
+                          active: true,
+                          startX: e.clientX,
+                          startPan: vernierLoupePanMm,
+                        };
+                      }}
+                      onPointerMove={(e) => {
+                        if (!vernierLoupeDragRef.current.active) return;
+                        const dx = e.clientX - vernierLoupeDragRef.current.startX;
+                        setVernierLoupePanMm(
+                          clamp(Number((vernierLoupeDragRef.current.startPan - dx / 34).toFixed(2)), -1.5, 25)
+                        );
+                      }}
+                      onPointerUp={() => {
+                        vernierLoupeDragRef.current.active = false;
+                      }}
+                      onPointerCancel={() => {
+                        vernierLoupeDragRef.current.active = false;
+                      }}
+                      title="Drag left/right or scroll mouse wheel to inspect any Main Scale & Vernier division"
+                      className="relative w-52 h-52 rounded-full border-4 border-amber-400/80 bg-[#050914] shadow-2xl overflow-hidden flex flex-col items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+                    >
+                      <svg viewBox="0 0 180 180" className="w-full h-full select-none pointer-events-none">
                         <defs>
                           <clipPath id="vernierLensClip">
                             <circle cx="90" cy="90" r="88" />
@@ -1246,21 +1636,24 @@ export const PhysicsLabView: React.FC = () => {
                         </defs>
                         <g clipPath="url(#vernierLensClip)">
                           <rect x="0" y="0" width="180" height="180" fill="#070d1a" />
-                          {/* Zoomed Scale Window centered on Vernier Zero at x = 86 (36px per mm!) */}
+                          {/* Zoomed Scale Window centered on vernierLoupePanMm (34 px per mm) */}
                           {(() => {
-                            const pxPerMm = 36;
-                            const centerMm = vernierObservedMm;
-                            const minTick = Math.max(-2, Math.floor(centerMm) - 3);
-                            const maxTick = Math.floor(centerMm) + 6;
-                            const zeroX = 76;
-                            const contactEdgeX = 76 - vernierZeroErrorMm * pxPerMm;
+                            const pxPerMm = 34;
+                            const viewCenterMm = vernierLoupePanMm;
+                            const lensCenterX = 90;
+                            const minTick = -3;
+                            const maxTick = 28;
+                            const vernierZeroScreenX = lensCenterX + (vernierObservedMm - viewCenterMm) * pxPerMm;
+                            const jawScreenX = lensCenterX + (vernierEffectiveGapMm - viewCenterMm) * pxPerMm;
+                            const fixedJawScreenX = lensCenterX + (0 - viewCenterMm) * pxPerMm;
                             return (
                               <>
                                 {/* Magnified Main Scale Strip */}
                                 <rect x="0" y="34" width="180" height="44" fill="#cbd5e1" stroke="#475569" strokeWidth="1.5" />
                                 {Array.from({ length: maxTick - minTick + 1 }).map((_, idx) => {
                                   const mm = minTick + idx;
-                                  const tx = zeroX + (mm - centerMm) * pxPerMm;
+                                  const tx = lensCenterX + (mm - viewCenterMm) * pxPerMm;
+                                  if (tx < -24 || tx > 204) return null;
                                   const isMajor = mm % 5 === 0;
                                   return (
                                     <g key={mm}>
@@ -1269,7 +1662,7 @@ export const PhysicsLabView: React.FC = () => {
                                         y1="78"
                                         x2={tx}
                                         y2={mm % 10 === 0 ? 48 : isMajor ? 56 : 63}
-                                        stroke="#0f172a"
+                                        stroke={mm < 0 ? '#64748b' : '#0f172a'}
                                         strokeWidth={isMajor ? 2 : 1.2}
                                       />
                                       <text
@@ -1278,7 +1671,7 @@ export const PhysicsLabView: React.FC = () => {
                                         textAnchor="middle"
                                         fontSize="10"
                                         fontWeight="700"
-                                        fill="#0f172a"
+                                        fill={mm === 0 ? '#b91c1c' : mm < 0 ? '#64748b' : '#0f172a'}
                                         fontFamily="monospace"
                                       >
                                         {mm}
@@ -1287,11 +1680,21 @@ export const PhysicsLabView: React.FC = () => {
                                   );
                                 })}
 
-                                {/* Magnified Vernier Scale Strip */}
-                                <rect x={zeroX - 18} y="78" width="190" height="36" fill="#e2e8f0" stroke="#334155" strokeWidth="1.5" />
-                                {Array.from({ length: Math.min(vernierDivCount + 1, 21) }).map((_, k) => {
-                                  const vx = zeroX + k * pxPerMm * (1 - vernierLc);
+                                {/* Magnified Vernier Scale Strip anchored at vernierZeroScreenX */}
+                                <rect
+                                  x={vernierZeroScreenX - 18}
+                                  y="78"
+                                  width={Math.max(160, vernierDivCount * pxPerMm * (1 - vernierLc) + 42)}
+                                  height="36"
+                                  fill="#e2e8f0"
+                                  stroke="#334155"
+                                  strokeWidth="1.5"
+                                />
+                                {Array.from({ length: vernierDivCount + 1 }).map((_, k) => {
+                                  const vx = vernierZeroScreenX + k * pxPerMm * (1 - vernierLc);
+                                  if (vx < -20 || vx > 200) return null;
                                   const isHit = k === vernierCoincideDiv;
+                                  const isZero = k === 0;
                                   return (
                                     <g key={k}>
                                       <line
@@ -1299,17 +1702,17 @@ export const PhysicsLabView: React.FC = () => {
                                         y1="78"
                                         x2={vx}
                                         y2={k % 5 === 0 ? 99 : 92}
-                                        stroke={isHit ? '#dc2626' : '#0f172a'}
-                                        strokeWidth={isHit ? 2.4 : 1.2}
+                                        stroke={isHit ? '#dc2626' : isZero ? '#0284c7' : '#0f172a'}
+                                        strokeWidth={isHit || isZero ? 2.4 : 1.2}
                                       />
-                                      {k % 2 === 0 && (
+                                      {(k % 2 === 0 || isHit) && (
                                         <text
                                           x={vx}
                                           y="110"
                                           textAnchor="middle"
                                           fontSize="8.5"
-                                          fontWeight={isHit ? '700' : '500'}
-                                          fill={isHit ? '#dc2626' : '#0f172a'}
+                                          fontWeight={isHit || isZero ? '700' : '500'}
+                                          fill={isHit ? '#dc2626' : isZero ? '#0284c7' : '#0f172a'}
                                           fontFamily="monospace"
                                         >
                                           {k}
@@ -1319,12 +1722,20 @@ export const PhysicsLabView: React.FC = () => {
                                   );
                                 })}
 
-                                {/* Zoomed End of Movable Jaw & Specimen Right Edge */}
+                                {/* Fixed Jaw Edge & Zoomed Specimen + End of Movable Jaw */}
+                                {fixedJawScreenX > -40 && (
+                                  <path
+                                    d={`M ${fixedJawScreenX - 36} 114 L ${fixedJawScreenX} 114 L ${fixedJawScreenX} 156 L ${fixedJawScreenX - 14} 172 L ${fixedJawScreenX - 36} 172 Z`}
+                                    fill="#94a3b8"
+                                    stroke="#334155"
+                                    strokeWidth="1.5"
+                                  />
+                                )}
                                 {vernierObjectPlaced && (
                                   <rect
-                                    x="0"
+                                    x={fixedJawScreenX}
                                     y="122"
-                                    width={Math.max(12, contactEdgeX - (vernierEffectiveGapMm - VERNIER_OBJECT_TRUE_MM) * pxPerMm)}
+                                    width={Math.max(4, vernierObjectTrueMm * pxPerMm)}
                                     height="42"
                                     fill="url(#copperWire)"
                                     stroke="#fde68a"
@@ -1332,17 +1743,17 @@ export const PhysicsLabView: React.FC = () => {
                                   />
                                 )}
                                 <path
-                                  d={`M ${contactEdgeX} 114 L ${contactEdgeX + 26} 114 L ${contactEdgeX + 26} 172 L ${contactEdgeX + 6} 172 L ${contactEdgeX} 152 Z`}
+                                  d={`M ${jawScreenX} 114 L ${jawScreenX + 26} 114 L ${jawScreenX + 26} 172 L ${jawScreenX + 6} 172 L ${jawScreenX} 152 Z`}
                                   fill="#cbd5e1"
                                   stroke="#334155"
                                   strokeWidth="1.5"
                                 />
-                                {/* Optical Red Coincidence Hairline */}
+                                {/* Center Reticle Hairline */}
                                 <line
-                                  x1={zeroX}
-                                  y1="30"
-                                  x2={zeroX}
-                                  y2="118"
+                                  x1={lensCenterX}
+                                  y1="26"
+                                  x2={lensCenterX}
+                                  y2="168"
                                   stroke="#38bdf8"
                                   strokeWidth="1"
                                   strokeDasharray="3 2"
@@ -1355,12 +1766,63 @@ export const PhysicsLabView: React.FC = () => {
                         </g>
                       </svg>
                       <div className="absolute bottom-2 px-2.5 py-0.5 rounded bg-slate-950/90 border border-amber-400/50 font-mono text-[11px] font-bold text-amber-300 tabular-nums">
-                        {vernierObservedMm.toFixed(decimalsForLc(vernierLc))} mm
+                        Focus: {vernierLoupePanMm.toFixed(2)} mm
                       </div>
                     </div>
-                    <div className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-300">
-                      <ZoomIn className="h-3.5 w-3.5 text-amber-400" />
-                      <span>Optical Loupe (Value &amp; Jaw Edge)</span>
+
+                    {/* Horizontal Loupe Scroll Bar + Quick Jump Targets */}
+                    <div className="w-full max-w-[230px] space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-300 tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <ZoomIn className="h-3 w-3 text-amber-400" />
+                          Scroll Loupe
+                        </span>
+                        <span>{vernierLoupePanMm.toFixed(2)} mm</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-1.5}
+                        max={25}
+                        step={0.05}
+                        value={vernierLoupePanMm}
+                        onChange={(e) => setVernierLoupePanMm(Number(e.target.value))}
+                        aria-label="Scroll Vernier magnifying glass horizontally"
+                        className="w-full accent-amber-400"
+                      />
+                      <div className="grid grid-cols-4 gap-1 text-[10px] font-mono">
+                        <button
+                          type="button"
+                          onClick={() => setVernierLoupePanMm(0)}
+                          className="rounded bg-slate-800 hover:bg-slate-700 text-slate-200 py-1 px-1 text-center"
+                        >
+                          0 Mark
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVernierLoupePanMm(clamp(vernierEffectiveGapMm, -1, 25))}
+                          className="rounded bg-slate-800 hover:bg-slate-700 text-slate-200 py-1 px-1 text-center"
+                        >
+                          Jaw
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVernierLoupePanMm(clamp(vernierObservedMm, -1, 25))}
+                          className="rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 py-1 px-1 text-center"
+                        >
+                          V0
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVernierLoupePanMm(
+                              clamp(vernierObservedMm + vernierCoincideDiv * (1 - vernierLc), -1, 25)
+                            )
+                          }
+                          className="rounded bg-slate-800 hover:bg-slate-700 text-rose-300 py-1 px-1 text-center"
+                        >
+                          VSD
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1368,9 +1830,9 @@ export const PhysicsLabView: React.FC = () => {
                 {/* Circular Rotatable Thumbwheel Control */}
                 <RotaryKnobControl
                   label="Vernier Thumbwheel Roller"
-                  subtitle={`Min stop: ${vernierObjectPlaced ? `${VERNIER_OBJECT_TRUE_MM.toFixed(2)} mm (object edge)` : '0.00 mm (closed)'}`}
+                  subtitle={`Min stop: ${vernierObjectPlaced ? `${vernierObjectTrueMm.toFixed(2)} mm (object edge)` : '0.00 mm (closed)'}`}
                   value={vernierEffectiveGapMm}
-                  min={vernierObjectPlaced ? VERNIER_OBJECT_TRUE_MM : 0}
+                  min={vernierObjectPlaced ? vernierObjectTrueMm : 0}
                   max={22}
                   step={vernierLc}
                   mmPerTurn={2.0}
@@ -1406,6 +1868,13 @@ export const PhysicsLabView: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                <ExperimentObservationTable
+                  expId="vernier"
+                  rows={obsStore.vernier}
+                  onUpdateCell={(r, k, v) => handleUpdateObsCell('vernier', r, k, v)}
+                  onClearRows={() => handleClearObsRows('vernier')}
+                />
               </div>
             )}
 
@@ -1418,7 +1887,7 @@ export const PhysicsLabView: React.FC = () => {
                       Screw Gauge (Micrometer)
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Pitch = {screwPitchMm} mm · {screwCircularCount} divisions · Calibrated LC = {screwLc} mm · Fixed Bob = {SCREW_OBJECT_TRUE_MM.toFixed(2)} mm
+                      Pitch = {screwPitchMm} mm · {screwCircularCount} divisions · Calibrated LC = {screwLc} mm · Randomized Metallic Bob
                     </p>
                   </div>
                   <div className="font-mono text-xs font-bold text-amber-600 dark:text-amber-300 tabular-nums">
@@ -1426,30 +1895,46 @@ export const PhysicsLabView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Place/Remove Object + Normal vs Experiment Sample Toolbar */}
+                {/* Place/Remove Object + Near-0 Reset + Normal vs Experiment Sample */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleScrewObject(true)}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          screwObjectPlaced
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Place Object
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleScrewObject(false)}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          !screwObjectPlaced
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Remove Object
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleToggleScrewObject(true)}
-                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
-                        screwObjectPlaced
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
+                      onClick={() => handleResetScrewNearZero(false)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
                     >
-                      Place Object
+                      Reset Near 0
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleToggleScrewObject(false)}
-                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
-                        !screwObjectPlaced
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
+                      onClick={() => handleResetScrewNearZero(true)}
+                      className="rounded-lg border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-1.5 font-medium text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/50 whitespace-nowrap"
                     >
-                      Remove Object
+                      New Random Bob
                     </button>
                   </div>
 
@@ -1475,39 +1960,22 @@ export const PhysicsLabView: React.FC = () => {
                             : 'text-slate-600 dark:text-slate-300'
                         }`}
                       >
-                        Experiment Sample
+                        Experiment Sample (Random ZE)
                       </button>
                     </div>
                     {screwSampleMode === 'experiment_sample' && (
-                      <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
-                        <button
-                          type="button"
-                          onClick={() => setScrewSamplePolarity('pos')}
-                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
-                            screwSamplePolarity === 'pos'
-                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          +0.04 mm ZE
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setScrewSamplePolarity('neg')}
-                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
-                            screwSamplePolarity === 'neg'
-                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          -0.03 mm ZE
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setScrewRandomZeMm(rollRandomZeroErrorMm(screwLc, 14))}
+                        className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/80 whitespace-nowrap tabular-nums"
+                      >
+                        Re-roll ZE ({screwRandomZeMm >= 0 ? `+${screwRandomZeMm.toFixed(2)}` : screwRandomZeMm.toFixed(2)})
+                      </button>
                     )}
                   </div>
                 </div>
 
-                {/* Instrument Stage + Magnifying Glass */}
+                {/* Instrument Stage + Scrollable Magnifying Glass */}
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center rounded-2xl border border-slate-800 bg-[#09101f] p-4 sm:p-5">
                   <div className="xl:col-span-8">
                     <svg viewBox="0 0 540 220" className="w-full h-auto select-none">
@@ -1534,12 +2002,12 @@ export const PhysicsLabView: React.FC = () => {
                       {/* Fixed Anvil */}
                       <rect x="74" y="88" width="18" height="28" rx="1" fill="url(#sleeveMetal)" stroke="#475569" />
 
-                      {/* Fixed-size Metallic Bob touching Fixed Anvil x = 92 */}
+                      {/* Randomized Metallic Bob touching Fixed Anvil x = 92 */}
                       {screwObjectPlaced && (
                         <circle
-                          cx={92 + (SCREW_OBJECT_TRUE_MM * 7.2) / 2}
+                          cx={92 + (screwObjectTrueMm * 7.2) / 2}
                           cy="102"
-                          r={(SCREW_OBJECT_TRUE_MM * 7.2) / 2}
+                          r={(screwObjectTrueMm * 7.2) / 2}
                           fill="url(#bobGrad)"
                           stroke="#e2e8f0"
                           strokeWidth="1"
@@ -1611,9 +2079,15 @@ export const PhysicsLabView: React.FC = () => {
                     </svg>
                   </div>
 
-                  {/* Right: Optical Magnifying Glass (Datum Line, Circular Scale & Movable Spindle Tip) */}
-                  <div className="xl:col-span-4 flex flex-col items-center">
-                    <div className="relative w-52 h-52 rounded-full border-4 border-amber-400/80 bg-[#050914] shadow-2xl overflow-hidden flex flex-col items-center justify-center">
+                  {/* Right: Scrollable Optical Magnifying Glass (Datum Line, Circular Scale & Movable Spindle Tip) */}
+                  <div className="xl:col-span-4 flex flex-col items-center gap-2">
+                    <div
+                      onWheel={(e) => {
+                        e.preventDefault();
+                        setScrewLoupeDivOffset((prev) => clamp(Math.round(prev + Math.sign(e.deltaY)), -15, 15));
+                      }}
+                      className="relative w-52 h-52 rounded-full border-4 border-amber-400/80 bg-[#050914] shadow-2xl overflow-hidden flex flex-col items-center justify-center"
+                    >
                       <svg viewBox="0 0 180 180" className="w-full h-full select-none">
                         <defs>
                           <clipPath id="screwLensClip">
@@ -1647,14 +2121,15 @@ export const PhysicsLabView: React.FC = () => {
                             );
                           })}
 
-                          {/* Vertical Rotating Circular Scale beside edge x=112 */}
+                          {/* Vertical Rotating Circular Scale scrolled by screwLoupeDivOffset */}
                           <rect x="112" y="22" width="68" height="78" fill="#e2e8f0" stroke="#334155" strokeWidth="1.5" />
                           {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((offset) => {
+                            const shifted = offset + screwLoupeDivOffset;
                             const divNum =
-                              ((screwCircularDiv + offset) % screwCircularCount + screwCircularCount) %
+                              ((screwCircularDiv + shifted) % screwCircularCount + screwCircularCount) %
                               screwCircularCount;
                             const ty = 61 - offset * 9;
-                            const isDatum = offset === 0;
+                            const isDatum = shifted === 0;
                             return (
                               <g key={offset}>
                                 <line
@@ -1683,7 +2158,7 @@ export const PhysicsLabView: React.FC = () => {
 
                           {/* Lower half: Magnified Spindle Face approaching Object Right Edge */}
                           {(() => {
-                            const gapPx = (screwEffectiveGapMm - (screwObjectPlaced ? SCREW_OBJECT_TRUE_MM : 0)) * 28;
+                            const gapPx = (screwEffectiveGapMm - (screwObjectPlaced ? screwObjectTrueMm : 0)) * 28;
                             const spindleEdgeX = clamp(82 + gapPx, 82, 168);
                             return (
                               <>
@@ -1709,18 +2184,40 @@ export const PhysicsLabView: React.FC = () => {
                         {screwObservedMm.toFixed(decimalsForLc(screwLc))} mm
                       </div>
                     </div>
-                    <div className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-300">
-                      <ZoomIn className="h-3.5 w-3.5 text-amber-400" />
-                      <span>Optical Loupe (Thimble &amp; Spindle Tip)</span>
+
+                    <div className="w-full max-w-[220px] space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
+                        <span className="inline-flex items-center gap-1">
+                          <ZoomIn className="h-3 w-3 text-amber-400" />
+                          Scroll Thimble Div
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setScrewLoupeDivOffset(0)}
+                          className="text-amber-300 hover:underline"
+                        >
+                          Datum ({screwLoupeDivOffset >= 0 ? `+${screwLoupeDivOffset}` : screwLoupeDivOffset})
+                        </button>
+                      </div>
+                      <input
+                        type="range"
+                        min={-15}
+                        max={15}
+                        step={1}
+                        value={screwLoupeDivOffset}
+                        onChange={(e) => setScrewLoupeDivOffset(Number(e.target.value))}
+                        aria-label="Scroll circular scale inside screw gauge magnifying glass"
+                        className="w-full accent-amber-400"
+                      />
                     </div>
                   </div>
                 </div>
 
                 <RotaryKnobControl
                   label="Micrometer Ratchet Thimble"
-                  subtitle={`1 rotation = ${screwPitchMm} mm (${screwCircularCount} div) · Min stop: ${screwObjectPlaced ? `${SCREW_OBJECT_TRUE_MM.toFixed(2)} mm` : '0.00 mm'}`}
+                  subtitle={`1 rotation = ${screwPitchMm} mm (${screwCircularCount} div) · Min stop: ${screwObjectPlaced ? `${screwObjectTrueMm.toFixed(2)} mm` : '0.00 mm'}`}
                   value={screwEffectiveGapMm}
-                  min={screwObjectPlaced ? SCREW_OBJECT_TRUE_MM : 0}
+                  min={screwObjectPlaced ? screwObjectTrueMm : 0}
                   max={20}
                   step={screwLc}
                   mmPerTurn={screwPitchMm}
@@ -1755,6 +2252,13 @@ export const PhysicsLabView: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                <ExperimentObservationTable
+                  expId="screw_gauge"
+                  rows={obsStore.screw_gauge}
+                  onUpdateCell={(r, k, v) => handleUpdateObsCell('screw_gauge', r, k, v)}
+                  onClearRows={() => handleClearObsRows('screw_gauge')}
+                />
               </div>
             )}
 
@@ -1775,30 +2279,46 @@ export const PhysicsLabView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Place/Remove Curved Lens + Normal vs Experiment Sample Toolbar */}
+                {/* Place/Remove Curved Lens + Near-0 Reset + Normal vs Experiment Sample */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSpheroLens(true)}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          spheroLensPlaced
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Place Lens
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSpheroLens(false)}
+                        className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                          !spheroLensPlaced
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Flat Base (Remove Lens)
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleToggleSpheroLens(true)}
-                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
-                        spheroLensPlaced
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
+                      onClick={() => handleResetSpheroNearZero(false)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
                     >
-                      Place Lens
+                      Reset Near 0
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleToggleSpheroLens(false)}
-                      className={`rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
-                        !spheroLensPlaced
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
+                      onClick={() => handleResetSpheroNearZero(true)}
+                      className="rounded-lg border border-indigo-300/70 dark:border-indigo-700/60 bg-indigo-50/70 dark:bg-indigo-950/30 px-2.5 py-1.5 font-medium text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-950/50 whitespace-nowrap"
                     >
-                      Flat Base (Remove Lens)
+                      New Random Lens
                     </button>
                   </div>
 
@@ -1824,34 +2344,17 @@ export const PhysicsLabView: React.FC = () => {
                             : 'text-slate-600 dark:text-slate-300'
                         }`}
                       >
-                        Experiment Sample
+                        Experiment Sample (Random ZE)
                       </button>
                     </div>
                     {spheroSampleMode === 'experiment_sample' && (
-                      <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">
-                        <button
-                          type="button"
-                          onClick={() => setSpheroSamplePolarity('pos')}
-                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
-                            spheroSamplePolarity === 'pos'
-                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          +0.05 mm ZE
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSpheroSamplePolarity('neg')}
-                          className={`rounded-md px-2 py-1 text-[11px] font-mono tabular-nums ${
-                            spheroSamplePolarity === 'neg'
-                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          -0.04 mm ZE
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSpheroRandomZeMm(rollRandomZeroErrorMm(spheroLcMm, 12))}
+                        className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/80 whitespace-nowrap tabular-nums"
+                      >
+                        Re-roll ZE ({spheroRandomZeMm >= 0 ? `+${spheroRandomZeMm.toFixed(2)}` : spheroRandomZeMm.toFixed(2)})
+                      </button>
                     )}
                   </div>
                 </div>
@@ -1861,10 +2364,10 @@ export const PhysicsLabView: React.FC = () => {
                     <svg viewBox="0 0 420 220" className="w-full max-w-md h-auto select-none">
                       {/* Reference Flat Glass Plate y = 186 */}
                       <rect x="40" y="186" width="340" height="12" rx="2" fill="#1e293b" stroke="#475569" />
-                      {/* Fixed Curved Lens when placed: Apex at y = 186 - SPHEROMETER_TRUE_SAGITTA_MM * 10 = 158 */}
+                      {/* Randomized Curved Lens when placed */}
                       {spheroLensPlaced && (
                         <path
-                          d="M 105 186 Q 210 130 315 186 Z"
+                          d={`M 105 186 Q 210 ${186 - spheroTrueSagittaMm * 20} 315 186 Z`}
                           fill="#06b6d4"
                           fillOpacity="0.28"
                           stroke="#22d3ee"
@@ -1892,9 +2395,15 @@ export const PhysicsLabView: React.FC = () => {
                     </svg>
                   </div>
 
-                  {/* Spherometer Optical Loupe */}
-                  <div className="xl:col-span-4 flex flex-col items-center">
-                    <div className="relative w-52 h-52 rounded-full border-4 border-indigo-400/80 bg-[#050914] shadow-2xl overflow-hidden flex flex-col items-center justify-center">
+                  {/* Spherometer Scrollable Optical Loupe */}
+                  <div className="xl:col-span-4 flex flex-col items-center gap-2">
+                    <div
+                      onWheel={(e) => {
+                        e.preventDefault();
+                        setSpheroLoupeScrollOffset((prev) => clamp(Math.round(prev + Math.sign(e.deltaY)), -15, 15));
+                      }}
+                      className="relative w-52 h-52 rounded-full border-4 border-indigo-400/80 bg-[#050914] shadow-2xl overflow-hidden flex flex-col items-center justify-center"
+                    >
                       <svg viewBox="0 0 180 180" className="w-full h-full select-none">
                         <defs>
                           <clipPath id="spheroLensClip">
@@ -1907,13 +2416,15 @@ export const PhysicsLabView: React.FC = () => {
                           <rect x="24" y="34" width="132" height="28" fill="#e2e8f0" stroke="#334155" strokeWidth="1.5" />
                           <line x1="90" y1="26" x2="90" y2="70" stroke="#dc2626" strokeWidth="2" />
                           {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((offset) => {
-                            const div = ((Math.round((spheroObservedMm * 100) + offset) % 100) + 100) % 100;
+                            const shifted = offset + spheroLoupeScrollOffset;
+                            const div = ((Math.round((spheroObservedMm * 100) + shifted) % 100) + 100) % 100;
                             const tx = 90 + offset * 14;
+                            const isDatum = shifted === 0;
                             return (
                               <g key={offset}>
-                                <line x1={tx} y1="62" x2={tx} y2={offset === 0 ? 40 : 49} stroke={offset === 0 ? '#dc2626' : '#0f172a'} strokeWidth={offset === 0 ? 2 : 1.1} />
-                                {offset % 2 === 0 && (
-                                  <text x={tx} y="37" textAnchor="middle" fontSize="8.5" fill={offset === 0 ? '#dc2626' : '#0f172a'} fontFamily="monospace">
+                                <line x1={tx} y1="62" x2={tx} y2={isDatum ? 40 : 49} stroke={isDatum ? '#dc2626' : '#0f172a'} strokeWidth={isDatum ? 2 : 1.1} />
+                                {(shifted % 2 === 0 || isDatum) && (
+                                  <text x={tx} y="37" textAnchor="middle" fontSize="8.5" fill={isDatum ? '#dc2626' : '#0f172a'} fontFamily="monospace">
                                     {div}
                                   </text>
                                 )}
@@ -1924,7 +2435,7 @@ export const PhysicsLabView: React.FC = () => {
                           {/* Zoomed Central Screw Tip Approaching Lens Apex */}
                           {(() => {
                             const gapAboveApexPx =
-                              (spheroEffectiveTipMm - (spheroLensPlaced ? SPHEROMETER_TRUE_SAGITTA_MM : 0)) * 22;
+                              (spheroEffectiveTipMm - (spheroLensPlaced ? spheroTrueSagittaMm : 0)) * 22;
                             const tipY = clamp(128 - gapAboveApexPx, 78, 128);
                             return (
                               <>
@@ -1949,18 +2460,40 @@ export const PhysicsLabView: React.FC = () => {
                         {spheroObservedMm.toFixed(decimalsForLc(spheroLcMm))} mm
                       </div>
                     </div>
-                    <div className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-300">
-                      <ZoomIn className="h-3.5 w-3.5 text-indigo-400" />
-                      <span>Optical Loupe (Disc &amp; Screw Tip)</span>
+
+                    <div className="w-full max-w-[220px] space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
+                        <span className="inline-flex items-center gap-1">
+                          <ZoomIn className="h-3 w-3 text-indigo-400" />
+                          Scroll Disc Scale
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSpheroLoupeScrollOffset(0)}
+                          className="text-indigo-300 hover:underline"
+                        >
+                          Index ({spheroLoupeScrollOffset >= 0 ? `+${spheroLoupeScrollOffset}` : spheroLoupeScrollOffset})
+                        </button>
+                      </div>
+                      <input
+                        type="range"
+                        min={-15}
+                        max={15}
+                        step={1}
+                        value={spheroLoupeScrollOffset}
+                        onChange={(e) => setSpheroLoupeScrollOffset(Number(e.target.value))}
+                        aria-label="Scroll spherometer circular disc scale"
+                        className="w-full accent-indigo-400"
+                      />
                     </div>
                   </div>
                 </div>
 
                 <RotaryKnobControl
                   label="Spherometer Milled Screw Head"
-                  subtitle={`Min stop: ${spheroLensPlaced ? `${SPHEROMETER_TRUE_SAGITTA_MM.toFixed(2)} mm (lens apex)` : '0.00 mm (flat glass)'}`}
+                  subtitle={`Min stop: ${spheroLensPlaced ? `${spheroTrueSagittaMm.toFixed(2)} mm (lens apex)` : '0.00 mm (flat glass)'}`}
                   value={spheroEffectiveTipMm}
-                  min={spheroLensPlaced ? SPHEROMETER_TRUE_SAGITTA_MM : 0}
+                  min={spheroLensPlaced ? spheroTrueSagittaMm : 0}
                   max={8}
                   step={spheroLcMm}
                   mmPerTurn={1.0}
@@ -1984,6 +2517,13 @@ export const PhysicsLabView: React.FC = () => {
                     className="w-full accent-indigo-500"
                   />
                 </label>
+
+                <ExperimentObservationTable
+                  expId="spherometer"
+                  rows={obsStore.spherometer}
+                  onUpdateCell={(r, k, v) => handleUpdateObsCell('spherometer', r, k, v)}
+                  onClearRows={() => handleClearObsRows('spherometer')}
+                />
               </div>
             )}
 
@@ -1996,7 +2536,7 @@ export const PhysicsLabView: React.FC = () => {
                       Simple Pendulum Visual Apparatus
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Oscillation period T = 2π√(L/g). Observe harmonic motion in real-time.
+                      Oscillation period T = 2π√(L/g). Observe harmonic motion in real-time and record 3 timed trials.
                     </p>
                   </div>
                   <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-300 tabular-nums">
@@ -2055,19 +2595,25 @@ export const PhysicsLabView: React.FC = () => {
                     />
                   </label>
                 </div>
+
+                <ExperimentObservationTable
+                  expId="pendulum"
+                  rows={obsStore.pendulum}
+                  onUpdateCell={(r, k, v) => handleUpdateObsCell('pendulum', r, k, v)}
+                  onClearRows={() => handleClearObsRows('pendulum')}
+                />
               </div>
             )}
 
-            {/* 5. HOOKE'S LAW (HELICAL DAMPED SPRING + OPTICAL RULER LOUPE) */}
+            {/* 5. HOOKE'S LAW (HELICAL DAMPED SPRING + SCROLLABLE OPTICAL RULER LOUPE) */}
             {activeExp === 'hookes_law' && (() => {
               const maxScaleCm = Math.max(30, Math.ceil((Math.max(springExtensionCm, liveSpringExtCm) * 1.35) / 10) * 10);
               const pxPerCm = 166 / maxScaleCm;
               const springTopY = 44;
-              const springZeroY = 96; // 0 cm equilibrium marker for unstretched rest coil
+              const springZeroY = 96;
               const hookY = clamp(springZeroY + liveSpringExtCm * pxPerCm, springTopY + 26, 266);
               const eqMarkY = clamp(springZeroY + springExtensionCm * pxPerCm, springTopY + 26, 266);
 
-              // Generate realistic 12-turn metallic helical spring front & back segments
               const coilTurns = 12;
               const springHeight = hookY - springTopY - 12;
               const stepY = springHeight / coilTurns;
@@ -2077,9 +2623,7 @@ export const PhysicsLabView: React.FC = () => {
                 const y0 = springTopY + 6 + c * stepY;
                 const yMid = y0 + stepY * 0.5;
                 const y1 = y0 + stepY;
-                // Back half-coil (left -> right descending behind)
                 backPaths.push(`M 134 ${y0.toFixed(1)} C 134 ${(y0 + stepY * 0.25).toFixed(1)}, 170 ${(yMid - stepY * 0.2).toFixed(1)}, 170 ${yMid.toFixed(1)}`);
-                // Front half-coil (right -> left descending in front)
                 frontPaths.push(`M 170 ${yMid.toFixed(1)} C 170 ${(yMid + stepY * 0.25).toFixed(1)}, 134 ${(y1 - stepY * 0.2).toFixed(1)}, 134 ${y1.toFixed(1)}`);
               }
 
@@ -2090,9 +2634,8 @@ export const PhysicsLabView: React.FC = () => {
                 rulerTicks.push(cm);
               }
 
-              // Loupe scale subdivision
               const loupeStepCm = maxScaleCm > 80 ? 1 : 0.5;
-              const loupeCenterCm = liveSpringExtCm;
+              const loupeCenterCm = Math.max(0, liveSpringExtCm + hookesLoupePanOffsetCm);
               const baseLoupeTick = Math.floor(loupeCenterCm / loupeStepCm) * loupeStepCm;
               const loupeTicks: number[] = [];
               for (let i = -5; i <= 5; i++) {
@@ -2217,7 +2760,7 @@ export const PhysicsLabView: React.FC = () => {
                           cm
                         </text>
 
-                        {/* Helical Spring Coils: Back Turns first, then Front Specular Turns */}
+                        {/* Helical Spring Coils */}
                         {backPaths.map((d, idx) => (
                           <path
                             key={`back-${idx}`}
@@ -2243,7 +2786,6 @@ export const PhysicsLabView: React.FC = () => {
                         <line x1="134" y1={springTopY + 6 + springHeight} x2="152" y2={hookY} stroke="#cbd5e1" strokeWidth="2.5" strokeLinecap="round" />
                         <circle cx="152" cy={hookY} r="3" fill="#e2e8f0" />
 
-                        {/* Horizontal Red Knife-Edge Pointer aligned to vertical ruler at x=226 */}
                         <line x1="152" y1={hookY} x2="218" y2={hookY} stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" />
                         <polygon points={`217,${hookY - 3.5} 227,${hookY} 217,${hookY + 3.5}`} fill="#ef4444" />
 
@@ -2289,13 +2831,19 @@ export const PhysicsLabView: React.FC = () => {
                       </svg>
                     </div>
 
-                    {/* Scale Knife-Edge Magnifier (Smoothly tracks live oscillation x(t)) */}
+                    {/* Scrollable Scale Knife-Edge Magnifier */}
                     <div className="xl:col-span-4 flex flex-col items-center gap-2">
-                      <div className="relative w-44 h-44 rounded-full border-4 border-purple-400/80 bg-[#050914] shadow-2xl overflow-hidden flex items-center justify-center">
+                      <div
+                        onWheel={(e) => {
+                          e.preventDefault();
+                          setHookesLoupePanOffsetCm((prev) => clamp(Number((prev + e.deltaY * 0.015).toFixed(2)), -12, 12));
+                        }}
+                        className="relative w-44 h-44 rounded-full border-4 border-purple-400/80 bg-[#050914] shadow-2xl overflow-hidden flex items-center justify-center"
+                      >
                         <svg viewBox="0 0 160 160" className="w-full h-full">
                           <rect x="82" y="0" width="54" height="160" fill="#cbd5e1" stroke="#475569" />
                           {loupeTicks.map((tickCm) => {
-                            const ty = 80 + (tickCm - liveSpringExtCm) * 28;
+                            const ty = 80 + (tickCm - loupeCenterCm) * 28;
                             if (ty < -10 || ty > 170) return null;
                             const isWholeCm = Math.abs(tickCm - Math.round(tickCm)) < 0.01;
                             return (
@@ -2323,14 +2871,39 @@ export const PhysicsLabView: React.FC = () => {
                               </g>
                             );
                           })}
-                          <polygon points="22,76 78,80 22,84" fill="#ef4444" />
+                          {(() => {
+                            const pointerY = clamp(80 + (liveSpringExtCm - loupeCenterCm) * 28, -12, 172);
+                            return <polygon points={`22,${pointerY - 4} 78,${pointerY} 22,${pointerY + 4}`} fill="#ef4444" />;
+                          })()}
                         </svg>
                         <div className="absolute bottom-2 px-2 py-0.5 rounded bg-slate-950/90 border border-purple-400/50 font-mono text-[11px] font-bold text-purple-300 tabular-nums">
                           {liveSpringExtCm.toFixed(2)} cm
                         </div>
                       </div>
-                      <div className="text-[11px] font-mono text-slate-400 tabular-nums text-center">
-                        Live x(t) · F = {loadForce.toFixed(2)} N
+                      <div className="w-full max-w-[190px] space-y-1 text-[10px] font-mono text-slate-300">
+                        <div className="flex items-center justify-between">
+                          <span>Scroll Ruler</span>
+                          <button
+                            type="button"
+                            onClick={() => setHookesLoupePanOffsetCm(0)}
+                            className="text-purple-300 hover:underline"
+                          >
+                            Track Pointer
+                          </button>
+                        </div>
+                        <input
+                          type="range"
+                          min={-12}
+                          max={12}
+                          step={0.1}
+                          value={hookesLoupePanOffsetCm}
+                          onChange={(e) => setHookesLoupePanOffsetCm(Number(e.target.value))}
+                          aria-label="Scroll Hooke's law ruler magnifier"
+                          className="w-full accent-purple-400"
+                        />
+                        <div className="text-center text-slate-400 tabular-nums">
+                          Live x(t) · F = {loadForce.toFixed(2)} N
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2367,6 +2940,13 @@ export const PhysicsLabView: React.FC = () => {
                       />
                     </label>
                   </div>
+
+                  <ExperimentObservationTable
+                    expId="hookes_law"
+                    rows={obsStore.hookes_law}
+                    onUpdateCell={(r, k, v) => handleUpdateObsCell('hookes_law', r, k, v)}
+                    onClearRows={() => handleClearObsRows('hookes_law')}
+                  />
                 </div>
               );
             })()}
@@ -2429,10 +3009,17 @@ export const PhysicsLabView: React.FC = () => {
                     className="w-full accent-teal-500"
                   />
                 </label>
+
+                <ExperimentObservationTable
+                  expId="stokes_law"
+                  rows={obsStore.stokes_law}
+                  onUpdateCell={(r, k, v) => handleUpdateObsCell('stokes_law', r, k, v)}
+                  onClearRows={() => handleClearObsRows('stokes_law')}
+                />
               </div>
             )}
 
-            {/* 7. RESONANCE TUBE (WITH WATER MENISCUS LOUPE) */}
+            {/* 7. RESONANCE TUBE (WITH SCROLLABLE WATER MENISCUS LOUPE) */}
             {activeExp === 'resonance_tube' && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 shadow-xs">
                 <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -2474,28 +3061,71 @@ export const PhysicsLabView: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Meniscus Optical Loupe */}
-                  <div className="xl:col-span-4 flex flex-col items-center">
-                    <div className="relative w-44 h-44 rounded-full border-4 border-cyan-400/80 bg-[#050914] shadow-2xl overflow-hidden flex items-center justify-center">
+                  {/* Scrollable Meniscus Optical Loupe */}
+                  <div className="xl:col-span-4 flex flex-col items-center gap-2">
+                    <div
+                      onWheel={(e) => {
+                        e.preventDefault();
+                        setResonanceLoupeOffsetCm((prev) => clamp(Number((prev + e.deltaY * 0.015).toFixed(2)), -8, 8));
+                      }}
+                      className="relative w-44 h-44 rounded-full border-4 border-cyan-400/80 bg-[#050914] shadow-2xl overflow-hidden flex items-center justify-center"
+                    >
                       <svg viewBox="0 0 160 160" className="w-full h-full">
                         <rect x="86" y="0" width="48" height="160" fill="#cbd5e1" stroke="#475569" />
-                        {[-3, -2, -1, 0, 1, 2, 3].map((off) => {
-                          const cm = Math.max(0, Math.round(quantizedWaterCm) + off);
-                          const ty = 80 + off * 22;
+                        {(() => {
+                          const focusCm = Math.max(0, quantizedWaterCm + resonanceLoupeOffsetCm);
+                          const baseCm = Math.round(focusCm);
+                          const meniscusY = clamp(80 + (quantizedWaterCm - focusCm) * 22, -20, 180);
                           return (
-                            <g key={off}>
-                              <line x1="86" y1={ty} x2={cm % 5 === 0 ? 112 : 102} y2={ty} stroke="#0f172a" strokeWidth="1.6" />
-                              <text x="116" y={ty + 3} fontSize="10" fontWeight="700" fill="#0f172a" fontFamily="monospace">
-                                {cm}
-                              </text>
-                            </g>
+                            <>
+                              {[-3, -2, -1, 0, 1, 2, 3].map((off) => {
+                                const cm = Math.max(0, baseCm + off);
+                                const ty = 80 + (cm - focusCm) * 22;
+                                return (
+                                  <g key={`${off}-${cm}`}>
+                                    <line x1="86" y1={ty} x2={cm % 5 === 0 ? 112 : 102} y2={ty} stroke="#0f172a" strokeWidth="1.6" />
+                                    <text x="116" y={ty + 3} fontSize="10" fontWeight="700" fill="#0f172a" fontFamily="monospace">
+                                      {cm}
+                                    </text>
+                                  </g>
+                                );
+                              })}
+                              <path
+                                d={`M 10 ${meniscusY} Q 48 ${meniscusY + 7} 86 ${meniscusY} L 86 170 L 10 170 Z`}
+                                fill="#06b6d4"
+                                fillOpacity="0.45"
+                                stroke="#22d3ee"
+                                strokeWidth="1.5"
+                              />
+                            </>
                           );
-                        })}
-                        <path d="M 10 80 Q 48 87 86 80 L 86 160 L 10 160 Z" fill="#06b6d4" fillOpacity="0.45" stroke="#22d3ee" strokeWidth="1.5" />
+                        })()}
                       </svg>
                       <div className="absolute bottom-2 px-2 py-0.5 rounded bg-slate-950/90 border border-cyan-400/50 font-mono text-[11px] font-bold text-cyan-300 tabular-nums">
                         {quantizedWaterCm.toFixed(2)} cm
                       </div>
+                    </div>
+                    <div className="w-full max-w-[190px] space-y-1 text-[10px] font-mono text-slate-300">
+                      <div className="flex items-center justify-between">
+                        <span>Scroll Scale</span>
+                        <button
+                          type="button"
+                          onClick={() => setResonanceLoupeOffsetCm(0)}
+                          className="text-cyan-300 hover:underline"
+                        >
+                          Track Meniscus
+                        </button>
+                      </div>
+                      <input
+                        type="range"
+                        min={-8}
+                        max={8}
+                        step={0.1}
+                        value={resonanceLoupeOffsetCm}
+                        onChange={(e) => setResonanceLoupeOffsetCm(Number(e.target.value))}
+                        aria-label="Scroll resonance tube meniscus magnifier"
+                        className="w-full accent-cyan-400"
+                      />
                     </div>
                   </div>
                 </div>
@@ -2534,6 +3164,13 @@ export const PhysicsLabView: React.FC = () => {
                     />
                   </label>
                 </div>
+
+                <ExperimentObservationTable
+                  expId="resonance_tube"
+                  rows={obsStore.resonance_tube}
+                  onUpdateCell={(r, k, v) => handleUpdateObsCell('resonance_tube', r, k, v)}
+                  onClearRows={() => handleClearObsRows('resonance_tube')}
+                />
               </div>
             )}
           </div>

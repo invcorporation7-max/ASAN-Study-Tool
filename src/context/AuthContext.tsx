@@ -892,6 +892,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const signOutUser = useCallback(async () => {
     setPasswordSessionToken(null);
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
     await logout().catch(() => {});
     setFirebaseUser(null);
     setDbUser(null);

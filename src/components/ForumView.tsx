@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import { apiFetch, apiPublicFetch } from '../lib/api';
 import { useForumSocket } from '../lib/forumSocket';
 import type {
@@ -67,9 +68,28 @@ export const ForumView: React.FC = () => {
   const [loadingPosts, setLoadingPosts] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
+  const { subViewByApp, setAppSubView } = useSuperNav();
   // Filters
-  const [kindFilter, setKindFilter] = useState<'all' | 'question' | 'message'>('all');
-  const [solvedFilter, setSolvedFilter] = useState<'all' | 'unsolved' | 'solved'>('all');
+  const [kindFilter, setKindFilter] = useState<'all' | 'question' | 'message'>(() => {
+    const sv = subViewByApp.forum;
+    return sv === 'question' || sv === 'message' ? sv : 'all';
+  });
+  const [solvedFilter, setSolvedFilter] = useState<'all' | 'unsolved' | 'solved'>(() =>
+    subViewByApp.forum === 'unsolved' ? 'unsolved' : 'all'
+  );
+  const superForumSub = subViewByApp.forum;
+  useEffect(() => {
+    if (superForumSub === 'all') {
+      setKindFilter('all');
+      setSolvedFilter('all');
+    } else if (superForumSub === 'question' || superForumSub === 'message') {
+      setKindFilter(superForumSub);
+      setSolvedFilter('all');
+    } else if (superForumSub === 'unsolved') {
+      setKindFilter('all');
+      setSolvedFilter('unsolved');
+    }
+  }, [superForumSub]);
   const [examFilter, setExamFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -933,7 +953,10 @@ export const ForumView: React.FC = () => {
                 <button
                   key={k}
                   type="button"
-                  onClick={() => setKindFilter(k)}
+                  onClick={() => {
+                    setKindFilter(k);
+                    setAppSubView('forum', k, { triggerAction: false });
+                  }}
                   className={`rounded px-2 py-1 font-medium capitalize ${
                     kindFilter === k
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
@@ -947,9 +970,13 @@ export const ForumView: React.FC = () => {
 
             <select
               value={solvedFilter}
-              onChange={(e) =>
-                setSolvedFilter(e.target.value as 'all' | 'unsolved' | 'solved')
-              }
+              onChange={(e) => {
+                const next = e.target.value as 'all' | 'unsolved' | 'solved';
+                setSolvedFilter(next);
+                setAppSubView('forum', next === 'unsolved' ? 'unsolved' : kindFilter, {
+                  triggerAction: false,
+                });
+              }}
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-[11px] text-slate-700 dark:text-slate-200"
             >
               <option value="all">All Status</option>

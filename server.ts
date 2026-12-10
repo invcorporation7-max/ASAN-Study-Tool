@@ -1,17 +1,23 @@
+import { spawn } from 'child_process';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
+import multer from 'multer';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { GoogleGenAI, Type } from '@google/genai';
 import * as dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import {
   type AuthRequest,
+  clearAuthSessionCookie,
   optionalAuth,
   requireAdmin,
   requireAuth,
   requireSuper,
+  setAuthSessionCookie,
   signLocalSessionToken,
 } from './src/middleware/auth.ts';
 import {
@@ -196,6 +202,27 @@ import {
   registerSseForumClient,
   subscribeUserToRoomRealtime,
 } from './src/realtime/forumWs.ts';
+import {
+  attachWhiteboardWebSocketServer,
+  broadcastWhiteboardRoom,
+} from './src/realtime/whiteboardWs.ts';
+import {
+  createLedgerStudySession,
+  deleteLedgerExam,
+  deleteLedgerStudySession,
+  getExamLedgerStorageMode,
+  getLedgerMetadata,
+  getWhiteboardRoomSnapshot,
+  listLedgerExams,
+  listLedgerStudyLogs,
+  listLedgerStudySessions,
+  loadLedgerAttachmentFile,
+  saveLedgerAttachmentFile,
+  saveLedgerMetadata,
+  saveWhiteboardRoomSnapshot,
+  upsertLedgerExam,
+  upsertLedgerStudyLog,
+} from './src/lib/examLedgerServerStore.ts';
 
 dotenv.config();
 
@@ -252,7 +279,7 @@ async function startServer() {
 
   const SERVER_BOOT_BUILD = {
     buildId: `srv-${Date.now().toString(36)}`,
-    version: 'v1.11',
+    version: 'v1.13',
     builtAt: new Date().toISOString(),
   };
 
@@ -265,7 +292,7 @@ async function startServer() {
           if (parsed && typeof parsed.buildId === 'string' && parsed.buildId.trim()) {
             return {
               buildId: parsed.buildId.trim(),
-              version: typeof parsed.version === 'string' ? parsed.version : 'v1.11',
+              version: typeof parsed.version === 'string' ? parsed.version : 'v1.13',
               builtAt: typeof parsed.builtAt === 'string' ? parsed.builtAt : SERVER_BOOT_BUILD.builtAt,
             };
           }
@@ -840,6 +867,7 @@ async function startServer() {
         uid: user.uid,
         email: user.email,
       });
+      setAuthSessionCookie(req, res, user);
       res.status(201).json({
         token,
         user: { ...sanitizeUserForClient(user), authMode: 'password' },
@@ -862,6 +890,7 @@ async function startServer() {
         uid: user.uid,
         email: user.email,
       });
+      setAuthSessionCookie(req, res, user);
       res.json({
         token,
         user: { ...sanitizeUserForClient(user), authMode: 'password' },
@@ -872,10 +901,16 @@ async function startServer() {
     }
   });
 
+  app.post('/api/auth/logout', (req, res) => {
+    clearAuthSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
   app.post('/api/auth/set-password', requireAuth, async (req: AuthRequest, res) => {
     try {
       const { password } = req.body || {};
       const updated = await setPasswordForUser(req.dbUser!.id, String(password || ''));
+      setAuthSessionCookie(req, res, updated);
       res.json({
         ok: true,
         user: {
@@ -891,8 +926,11 @@ async function startServer() {
     }
   });
 
-  // Current user profile
+  // Current user profile (also refreshes HttpOnly session cookie so tab GET requests stay authenticated)
   app.get('/api/me', requireAuth, async (req: AuthRequest, res) => {
+    if (req.dbUser) {
+      setAuthSessionCookie(req, res, req.dbUser);
+    }
     res.json({
       ...sanitizeUserForClient(req.dbUser!),
       authMode: req.authMode || req.dbUser?.authMode || 'google',
@@ -3825,6 +3863,734 @@ async function startServer() {
     }
   });
 
+  // --- Computer Virtual Lab (PDM): Sandboxed Execution, AI Algorithm & Shareable PDF Routes ---
+  const pdmExecRateMap = new Map<string, number[]>();
+  const pdmAiRateMap = new Map<string, number[]>();
+  const sharedPdfStore = new Map<
+    string,
+    { buffer: Buffer; filename: string; expiresAt: number }
+  >();
+
+  const checkSlidingRate = (store: Map<string, number[]>, key: string, maxPerMin: number): boolean => {
+    const now = Date.now();
+    const recent = (store.get(key) || []).filter((ts) => now - ts < 60_000);
+    if (recent.length >= maxPerMin) {
+      store.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    store.set(key, recent);
+    return true;
+  };
+
+  const sanitizeSafeWorkspaceFilename = (rawName: string): string | null => {
+    const base = path.basename(String(rawName || '').trim());
+    if (!base || base.length > 64) return null;
+    if (!/^[A-Za-z0-9._-]+$/.test(base)) return null;
+    if (/\.(sh|bash|bat|cmd|ps1|exe|dll|so|dylib|jar|py|java)$/i.test(base)) return null;
+    if (base.startsWith('.')) return null;
+    return base;
+  };
+
+  const runSubprocess = (
+    cmd: string,
+    args: string[],
+    cwd: string,
+    stdinData: string,
+    timeoutMs = 5000
+  ): Promise<{ exitCode: number; stdout: string; stderr: string; enoent?: boolean; timedOut?: boolean }> =>
+    new Promise((resolve) => {
+      const child = spawn(cmd, args, {
+        cwd,
+        shell: false,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+      let timedOut = false;
+
+      const timer = setTimeout(() => {
+        timedOut = true;
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      }, timeoutMs);
+
+      child.stdout.on('data', (chunk: Buffer) => {
+        if (stdout.length < 120_000) stdout += chunk.toString('utf8');
+      });
+      child.stderr.on('data', (chunk: Buffer) => {
+        if (stderr.length < 60_000) stderr += chunk.toString('utf8');
+      });
+      child.on('error', (err: NodeJS.ErrnoException) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({
+          exitCode: 1,
+          stdout,
+          stderr: err.message,
+          enoent: err.code === 'ENOENT',
+        });
+      });
+      child.on('close', (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({
+          exitCode: code ?? 1,
+          stdout,
+          stderr: timedOut ? `${stderr}\nExecution timed out after ${timeoutMs / 1000}s.`.trim() : stderr,
+          timedOut,
+        });
+      });
+
+      if (stdinData) {
+        child.stdin.write(stdinData);
+      }
+      child.stdin.end();
+    });
+
+  app.post('/api/execute', requireAuth, async (req: AuthRequest, res) => {
+    const uidKey = String(req.dbUser?.uid || req.ip || 'anon');
+    if (!checkSlidingRate(pdmExecRateMap, uidKey, 20)) {
+      return res.status(429).json({ error: 'Execution rate limit exceeded (max 20 runs/minute).' });
+    }
+
+    const {
+      language,
+      sources,
+      entryClassName,
+      stdin,
+      pauseOnEof,
+      format,
+      pythonMode,
+      interactiveCommands,
+      workspaceFiles,
+    } = req.body || {};
+
+    if (language === 'qbasic') {
+      return res.json({ available: false, reason: 'browser-qb64' });
+    }
+    if (language !== 'java' && language !== 'python') {
+      return res.status(400).json({ error: 'Unsupported language for server execution.' });
+    }
+
+    const sourceList: { name: string; code: string }[] = Array.isArray(sources) ? sources : [];
+    const totalCodeBytes = sourceList.reduce((acc, s) => acc + Buffer.byteLength(String(s?.code || ''), 'utf8'), 0);
+    if (totalCodeBytes === 0 || totalCodeBytes > 30 * 1024) {
+      return res.status(400).json({ error: 'Program source must be between 1 byte and 30 KB.' });
+    }
+    const stdinStr = typeof stdin === 'string' ? stdin : '';
+    if (Buffer.byteLength(stdinStr, 'utf8') > 10 * 1024) {
+      return res.status(400).json({ error: 'Standard input exceeds 10 KB cap.' });
+    }
+
+    let tmpDir = '';
+    const startedAtMs = Date.now();
+    try {
+      tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'asan-pdm-'));
+      const resolvedBase = path.resolve(tmpDir);
+      const seededFiles = new Map<string, string>();
+
+      if (Array.isArray(workspaceFiles)) {
+        for (const wf of workspaceFiles.slice(0, 20)) {
+          const safeName = sanitizeSafeWorkspaceFilename(String(wf?.name || ''));
+          if (!safeName) continue;
+          const dest = path.resolve(resolvedBase, safeName);
+          if (!dest.startsWith(resolvedBase + path.sep)) continue;
+          const contentStr = String(wf?.content || '').slice(0, 64 * 1024);
+          await fs.promises.writeFile(dest, contentStr, 'utf8');
+          seededFiles.set(safeName, contentStr);
+        }
+      }
+
+      if (language === 'java') {
+        const javaFiles: string[] = [];
+        for (const s of sourceList.slice(0, 12)) {
+          const rawClass = String(s?.name || 'Main').replace(/[^A-Za-z0-9_]/g, '') || 'Main';
+          const fName = `${rawClass}.java`;
+          const dest = path.resolve(resolvedBase, fName);
+          if (!dest.startsWith(resolvedBase + path.sep)) continue;
+          await fs.promises.writeFile(dest, String(s?.code || ''), 'utf8');
+          javaFiles.push(fName);
+        }
+        if (javaFiles.length === 0) {
+          return res.status(400).json({ error: 'No valid Java source files provided.' });
+        }
+
+        const compileRes = await runSubprocess('javac', javaFiles, resolvedBase, '', 5000);
+        if (compileRes.enoent) {
+          return res.json({ available: false, reason: 'no-jdk' });
+        }
+        if (compileRes.exitCode !== 0) {
+          return res.json({
+            available: true,
+            record: {
+              format: format || 'bluej',
+              stdout: compileRes.stdout,
+              stderr: compileRes.stderr || 'javac compilation failed.',
+              segments: [{ kind: 'stderr', text: compileRes.stderr || 'Compilation failed.' }],
+              stdin: stdinStr,
+              exitCode: compileRes.exitCode,
+              durationMs: Date.now() - startedAtMs,
+              executedAt: new Date().toISOString(),
+              engineLabel: 'Remote JDK Sandbox',
+              entryClassName: String(entryClassName || javaFiles[0].replace(/\.java$/, '')),
+            },
+          });
+        }
+
+        const mainCls = String(entryClassName || javaFiles[0].replace(/\.java$/, '')).replace(/[^A-Za-z0-9_$]/g, '') || 'Main';
+        const runRes = await runSubprocess('java', ['-Xmx128m', mainCls], resolvedBase, stdinStr, 5000);
+        const updatedFiles: { name: string; content: string }[] = [];
+        const touchedFiles: string[] = [];
+        const entries = await fs.promises.readdir(resolvedBase, { withFileTypes: true });
+        for (const ent of entries) {
+          if (!ent.isFile() || ent.isSymbolicLink()) continue;
+          const safe = sanitizeSafeWorkspaceFilename(ent.name);
+          if (!safe) continue;
+          const content = await fs.promises.readFile(path.join(resolvedBase, ent.name), 'utf8');
+          updatedFiles.push({ name: safe, content });
+          if (seededFiles.get(safe) !== content) touchedFiles.push(safe);
+        }
+
+        return res.json({
+          available: true,
+          updatedFiles,
+          record: {
+            format: format || 'bluej',
+            stdout: runRes.stdout,
+            stderr: runRes.stderr,
+            segments: [
+              ...(runRes.stdout ? [{ kind: 'stdout', text: runRes.stdout }] : []),
+              ...(runRes.stderr ? [{ kind: 'stderr', text: runRes.stderr }] : []),
+            ],
+            stdin: stdinStr,
+            exitCode: runRes.exitCode,
+            durationMs: Date.now() - startedAtMs,
+            executedAt: new Date().toISOString(),
+            engineLabel: 'Remote JDK Sandbox',
+            entryClassName: mainCls,
+            touchedFiles: touchedFiles.length > 0 ? touchedFiles : undefined,
+          },
+        });
+      }
+
+      // Python 3 sandboxed runner with prompt/stdin/awaitingInput sentinel interleaving + REPL support
+      const combinedPy = sourceList.map((s) => String(s?.code || '')).join('\n\n');
+      const pyScriptName = '__pdm_user_script__.py';
+      const harnessName = '__pdm_harness__.py';
+      await fs.promises.writeFile(path.join(resolvedBase, pyScriptName), combinedPy, 'utf8');
+
+      const harnessPy = `
+import ast, builtins, io, json, sys, traceback
+
+cfg = json.loads(sys.stdin.read() or "{}")
+stdin_lines = cfg.get("stdinLines", [])
+pause_on_eof = bool(cfg.get("pauseOnEof", True))
+mode = cfg.get("mode", "script")
+cmds = cfg.get("commands", [])
+
+pos = [0]
+
+class _AwaitInput(BaseException):
+    def __init__(self, prompt=""):
+        self.prompt = prompt
+
+def _pdm_input(prompt=""):
+    if prompt:
+        sys.stdout.write(str(prompt))
+        sys.stdout.flush()
+    if pos[0] >= len(stdin_lines):
+        if pause_on_eof:
+            raise _AwaitInput(str(prompt))
+        return ""
+    val = stdin_lines[pos[0]]
+    pos[0] += 1
+    sys.stdout.write("\\x1ePDM_IN:" + val + "\\x1f")
+    sys.stdout.flush()
+    return val
+
+builtins.input = _pdm_input
+ns = {"__name__": "__main__"}
+with open(${JSON.stringify(pyScriptName)}, "r", encoding="utf-8") as f:
+    src = f.read()
+
+try:
+    exec(compile(src, "main.py", "exec"), ns)
+    if mode == "interactive" and cmds:
+        for cmd in cmds:
+            c = str(cmd or "")
+            sys.stdout.write(">>> \\x1ePDM_IN:" + c + "\\x1f")
+            sys.stdout.flush()
+            if c.strip():
+                tree = ast.parse(c, "<repl>", "single")
+                exec(compile(tree, "<repl>", "single"), ns)
+except _AwaitInput as e:
+    sys.stdout.write("\\x1ePDM_AWAIT:" + e.prompt + "\\x1f")
+    sys.stdout.flush()
+    sys.exit(0)
+except SystemExit:
+    pass
+except Exception:
+    traceback.print_exc()
+    sys.exit(1)
+`;
+      await fs.promises.writeFile(path.join(resolvedBase, harnessName), harnessPy, 'utf8');
+      const cfgPayload = JSON.stringify({
+        stdinLines: stdinStr === '' ? [] : stdinStr.replace(/\r\n/g, '\n').split('\n'),
+        pauseOnEof: Boolean(pauseOnEof),
+        mode: pythonMode === 'interactive' ? 'interactive' : 'script',
+        commands: Array.isArray(interactiveCommands) ? interactiveCommands.slice(0, 30) : [],
+      });
+
+      const pyRes = await runSubprocess('python3', ['-I', harnessName], resolvedBase, cfgPayload, 5000);
+      if (pyRes.enoent) {
+        return res.json({ available: false, reason: 'no-python' });
+      }
+
+      // Parse sentinels into clean ExecutedTranscriptSegment[]
+      const segments: { kind: 'stdout' | 'stdin' | 'stderr' | 'prompt'; text: string }[] = [];
+      let awaitingInput = false;
+      let inputHint = '';
+      let cleanStdout = '';
+      const rawOut = pyRes.stdout;
+      const tokenRe = /\x1ePDM_(IN|AWAIT):([^\x1f]*)\x1f/g;
+      let cursor = 0;
+      let tokM: RegExpExecArray | null;
+      while ((tokM = tokenRe.exec(rawOut)) !== null) {
+        const before = rawOut.slice(cursor, tokM.index);
+        if (before) {
+          segments.push({ kind: 'stdout', text: before });
+          cleanStdout += before;
+        }
+        if (tokM[1] === 'IN') {
+          segments.push({ kind: 'stdin', text: `${tokM[2]}\n` });
+        } else if (tokM[1] === 'AWAIT') {
+          awaitingInput = true;
+          inputHint = tokM[2];
+        }
+        cursor = tokM.index + tokM[0].length;
+      }
+      const tailOut = rawOut.slice(cursor);
+      if (tailOut) {
+        segments.push({ kind: 'stdout', text: tailOut });
+        cleanStdout += tailOut;
+      }
+      if (pyRes.stderr) {
+        segments.push({ kind: 'stderr', text: pyRes.stderr });
+      }
+
+      const updatedFiles: { name: string; content: string }[] = [];
+      const touchedFiles: string[] = [];
+      const entries = await fs.promises.readdir(resolvedBase, { withFileTypes: true });
+      for (const ent of entries) {
+        if (!ent.isFile() || ent.isSymbolicLink()) continue;
+        const safe = sanitizeSafeWorkspaceFilename(ent.name);
+        if (!safe) continue;
+        const content = await fs.promises.readFile(path.join(resolvedBase, ent.name), 'utf8');
+        updatedFiles.push({ name: safe, content });
+        if (seededFiles.get(safe) !== content) touchedFiles.push(safe);
+      }
+
+      return res.json({
+        available: true,
+        updatedFiles,
+        record: {
+          format: format || (pythonMode === 'interactive' ? 'python-interactive' : 'idle'),
+          stdout: cleanStdout,
+          stderr: pyRes.stderr,
+          segments,
+          stdin: stdinStr,
+          exitCode: pyRes.exitCode,
+          durationMs: Date.now() - startedAtMs,
+          executedAt: new Date().toISOString(),
+          engineLabel: 'Remote Python 3 Sandbox',
+          entryClassName: String(entryClassName || 'main.py'),
+          awaitingInput,
+          inputHint: inputHint || undefined,
+          touchedFiles: touchedFiles.length > 0 ? touchedFiles : undefined,
+        },
+      });
+    } catch (error: unknown) {
+      return res.status(500).json({
+        error: error instanceof Error ? error.message : 'Code execution failed.',
+      });
+    } finally {
+      if (tmpDir) {
+        fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  });
+
+  app.get('/api/ai/limits', requireAuth, (_req, res) => {
+    res.json({
+      configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      rateLimitPerMinute: 10,
+    });
+  });
+
+  app.post('/api/ai/generate-algo', requireAuth, async (req: AuthRequest, res) => {
+    const uidKey = String(req.dbUser?.uid || req.ip || 'anon');
+    if (!checkSlidingRate(pdmAiRateMap, uidKey, 10)) {
+      return res.status(429).json({ error: 'AI generation rate limit exceeded (max 10/min).' });
+    }
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      return res.status(503).json({ error: 'Gemini API key is not configured on the server.' });
+    }
+    const { language, className, questionText, code } = req.body || {};
+    const codeStr = String(code || '').slice(0, 24000);
+    if (!codeStr.trim()) {
+      return res.status(400).json({ error: 'Source code is required for AI algorithm synthesis.' });
+    }
+
+    const ALLOWED_TYPES = new Set([
+      'start', 'end', 'input', 'output', 'declare', 'set', 'array',
+      'process', 'for', 'while', 'do-while', 'if', 'if-else',
+      'function', 'call', 'return', 'comment',
+    ]);
+    const sanitizeBlockTree = (rawList: unknown, depth = 0): unknown[] => {
+      if (!Array.isArray(rawList) || depth > 5) return [];
+      return rawList.slice(0, 60).map((b: any, idx: number) => {
+        const bType = ALLOWED_TYPES.has(String(b?.type)) ? String(b.type) : 'process';
+        const out: Record<string, unknown> = {
+          id: `ai-blk-${depth}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          type: bType,
+          label: String(b?.label || 'Step').slice(0, 140),
+        };
+        if (typeof b?.condition === 'string' && b.condition.trim()) {
+          out.condition = b.condition.trim().slice(0, 120);
+        }
+        if (Array.isArray(b?.children) && b.children.length > 0) {
+          out.children = sanitizeBlockTree(b.children, depth + 1);
+        }
+        if (Array.isArray(b?.elseChildren) && b.elseChildren.length > 0) {
+          out.elseChildren = sanitizeBlockTree(b.elseChildren, depth + 1);
+        }
+        return out;
+      });
+    };
+
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const blockItemSchema = {
+        type: Type.OBJECT,
+        properties: {
+          type: { type: Type.STRING },
+          label: { type: Type.STRING },
+          condition: { type: Type.STRING },
+        },
+        required: ['type', 'label'],
+      };
+      const prompt = [
+        `Convert the following ${String(language || 'java')} academic program (${String(className || 'Main')}) into clear numbered textbook algorithm steps AND Scratch-style block items.`,
+        questionText ? `Problem Statement: ${String(questionText).slice(0, 1200)}` : '',
+        `Source Code:\n${codeStr}`,
+        'Use concise academic step phrasing (Start, Input, Initialize, Loop while, If condition, Display, Stop).',
+      ].filter(Boolean).join('\n\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              algorithmText: { type: Type.STRING },
+              blocks: {
+                type: Type.ARRAY,
+                items: blockItemSchema,
+              },
+            },
+            required: ['algorithmText', 'blocks'],
+          },
+        },
+      });
+      const parsed = JSON.parse(response.text || '{}') as {
+        algorithmText?: string;
+        blocks?: unknown[];
+      };
+      return res.json({
+        algorithmText: typeof parsed.algorithmText === 'string' ? parsed.algorithmText : '',
+        blocks: sanitizeBlockTree(parsed.blocks),
+      });
+    } catch (error: unknown) {
+      return res.status(502).json({
+        error: error instanceof Error ? error.message : 'AI algorithm generation failed.',
+      });
+    }
+  });
+
+  app.post('/api/share-pdf', requireAuth, (req: AuthRequest, res) => {
+    const now = Date.now();
+    for (const [k, v] of sharedPdfStore.entries()) {
+      if (v.expiresAt <= now) sharedPdfStore.delete(k);
+    }
+
+    const { pdfBase64, filename } = req.body || {};
+    if (typeof pdfBase64 !== 'string' || !pdfBase64.trim()) {
+      return res.status(400).json({ error: 'PDF payload is required.' });
+    }
+    const cleanB64 = pdfBase64.replace(/^data:application\/pdf;base64,/i, '').trim();
+    const buf = Buffer.from(cleanB64, 'base64');
+    if (buf.length === 0 || buf.length > 10 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Shared PDF must be between 1 byte and 10 MB.' });
+    }
+    if (buf.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      return res.status(400).json({ error: 'Invalid PDF header signature.' });
+    }
+    const safeFile =
+      String(filename || 'pdm-practical-record.pdf')
+        .replace(/[^A-Za-z0-9._-]/g, '_')
+        .slice(0, 80) || 'pdm-practical-record.pdf';
+
+    const token = crypto.randomBytes(16).toString('base64url');
+    sharedPdfStore.set(token, {
+      buffer: buf,
+      filename: safeFile.toLowerCase().endsWith('.pdf') ? safeFile : `${safeFile}.pdf`,
+      expiresAt: now + 24 * 60 * 60 * 1000,
+    });
+
+    return res.json({
+      token,
+      shareUrl: `/api/shared-pdf/${token}`,
+      expiresInHours: 24,
+    });
+  });
+
+  app.get('/api/shared-pdf/:token', (req, res) => {
+    const token = String(req.params.token || '');
+    const entry = sharedPdfStore.get(token);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      if (entry) sharedPdfStore.delete(token);
+      return res.status(404).json({ error: 'Shared PDF link has expired or does not exist.' });
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${entry.filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', 'sandbox');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.send(entry.buffer);
+  });
+
+  // --- EXAMLEDGER (EXAM TRACKER) API ROUTES ---
+  const examLedgerUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 25 * 1024 * 1024 },
+  });
+  const ALLOWED_EXAM_LEDGER_MIMES = new Set([
+    'application/pdf',
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/webp',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'text/plain',
+    'text/csv',
+    'application/xml',
+    'text/xml',
+    'application/json',
+  ]);
+
+  app.get('/api/exam-ledger/config', async (_req, res) => {
+    const storageMode = await getExamLedgerStorageMode();
+    res.json({ storageMode, pwaReady: true });
+  });
+
+  app.get('/api/exam-ledger/exams', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const exams = await listLedgerExams(req.dbUser?.id ?? null);
+      res.json({ exams });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to list exams.' });
+    }
+  });
+
+  app.post('/api/exam-ledger/exams', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const saved = await upsertLedgerExam(req.dbUser?.id ?? null, req.body || {});
+      res.json({ exam: saved });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to create exam.' });
+    }
+  });
+
+  app.put('/api/exam-ledger/exams/:id', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const saved = await upsertLedgerExam(req.dbUser?.id ?? null, {
+        ...(req.body || {}),
+        id: req.params.id,
+      });
+      res.json({ exam: saved });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to update exam.' });
+    }
+  });
+
+  app.delete('/api/exam-ledger/exams/:id', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      await deleteLedgerExam(String(req.params.id || ''));
+      res.json({ deleted: true });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to delete exam.' });
+    }
+  });
+
+  app.get('/api/exam-ledger/metadata', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const metadata = await getLedgerMetadata(req.dbUser?.id ?? null);
+      res.json({ metadata });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load metadata.' });
+    }
+  });
+
+  app.put('/api/exam-ledger/metadata', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const metadata = await saveLedgerMetadata(req.dbUser?.id ?? null, req.body || {});
+      res.json({ metadata });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save metadata.' });
+    }
+  });
+
+  app.get('/api/exam-ledger/study-logs', optionalAuth, async (_req, res) => {
+    try {
+      const logs = await listLedgerStudyLogs();
+      res.json({ logs });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load study logs.' });
+    }
+  });
+
+  app.post('/api/exam-ledger/study-logs', optionalAuth, async (req, res) => {
+    try {
+      const entry = await upsertLedgerStudyLog(req.body || {});
+      res.json({ entry });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save study log.' });
+    }
+  });
+
+  app.get('/api/exam-ledger/study-sessions', optionalAuth, async (_req, res) => {
+    try {
+      const sessions = await listLedgerStudySessions();
+      res.json({ sessions });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load study sessions.' });
+    }
+  });
+
+  app.post('/api/exam-ledger/study-sessions', optionalAuth, async (req, res) => {
+    try {
+      const session = await createLedgerStudySession(req.body || {});
+      res.json({ session });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save study session.' });
+    }
+  });
+
+  app.delete('/api/exam-ledger/study-sessions/:id', optionalAuth, async (req, res) => {
+    try {
+      await deleteLedgerStudySession(String(req.params.id || ''));
+      res.json({ deleted: true });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to delete session.' });
+    }
+  });
+
+  app.post(
+    '/api/exam-ledger/files/upload',
+    optionalAuth,
+    examLedgerUpload.single('file'),
+    async (req, res) => {
+      try {
+        const file = req.file;
+        if (!file) {
+          return res.status(400).json({ error: 'No file attached.' });
+        }
+        const mime = (file.mimetype || 'application/octet-stream').toLowerCase();
+        if (!ALLOWED_EXAM_LEDGER_MIMES.has(mime)) {
+          return res.status(400).json({ error: `Unsupported file type: ${mime}` });
+        }
+        const saved = await saveLedgerAttachmentFile({
+          fileId: typeof req.body?.fileId === 'string' ? req.body.fileId : undefined,
+          originalName:
+            typeof req.body?.desiredFileName === 'string' && req.body.desiredFileName.trim()
+              ? req.body.desiredFileName.trim()
+              : file.originalname,
+          mimeType: mime,
+          buffer: file.buffer,
+        });
+        res.json({
+          ...saved,
+          url: `/api/exam-ledger/files/${encodeURIComponent(saved.fileId)}`,
+        });
+      } catch (error) {
+        res.status(500).json({ error: error instanceof Error ? error.message : 'File upload failed.' });
+      }
+    }
+  );
+
+  app.get('/api/exam-ledger/files/:fileId', optionalAuth, async (req, res) => {
+    try {
+      const found = await loadLedgerAttachmentFile(String(req.params.fileId || ''));
+      if (!found) {
+        return res.status(404).json({ error: 'Attachment file not found.' });
+      }
+      const safeName = found.fileName.replace(/["\r\n]/g, '_');
+      res.setHeader('Content-Type', found.mimeType);
+      res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.send(found.buffer);
+    } catch (error) {
+      return res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to serve file.' });
+    }
+  });
+
+  // --- ASAN PAPER WHITEBOARD ROOMS API ---
+  app.get('/api/whiteboard/rooms/:roomId', optionalAuth, async (req, res) => {
+    try {
+      const snapshot = await getWhiteboardRoomSnapshot(String(req.params.roomId || 'default-room'));
+      if (!snapshot) {
+        return res.json({ exists: false, roomId: req.params.roomId });
+      }
+      return res.json({ exists: true, ...snapshot });
+    } catch (error) {
+      return res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load room.' });
+    }
+  });
+
+  app.post('/api/whiteboard/rooms/:roomId/snapshot', optionalAuth, async (req, res) => {
+    try {
+      const roomId = String(req.params.roomId || 'default-room');
+      const { title, state, senderId } = (req.body || {}) as {
+        title?: string;
+        state?: unknown;
+        senderId?: string;
+      };
+      if (!state || typeof state !== 'object') {
+        return res.status(400).json({ error: 'Invalid whiteboard state payload.' });
+      }
+      const saved = await saveWhiteboardRoomSnapshot(roomId, title || 'Untitled Notebook', state);
+      broadcastWhiteboardRoom(
+        roomId,
+        { type: 'state', roomId, senderId: senderId || 'api', state },
+        senderId
+      );
+      return res.json({ ok: true, ...saved });
+    } catch (error) {
+      return res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save whiteboard.' });
+    }
+  });
+
   // Return structured JSON 404 for unknown /api/* endpoints instead of SPA HTML
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
@@ -3980,6 +4746,7 @@ async function startServer() {
 
   const httpServer = http.createServer(app);
   attachForumWebSocketServer(httpServer);
+  attachWhiteboardWebSocketServer(httpServer);
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`ASAN-Study_tool server running on http://0.0.0.0:${PORT}`);
   });

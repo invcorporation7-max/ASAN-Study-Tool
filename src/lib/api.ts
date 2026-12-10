@@ -55,8 +55,14 @@ async function fetchWithTimeout(
       options.signal.addEventListener('abort', () => ctrl.abort(), { once: true });
     }
   }
+  const isInternalBackendUrl =
+    url.startsWith('/') || (Boolean(API_BASE) && url.startsWith(API_BASE));
   try {
-    return await fetch(url, { ...options, signal: ctrl.signal });
+    return await fetch(url, {
+      ...(isInternalBackendUrl ? { credentials: 'include' as RequestCredentials } : {}),
+      ...options,
+      signal: ctrl.signal,
+    });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw new Error('Request timed out. The server may be waking up—please try again.');

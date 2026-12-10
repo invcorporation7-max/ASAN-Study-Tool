@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSuperNav } from '../context/SuperNavContext';
 import { extractConicCoeffsFromEquation } from '../lib/formulaEngine';
 import {
   solveAlgebra,
@@ -146,7 +147,25 @@ function ResultCard({ result }: { result: CalcResult }) {
 }
 
 export function SpecializedCalculatorsView() {
-  const [activeTab, setActiveTab] = useState<CalcSuiteTab>('calculus');
+  const { subViewByApp, setAppSubView } = useSuperNav();
+  const [activeTab, setActiveTab] = useState<CalcSuiteTab>(() => {
+    const sv = subViewByApp['specialized-calculators'];
+    return sv === 'coordinate' || sv === 'algebra' || sv === 'vector3d' || sv === 'trigonometry'
+      ? sv
+      : 'calculus';
+  });
+  const superSpecSub = subViewByApp['specialized-calculators'];
+  useEffect(() => {
+    if (
+      superSpecSub === 'calculus' ||
+      superSpecSub === 'coordinate' ||
+      superSpecSub === 'algebra' ||
+      superSpecSub === 'vector3d' ||
+      superSpecSub === 'trigonometry'
+    ) {
+      setActiveTab(superSpecSub);
+    }
+  }, [superSpecSub]);
 
   // --- 1. Calculus State ---
   const [calcInput, setCalcInput] = useState<CalculusInput>({
@@ -293,7 +312,10 @@ export function SpecializedCalculatorsView() {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setAppSubView('specialized-calculators', tab.id, { triggerAction: false });
+                }}
                 className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-blue-600 text-white border-blue-600 shadow-sm'

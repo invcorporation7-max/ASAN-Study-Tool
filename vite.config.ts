@@ -132,7 +132,7 @@ export default defineConfig(({command}) => {
               JSON.stringify(
                 {
                   buildId: APP_BUILD_ID,
-                  version: 'v1.11',
+                  version: 'v1.13',
                   builtAt: new Date().toISOString(),
                 },
                 null,

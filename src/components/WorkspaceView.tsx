@@ -616,7 +616,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 asan-shine-zone">
         {/* Encrypted Vault Files */}
-        <section className="asan-pro-card asan-card-hover rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <section id="supernav-workspace-vault" className="scroll-mt-6 asan-pro-card asan-card-hover rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-white dark:bg-slate-900 p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <div className="flex items-center gap-2">
               <HardDrive className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -693,7 +693,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
         {/* Encrypted Spreadsheets & Instant Study Room */}
         <div className="space-y-6">
-          <section className="asan-pro-card asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+          <section id="supernav-workspace-sheets" className="scroll-mt-6 asan-pro-card asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -741,7 +741,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </p>
           </section>
 
-          <section className="asan-pro-card asan-card-hover rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-white dark:bg-slate-900 p-6 space-y-3">
+          <section id="supernav-workspace-rooms" className="scroll-mt-6 asan-pro-card asan-card-hover rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-white dark:bg-slate-900 p-6 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Video className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -790,7 +790,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         </div>
 
         {/* Encrypted Document Writer & Drafts */}
-        <section className="asan-pro-card asan-card-hover lg:col-span-2 rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <section id="supernav-workspace-docs" className="scroll-mt-6 asan-pro-card asan-card-hover lg:col-span-2 rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-white dark:bg-slate-900 p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 text-blue-600 dark:text-blue-400" />

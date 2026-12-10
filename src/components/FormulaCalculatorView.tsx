@@ -16,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import { apiFetch, apiPublicFetch } from '../lib/api';
 import {
   APP_PLATFORM_FEE,
@@ -197,7 +198,16 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
       ? '∞ pts'
       : `${(val ?? 0).toLocaleString()} pts`;
 
-  const [activeTab, setActiveTab] = useState<'solver' | 'library'>('solver');
+  const { subViewByApp, setAppSubView } = useSuperNav();
+  const [activeTab, setActiveTab] = useState<'solver' | 'library'>(() =>
+    subViewByApp['formula-calculator'] === 'library' ? 'library' : 'solver'
+  );
+  const superFormulaSub = subViewByApp['formula-calculator'];
+  useEffect(() => {
+    if (superFormulaSub === 'solver' || superFormulaSub === 'library') {
+      setActiveTab(superFormulaSub);
+    }
+  }, [superFormulaSub]);
   const [formulas, setFormulas] = useState<FormulaEquationItem[]>([]);
   const [loadingFormulas, setLoadingFormulas] = useState(true);
 
@@ -694,7 +704,10 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
         <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1 shrink-0">
           <button
             type="button"
-            onClick={() => setActiveTab('solver')}
+            onClick={() => {
+              setActiveTab('solver');
+              setAppSubView('formula-calculator', 'solver', { triggerAction: false });
+            }}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
               activeTab === 'solver'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
@@ -706,7 +719,10 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('library')}
+            onClick={() => {
+              setActiveTab('library');
+              setAppSubView('formula-calculator', 'library', { triggerAction: false });
+            }}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
               activeTab === 'library'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'

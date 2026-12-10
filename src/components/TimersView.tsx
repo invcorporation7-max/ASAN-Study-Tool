@@ -22,6 +22,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import { apiFetch, apiPublicFetch } from '../lib/api';
 import {
   guestCreateCountdown,
@@ -59,6 +60,16 @@ import {
   saveCustomAlarmAudio,
   stopActiveTestAlarm,
 } from '../lib/audioAlarms';
+import {
+  EXAM_LEDGER_TIMER_ARMED_EVENT,
+  EXAM_LEDGER_UPDATED_EVENT,
+  buildTimerPresetFromSyncedExam,
+  consumeArmedOnlineExamTimer,
+  readCachedExamLedgerRecords,
+  writeCachedExamLedgerRecords,
+  type ArmedOnlineExamTimerPreset,
+  type SyncedExamLedgerItem,
+} from '../lib/examLedgerSync';
 import type {
   ExamCountdownItem,
   ExamScheduleItem,
@@ -224,7 +235,25 @@ export const TimersView: React.FC<TimersViewProps> = ({
   onRefresh,
 }) => {
   const { dbUser, isGuest, isEffectiveProOrAdmin, refreshProfile } = useAuth();
-  const [activeTab, setActiveTab] = useState<TimerTab>('test');
+  const { subViewByApp, setAppSubView } = useSuperNav();
+  const [activeTab, setActiveTab] = useState<TimerTab>(() => {
+    const sv = subViewByApp.timers;
+    return sv === 'countdowns' || sv === 'basic' || sv === 'stopwatch' || sv === 'study-logger'
+      ? sv
+      : 'test';
+  });
+  const superTimersSub = subViewByApp.timers;
+  useEffect(() => {
+    if (
+      superTimersSub === 'test' ||
+      superTimersSub === 'countdowns' ||
+      superTimersSub === 'basic' ||
+      superTimersSub === 'stopwatch' ||
+      superTimersSub === 'study-logger'
+    ) {
+      setActiveTab(superTimersSub);
+    }
+  }, [superTimersSub]);
   const [examTimer30MinPts, setExamTimer30MinPts] = useState(10);
 
   // --- EXAM COUNTDOWNS STATE ---
@@ -298,6 +327,10 @@ export const TimersView: React.FC<TimersViewProps> = ({
   const [testSoundPlaying, setTestSoundPlaying] = useState(false);
   const [examLogBanner, setExamLogBanner] = useState<string | null>(null);
   const [deleteExamTarget, setDeleteExamTarget] = useState<ExamScheduleItem | null>(null);
+  const [ledgerExamQueue, setLedgerExamQueue] = useState<SyncedExamLedgerItem[]>(() =>
+    readCachedExamLedgerRecords()
+  );
+  const [armedBanner, setArmedBanner] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -888,6 +921,92 @@ export const TimersView: React.FC<TimersViewProps> = ({
     await onRefresh();
   };
 
+  const resolveTimerExamType = useCallback(
+    (rawType: string, rawCustom: string): { examType: (typeof EXAM_TYPES)[number]; custom: string } => {
+      const normalized = String(rawType || '').trim();
+      if (normalized === 'JEE Advanced') {
+        return { examType: 'JEE ADV', custom: '' };
+      }
+      const exact = EXAM_TYPES.find((t) => t.toLowerCase() === normalized.toLowerCase());
+      if (exact && exact !== 'Other') {
+        return { examType: exact, custom: '' };
+      }
+      return {
+        examType: 'Other',
+        custom: rawCustom.trim() || normalized || 'Mock Exam',
+      };
+    },
+    []
+  );
+
+  const applyArmedPreset = useCallback(
+    (preset: ArmedOnlineExamTimerPreset) => {
+      const mapped = resolveTimerExamType(preset.examType, preset.customExamType);
+      setSubject(preset.subject || 'General');
+      setPaperName(preset.paperName || '');
+      setExamType(mapped.examType);
+      setCustomExamType(mapped.custom);
+      setReadingMinutes(Math.max(0, Number(preset.readingMinutes || 15)));
+      setWritingMinutes(Math.max(1, Number(preset.writingMinutes || 180)));
+      setSeatingTime(preset.seatingTime || '');
+      setActiveTab('test');
+      setArmedBanner(
+        `Prepared Online Exam Timer for "${preset.paperName}" (${preset.readingMinutes}m read + ${preset.writingMinutes}m write${
+          preset.seatingTime ? ` · Seating ${preset.seatingTime.replace('T', ' ')}` : ''
+        }). Kept ready to launch.`
+      );
+      if (preset.autoStart) {
+        const resolvedLabel =
+          mapped.examType === 'Other' ? mapped.custom || 'Other Exam' : mapped.examType;
+        startExamSession({
+          subject: preset.subject || 'General',
+          paperName: preset.paperName || '',
+          examLabel: resolvedLabel,
+          readingMin: Math.max(0, Number(preset.readingMinutes || 15)),
+          writingMin: Math.max(1, Number(preset.writingMinutes || 180)),
+          seatingIso: '',
+          alarm: alarmEnabled,
+          hourly: hourlyAlarm,
+          immediate: true,
+        });
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [alarmEnabled, hourlyAlarm, resolveTimerExamType]
+  );
+
+  useEffect(() => {
+    const initial = consumeArmedOnlineExamTimer();
+    if (initial) {
+      applyArmedPreset(initial);
+    }
+    const onArmed = (e: Event) => {
+      const detail = (e as CustomEvent<ArmedOnlineExamTimerPreset>).detail;
+      if (detail) {
+        consumeArmedOnlineExamTimer();
+        applyArmedPreset(detail);
+      }
+    };
+    const syncQueue = () => setLedgerExamQueue(readCachedExamLedgerRecords());
+    window.addEventListener(EXAM_LEDGER_TIMER_ARMED_EVENT, onArmed);
+    window.addEventListener(EXAM_LEDGER_UPDATED_EVENT, syncQueue);
+    if (readCachedExamLedgerRecords().length === 0) {
+      fetch('/api/exam-ledger/exams')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && Array.isArray(data.records) && data.records.length > 0) {
+            writeCachedExamLedgerRecords(data.records);
+            setLedgerExamQueue(data.records);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      window.removeEventListener(EXAM_LEDGER_TIMER_ARMED_EVENT, onArmed);
+      window.removeEventListener(EXAM_LEDGER_UPDATED_EVENT, syncQueue);
+    };
+  }, [applyArmedPreset]);
+
   // --- BASIC TIMER ENGINE (wall-clock persisted) ---
   useEffect(() => {
     try {
@@ -1197,7 +1316,10 @@ export const TimersView: React.FC<TimersViewProps> = ({
             <button
               key={t.id}
               type="button"
-              onClick={() => setActiveTab(t.id)}
+              onClick={() => {
+                setActiveTab(t.id);
+                setAppSubView('timers', t.id, { triggerAction: false });
+              }}
               className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === t.id
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -1426,6 +1548,82 @@ export const TimersView: React.FC<TimersViewProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Online Exam Timer Queue (Synced from Exam Tracker) */}
+            <div className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Online Exam Timer Queue (Synced from Exam Tracker)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Prepare upcoming exams in advance and keep reading/writing timers ready at seating time.
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                  {ledgerExamQueue.filter((e) => e.statusPhase !== 'DONE').length} pending
+                </span>
+              </div>
+
+              {ledgerExamQueue.filter((e) => e.statusPhase !== 'DONE').length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  No upcoming or pending Exam Tracker exams synced yet. Add exams in Exam Tracker or click Prepare Online Timer from Calendar.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {ledgerExamQueue
+                    .filter((e) => e.statusPhase !== 'DONE')
+                    .slice(0, 6)
+                    .map((item) => {
+                      const preset = buildTimerPresetFromSyncedExam(item, false);
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex flex-wrap items-center justify-between gap-3 py-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {item.name}
+                              </span>
+                              <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400 tabular-nums">
+                                {item.code}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                              {item.typeBoard} · {item.date} {item.time ? `at ${item.time}` : ''} · Read{' '}
+                              {item.readingTime}m / Write {item.writingTime}m · {item.statusMode}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => applyArmedPreset(preset)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                            >
+                              <CalendarClock className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                              Prepare &amp; Keep Ready
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                applyArmedPreset({
+                                  ...preset,
+                                  autoStart: true,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                            >
+                              <Play className="h-3.5 w-3.5" />
+                              Start Exam Now
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1438,6 +1636,19 @@ export const TimersView: React.FC<TimersViewProps> = ({
             <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
               Configure Specialized Exam Timer
             </h2>
+
+            {armedBanner && (
+              <div className="flex items-start justify-between gap-2 rounded-lg border border-blue-200 dark:border-blue-800/80 bg-blue-50/70 dark:bg-blue-950/40 px-3 py-2 text-xs text-blue-800 dark:text-blue-200">
+                <span>{armedBanner}</span>
+                <button
+                  type="button"
+                  onClick={() => setArmedBanner(null)}
+                  className="text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:underline shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div>

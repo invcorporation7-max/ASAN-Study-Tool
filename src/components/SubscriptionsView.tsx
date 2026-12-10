@@ -1148,7 +1148,7 @@ export const SubscriptionsView: React.FC = () => {
       </div>
 
       {/* Table 1: Pro & Elite Plans */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+      <div id="supernav-subscriptions-plans" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="border-b border-slate-100 dark:border-slate-800 px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
@@ -1249,7 +1249,7 @@ export const SubscriptionsView: React.FC = () => {
       </div>
 
       {/* Table 2: Repository & Apps' Subscriptions */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+      <div id="supernav-subscriptions-apps" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="border-b border-slate-100 dark:border-slate-800 px-5 py-3.5 flex items-center justify-between">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
@@ -1335,29 +1335,31 @@ export const SubscriptionsView: React.FC = () => {
       </div>
 
       {/* Refund Requests & Ledger */}
-      {refundRequests.length > 0 && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-          <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-            Plan Cancellation &amp; Refund Requests
-          </h2>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {refundRequests.slice(0, 8).map((r) => (
-              <div key={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 uppercase">
-                    {r.planTerm}
-                  </span>{' '}
-                  · Paid {r.pointsPaid} pts · Requested {r.requestedRefundPoints} pts
-                  {r.adminNote && <span className="text-slate-500"> · Note: {r.adminNote}</span>}
+      <div id="supernav-subscriptions-history" className="scroll-mt-6">
+        {refundRequests.length > 0 && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+              Plan Cancellation &amp; Refund Requests
+            </h2>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              {refundRequests.slice(0, 8).map((r) => (
+                <div key={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 uppercase">
+                      {r.planTerm}
+                    </span>{' '}
+                    · Paid {r.pointsPaid} pts · Requested {r.requestedRefundPoints} pts
+                    {r.adminNote && <span className="text-slate-500"> · Note: {r.adminNote}</span>}
+                  </div>
+                  <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold uppercase">
+                    {r.status}
+                  </span>
                 </div>
-                <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold uppercase">
-                  {r.status}
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Email & Password Login Setup */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">

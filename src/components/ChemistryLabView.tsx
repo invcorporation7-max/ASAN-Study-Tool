@@ -21,6 +21,7 @@ import {
   Wind,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   INITIAL_CHEMISTRY_BLOCKS,
   LabBlockNode,
@@ -451,8 +452,23 @@ export const ChemistryLabView: React.FC = () => {
   const { dbUser } = useAuth();
   const visualEffectsOn = dbUser?.eliteVisualEffects !== false;
 
+  const { subViewByApp, setAppSubView } = useSuperNav();
   // Active workspace mode: 'bench' (clamped test tube), 'titration' (burette & conical flask), 'experiments' (predefined & contributor lab), 'codeblocks' (apparatus programmable block)
-  const [activeTab, setActiveTab] = useState<'bench' | 'apparatus' | 'experiments' | 'codeblocks'>('bench');
+  const [activeTab, setActiveTab] = useState<'bench' | 'apparatus' | 'experiments' | 'codeblocks'>(() => {
+    const sv = subViewByApp['chemistry-lab'];
+    return sv === 'apparatus' || sv === 'experiments' || sv === 'codeblocks' ? sv : 'bench';
+  });
+  const superChemSub = subViewByApp['chemistry-lab'];
+  useEffect(() => {
+    if (
+      superChemSub === 'bench' ||
+      superChemSub === 'apparatus' ||
+      superChemSub === 'experiments' ||
+      superChemSub === 'codeblocks'
+    ) {
+      setActiveTab(superChemSub);
+    }
+  }, [superChemSub]);
 
   // Chemistry Code Blocks State
   const [chemistryBlocks, setChemistryBlocks] = useState<LabBlockNode[]>(INITIAL_CHEMISTRY_BLOCKS);
@@ -1081,7 +1097,10 @@ export const ChemistryLabView: React.FC = () => {
         <div className="flex flex-wrap rounded-xl border border-slate-200 dark:border-slate-800 p-1 bg-slate-50 dark:bg-slate-950 text-xs">
           <button
             type="button"
-            onClick={() => setActiveTab('bench')}
+            onClick={() => {
+              setActiveTab('bench');
+              setAppSubView('chemistry-lab', 'bench', { triggerAction: false });
+            }}
             className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'bench' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
@@ -1090,7 +1109,10 @@ export const ChemistryLabView: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('apparatus')}
+            onClick={() => {
+              setActiveTab('apparatus');
+              setAppSubView('chemistry-lab', 'apparatus', { triggerAction: false });
+            }}
             className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'apparatus' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
@@ -1099,7 +1121,10 @@ export const ChemistryLabView: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('experiments')}
+            onClick={() => {
+              setActiveTab('experiments');
+              setAppSubView('chemistry-lab', 'experiments', { triggerAction: false });
+            }}
             className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'experiments' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
@@ -1108,7 +1133,10 @@ export const ChemistryLabView: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('codeblocks')}
+            onClick={() => {
+              setActiveTab('codeblocks');
+              setAppSubView('chemistry-lab', 'codeblocks', { triggerAction: false });
+            }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'codeblocks' ? 'bg-cyan-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}

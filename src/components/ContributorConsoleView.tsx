@@ -15,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   apiFetch,
   downloadContributorFile,
@@ -74,7 +75,23 @@ export const ContributorConsoleView: React.FC = () => {
 
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
-  const [typeFilter, setTypeFilter] = useState<'all' | 'pdf' | 'word' | 'image' | 'other'>('all');
+  const { subViewByApp, setAppSubView } = useSuperNav();
+  const [typeFilter, setTypeFilter] = useState<'all' | 'pdf' | 'word' | 'image' | 'other'>(() => {
+    const sv = subViewByApp['contributor-console'];
+    return sv === 'pdf' || sv === 'word' || sv === 'image' || sv === 'other' ? sv : 'all';
+  });
+  const superContribSub = subViewByApp['contributor-console'];
+  useEffect(() => {
+    if (
+      superContribSub === 'all' ||
+      superContribSub === 'pdf' ||
+      superContribSub === 'word' ||
+      superContribSub === 'image' ||
+      superContribSub === 'other'
+    ) {
+      setTypeFilter(superContribSub);
+    }
+  }, [superContribSub]);
   const [requestNote, setRequestNote] = useState('');
   const [requestingContributor, setRequestingContributor] = useState(false);
 
@@ -667,7 +684,10 @@ export const ContributorConsoleView: React.FC = () => {
               <button
                 key={k}
                 type="button"
-                onClick={() => setTypeFilter(k)}
+                onClick={() => {
+                  setTypeFilter(k);
+                  setAppSubView('contributor-console', k, { triggerAction: false });
+                }}
                 className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
                   typeFilter === k
                     ? 'bg-slate-900 dark:bg-blue-600 text-white'

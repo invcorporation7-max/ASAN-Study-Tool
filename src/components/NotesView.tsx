@@ -585,7 +585,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div id="supernav-notes-actions" className="scroll-mt-6 flex flex-wrap items-center gap-2">
           {!isGuest && isWorkspaceEnabled && workspacePermissions.driveSync && (
             <button
               type="button"
@@ -687,7 +687,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
       {/* OneNote Three-Pane Layout: Notebooks/Sections | A4 Page Canvas */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
         {/* Left Navigation Tree (Notebooks + Pages) */}
-        <aside className="asan-card-hover lg:col-span-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-5 h-fit">
+        <aside id="supernav-notes-notebooks" className="scroll-mt-6 asan-card-hover lg:col-span-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-5 h-fit">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Notebooks</span>
@@ -843,7 +843,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
         </aside>
 
         {/* Main A4 Page Distribution Workspace */}
-        <div className="lg:col-span-9 space-y-4">
+        <div id="supernav-notes-editor" className="scroll-mt-6 lg:col-span-9 space-y-4">
           {!activeDoc ? (
             <div className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center">
               <p className="text-sm text-slate-600 dark:text-slate-300">

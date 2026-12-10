@@ -40,6 +40,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   DEFAULT_STUDIO_SHORTCUTS,
   STUDIO_SHORTCUT_UPDATED_EVENT,
@@ -310,7 +311,18 @@ export const MotionVisualizer3D: React.FC = () => {
   const [rightPaneWidth, setRightPaneWidth] = useState(445);
   const [rightPaneHeight, setRightPaneHeight] = useState(540);
   const [isResizingRightPane, setIsResizingRightPane] = useState(false);
-  const [rightTab, setRightTab] = useState<RightTab>('slice2d');
+  const { subViewByApp, setAppSubView } = useSuperNav();
+  const [rightTab, setRightTab] = useState<RightTab>(() => {
+    const sv = subViewByApp['motion-3d'];
+    return sv === 'plane' ||
+      sv === 'blocks' ||
+      sv === 'nodes' ||
+      sv === 'graph' ||
+      sv === 'objects' ||
+      sv === 'frames'
+      ? sv
+      : 'slice2d';
+  });
   const [cameraCommand, setCameraCommand] = useState<{ preset: CameraPreset; nonce: number } | null>(
     null
   );
@@ -801,15 +813,35 @@ export const MotionVisualizer3D: React.FC = () => {
     [generatorSource]
   );
 
-  const handleSelectRightTab = (tab: RightTab) => {
-    setRightTab(tab);
-    setRightPaneOpen(true);
-    if (tab === 'blocks' && generatorSource === 'nodes') {
-      setGeneratorSource('blocks');
-    } else if (tab === 'nodes' && generatorSource === 'blocks') {
-      setGeneratorSource('nodes');
+  const handleSelectRightTab = useCallback(
+    (tab: RightTab) => {
+      setRightTab(tab);
+      setRightPaneOpen(true);
+      setAppSubView('motion-3d', tab, { triggerAction: false });
+      if (tab === 'blocks' && generatorSource === 'nodes') {
+        setGeneratorSource('blocks');
+      } else if (tab === 'nodes' && generatorSource === 'blocks') {
+        setGeneratorSource('nodes');
+      }
+    },
+    [generatorSource, setAppSubView]
+  );
+
+  const superMotionSub = subViewByApp['motion-3d'];
+  useEffect(() => {
+    if (
+      superMotionSub === 'slice2d' ||
+      superMotionSub === 'plane' ||
+      superMotionSub === 'blocks' ||
+      superMotionSub === 'nodes' ||
+      superMotionSub === 'graph' ||
+      superMotionSub === 'objects' ||
+      superMotionSub === 'frames'
+    ) {
+      setRightTab(superMotionSub);
+      setRightPaneOpen(true);
     }
-  };
+  }, [superMotionSub]);
 
   const handleUpdateOverride = useCallback((id: string, patch: ObjectOverride | null) => {
     setOverrides((prev) => {

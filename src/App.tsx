@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowRightLeft,
   ArrowUp,
+  BarChart3,
   Bell,
   BookOpen,
   Box,
@@ -10,6 +11,8 @@ import {
   Calendar,
   CheckCircle2,
   CheckSquare,
+  ChevronsLeft,
+  ChevronsRight,
   Clock,
   Cloud,
   Compass,
@@ -46,6 +49,7 @@ import {
   Sigma,
   Sparkles,
   Sun,
+  Terminal,
   UserCheck,
   Users,
   WifiOff,
@@ -80,19 +84,30 @@ import { SuperView } from './components/SuperView';
 import { TasksView } from './components/TasksView';
 import { TechnicalLoadingScreen } from './components/TechnicalLoadingScreen';
 import { TimersView } from './components/TimersView';
+import { TypewriterGreetingOverlay } from './components/TypewriterGreetingOverlay';
 import { UserAvatarBadge } from './components/UserAvatarBadge';
 import { ChemistryLabView } from './components/ChemistryLabView';
 import { PhysicsLabView } from './components/PhysicsLabView';
+import { ComputerLabView } from './components/ComputerLabView';
+import { ExamTrackerView } from './components/ExamTrackerView';
+import { WhiteboardsView } from './components/WhiteboardsView';
 import { MotionVisualizer3D } from './components/MotionVisualizer3D';
 import { DevToolsModal } from './components/DevToolsModal';
 import { WorkspaceView } from './components/WorkspaceView';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { SUPERNAV_MENUS, SuperNavProvider, useSuperNav } from './context/SuperNavContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { initGoogleAnalytics, trackGa4PageView } from './lib/analytics';
 import { apiFetch, apiOptionalAuthFetch, getPasswordSessionToken } from './lib/api';
 import { useForumSocket } from './lib/forumSocket';
 import { loadGuestWorkspace } from './lib/guestStore';
 import {
+  getTimeOfDayGreeting,
+  markVisitGreetingSeen,
+  shouldShowReturnGreeting,
+} from './lib/loadingInsights';
+import {
+  loadBootVisualPrefs,
   loadLocalStudySnapshot,
   loadSessionStudySnapshot,
   saveBootVisualPrefs,
@@ -103,10 +118,13 @@ import {
   GENERAL_ACTION_SHORTCUT_EVENT,
   type GeneralActionShortcutMap,
   SHORTCUT_UPDATED_EVENT,
+  SUPERNAV_HOVER_PREFS_UPDATED_EVENT,
+  type SuperNavHoverPrefs,
   formatKeyboardEventCombo,
   isEditableTarget,
   loadAppShortcuts,
   loadGeneralActionShortcuts,
+  loadSuperNavHoverPrefs,
 } from './lib/workspacePrefs';
 import type {
   AppShortcutMap,
@@ -259,6 +277,14 @@ const ALL_TOOLS_CATALOG: AppCatalogEntry[] = [
     eliteOnly: true,
   },
   {
+    id: 'computer-lab',
+    label: 'Computer Virtual Lab',
+    description: 'Java, Python & QBasic practical workbench with live IDE terminals, flowcharts, VDT extraction & PDF sharing.',
+    category: 'Pro & Extended Tools',
+    icon: Terminal,
+    eliteOnly: true,
+  },
+  {
     id: 'motion-3d',
     label: '3D Motion Visualizer',
     description: 'Interactive WebGL 3D physics motion simulations and particle visualizer.',
@@ -272,6 +298,21 @@ const ALL_TOOLS_CATALOG: AppCatalogEntry[] = [
     description: 'Currently unavailable — under development.',
     category: 'Pro & Extended Tools',
     icon: Globe,
+    proOnly: true,
+  },
+  {
+    id: 'exam-tracker',
+    label: 'Exam Tracker',
+    description: 'Exam Ledger: offline vault, `<=16-char` codes, PDF scanner, Web Share Level 2, 5-signal priority & export.',
+    category: 'Core Study Workspace',
+    icon: BarChart3,
+  },
+  {
+    id: 'whiteboards',
+    label: 'Whiteboards (PRO)',
+    description: 'ASAN Paper scientific whiteboard studio with 6 studio modes, A4 canvas, geometry tool barrier & Master Drive save.',
+    category: 'Pro & Extended Tools',
+    icon: Layers,
     proOnly: true,
   },
   {
@@ -340,8 +381,11 @@ const SECTION_LABELS: Record<NavSection, string> = {
   'pdf-tool': 'PDF Tool',
   'chemistry-lab': 'Chemistry Virtual Lab',
   'physics-lab': 'Physics Virtual Lab',
+  'computer-lab': 'Computer Virtual Lab',
   'motion-3d': '3D Motion Visualizer',
   workspace: 'Google Workspace',
+  'exam-tracker': 'Exam Tracker',
+  whiteboards: 'Whiteboards Studio',
   spectra: 'Spectra AI',
   more: 'More Features & Docs',
   plans: 'Settings',
@@ -440,6 +484,13 @@ const MainShell: React.FC = () => {
     refreshProfile,
   } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const {
+    isSubItemActive,
+    setAppSubView,
+    ensureDefaultSubView,
+    forceExpandAppsRail,
+    setForceExpandAppsRail,
+  } = useSuperNav();
   const isProOrAdmin = isEffectiveProOrAdmin;
   const hasSessionToken = Boolean(firebaseUser || dbUser || getPasswordSessionToken());
   const userKey = isGuest ? 'guest' : dbUser?.uid || 'user';
@@ -469,6 +520,9 @@ const MainShell: React.FC = () => {
   const [generalActionShortcuts, setGeneralActionShortcuts] = useState<GeneralActionShortcutMap>(
     () => loadGeneralActionShortcuts(userKey)
   );
+  const [superNavHoverPrefs, setSuperNavHoverPrefs] = useState<SuperNavHoverPrefs>(() =>
+    loadSuperNavHoverPrefs(userKey)
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [desktopSidebarWidth, setDesktopSidebarWidth] = useState(256);
@@ -486,6 +540,88 @@ const MainShell: React.FC = () => {
   } | null>(null);
   const [applyingAppUpdate, setApplyingAppUpdate] = useState(false);
   const mainScrollRef = useRef<HTMLElement>(null);
+  const hoverIntentTimerRef = useRef<number | null>(null);
+  const [bootMinElapsed, setBootMinElapsed] = useState(false);
+  const [greetingCheckedKey, setGreetingCheckedKey] = useState<string | null>(null);
+  const [activeGreeting, setActiveGreeting] = useState<{
+    userKey: string;
+    prefix: string;
+    username: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const prefs = loadBootVisualPrefs();
+    const minMs = typeof prefs.minLoadingMs === 'number' ? prefs.minLoadingMs : 5000;
+    const timer = window.setTimeout(() => setBootMinElapsed(true), minMs);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const readyForWorkspace = !loading && bootMinElapsed && (isGuest || (hasSessionToken && Boolean(dbUser)));
+
+  const resolvedGreetingName = useMemo(() => {
+    if (isGuest) return 'Guest';
+    const displayName = dbUser?.displayName?.trim();
+    if (displayName && displayName !== 'Student') {
+      return displayName;
+    }
+    return (
+      dbUser?.username?.trim() ||
+      firebaseUser?.displayName?.trim() ||
+      dbUser?.email?.split('@')[0]?.trim() ||
+      'Scholar'
+    );
+  }, [isGuest, dbUser?.displayName, dbUser?.username, dbUser?.email, firebaseUser?.displayName]);
+
+  useLayoutEffect(() => {
+    if (!readyForWorkspace) {
+      setGreetingCheckedKey(null);
+      setActiveGreeting(null);
+      return;
+    }
+    if (greetingCheckedKey === userKey) return;
+
+    const now = new Date();
+    setGreetingCheckedKey(userKey);
+    if (shouldShowReturnGreeting(userKey, now)) {
+      const { prefix } = getTimeOfDayGreeting(now);
+      setActiveGreeting({
+        userKey,
+        prefix,
+        username: resolvedGreetingName,
+      });
+    } else {
+      markVisitGreetingSeen(userKey, now);
+    }
+  }, [readyForWorkspace, greetingCheckedKey, userKey, resolvedGreetingName]);
+
+  // Refresh the active visit timestamp only during real visible user activity (never on beforeunload)
+  useEffect(() => {
+    if (!readyForWorkspace || activeGreeting) return;
+    let lastRecordedAt = Date.now();
+    const recordActiveVisit = () => {
+      if (document.visibilityState !== 'visible') return;
+      const nowMs = Date.now();
+      if (nowMs - lastRecordedAt < 2 * 60 * 1000) return;
+      lastRecordedAt = nowMs;
+      markVisitGreetingSeen(userKey, new Date(nowMs));
+    };
+
+    window.addEventListener('pointerdown', recordActiveVisit, { passive: true });
+    window.addEventListener('keydown', recordActiveVisit, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', recordActiveVisit);
+      window.removeEventListener('keydown', recordActiveVisit);
+    };
+  }, [readyForWorkspace, activeGreeting, userKey]);
+
+  const clearHoverIntentTimer = useCallback(() => {
+    if (hoverIntentTimerRef.current !== null) {
+      window.clearTimeout(hoverIntentTimerRef.current);
+      hoverIntentTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearHoverIntentTimer(), [clearHoverIntentTimer]);
 
   useEffect(() => {
     if (isGuest || !dbUser?.uid) {
@@ -555,7 +691,7 @@ const MainShell: React.FC = () => {
     document.body.style.cursor = 'col-resize';
 
     const onMove = (ev: PointerEvent) => {
-      const next = Math.max(204, Math.min(400, Math.round(startW + (ev.clientX - startX))));
+      const next = Math.max(204, Math.min(480, Math.round(startW + (ev.clientX - startX))));
       setDesktopSidebarWidth(next);
     };
     const onUp = () => {
@@ -581,19 +717,23 @@ const MainShell: React.FC = () => {
   useEffect(() => {
     setAppShortcuts(loadAppShortcuts(userKey));
     setGeneralActionShortcuts(loadGeneralActionShortcuts(userKey));
+    setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
   }, [userKey]);
 
   useEffect(() => {
     const onShortcutUpdate = () => {
       setAppShortcuts(loadAppShortcuts(userKey));
       setGeneralActionShortcuts(loadGeneralActionShortcuts(userKey));
+      setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
     };
     window.addEventListener(SHORTCUT_UPDATED_EVENT, onShortcutUpdate);
     window.addEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
+    window.addEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
     window.addEventListener('storage', onShortcutUpdate);
     return () => {
       window.removeEventListener(SHORTCUT_UPDATED_EVENT, onShortcutUpdate);
       window.removeEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
+      window.removeEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
       window.removeEventListener('storage', onShortcutUpdate);
     };
   }, [userKey]);
@@ -740,6 +880,7 @@ const MainShell: React.FC = () => {
       ) {
         clearTransitionTimers();
         setNavTransition(null);
+        ensureDefaultSubView(id);
         setSection(id);
         return;
       }
@@ -755,6 +896,7 @@ const MainShell: React.FC = () => {
       });
 
       const t1 = window.setTimeout(() => {
+        ensureDefaultSubView(id);
         setSection(id);
         setNavTransition({
           phase: 'entering',
@@ -778,6 +920,7 @@ const MainShell: React.FC = () => {
       activeLoadingStyle,
       activeTransitionEffect,
       clearTransitionTimers,
+      ensureDefaultSubView,
       section,
     ]
   );
@@ -1288,25 +1431,27 @@ const MainShell: React.FC = () => {
     return base.slice(0, 18);
   }, [searchResults, searchCategory]);
 
-  if (loading) {
+  if (loading || !bootMinElapsed) {
     return (
       <TechnicalLoadingScreen
         styleVariant={dbUser?.loadingScreenStyle}
         primaryColor={activeLoadingPrimaryColor}
         secondaryColor={activeLoadingSecondaryColor}
       >
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-center space-y-3">
-          <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-            Please wait while we load your account data.
-          </p>
-          <button
-            type="button"
-            onClick={continueFreeGuest}
-            className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-          >
-            Continue Without Sign In
-          </button>
-        </div>
+        {bootMinElapsed && loading ? (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-center space-y-3">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+              Please wait while we load your account data.
+            </p>
+            <button
+              type="button"
+              onClick={continueFreeGuest}
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+            >
+              Continue Without Sign In
+            </button>
+          </div>
+        ) : undefined}
       </TechnicalLoadingScreen>
     );
   }
@@ -1418,6 +1563,29 @@ const MainShell: React.FC = () => {
     );
   }
 
+  if (greetingCheckedKey !== userKey) {
+    return (
+      <TechnicalLoadingScreen
+        styleVariant={dbUser?.loadingScreenStyle}
+        primaryColor={activeLoadingPrimaryColor}
+        secondaryColor={activeLoadingSecondaryColor}
+      />
+    );
+  }
+
+  if (activeGreeting) {
+    return (
+      <TypewriterGreetingOverlay
+        prefix={activeGreeting.prefix}
+        username={activeGreeting.username}
+        onComplete={() => {
+          markVisitGreetingSeen(activeGreeting.userKey);
+          setActiveGreeting(null);
+        }}
+      />
+    );
+  }
+
   const handleNavClick = (id: NavSection) => {
     navigateWithGateway(id);
   };
@@ -1461,86 +1629,206 @@ const MainShell: React.FC = () => {
     });
   };
 
-  const renderSidebarContent = () => (
-    <div className="flex h-full w-full flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
-      <div className="shrink-0 px-4 pt-5 pb-3">
-        <div className="flex items-center justify-between gap-2 px-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/pwa-192x192.png"
-              alt="ASAN-Study_tool"
-              className="h-7 w-7 rounded-md object-cover shadow-xs shrink-0"
-            />
-            <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
-              ASAN-Study_tool
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setDesktopSidebarOpen(false);
-              setMobileMenuOpen(false);
-            }}
-            title="Collapse sidebar"
-            aria-label="Collapse sidebar"
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0"
-          >
-            <PanelLeftClose className="h-4 w-4 hidden lg:block" />
-            <X className="h-4 w-4 lg:hidden" />
-          </button>
-        </div>
-      </div>
+  const hasSectionAccess = (() => {
+    if (section === 'specialized-calculators' || section === 'pdf-tool' || section === 'spectra') {
+      return isProOrAdmin;
+    }
+    if (
+      section === 'chemistry-lab' ||
+      section === 'physics-lab' ||
+      section === 'computer-lab' ||
+      section === 'motion-3d'
+    ) {
+      return !isGuest && effectivePlan === 'elite';
+    }
+    return true;
+  })();
 
-      <nav
-        className="asan-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-1 space-y-1"
-        aria-label="Main navigation"
+  const activeSuperMenu = hasSectionAccess ? SUPERNAV_MENUS[section] : undefined;
+  const isSuperNavSplit = Boolean(activeSuperMenu);
+  const compactAppsRail = isSuperNavSplit && !forceExpandAppsRail;
+  const activeToolEntry = availableTools.find((item) => item.id === section);
+  const isActiveToolPinned = Boolean(
+    activeToolEntry && pinnedTools.some((item) => item.id === activeToolEntry.id)
+  );
+  const effectiveDesktopSidebarWidth = isSuperNavSplit
+    ? Math.max(306, desktopSidebarWidth + 50)
+    : desktopSidebarWidth;
+
+  const renderSidebarContent = () => (
+    <div className="flex h-full w-full overflow-hidden bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
+      {/* Left Pane: Primary Apps Rail (collapses to Icon Thumbnail Rail when a multi-functionality app is active) */}
+      <div
+        onMouseEnter={() => {
+          clearHoverIntentTimer();
+          if (isSuperNavSplit && compactAppsRail && superNavHoverPrefs.hoverBackToOpenPrimary) {
+            hoverIntentTimerRef.current = window.setTimeout(() => {
+              setForceExpandAppsRail(true);
+            }, 75);
+          }
+        }}
+        onMouseLeave={clearHoverIntentTimer}
+        className={`flex h-full flex-col overflow-hidden transition-[width] duration-200 ease-out ${
+          compactAppsRail
+            ? 'w-[66px] shrink-0 items-center bg-slate-50/75 dark:bg-slate-950/65'
+            : isSuperNavSplit
+              ? 'flex-1 min-w-0'
+              : 'w-full'
+        } ${isSuperNavSplit ? 'border-r border-slate-200 dark:border-slate-800' : ''}`}
       >
+        <div className={`shrink-0 ${compactAppsRail ? 'px-1.5 pt-4 pb-2 w-full flex flex-col items-center gap-2' : 'px-4 pt-5 pb-3 w-full'}`}>
+          {compactAppsRail ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleNavClick('dashboard')}
+                title="ASAN-Study_tool — Go to Dashboard"
+                aria-label="Go to Dashboard"
+                className="flex h-9 w-9 items-center justify-center rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors"
+              >
+                <img
+                  src="/pwa-192x192.png"
+                  alt="ASAN-Study_tool"
+                  className="h-7 w-7 rounded-md object-cover shadow-xs"
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => setForceExpandAppsRail(true)}
+                title="Expand app names"
+                aria-label="Expand app names"
+                className="flex h-7 w-9 items-center justify-center rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <ChevronsRight className="h-3.5 w-3.5" />
+              </button>
+            </>
+          ) : (
+            <div className="flex items-center justify-between gap-2 px-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src="/pwa-192x192.png"
+                  alt="ASAN-Study_tool"
+                  className="h-7 w-7 rounded-md object-cover shadow-xs shrink-0"
+                />
+                <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                  ASAN-Study_tool
+                </span>
+              </div>
+              {isSuperNavSplit ? (
+                <button
+                  type="button"
+                  onClick={() => setForceExpandAppsRail(false)}
+                  title="Reduce apps pane to icon thumbnails"
+                  aria-label="Reduce apps pane to icon thumbnails"
+                  className="rounded-md p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0"
+                >
+                  <ChevronsLeft className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDesktopSidebarOpen(false);
+                    setMobileMenuOpen(false);
+                  }}
+                  title="Collapse sidebar"
+                  aria-label="Collapse sidebar"
+                  className="rounded-md p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0"
+                >
+                  <PanelLeftClose className="h-4 w-4 hidden lg:block" />
+                  <X className="h-4 w-4 lg:hidden" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <nav
+          className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain py-1 space-y-1 w-full ${
+            compactAppsRail ? 'asan-rail-scroll px-1 flex flex-col items-center' : 'asan-scroll px-4'
+          }`}
+          aria-label="Main navigation"
+        >
           {/* Always present: Dashboard & All Apps */}
           <button
             type="button"
             onClick={() => handleNavClick('dashboard')}
-            className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-              section === 'dashboard'
-                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            title="Dashboard"
+            aria-label="Dashboard"
+            className={
+              compactAppsRail
+                ? `flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                    section === 'dashboard'
+                      ? 'bg-blue-50 text-blue-600 ring-1 ring-blue-500/40 dark:bg-blue-950/70 dark:text-cyan-300 dark:ring-cyan-400/40'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  }`
+                : `flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                    section === 'dashboard'
+                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  }`
+            }
           >
-            <span className="flex items-center gap-3 min-w-0">
-              <LayoutDashboard
-                className={`h-4 w-4 shrink-0 ${
-                  section === 'dashboard' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'
-                }`}
-              />
-              <span className="truncate">Dashboard</span>
-            </span>
+            {compactAppsRail ? (
+              <LayoutDashboard className="h-4.5 w-4.5" />
+            ) : (
+              <span className="flex items-center gap-3 min-w-0">
+                <LayoutDashboard
+                  className={`h-4 w-4 shrink-0 ${
+                    section === 'dashboard' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'
+                  }`}
+                />
+                <span className="truncate">Dashboard</span>
+              </span>
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => handleNavClick('all-apps')}
-            className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-              section === 'all-apps'
-                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            title={`All Apps (${pinnedTools.length}/${availableTools.length})`}
+            aria-label="All Apps"
+            className={
+              compactAppsRail
+                ? `flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                    section === 'all-apps'
+                      ? 'bg-blue-50 text-blue-600 ring-1 ring-blue-500/40 dark:bg-blue-950/70 dark:text-cyan-300 dark:ring-cyan-400/40'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  }`
+                : `flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                    section === 'all-apps'
+                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  }`
+            }
           >
-            <span className="flex items-center gap-3 min-w-0">
-              <LayoutGrid
-                className={`h-4 w-4 shrink-0 ${
-                  section === 'all-apps' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'
-                }`}
-              />
-              <span className="truncate">All Apps</span>
-            </span>
-            <span className="text-[10px] font-medium text-slate-400 tabular-nums">
-              {pinnedTools.length}/{availableTools.length}
-            </span>
+            {compactAppsRail ? (
+              <LayoutGrid className="h-4.5 w-4.5" />
+            ) : (
+              <>
+                <span className="flex items-center gap-3 min-w-0">
+                  <LayoutGrid
+                    className={`h-4 w-4 shrink-0 ${
+                      section === 'all-apps' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'
+                    }`}
+                  />
+                  <span className="truncate">All Apps</span>
+                </span>
+                <span className="text-[10px] font-medium text-slate-400 tabular-nums">
+                  {pinnedTools.length}/{availableTools.length}
+                </span>
+              </>
+            )}
           </button>
 
-          {pinnedTools.length > 0 && (
-            <div className="pt-2 pb-1 px-3 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              <span>Pinned Apps</span>
-            </div>
+          {compactAppsRail ? (
+            <div className="my-1.5 w-7 border-t border-slate-200 dark:border-slate-800 shrink-0" />
+          ) : (
+            pinnedTools.length > 0 && (
+              <div className="pt-2 pb-1 px-3 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <span>Pinned Apps</span>
+              </div>
+            )
           )}
 
           {pinnedTools.map((item) => {
@@ -1548,6 +1836,29 @@ const MainShell: React.FC = () => {
             const active = section === item.id;
             const lockedElite = Boolean(item.eliteOnly && effectivePlan !== 'elite');
             const lockedPro = Boolean(item.proOnly && !isProOrAdmin);
+            if (compactAppsRail) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavClick(item.id)}
+                  title={`${item.label}${item.eliteOnly ? ' (ELITE)' : item.proOnly ? ' (PRO)' : ''}`}
+                  aria-label={item.label}
+                  className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                    active
+                      ? 'bg-blue-50 text-blue-600 ring-1 ring-blue-500/45 shadow-xs dark:bg-blue-950/75 dark:text-cyan-300 dark:ring-cyan-400/45'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-4.5 w-4.5" />
+                  {item.id === 'notifications' && unreadNotifCount > 0 && (
+                    <span className="absolute right-0.5 top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-blue-600 px-1 text-[9px] font-bold text-white tabular-nums">
+                      {unreadNotifCount}
+                    </span>
+                  )}
+                </button>
+              );
+            }
             return (
               <button
                 key={item.id}
@@ -1598,26 +1909,69 @@ const MainShell: React.FC = () => {
             );
           })}
 
+          {/* Show currently open tool icon thumbnail if launched from Dashboard / All Apps and not currently pinned */}
+          {activeToolEntry && !isActiveToolPinned && (
+            compactAppsRail ? (
+              <>
+                <div className="my-1 w-6 border-t border-slate-200 dark:border-slate-800 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => handleNavClick(activeToolEntry.id)}
+                  title={`${activeToolEntry.label} (Open)`}
+                  aria-label={activeToolEntry.label}
+                  className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-500/45 shadow-xs dark:bg-blue-950/75 dark:text-cyan-300 dark:ring-cyan-400/45"
+                >
+                  <activeToolEntry.icon className="h-4.5 w-4.5" />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleNavClick(activeToolEntry.id)}
+                className="flex w-full items-center justify-between gap-2 rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 px-3 py-2 text-sm font-medium whitespace-nowrap"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <activeToolEntry.icon className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <span className="truncate">{activeToolEntry.label}</span>
+                </span>
+              </button>
+            )
+          )}
+
           {isApprovedContributor && (
             <button
               type="button"
               onClick={() => handleNavClick('contributor-console')}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-                section === 'contributor-console'
-                  ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 hover:text-emerald-900 dark:hover:text-emerald-200'
-              }`}
+              title="Contributors' Console"
+              aria-label="Contributors' Console"
+              className={
+                compactAppsRail
+                  ? `flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                      section === 'contributor-console'
+                        ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-500/40 dark:bg-emerald-950/70 dark:text-emerald-300'
+                        : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30'
+                    }`
+                  : `flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                      section === 'contributor-console'
+                        ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 hover:text-emerald-900 dark:hover:text-emerald-200'
+                    }`
+              }
             >
-              <span className="flex items-center gap-3 min-w-0">
-                <FolderUp
-                  className={`h-4 w-4 shrink-0 ${
-                    section === 'contributor-console'
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-emerald-600 dark:text-emerald-400'
-                  }`}
-                />
-                <span className="truncate">Contributors&apos; Console</span>
-              </span>
+              {compactAppsRail ? (
+                <FolderUp className="h-4.5 w-4.5" />
+              ) : (
+                <span className="flex items-center gap-3 min-w-0">
+                  <FolderUp
+                    className={`h-4 w-4 shrink-0 ${
+                      section === 'contributor-console'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  />
+                  <span className="truncate">Contributors&apos; Console</span>
+                </span>
+              )}
             </button>
           )}
 
@@ -1625,23 +1979,41 @@ const MainShell: React.FC = () => {
             <button
               type="button"
               onClick={() => handleNavClick('super')}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-                section === 'super'
-                  ? 'bg-violet-50 text-violet-900 dark:bg-violet-950/60 dark:text-violet-300'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-violet-50/70 dark:hover:bg-violet-950/30 hover:text-violet-900 dark:hover:text-violet-200'
-              }`}
+              title="Super Console"
+              aria-label="Super Console"
+              className={
+                compactAppsRail
+                  ? `flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                      section === 'super'
+                        ? 'bg-violet-50 text-violet-700 ring-1 ring-violet-500/40 dark:bg-violet-950/70 dark:text-violet-300'
+                        : 'text-violet-600 dark:text-violet-400 hover:bg-violet-50/70 dark:hover:bg-violet-950/30'
+                    }`
+                  : `flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                      section === 'super'
+                        ? 'bg-violet-50 text-violet-900 dark:bg-violet-950/60 dark:text-violet-300'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-violet-50/70 dark:hover:bg-violet-950/30 hover:text-violet-900 dark:hover:text-violet-200'
+                    }`
+              }
             >
-              <span className="flex items-center gap-3 min-w-0">
-                <Crown
-                  className={`h-4 w-4 shrink-0 ${
-                    section === 'super' ? 'text-violet-700 dark:text-violet-400' : 'text-violet-600 dark:text-violet-400'
-                  }`}
-                />
-                <span className="truncate">Super Console</span>
-              </span>
-              <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
-                SUPER
-              </span>
+              {compactAppsRail ? (
+                <Crown className="h-4.5 w-4.5" />
+              ) : (
+                <>
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Crown
+                      className={`h-4 w-4 shrink-0 ${
+                        section === 'super'
+                          ? 'text-violet-700 dark:text-violet-400'
+                          : 'text-violet-600 dark:text-violet-400'
+                      }`}
+                    />
+                    <span className="truncate">Super Console</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                    SUPER
+                  </span>
+                </>
+              )}
             </button>
           )}
 
@@ -1649,90 +2021,135 @@ const MainShell: React.FC = () => {
             <button
               type="button"
               onClick={() => handleNavClick('admin')}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-                section === 'admin'
-                  ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-amber-50/60 dark:hover:bg-amber-950/30 hover:text-amber-900 dark:hover:text-amber-200'
-              }`}
+              title="Admin Console"
+              aria-label="Admin Console"
+              className={
+                compactAppsRail
+                  ? `flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                      section === 'admin'
+                        ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-500/40 dark:bg-amber-950/70 dark:text-amber-300'
+                        : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50/70 dark:hover:bg-amber-950/30'
+                    }`
+                  : `flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                      section === 'admin'
+                        ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-amber-50/60 dark:hover:bg-amber-950/30 hover:text-amber-900 dark:hover:text-amber-200'
+                    }`
+              }
             >
-              <span className="flex items-center gap-3 min-w-0">
-                <ShieldCheck
-                  className={`h-4 w-4 shrink-0 ${
-                    section === 'admin' ? 'text-amber-700 dark:text-amber-400' : 'text-amber-600 dark:text-amber-400'
-                  }`}
-                />
-                <span className="truncate">Admin Console</span>
-              </span>
+              {compactAppsRail ? (
+                <ShieldCheck className="h-4.5 w-4.5" />
+              ) : (
+                <span className="flex items-center gap-3 min-w-0">
+                  <ShieldCheck
+                    className={`h-4 w-4 shrink-0 ${
+                      section === 'admin'
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  />
+                  <span className="truncate">Admin Console</span>
+                </span>
+              )}
             </button>
           )}
         </nav>
 
-      <div className="shrink-0 space-y-3 border-t border-slate-100 dark:border-slate-800 px-4 pt-3 pb-4">
-        <nav className="space-y-1" aria-label="Information navigation">
-          {SECONDARY_NAV.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavClick(item.id)}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+        <div
+          className={`shrink-0 border-t border-slate-100 dark:border-slate-800 w-full ${
+            compactAppsRail
+              ? 'px-1.5 pt-2.5 pb-3 flex flex-col items-center gap-1.5'
+              : 'space-y-3 px-4 pt-3 pb-4'
+          }`}
+        >
+          <nav
+            className={compactAppsRail ? 'flex flex-col items-center gap-1' : 'space-y-1'}
+            aria-label="Information navigation"
           >
-            <span className="flex items-center gap-3">
-              {theme === 'dark' ? (
-                <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-              ) : (
-                <Moon className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-              )}
-              <span>{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
-            </span>
-            <span className="text-[10px] uppercase tracking-wider text-slate-400">
-              {theme === 'dark' ? 'ON' : 'OFF'}
-            </span>
-          </button>
-        </nav>
+            {SECONDARY_NAV.map((item) => {
+              const Icon = item.icon;
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavClick(item.id)}
+                  title={item.label}
+                  aria-label={item.label}
+                  className={
+                    compactAppsRail
+                      ? `flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+                          active
+                            ? 'bg-slate-200/80 text-slate-900 dark:bg-slate-800 dark:text-white'
+                            : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                        }`
+                      : `flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
+                            : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                        }`
+                  }
+                >
+                  <Icon className={compactAppsRail ? 'h-4 w-4' : 'h-3.5 w-3.5 shrink-0'} />
+                  {!compactAppsRail && <span>{item.label}</span>}
+                </button>
+              );
+            })}
 
-        {isGuest ? (
-          <div className="asan-user-info-card flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-2.5">
-            <div className="min-w-0">
-              <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Free Tier (Local)
-              </div>
-              <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                10 Notes · 150 Tasks max
-              </div>
-            </div>
             <button
               type="button"
-              onClick={exitGuestToSignIn}
-              title="Sign in with Google or Password"
-              aria-label="Sign in"
-              className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700 shrink-0"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className={
+                compactAppsRail
+                  ? 'flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors'
+                  : 'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors'
+              }
             >
-              <LogIn className="h-3 w-3" />
-              Sign In
+              {compactAppsRail ? (
+                theme === 'dark' ? (
+                  <Sun className="h-4 w-4 text-amber-400" />
+                ) : (
+                  <Moon className="h-4 w-4 text-slate-500" />
+                )
+              ) : (
+                <>
+                  <span className="flex items-center gap-3">
+                    {theme === 'dark' ? (
+                      <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    ) : (
+                      <Moon className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                    )}
+                    <span>{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+                  </span>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                    {theme === 'dark' ? 'ON' : 'OFF'}
+                  </span>
+                </>
+              )}
             </button>
-          </div>
-        ) : (
-          <div className="asan-user-info-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
+          </nav>
+
+          {compactAppsRail ? (
+            isGuest ? (
+              <button
+                type="button"
+                onClick={exitGuestToSignIn}
+                title="Free Tier · Sign In"
+                aria-label="Sign in"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+              >
+                <LogIn className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSwitchModalOpen(true)}
+                title={`${dbUser?.displayName || 'Account'} · Switch or Sign Out`}
+                aria-label="Account Switch"
+                className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full hover:bg-slate-200/60 dark:hover:bg-slate-800"
+              >
                 {dbUser && (
                   <UserAvatarBadge
                     name={dbUser.displayName || firebaseUser?.displayName || 'Student'}
@@ -1747,54 +2164,294 @@ const MainShell: React.FC = () => {
                     size="sm"
                   />
                 )}
-                <div className="min-w-0">
-                  <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    {dbUser?.displayName || firebaseUser?.displayName || 'Student'}
-                  </div>
-                  <div className="truncate text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                    {dbUser?.shortUid ? `${dbUser.shortUid} · ` : ''}
-                    {effectivePlan.toUpperCase()}
-                    {isSuper ? ' · SUPER' : dbUser?.role === 'admin' ? ' · ADMIN' : ''}
-                  </div>
+              </button>
+            )
+          ) : isGuest ? (
+            <div className="asan-user-info-card flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-2.5">
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Free Tier (Local)
+                </div>
+                <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  10 Notes · 150 Tasks max
                 </div>
               </div>
-              <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={exitGuestToSignIn}
+                title="Sign in with Google or Password"
+                aria-label="Sign in"
+                className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700 shrink-0"
+              >
+                <LogIn className="h-3 w-3" />
+                Sign In
+              </button>
+            </div>
+          ) : (
+            <div className="asan-user-info-card rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {dbUser && (
+                    <UserAvatarBadge
+                      name={dbUser.displayName || firebaseUser?.displayName || 'Student'}
+                      photoUrl={dbUser.photoUrl}
+                      plan={dbUser.plan}
+                      role={dbUser.role}
+                      contributorApproved={dbUser.contributorApproved}
+                      visualEffects={dbUser.eliteVisualEffects !== false}
+                      ringStyle={dbUser.eliteRingStyle}
+                      effectColor={dbUser.visualEffectColor}
+                      effectSecondaryColor={dbUser.visualEffectSecondaryColor}
+                      size="sm"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {dbUser?.displayName || firebaseUser?.displayName || 'Student'}
+                    </div>
+                    <div className="truncate text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {dbUser?.shortUid ? `${dbUser.shortUid} · ` : ''}
+                      {effectivePlan.toUpperCase()}
+                      {isSuper ? ' · SUPER' : dbUser?.role === 'admin' ? ' · ADMIN' : ''}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSwitchModalOpen(true)}
+                    title="Switch Account"
+                    aria-label="Switch Account"
+                    className="rounded-md p-1.5 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    <ArrowRightLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={signOutUser}
+                    title="Sign out"
+                    aria-label="Sign out"
+                    className="rounded-md p-1.5 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-700 hover:text-red-600 dark:hover:text-red-400"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 border-t border-slate-200/70 dark:border-slate-700 pt-1.5">
+                <span className="truncate">
+                  @{dbUser?.username} ·{' '}
+                  {authMode === 'password' ? 'Password Auth' : 'Google Auth'}
+                </span>
                 <button
                   type="button"
                   onClick={() => setSwitchModalOpen(true)}
-                  title="Switch Account"
-                  aria-label="Switch Account"
-                  className="rounded-md p-1.5 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400"
+                  className="font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0 ml-2"
                 >
-                  <ArrowRightLeft className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={signOutUser}
-                  title="Sign out"
-                  aria-label="Sign out"
-                  className="rounded-md p-1.5 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-700 hover:text-red-600 dark:hover:text-red-400"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
+                  Switch
                 </button>
               </div>
             </div>
-            <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 border-t border-slate-200/70 dark:border-slate-700 pt-1.5">
-              <span className="truncate">
-                @{dbUser?.username} ·{' '}
-                {authMode === 'password' ? 'Password Auth' : 'Google Auth'}
-              </span>
+          )}
+        </div>
+      </div>
+
+      {/* Right Pane: Contextual Active App Side Menu (or docked strip when Primary Rail is expanded) */}
+      {activeSuperMenu && (
+        <div
+          onMouseEnter={() => {
+            clearHoverIntentTimer();
+            if (isSuperNavSplit && forceExpandAppsRail && superNavHoverPrefs.hoverToOpenSecondary) {
+              hoverIntentTimerRef.current = window.setTimeout(() => {
+                setForceExpandAppsRail(false);
+              }, 75);
+            }
+          }}
+          onMouseLeave={clearHoverIntentTimer}
+          className={`flex h-full flex-col overflow-hidden bg-white dark:bg-slate-900 transition-[width] duration-200 ease-out ${
+            forceExpandAppsRail ? 'w-[54px] shrink-0 items-center bg-slate-50/75 dark:bg-slate-950/65' : 'flex-1 min-w-0'
+          }`}
+        >
+          {forceExpandAppsRail ? (
+            <div className="flex h-full w-full flex-col items-center justify-between py-3 px-1">
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setForceExpandAppsRail(false)}
+                  title={`Open ${activeSuperMenu.title} menu`}
+                  aria-label={`Open ${activeSuperMenu.title} menu`}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 transition-colors"
+                >
+                  <ChevronsLeft className="h-3.5 w-3.5" />
+                </button>
+                {activeToolEntry && (
+                  <button
+                    type="button"
+                    onClick={() => setForceExpandAppsRail(false)}
+                    title={`Open ${activeSuperMenu.title} menu`}
+                    aria-label={activeSuperMenu.title}
+                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-cyan-300"
+                  >
+                    <activeToolEntry.icon className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
               <button
                 type="button"
-                onClick={() => setSwitchModalOpen(true)}
-                className="font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0 ml-2"
+                onClick={() => setForceExpandAppsRail(false)}
+                title={`Click or hover to open ${activeSuperMenu.title} menu`}
+                className="flex-1 flex items-center justify-center px-1 text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 [writing-mode:vertical-rl] rotate-180 select-none"
               >
-                Switch
+                {activeSuperMenu.title}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDesktopSidebarOpen(false);
+                  setMobileMenuOpen(false);
+                }}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                className="rounded-md p-1.5 text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+              >
+                <PanelLeftClose className="h-4 w-4 hidden lg:block" />
+                <X className="h-4 w-4 lg:hidden" />
               </button>
             </div>
-          </div>
-        )}
-      </div>
+          ) : (
+            <>
+              <div className="shrink-0 flex items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-800 px-3.5 pt-4 pb-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                      {activeSuperMenu.title}
+                    </h2>
+                    {activeToolEntry?.eliteOnly && (
+                      <span className="asan-elite-badge rounded px-1.5 py-0.5 text-[9px] shrink-0">
+                        ELITE
+                      </span>
+                    )}
+                    {activeToolEntry?.proOnly && !activeToolEntry?.eliteOnly && (
+                      <span className="asan-pro-badge rounded px-1.5 py-0.5 text-[9px] shrink-0">
+                        PRO
+                      </span>
+                    )}
+                  </div>
+                  {activeSuperMenu.subtitle && (
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {activeSuperMenu.subtitle}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDesktopSidebarOpen(false);
+                    setMobileMenuOpen(false);
+                  }}
+                  title="Collapse SuperNav"
+                  aria-label="Collapse SuperNav"
+                  className="rounded-md p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0"
+                >
+                  <PanelLeftClose className="h-4 w-4 hidden lg:block" />
+                  <X className="h-4 w-4 lg:hidden" />
+                </button>
+              </div>
+
+              <nav
+                className="asan-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-2.5 py-3 space-y-3"
+                aria-label={`${activeSuperMenu.title} sub-navigation`}
+              >
+                {(() => {
+                  const groups: { title: string; items: typeof activeSuperMenu.items }[] = [];
+                  for (const item of activeSuperMenu.items) {
+                    const gName = item.group || '';
+                    const last = groups[groups.length - 1];
+                    if (!last || last.title !== gName) {
+                      groups.push({ title: gName, items: [item] });
+                    } else {
+                      last.items.push(item);
+                    }
+                  }
+                  return groups.map((grp, gIdx) => (
+                    <div key={`${grp.title || 'grp'}-${gIdx}`} className="space-y-1">
+                      {grp.title && (
+                        <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          {grp.title}
+                        </div>
+                      )}
+                      {grp.items.map((subItem) => {
+                        const SubIcon = subItem.icon;
+                        const active = isSubItemActive(activeSuperMenu.appId, subItem.id);
+                        return (
+                          <button
+                            key={subItem.id}
+                            type="button"
+                            onClick={() => {
+                              setAppSubView(activeSuperMenu.appId, subItem.id);
+                              setMobileMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                              active
+                                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-cyan-300'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            <SubIcon
+                              className={`h-4 w-4 shrink-0 ${
+                                active
+                                  ? 'text-blue-600 dark:text-cyan-400'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-semibold leading-tight">
+                                {subItem.label}
+                              </span>
+                              {subItem.shortHint && (
+                                <span className="block truncate text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+                                  {subItem.shortHint}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ));
+                })()}
+              </nav>
+
+              {activeToolEntry && (
+                <div className="shrink-0 border-t border-slate-100 dark:border-slate-800 p-2.5 flex items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => togglePinnedApp(activeToolEntry.id)}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition-colors ${
+                      isActiveToolPinned
+                        ? 'border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-cyan-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {isActiveToolPinned ? (
+                      <>
+                        <PinOff className="h-3.5 w-3.5" />
+                        Pinned
+                      </>
+                    ) : (
+                      <>
+                        <Pin className="h-3.5 w-3.5" />
+                        Pin App
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -1841,9 +2498,17 @@ const MainShell: React.FC = () => {
           : ''
       } ${cardAnimClasses} ${densityClass} ${fontStyleClass} ${radiusClass}`}
     >
-      {/* Smooth Collapsible & Resizable Desktop Sidebar */}
+      {/* Smooth Collapsible & Resizable Desktop SuperNav */}
       <aside
-        style={{ '--app-sidebar-w': `${desktopSidebarWidth}px` } as React.CSSProperties}
+        style={{ '--app-sidebar-w': `${effectiveDesktopSidebarWidth}px` } as React.CSSProperties}
+        onMouseLeave={() => {
+          clearHoverIntentTimer();
+          if (isSuperNavSplit && forceExpandAppsRail && superNavHoverPrefs.hoverToOpenSecondary) {
+            hoverIntentTimerRef.current = window.setTimeout(() => {
+              setForceExpandAppsRail(false);
+            }, 110);
+          }
+        }}
         className={`relative no-print hidden lg:block shrink-0 h-full overflow-hidden ${
           isResizingSidebar
             ? 'transition-none select-none'
@@ -1867,7 +2532,7 @@ const MainShell: React.FC = () => {
         )}
       </aside>
 
-      {/* Smooth Slide-In Mobile Drawer (mounted for transitions) */}
+      {/* Smooth Slide-In Mobile SuperNav Drawer (mounted for transitions) */}
       <div
         className={`no-print fixed inset-0 z-50 flex lg:hidden transition-opacity duration-300 ease-out ${
           mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
@@ -1879,9 +2544,9 @@ const MainShell: React.FC = () => {
           onClick={() => setMobileMenuOpen(false)}
         />
         <div
-          className={`relative z-10 w-64 h-full transition-transform duration-300 ease-out ${
-            mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-          }`}
+          className={`relative z-10 h-full transition-transform duration-300 ease-out ${
+            isSuperNavSplit ? 'w-[88vw] max-w-[340px]' : 'w-64'
+          } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
         >
           {renderSidebarContent()}
         </div>
@@ -2648,6 +3313,39 @@ const MainShell: React.FC = () => {
                     onNavigate={setSection}
                   />
                 ))}
+              {section === 'computer-lab' &&
+                (!isGuest && effectivePlan === 'elite' ? (
+                  <ComputerLabView />
+                ) : (
+                  <ProGateCard
+                    requiredPlan="elite"
+                    featureName="Computer Virtual Lab · PDM"
+                    description="Exclusive to Elite membership — Java, Python & QBasic practical workspace with Progress Tracker, AI Algorithm & SVG Flowchart Studio, VDT extractor, IDE Terminals (BlueJ/Eclipse/VS Code/IDLE/QB64), and direct PDF record export."
+                    onNavigate={setSection}
+                  />
+                ))}
+              {section === 'exam-tracker' && (
+                <ExamTrackerView
+                  userKey={userKey}
+                  isSignedIn={!isGuest && Boolean(dbUser)}
+                  onNavigate={navigateWithGateway}
+                />
+              )}
+              {section === 'whiteboards' &&
+                (isProOrAdmin ? (
+                  <WhiteboardsView
+                    userKey={userKey}
+                    isSignedIn={!isGuest && Boolean(dbUser)}
+                    onNavigate={navigateWithGateway}
+                  />
+                ) : (
+                  <ProGateCard
+                    requiredPlan="pro"
+                    featureName="ASAN Paper · Scientific Whiteboards Studio"
+                    description="Pro & Elite feature — 6 SuperNav studio modes, A4 multi-page 9-layer canvas, 5 pen styles + laser pointer, Virtual Geometry Box with Locked Geometry Tool Ink Barrier, 65 lab/geometry presets, interactive kinematics, and Save PDF to Master Drive."
+                    onNavigate={setSection}
+                  />
+                ))}
               {section === 'motion-3d' &&
                 (!isGuest && effectivePlan === 'elite' ? (
                   <MotionVisualizer3D />
@@ -2698,7 +3396,9 @@ const MainShell: React.FC = () => {
                   }
                 />
               )}
-              {section === 'about' && <AboutCreatorsView />}
+              {section === 'about' && (
+                <AboutCreatorsView onNavigate={navigateWithGateway} />
+              )}
               {section === 'contact' && <ContactView />}
             </>
           )}
@@ -3016,8 +3716,10 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <MainShell />
-        <HiddenDevLoginController />
+        <SuperNavProvider>
+          <MainShell />
+          <HiddenDevLoginController />
+        </SuperNavProvider>
       </AuthProvider>
     </ThemeProvider>
   );

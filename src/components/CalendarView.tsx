@@ -1,19 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar as CalendarIcon,
+  Clock,
   Download,
   ExternalLink,
   FileSpreadsheet,
+  FileStack,
   Lock,
   Plus,
   RefreshCw,
   Repeat,
   Search,
+  Timer,
   Trash2,
   Video,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
+import {
+  EXAM_LEDGER_UPDATED_EVENT,
+  armOnlineExamTimerPreset,
+  ddMmYyyyToIso,
+  readCachedExamLedgerRecords,
+  writeCachedExamLedgerRecords,
+  type SyncedExamLedgerItem,
+} from '../lib/examLedgerSync';
 import {
   apiFetch,
   apiPublicFetch,
@@ -42,6 +54,7 @@ import {
 import type {
   CalendarEventItem,
   ExamScheduleItem,
+  NavSection,
   PointRewardsConfig,
   StudyTask,
 } from '../types';
@@ -53,6 +66,7 @@ interface CalendarViewProps {
   tasks: StudyTask[];
   exams: ExamScheduleItem[];
   onRefresh: () => Promise<void>;
+  onNavigate?: (section: NavSection) => void;
 }
 
 const MONTH_NAMES = [
@@ -95,6 +109,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   tasks,
   exams,
   onRefresh,
+  onNavigate,
 }) => {
   const {
     isGuest,
@@ -106,9 +121,40 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     clearError,
   } = useAuth();
   const isProOrAdmin = isEffectiveProOrAdmin;
+  const { subViewByApp, setAppSubView } = useSuperNav();
   const [studyEventPts, setStudyEventPts] = useState(5);
-  const [calendarSubView, setCalendarSubView] = useState<'calendar' | 'exam-master'>('calendar');
+  const [calendarSubView, setCalendarSubView] = useState<'calendar' | 'exam-master'>(() =>
+    subViewByApp.calendar === 'exam-master' ? 'exam-master' : 'calendar'
+  );
   const [deleteEventTarget, setDeleteEventTarget] = useState<CalendarEventItem | null>(null);
+  const [ledgerExams, setLedgerExams] = useState<SyncedExamLedgerItem[]>(() =>
+    readCachedExamLedgerRecords()
+  );
+
+  useEffect(() => {
+    const syncFromCache = () => setLedgerExams(readCachedExamLedgerRecords());
+    window.addEventListener(EXAM_LEDGER_UPDATED_EVENT, syncFromCache);
+    if (ledgerExams.length === 0) {
+      fetch('/api/exam-ledger/exams')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && Array.isArray(data.records) && data.records.length > 0) {
+            writeCachedExamLedgerRecords(data.records);
+            setLedgerExams(data.records);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => window.removeEventListener(EXAM_LEDGER_UPDATED_EVENT, syncFromCache);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const superCalSub = subViewByApp.calendar;
+  useEffect(() => {
+    if (superCalSub === 'calendar' || superCalSub === 'exam-master') {
+      setCalendarSubView(superCalSub);
+    }
+  }, [superCalSub]);
 
   useEffect(() => {
     apiPublicFetch<PointRewardsConfig>('/api/point-rewards')
@@ -274,12 +320,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         events: CalendarEventItem[];
         tasks: StudyTask[];
         exams: ExamScheduleItem[];
+        ledgerExams: SyncedExamLedgerItem[];
       }
     >();
 
     const ensure = (dateKey: string) => {
       if (!map.has(dateKey)) {
-        map.set(dateKey, { events: [], tasks: [], exams: [] });
+        map.set(dateKey, { events: [], tasks: [], exams: [], ledgerExams: [] });
       }
       return map.get(dateKey)!;
     };
@@ -296,14 +343,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         if (datePart) ensure(datePart).exams.push(ex);
       }
     });
+    ledgerExams.forEach((rec) => {
+      const iso = ddMmYyyyToIso(rec.date);
+      if (iso) ensure(iso).ledgerExams.push(rec);
+    });
 
     return map;
-  }, [events, tasks, exams]);
+  }, [events, tasks, exams, ledgerExams]);
 
   const selectedDayData = itemsByDate.get(selectedDate) || {
     events: [],
     tasks: [],
     exams: [],
+    ledgerExams: [],
   };
 
   const generatedSchedule = useMemo(
@@ -650,7 +702,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1 w-fit">
           <button
             type="button"
-            onClick={() => setCalendarSubView('calendar')}
+            onClick={() => {
+              setCalendarSubView('calendar');
+              setAppSubView('calendar', 'calendar', { triggerAction: false });
+            }}
             className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
               calendarSubView === 'calendar'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -661,7 +716,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setCalendarSubView('exam-master')}
+            onClick={() => {
+              setCalendarSubView('exam-master');
+              setAppSubView('calendar', 'exam-master', { triggerAction: false });
+            }}
             className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
               calendarSubView === 'exam-master'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -872,7 +930,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         const totalCount =
                           (dayItems?.events.length || 0) +
                           (dayItems?.tasks.length || 0) +
-                          (dayItems?.exams.length || 0);
+                          (dayItems?.exams.length || 0) +
+                          (dayItems?.ledgerExams.length || 0);
                         const isSelected = dateKey === selectedDate;
                         const isPickedSpecific =
                           scheduleMode === 'specific' && specificDateSet.has(dateKey);
@@ -913,6 +972,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             </div>
 
                             <div className="space-y-0.5 overflow-hidden">
+                              {dayItems?.ledgerExams.slice(0, 1).map((rec) => (
+                                <div
+                                  key={`lex-${rec.id}`}
+                                  className="truncate text-[10px] font-semibold text-indigo-700 dark:text-indigo-300"
+                                >
+                                  Exam: {rec.name}
+                                </div>
+                              ))}
                               {dayItems?.exams.slice(0, 1).map((ex) => (
                                 <div
                                   key={`ex-${ex.id}`}
@@ -966,7 +1033,66 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 </h3>
               </div>
 
-              <div className="space-y-2.5 lg:max-h-64 lg:overflow-y-auto">
+              <div className="space-y-2.5 lg:max-h-72 lg:overflow-y-auto">
+                {selectedDayData.ledgerExams.map((rec) => (
+                  <div
+                    key={`d-lex-${rec.id}`}
+                    className="rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/60 dark:bg-indigo-950/40 p-3 text-xs space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-indigo-900 dark:text-indigo-200 truncate">
+                          ExamLedger: {rec.name}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[10px] text-indigo-700 dark:text-indigo-300 tabular-nums">
+                          {rec.code} · {rec.typeBoard} · {rec.statusMode}
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-semibold uppercase text-indigo-700 dark:text-indigo-300 shrink-0">
+                        {rec.statusPhase}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-indigo-800 dark:text-indigo-300 tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        {rec.time || '09:00'}
+                      </span>
+                      <span>·</span>
+                      <span>
+                        {rec.readingTime}m read + {rec.writingTime}m write
+                      </span>
+                      {rec.subject.length > 0 && (
+                        <>
+                          <span>·</span>
+                          <span className="truncate">{rec.subject.join(', ')}</span>
+                        </>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          armOnlineExamTimerPreset(rec);
+                          setAppSubView('timers', 'test', { triggerAction: false });
+                          onNavigate?.('timers');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+                      >
+                        <Timer className="h-3 w-3" />
+                        Prepare Online Timer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.('exam-tracker')}
+                        className="inline-flex items-center gap-1 rounded-md border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60"
+                      >
+                        <FileStack className="h-3 w-3" />
+                        Open in Exam Tracker
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
                 {selectedDayData.exams.map((ex) => (
                   <div
                     key={`d-ex-${ex.id}`}
@@ -1035,7 +1161,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                 {selectedDayData.events.length === 0 &&
                   selectedDayData.tasks.length === 0 &&
-                  selectedDayData.exams.length === 0 && (
+                  selectedDayData.exams.length === 0 &&
+                  selectedDayData.ledgerExams.length === 0 && (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       Nothing scheduled for {selectedDate}. Add a single, stretched, or recurring event below.
                     </p>

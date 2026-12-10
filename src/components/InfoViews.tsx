@@ -17,7 +17,9 @@ import {
   Lock,
   Mail,
   Moon,
+  MousePointer,
   Palette,
+  PanelLeft,
   Play,
   RotateCcw,
   Search,
@@ -32,6 +34,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   BASIC_THEME_COLOR_COST,
   CARD_ANIMATION_OPTIONS,
@@ -61,7 +64,7 @@ import {
   fetchPublicCredits,
   uploadWorkspaceVaultFile,
 } from '../lib/api';
-import { buildAllLocalBackupBundle } from '../lib/localWorkspaceStore';
+import { buildAllLocalBackupBundle, loadBootVisualPrefs, saveBootVisualPrefs } from '../lib/localWorkspaceStore';
 import {
   APP_SHORTCUT_CATALOG,
   DEFAULT_GENERAL_ACTION_SHORTCUTS,
@@ -75,6 +78,7 @@ import {
   type StopwatchPrefs,
   type StudioShortcutId,
   type StudioShortcutMap,
+  type SuperNavHoverPrefs,
   formatKeyboardEventCombo,
   formatLeastCountLabel,
   getEffectiveStopwatchLeastCountUs,
@@ -83,6 +87,7 @@ import {
   loadMeasurementLeastCounts,
   loadStopwatchPrefs,
   loadStudioShortcuts,
+  loadSuperNavHoverPrefs,
   remeasureComputerStopwatchLeastCount,
   resetMeasurementLeastCounts,
   saveAppShortcuts,
@@ -90,6 +95,7 @@ import {
   saveManualStopwatchLeastCount,
   saveMeasurementLeastCounts,
   saveStudioShortcuts,
+  saveSuperNavHoverPrefs,
 } from '../lib/workspacePrefs';
 import type {
   AppShortcutMap,
@@ -359,6 +365,24 @@ const APP_DOCS_CATALOG: AppDocGuide[] = [
     ],
   },
   {
+    id: 'computer-lab',
+    title: 'Computer Virtual Lab · Program Documentation Manager (PDM)',
+    category: 'STEM & Labs',
+    tier: 'Elite',
+    summary:
+      'Complete academic Computer Science practical lab supporting Java, Python 3, and QBasic/QB64 with Progress Tracker, multi-class editors, virtual file I/O, AI Flowchart Studio, VDT extractor, authentic IDE terminals, and PDF export/sharing.',
+    steps: [
+      'Track practical completion across Question, Algorithm, Flowchart, Program, VDT, Output, and Comments in the Progress Index.',
+      'Write or run single/multi-class code inside Section 02 with Auto-Generate Main Driver, Smart Test Cases, Random Input Generator, and Virtual Data Files.',
+      'Generate Low / Moderate AST / High AI algorithms & interactive SVG flowcharts, auto-extract VDT tables, run in BlueJ/Eclipse/VS Code/IDLE/QB64 consoles, and export or share record PDFs.',
+    ],
+    features: [
+      'Client + server sandboxed execution for Java, Python 3 REPL, and QBasic/QB64',
+      'Live interactive console input typing (pause-on-EOF) & synced workspace data files',
+      'Granular PDF record export, PNG sheets ZIP, XML/JSON backup & 24h inline PDF sharing',
+    ],
+  },
+  {
     id: 'motion-3d',
     title: '3D Motion Visualizer & Reference Frames',
     category: 'STEM & Labs',
@@ -500,13 +524,49 @@ const APP_DOCS_CATALOG: AppDocGuide[] = [
       'Centralized ASAN-user-content Drive sync status checks',
     ],
   },
+  {
+    id: 'exam-tracker',
+    title: 'ExamLedger · Offline Exam Tracker (Basic Plan)',
+    category: 'Core Study',
+    tier: 'All Users',
+    summary:
+      '7-screen ExamLedger system with offline IndexedDB vault, deterministic <=16-char exam codes, PDF scanner, Web Share Level 2, 5-signal priority score, and automated .txt/.xml/.json/.csv exports into ASAN-Master-Folder.',
+    steps: [
+      'Enter an upcoming exam in Overview or Exam Records to auto-generate a deterministic <=16-character code (e.g. ISC26-MAT-TH-01).',
+      'Upload question papers or scan photos with the built-in PDF Scanner to store offline in the IndexedDB vault.',
+      'Review your 5-signal priority ranking (Urgency 35%, Weightage 25%, Syllabus 20%, Confidence 15%, Performance 5%) to tackle high-yield topics first.',
+      'Export complete records as JSON, CSV, XML, or TXT into ASAN-Master-Folder or download locally.',
+    ],
+    features: [
+      '100% offline-ready IndexedDB vault storage with zero network dependency',
+      'Deterministic <=16-char exam code generation',
+      'Auto-synced with Academic Calendar and Online Exam Hall timers',
+      'Built-in PDF scanner and Web Share Level 2 link sharing',
+    ],
+  },
+  {
+    id: 'whiteboards',
+    title: 'ASAN Paper · Scientific Whiteboards Studio (PRO Plan)',
+    category: 'STEM & Labs',
+    tier: 'Pro / Elite',
+    summary:
+      'Pro multi-page A4 (794×1123px) scientific whiteboard with 6 SuperNav studio modes, 5 pen styles, dual laser pointer, Virtual Geometry Box with Locked Geometry Tool Ink Barrier, 65 interactive lab presets, zero-eval math parser, and Save PDF to Master Drive.',
+    steps: [
+      'Select a studio mode from SuperNav (Ink & Pen, Geometry Box, Shapes & Lab, Tables & Graphs, Insert & Printout, Paper Templates).',
+      'Use the Virtual Geometry Box (15cm Ruler, 180° Protractor, 45°/30° Set Squares, Compass); when locked, the physical edges act as an impenetrable ink barrier.',
+      'Insert interactive apparatus (pulley systems, circuits, optical benches) with live kinematics, or parse math formulas recursively.',
+      'Click "Save PDF to Master Drive" to archive your multi-page session directly into ASAN-Master-Folder.',
+    ],
+    features: [
+      'Multi-page A4 canvas with 9 independent rendering layers',
+      'Locked Geometry Tool Ink Barrier clipping strokes at exact physical tool edges',
+      '65 STEM laboratory and geometry presets with live physics kinematic readouts',
+      'Save PDF directly to Master Drive vault or export as .asan.json',
+    ],
+  },
 ];
 
 export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }) => {
-  const [docSearch, setDocSearch] = useState('');
-  const [docCategory, setDocCategory] = useState<string>('All');
-  const [expandedIds, setExpandedIds] = useState<string[]>(['dashboard', 'motion-3d', 'workspace', 'plans']);
-
   const upcoming = [
     {
       title: 'Shared Classrooms & Peer Notebooks',
@@ -528,203 +588,55 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }
     },
   ];
 
-  const docCategories = [
-    'All',
-    'Core Study',
-    'STEM & Labs',
-    'Community & Notes',
-    'Workspace & Storage',
-    'Account & Customization',
-  ];
-
-  const filteredDocs = useMemo(() => {
-    const q = docSearch.trim().toLowerCase();
-    return APP_DOCS_CATALOG.filter((item) => {
-      if (docCategory !== 'All' && item.category !== docCategory) return false;
-      if (!q) return true;
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.summary.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        item.steps.some((s) => s.toLowerCase().includes(q)) ||
-        item.features.some((f) => f.toLowerCase().includes(q))
-      );
-    });
-  }, [docSearch, docCategory]);
-
-  const toggleExpandedDoc = (id: string) => {
-    setExpandedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
   return (
     <div className="space-y-8 asan-shine-zone">
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-            More Features &amp; Complete App Documentation
+            More Features &amp; Upcoming Roadmap
           </h1>
           <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700 dark:text-cyan-400">
-            ASAN v1.11 Guide
+            ASAN v1.13 Roadmap
           </span>
         </div>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Complete how-to documentation covering every app and individual feature inside ASAN-Study_tool, plus upcoming roadmap modules.
+          Explore upcoming modules, ecosystem expansions, and preview next-generation tools planned for ASAN-Study_tool.
         </p>
       </div>
 
-      {/* Interactive App-by-App Documentation */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400">
-              <BookOpen className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                App Documentation &amp; Feature Reference ({filteredDocs.length}/{APP_DOCS_CATALOG.length} Apps)
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Search any tool, shortcut, lab apparatus, or customization setting to read exact step-by-step instructions.
-              </p>
-            </div>
+      {/* App Documentation Notice */}
+      <section className="rounded-2xl border border-blue-200 dark:border-blue-800/80 bg-gradient-to-br from-blue-50/70 via-white to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950/40 p-6 space-y-4 asan-card-hover">
+        <div className="flex items-start gap-4">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-500/20">
+            <BookOpen className="h-5 w-5" />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[230px] flex-1 sm:flex-initial">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={docSearch}
-                onChange={(e) => setDocSearch(e.target.value)}
-                placeholder="Search app or feature..."
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
-              />
+          <div className="space-y-2 flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-cyan-300">
+                Documentation Relocated
+              </span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Standard v1.13 Architecture
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedIds(
-                  expandedIds.length === filteredDocs.length
-                    ? []
-                    : filteredDocs.map((d) => d.id)
-                )
-              }
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
-            >
-              {expandedIds.length === filteredDocs.length ? 'Collapse All' : 'Expand All'}
-            </button>
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+              Complete App Documentation is Exclusively in &ldquo;About the Creators&rdquo;
+            </h2>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              To keep your study workspace organized, full interactive documentation, how-to guides, and feature references for all {APP_DOCS_CATALOG.length} applications and virtual laboratories (including ExamLedger, ASAN Paper Whiteboards, Computer Lab PDM, and Physics/Chemistry simulations) are now housed strictly under <strong>About the Creators</strong>.
+            </p>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => onNavigate?.('about')}
+                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-blue-700 active:scale-95 transition-all cursor-pointer"
+              >
+                <BookOpen className="h-4 w-4" />
+                <span>Open Documentation in About the Creators</span>
+              </button>
+            </div>
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {docCategories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setDocCategory(cat)}
-              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                docCategory === cat
-                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-
-        {filteredDocs.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-            No documentation entries match &ldquo;{docSearch}&rdquo;. Try clearing your search filter.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {filteredDocs.map((doc) => {
-              const isOpen = expandedIds.includes(doc.id) || docSearch.trim().length > 0;
-              return (
-                <div
-                  key={doc.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50 p-4 space-y-3 asan-card-hover"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider">
-                        <span className="text-blue-700 dark:text-cyan-400">{doc.category}</span>
-                        <span className="text-slate-400">·</span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 border ${
-                            doc.tier === 'Elite'
-                              ? 'border-blue-300 dark:border-cyan-700 bg-blue-50 dark:bg-cyan-950/60 text-blue-800 dark:text-cyan-300'
-                              : doc.tier === 'Pro / Elite'
-                                ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300'
-                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {doc.tier}
-                        </span>
-                      </div>
-                      <h3 className="mt-1 font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {doc.title}
-                      </h3>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {onNavigate && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigate(doc.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-cyan-800 bg-blue-50 dark:bg-cyan-950/50 px-2 py-1 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 hover:bg-blue-100 dark:hover:bg-cyan-900/50"
-                        >
-                          Open
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => toggleExpandedDoc(doc.id)}
-                        aria-expanded={isOpen}
-                        className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-                        aria-label={isOpen ? `Collapse ${doc.title}` : `Expand ${doc.title}`}
-                      >
-                        <ChevronDown
-                          className={`h-3.5 w-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-                        />
-                      </button>
-                    </div>
-                  </div>
-
-                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                    {doc.summary}
-                  </p>
-
-                  {isOpen && (
-                    <div className="space-y-3 border-t border-slate-200/80 dark:border-slate-700 pt-3 text-xs">
-                      <div>
-                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
-                          How to Use
-                        </div>
-                        <ol className="list-decimal pl-4 space-y-1 text-slate-700 dark:text-slate-200 leading-relaxed">
-                          {doc.steps.map((step) => (
-                            <li key={step}>{step}</li>
-                          ))}
-                        </ol>
-                      </div>
-                      <div>
-                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
-                          Key Capabilities
-                        </div>
-                        <ul className="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300 leading-relaxed">
-                          {doc.features.map((feat) => (
-                            <li key={feat}>{feat}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
       </section>
 
       {/* Upcoming Modules Roadmap */}
@@ -918,6 +830,13 @@ export const PlansView: React.FC<PlansViewProps> = ({
     loadMeasurementLeastCounts(userKey)
   );
   const [deviceLcNotice, setDeviceLcNotice] = useState<string | null>(null);
+  const [superNavHoverPrefs, setSuperNavHoverPrefs] = useState<SuperNavHoverPrefs>(() =>
+    loadSuperNavHoverPrefs(userKey)
+  );
+
+  useEffect(() => {
+    setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
+  }, [userKey]);
 
   // Keyboard Shortcuts state (General vs. App-Specific)
   const [shortcutCategoryTab, setShortcutCategoryTab] = useState<'general' | 'app-specific'>('general');
@@ -1670,6 +1589,17 @@ export const PlansView: React.FC<PlansViewProps> = ({
   const todayUtcDate = new Date().toISOString().slice(0, 10);
   const dailyRewardCreditedToday = !isGuest && dbUser?.lastDailyLoginDate === todayUtcDate;
 
+  const [minLoadingMs, setMinLoadingMs] = useState<number>(() => {
+    const prefs = loadBootVisualPrefs();
+    return typeof prefs.minLoadingMs === 'number' ? prefs.minLoadingMs : 5000;
+  });
+
+  const handleSaveMinLoadingMs = (val: number) => {
+    setMinLoadingMs(val);
+    const prefs = loadBootVisualPrefs();
+    saveBootVisualPrefs({ ...prefs, minLoadingMs: val });
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1754,6 +1684,32 @@ export const PlansView: React.FC<PlansViewProps> = ({
         </div>
       </div>
 
+      {/* Minimum Loading Screen Transition Time Control */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 asan-card-hover">
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Minimum Loading Screen Transition Time
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Configure the minimum splash screen duration (0s to 15s) before entering the workspace (default 5.0s).
+            </p>
+          </div>
+          <span className="font-mono text-sm font-bold text-blue-700 dark:text-cyan-400 tabular-nums">
+            {(minLoadingMs / 1000).toFixed(1)}s ({minLoadingMs}ms)
+          </span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={15000}
+          step={500}
+          value={minLoadingMs}
+          onChange={(e) => handleSaveMinLoadingMs(Number(e.target.value))}
+          className="w-full accent-blue-600 dark:accent-cyan-400 cursor-pointer"
+        />
+      </div>
+
       {/* Appearance & Elite Visual Effects Controls */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex items-center justify-between gap-4 asan-card-hover">
@@ -1820,8 +1776,100 @@ export const PlansView: React.FC<PlansViewProps> = ({
         </div>
       </div>
 
+      {/* SuperNav Hover Preferences (Available for ALL user tiers) */}
+      <div
+        id="supernav-plans-navigation"
+        className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 asan-card-hover"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <PanelLeft className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+              <span>SuperNav Dual-Pane Hover Controls</span>
+              <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                All Users
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Control automatic hover switching between the Primary Apps rail and each active app&apos;s Secondary menu.
+            </p>
+          </div>
+          <MousePointer className="h-4 w-4 text-slate-400 shrink-0 hidden sm:block" />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Hover to open secondary app menu
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Hovering the secondary dock strip (or returning to the workspace) automatically opens the active app&apos;s secondary menu and shrinks the primary rail to thumbnails.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Hover to open secondary app menu"
+              aria-checked={superNavHoverPrefs.hoverToOpenSecondary}
+              onClick={() => {
+                const updated = saveSuperNavHoverPrefs(userKey, {
+                  hoverToOpenSecondary: !superNavHoverPrefs.hoverToOpenSecondary,
+                });
+                setSuperNavHoverPrefs(updated);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                superNavHoverPrefs.hoverToOpenSecondary
+                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 dark:bg-cyan-500'
+                  : 'border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  superNavHoverPrefs.hoverToOpenSecondary ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Hover back to open primary
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Hovering the collapsed primary app icon thumbnails expands the full Primary navigation pane with app labels.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Hover back to open primary"
+              aria-checked={superNavHoverPrefs.hoverBackToOpenPrimary}
+              onClick={() => {
+                const updated = saveSuperNavHoverPrefs(userKey, {
+                  hoverBackToOpenPrimary: !superNavHoverPrefs.hoverBackToOpenPrimary,
+                });
+                setSuperNavHoverPrefs(updated);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                superNavHoverPrefs.hoverBackToOpenPrimary
+                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 dark:bg-cyan-500'
+                  : 'border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  superNavHoverPrefs.hoverBackToOpenPrimary ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Personalize Account Section (Identity, Password, Pro/Elite Visual FX Colors, Optional Elite Profile Ring) */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-6 asan-card-hover">
+      <div id="supernav-plans-account" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-6 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
           <div className="flex items-center gap-3.5 min-w-0">
             {dbUser && !isGuest ? (
@@ -3124,7 +3172,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
       </div>
 
       {/* Membership Plan Comparison (Basic, Pro, Elite — Free Tier Excluded) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 asan-shine-zone">
+      <div id="supernav-plans-tiers" className="scroll-mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3 asan-shine-zone">
         {tiers.map((tier) => {
           const isCurrent = currentPlan === tier.id;
           const isProTier = tier.id === 'pro';
@@ -3292,7 +3340,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
       )}
 
       {/* Encrypted Master Workspace Function Permissions (Zero OAuth Popups) */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 asan-card-hover">
+      <div id="supernav-plans-permissions" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
@@ -3397,7 +3445,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
       </div>
 
       {/* Stopwatch & Measurement Device Least Count Settings */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
+      <div id="supernav-plans-devices" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-3.5">
           <div>
             <div className="flex items-center gap-2">
@@ -3662,7 +3710,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
       </div>
 
       {/* Keyboard Shortcuts Section (Divided into General & App-Specific Shortcuts) */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
+      <div id="supernav-plans-shortcuts" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
           <div>
             <div className="flex items-center gap-2">
@@ -4079,10 +4127,22 @@ export const PlansView: React.FC<PlansViewProps> = ({
   );
 };
 
-export const AboutCreatorsView: React.FC = () => {
+export interface AboutCreatorsViewProps {
+  onNavigate?: (section: NavSection) => void;
+}
+
+export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate }) => {
   const [contributors, setContributors] = useState<CreditContributorItem[]>([]);
   const [loadingCredits, setLoadingCredits] = useState(true);
   const [olderVersionsOpen, setOlderVersionsOpen] = useState(false);
+  const [docSearch, setDocSearch] = useState('');
+  const [docCategory, setDocCategory] = useState<string>('All');
+  const [expandedIds, setExpandedIds] = useState<string[]>([
+    'exam-tracker',
+    'whiteboards',
+    'dashboard',
+    'motion-3d',
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -4099,14 +4159,42 @@ export const AboutCreatorsView: React.FC = () => {
     };
   }, []);
 
+  const docCategories = [
+    'All',
+    'Core Study',
+    'STEM & Labs',
+    'Community & Notes',
+    'Workspace & Storage',
+    'Account & Customization',
+  ];
+
+  const filteredDocs = useMemo(() => {
+    const q = docSearch.trim().toLowerCase();
+    return APP_DOCS_CATALOG.filter((item) => {
+      if (docCategory !== 'All' && item.category !== docCategory) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.summary.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.steps.some((s) => s.toLowerCase().includes(q)) ||
+        item.features.some((f) => f.toLowerCase().includes(q))
+      );
+    });
+  }, [docSearch, docCategory]);
+
+  const toggleExpandedDoc = (id: string) => {
+    setExpandedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
   return (
     <div className="max-w-4xl space-y-6 asan-shine-zone">
       <div>
         <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-          About the Creators &amp; Credits
+          About the Creators &amp; Documentation
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Built for students preparing for competitive and board examinations.
+          Built for students preparing for competitive and board examinations. Includes complete official application manuals.
         </p>
       </div>
 
@@ -4230,52 +4318,212 @@ export const AboutCreatorsView: React.FC = () => {
         )}
       </div>
 
-      {/* About Site & Release Tag v1.11 */}
+      {/* Official Complete App Documentation Section (Accessible ONLY in About Creators) */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400">
+              <BookOpen className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                  Official Application Documentation ({filteredDocs.length}/{APP_DOCS_CATALOG.length} Apps)
+                </h2>
+                <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 font-mono text-[10px] font-bold text-blue-700 dark:text-cyan-400">
+                  v1.13 Standard
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Search any study tool, lab simulator, or configuration option to view complete operating instructions and feature checklists.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[230px] flex-1 sm:flex-initial">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={docSearch}
+                onChange={(e) => setDocSearch(e.target.value)}
+                placeholder="Search app or feature..."
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedIds(
+                  expandedIds.length === filteredDocs.length
+                    ? []
+                    : filteredDocs.map((d) => d.id)
+                )
+              }
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              {expandedIds.length === filteredDocs.length ? 'Collapse All' : 'Expand All'}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {docCategories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setDocCategory(cat)}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                docCategory === cat
+                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-50 dark:bg-cyan-950/50 text-blue-800 dark:text-cyan-200'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        {filteredDocs.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+            No documentation entries match &ldquo;{docSearch}&rdquo;. Try clearing your search filter.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {filteredDocs.map((doc) => {
+              const isOpen = expandedIds.includes(doc.id) || docSearch.trim().length > 0;
+              return (
+                <div
+                  key={doc.id}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50 p-4 space-y-3 asan-card-hover"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider">
+                        <span className="text-blue-700 dark:text-cyan-400">{doc.category}</span>
+                        <span className="text-slate-400">·</span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 border ${
+                            doc.tier === 'Elite'
+                              ? 'border-blue-300 dark:border-cyan-700 bg-blue-50 dark:bg-cyan-950/60 text-blue-800 dark:text-cyan-300'
+                              : doc.tier === 'Pro / Elite'
+                                ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {doc.tier}
+                        </span>
+                      </div>
+                      <h3 className="mt-1 font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {doc.title}
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onNavigate && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(doc.id)}
+                          className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-cyan-800 bg-blue-50 dark:bg-cyan-950/50 px-2 py-1 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 hover:bg-blue-100 dark:hover:bg-cyan-900/50 cursor-pointer"
+                        >
+                          Open
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleExpandedDoc(doc.id)}
+                        aria-expanded={isOpen}
+                        className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+                        aria-label={isOpen ? `Collapse ${doc.title}` : `Expand ${doc.title}`}
+                      >
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                    {doc.summary}
+                  </p>
+
+                  {isOpen && (
+                    <div className="space-y-3 border-t border-slate-200/80 dark:border-slate-700 pt-3 text-xs">
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
+                          How to Use
+                        </div>
+                        <ol className="list-decimal pl-4 space-y-1 text-slate-700 dark:text-slate-200 leading-relaxed">
+                          {doc.steps.map((step) => (
+                            <li key={step}>{step}</li>
+                          ))}
+                        </ol>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5">
+                          Key Capabilities
+                        </div>
+                        <ul className="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {doc.features.map((feat) => (
+                            <li key={feat}>{feat}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* About Site & Release Tag v1.13 */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 asan-card-hover asan-elite-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.11</span>
+              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.13</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Current production release highlights for ASAN-Study_tool.
             </p>
           </div>
           <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-400 px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800">
-            ASAN v1.11
+            ASAN v1.13
           </span>
         </div>
 
         <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-5">
           <li>
-            <strong>Tech-Circles Gateway Zoom Transitions &amp; 30-Pt Loading Studio:</strong> Entering or leaving a section smoothly zooms out to reveal the concentric gateway opening into the destination view. Unlock 5 custom Loading Screen styles, 5 transition effects, and custom accents once for <strong>30 points</strong>.
+            <strong>EXAMLEDGER · Exam Tracker (Basic Plan):</strong> Complete 7-screen offline exam management suite with zero network requirement, IndexedDB vault persistence, deterministic &le;16-char exam code generation, built-in PDF scanner &amp; photo capture, Web Share Level 2, 5-signal priority score (Urgency, Weightage, Syllabus, Confidence, Performance), and multi-format exports (.txt, .xml, .json, .csv) directly to the Master Folder vault or local device.
           </li>
           <li>
-            <strong>Session Anti-Data-Loss &amp; Full LocalStorage Persistence:</strong> Active study tasks, events, notebooks, exams, study logs, and all Google Workspace modules (Drive list, Docs drafts, Schedule Sheets, Tasks/Blueprints, Meet) save automatically to <code className="font-mono">sessionStorage</code> with one-click <code className="font-mono">localStorage</code> &amp; JSON export backups.
+            <strong>ASAN PAPER · Scientific Whiteboards Studio (PRO Plan):</strong> 9-layer A4 multi-page whiteboard canvas (794&times;1123px) with 6 SuperNav studio workspaces, 5 specialized pen styles (Gel, Technical Fountain, Brush, Highlighting, Laser Dual Pointer), 5 Virtual Geometry Box tools featuring <em>Locked Geometry Tool Ink Barrier</em> (clipping strokes precisely at physical tool edges), 65 interactive STEM lab presets with live pulley-weight-spring kinematics, zero-eval recursive-descent math parser, direct PDF/TXT/CSV printouts, and one-click &ldquo;Save PDF to Master Drive&rdquo;.
           </li>
           <li>
-            <strong>Centralized Repository &amp; Contributor Drive Archive:</strong> Study Material uploads and Contributor Console folders/files automatically mirror into the owner&apos;s <code className="font-mono">ASAN-user-content</code> Google Drive archive (<code className="font-mono">invcorporation7@gmail.com</code>) with automatic fallback restore.
+            <strong>SuperNav Sidenav &amp; Deep Cross-App Synchronization:</strong> Unified dual-pane navigation collapsing primary icons to thumbnail width with smooth animated transitions to app secondary sub-menus, optional hover activation configured in Settings, automatic sync of Exam Tracker deadlines into the Infinite Calendar and Timers Online Exam Queue, and customized dashboard widgets for all modules.
           </li>
           <li>
-            <strong>Google Analytics 4 Diagnostics, 16 Color Palettes &amp; App Docs:</strong> Queued beacon GA4 tracking with Admin live test pings, 16 dual-tone color presets, Bio / Study Goal / UI Density / Typography / Card Corner personalization, and complete per-app documentation inside <strong>More Features &amp; Docs</strong>.
+            <strong>Customizable Splash Transition Timing &amp; Welcome Screen:</strong> User-customizable minimum loading screen transition duration (0s to 15s) in Settings, animated study tips &amp; motivational quotes typewriter sequence, dynamic evening/morning welcome screen with typewriter animation on return visits, and updated v1.13 Terms of Service &amp; Privacy Policy.
           </li>
         </ul>
       </div>
 
-      {/* Previous Releases Accordion (v1.10, v1.9, v1.8, v1.7 & v1.6) */}
+      {/* Previous Releases Accordion (v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 & v1.6) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 asan-card-hover">
         <button
           type="button"
           onClick={() => setOlderVersionsOpen((v) => !v)}
           aria-expanded={olderVersionsOpen}
-          className="flex w-full items-center justify-between gap-3 text-left"
+          className="flex w-full items-center justify-between gap-3 text-left cursor-pointer"
         >
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.10, v1.9, v1.8, v1.7 &amp; v1.6</span>
+              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 &amp; v1.6</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click to {olderVersionsOpen ? 'collapse' : 'expand'} update headings from earlier releases v1.10, v1.9, v1.8, v1.7 and v1.6.
+              Click to {olderVersionsOpen ? 'collapse' : 'expand'} update headings from earlier releases v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 and v1.6.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -4292,6 +4540,27 @@ export const AboutCreatorsView: React.FC = () => {
 
         {olderVersionsOpen && (
           <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-4 text-xs text-slate-700 dark:text-slate-300">
+            <div>
+              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
+                Release v1.12
+              </div>
+              <ul className="space-y-1.5 font-medium list-disc pl-5">
+                <li>Computer Virtual Lab · PDM (Elite): Full Java, Python 3, and QBasic/QB64 practical record workbench featuring Progress Tracker, Multi-Class Code &amp; Virtual Data Files, Auto-Generate Main Driver, Offline Smart Test Cases &amp; Safe Random Input Generator, Bidirectional Scratch Blocks &amp; Interactive SVG Flowcharts (Low / Moderate AST / High Gemini AI), Multi-Class VDT Extractor, Authentic IDE Consoles (BlueJ, Eclipse, VS Code, IDLE, Python REPL, QB64), and Practical PDF / PNG ZIP / 24h Shareable PDF Export.</li>
+                <li>Physics Virtual Lab Specimen &amp; Magnifier Upgrade: Randomized physical specimen dimensions across Vernier Callipers, Screw Gauge, and Spherometer; default near-0 partial jaw closure with true random Zero Error; scrollable optical magnifying lenses across reading scales; and 3-row persisted Observation Tables across all 7 experiments.</li>
+                <li>SameSite=None Partitioned Session Cookies &amp; Auth Diagnostics: Signed HttpOnly session cookies issued on login, registration, and /api/me sync so direct browser tab navigation to authenticated diagnostics works cleanly alongside Bearer tokens.</li>
+              </ul>
+            </div>
+            <div>
+              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
+                Release v1.11
+              </div>
+              <ul className="space-y-1.5 font-medium list-disc pl-5">
+                <li>Tech-Circles Gateway Zoom Transitions &amp; 30-Pt Loading Studio with 5 custom loading styles and transition effects</li>
+                <li>Session Anti-Data-Loss &amp; Full LocalStorage Persistence with one-click JSON export backups</li>
+                <li>Centralized Repository &amp; Contributor Master Drive Archive mirroring under immutable UID folders</li>
+                <li>Google Analytics 4 live beacon diagnostics, 16 dual-tone color presets &amp; complete per-app documentation</li>
+              </ul>
+            </div>
             <div>
               <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
                 Release v1.10

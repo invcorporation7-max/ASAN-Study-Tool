@@ -75,6 +75,7 @@ export interface LocalBootVisualPrefs {
   visualEffectSecondaryColor?: string;
   loadingEffectColor?: string;
   loadingEffectSecondaryColor?: string;
+  minLoadingMs?: number;
 }
 
 const SESSION_STUDY_PREFIX = 'asan_session_study_v1_';
@@ -228,7 +229,7 @@ export function buildAllLocalBackupBundle(
     loadWorkspaceLocalState(userKey) || loadWorkspaceSessionState(userKey) || null;
   return {
     app: 'ASAN-Study_tool',
-    release: 'v1.11',
+    release: 'v1.13',
     exportedAt: new Date().toISOString(),
     userKey: safeKeyPart(userKey),
     study,

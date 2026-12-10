@@ -216,17 +216,88 @@ export async function authenticateBearerToken(token: string): Promise<{
   };
 }
 
+export function parseCookieValue(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader || !name) return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === name) {
+      try {
+        return decodeURIComponent(part.slice(eqIdx + 1).trim());
+      } catch {
+        return part.slice(eqIdx + 1).trim();
+      }
+    }
+  }
+  return null;
+}
+
+export function setAuthSessionCookie(req: Request, res: Response, user: { id: number; uid: string; email: string }): void {
+  const token = signLocalSessionToken({
+    userId: user.id,
+    uid: user.uid,
+    email: user.email,
+  });
+  const isSecure =
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https' ||
+    process.env.NODE_ENV === 'production';
+  const attrs = [
+    `asan_session=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=2592000',
+    isSecure ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
+  ];
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+export function clearAuthSessionCookie(req: Request, res: Response): void {
+  const isSecure =
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https' ||
+    process.env.NODE_ENV === 'production';
+  const attrs = [
+    'asan_session=',
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0',
+    isSecure ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
+  ];
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
 export const requireAuth = async (
   req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const bearerToken =
+    authHeader && authHeader.startsWith('Bearer ') ? authHeader.split('Bearer ')[1] : '';
+  const cookieToken = !bearerToken ? parseCookieValue(req.headers.cookie, 'asan_session') || '' : '';
+  const token = bearerToken || cookieToken;
+  if (!token) {
     return res.status(401).json({ error: 'Unauthorized: Missing sign-in token' });
   }
 
-  const token = authHeader.split('Bearer ')[1];
+  // Enforce Origin/Host check if relying purely on cookie auth for state-changing requests
+  if (!bearerToken && cookieToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
+    const origin = req.headers.origin;
+    const expectedHost = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim();
+    if (origin && expectedHost) {
+      try {
+        const parsedOrigin = new URL(origin);
+        if (parsedOrigin.host !== expectedHost) {
+          return res.status(403).json({ error: 'Forbidden: Cross-origin cookie mutation blocked.' });
+        }
+      } catch {
+        return res.status(403).json({ error: 'Forbidden: Invalid request origin.' });
+      }
+    }
+  }
 
   try {
     const authResult = await authenticateBearerToken(token);
@@ -263,10 +334,10 @@ export const optionalAuth = async (
   next: NextFunction
 ) => {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return next();
-  }
-  const token = authHeader.split('Bearer ')[1];
+  const bearerToken =
+    authHeader && authHeader.startsWith('Bearer ') ? authHeader.split('Bearer ')[1] : '';
+  const cookieToken = !bearerToken ? parseCookieValue(req.headers.cookie, 'asan_session') || '' : '';
+  const token = bearerToken || cookieToken;
   if (!token) return next();
 
   if (token.startsWith('local.')) {

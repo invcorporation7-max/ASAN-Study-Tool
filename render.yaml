@@ -15,6 +15,12 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: exam-materials
       - key: GA4_MEASUREMENT_ID
         sync: false
       - key: GA4_PROPERTY_ID

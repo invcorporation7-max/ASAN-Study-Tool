@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext';
+import { pickLoadingInsight, type LoadingInsight } from '../lib/loadingInsights';
 import { loadBootVisualPrefs } from '../lib/localWorkspaceStore';
 import type { LoadingScreenStyle, TransitionEffectStyle } from '../types';
 
@@ -61,7 +62,19 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
   const [dotCount, setDotCount] = useState<1 | 2 | 3>(1);
+  const resolvedHeadline = statusLabel || 'Preparing ASAN-Study_tool';
+  const [typedHeadlineLen, setTypedHeadlineLen] = useState<number>(() =>
+    prefersReducedMotion ? resolvedHeadline.length : 0
+  );
+  const [insight, setInsight] = useState<LoadingInsight>(() => pickLoadingInsight());
+  const [typedInsightLen, setTypedInsightLen] = useState<number>(() =>
+    prefersReducedMotion ? insight.text.length : 0
+  );
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -69,6 +82,71 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
     }, 360);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Typewriter animation for headline status label
+  useEffect(() => {
+    if (prefersReducedMotion) {
+      setTypedHeadlineLen(resolvedHeadline.length);
+      return;
+    }
+    let cancelled = false;
+    let idx = 0;
+    let timerId = 0;
+    const stepMs = gatewayMode ? 6 : compactPreview ? 28 : 26;
+    setTypedHeadlineLen(0);
+
+    const tick = () => {
+      if (cancelled) return;
+      idx += 1;
+      setTypedHeadlineLen(idx);
+      if (idx < resolvedHeadline.length) {
+        timerId = window.setTimeout(tick, stepMs);
+      }
+    };
+    timerId = window.setTimeout(tick, gatewayMode ? 12 : 90);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [resolvedHeadline, gatewayMode, compactPreview, prefersReducedMotion]);
+
+  // Typewriter animation for study strategy / wisdom / ASAN tip on tech-circle loading screen
+  useEffect(() => {
+    if (compactPreview || gatewayMode) return;
+    if (prefersReducedMotion) {
+      setTypedInsightLen(insight.text.length);
+      return;
+    }
+
+    let cancelled = false;
+    let idx = 0;
+    let timerId = 0;
+    setTypedInsightLen(0);
+
+    const typeNext = () => {
+      if (cancelled) return;
+      idx += 1;
+      setTypedInsightLen(idx);
+      if (idx < insight.text.length) {
+        const ch = insight.text[idx - 1];
+        const delay = ch === ',' || ch === '—' ? 52 : ch === '.' ? 85 : 22;
+        timerId = window.setTimeout(typeNext, delay);
+      } else {
+        // Hold completed message so the user can finish reading, then rotate if still loading
+        timerId = window.setTimeout(() => {
+          if (!cancelled) {
+            setInsight((prev) => pickLoadingInsight(prev.text));
+          }
+        }, 3600);
+      }
+    };
+
+    timerId = window.setTimeout(typeNext, 260);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [insight.text, compactPreview, gatewayMode, prefersReducedMotion]);
 
   const dots = '.'.repeat(dotCount);
   const bootPrefs = !compactPreview && !styleVariant ? loadBootVisualPrefs() : {};
@@ -424,6 +502,11 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
     );
   };
 
+  const visibleHeadline = resolvedHeadline.slice(0, typedHeadlineLen);
+  const headlineDone = typedHeadlineLen >= resolvedHeadline.length;
+  const visibleInsight = insight.text.slice(0, typedInsightLen);
+  const insightDone = typedInsightLen >= insight.text.length;
+
   if (compactPreview) {
     return (
       <div
@@ -444,10 +527,17 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
           </div>
         </div>
         <div
-          className="mt-2 font-mono text-[11px] font-semibold tracking-wider"
+          className="mt-2 font-mono text-[11px] font-semibold tracking-wider text-center min-h-[18px]"
           style={{ color: ringPrimary }}
         >
-          {statusLabel || `Loading${dots}`}
+          <span>{statusLabel ? visibleHeadline : `Loading${dots}`}</span>
+          {!prefersReducedMotion && statusLabel && !headlineDone && (
+            <span
+              aria-hidden="true"
+              className="ml-0.5 inline-block h-[0.95em] w-[1.5px] align-middle animate-pulse"
+              style={{ backgroundColor: ringMid }}
+            />
+          )}
         </div>
       </div>
     );
@@ -455,7 +545,7 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
 
   return (
     <div
-      className={`flex ${gatewayMode ? 'fixed inset-0 z-[70] pointer-events-none' : 'min-h-screen w-full'} flex-col items-center justify-center px-4 py-8 select-none transition-colors ${
+      className={`flex ${gatewayMode ? 'fixed inset-0 z-[70] pointer-events-none' : 'min-h-screen w-full'} flex-col items-center justify-center px-6 py-8 select-none transition-colors ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'
       } ${gatewayStageClass}`}
       style={{
@@ -466,7 +556,7 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
       }}
       aria-live="polite"
     >
-      <div className="flex flex-col items-center asan-gateway-reticle">
+      <div className="flex flex-col items-center asan-gateway-reticle w-full max-w-2xl">
         <div className="relative flex items-center justify-center w-[260px] h-[260px] sm:w-[330px] sm:h-[330px]">
           {renderSvgCore()}
 
@@ -481,13 +571,13 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
           </div>
         </div>
 
-        {/* Animated Loading. -> Loading.. -> Loading... or Gateway Destination */}
+        {/* Typewriter Headline beneath Tech Circles */}
         <div
-          className="mt-3 flex items-center justify-center font-mono text-sm sm:text-base font-semibold tracking-wider"
+          className="mt-3 flex items-center justify-center font-mono text-sm sm:text-base font-semibold tracking-wider text-center min-h-[24px]"
           style={{ color: customPrimary || (isDark ? '#BAE6FD' : '#172554') }}
         >
-          <span>{statusLabel || 'Loading'}</span>
-          {!statusLabel && (
+          <span>{visibleHeadline}</span>
+          {!statusLabel && headlineDone && (
             <span
               className="inline-block w-[3ch] text-left"
               style={{ color: customSecondary || (isDark ? '#7DD3FC' : '#1E40AF') }}
@@ -495,7 +585,43 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
               {dots}
             </span>
           )}
+          {!prefersReducedMotion && (!headlineDone || Boolean(statusLabel)) && !gatewayMode && (
+            <span
+              aria-hidden="true"
+              className="ml-0.5 inline-block h-[1em] w-[2px] align-middle animate-pulse"
+              style={{ backgroundColor: customSecondary || (isDark ? '#7DD3FC' : '#1E40AF') }}
+            />
+          )}
         </div>
+
+        {/* Typewriter Study Strategy / Wisdom / Seldom ASAN Feature Tip */}
+        {!gatewayMode && (
+          <div className="mt-5 max-w-xl text-center space-y-1.5 min-h-[68px] px-2">
+            <div
+              className="font-sans text-[11px] font-semibold tracking-wider uppercase opacity-75"
+              style={{ color: customSecondary || (isDark ? '#7DD3FC' : '#2563EB') }}
+            >
+              {insight.kicker}
+            </div>
+            <p
+              className={`font-sans text-sm sm:text-[15px] leading-relaxed text-balance ${
+                isDark ? 'text-slate-200' : 'text-slate-700'
+              }`}
+            >
+              <span>{visibleInsight}</span>
+              {!prefersReducedMotion && (
+                <span
+                  aria-hidden="true"
+                  className="ml-0.5 inline-block h-[0.95em] w-[2px] translate-y-[0.12em] animate-pulse"
+                  style={{
+                    backgroundColor: customPrimary || (isDark ? '#7DD3FC' : '#1E3A8A'),
+                    opacity: insightDone ? 0.55 : 0.95,
+                  }}
+                />
+              )}
+            </p>
+          </div>
+        )}
       </div>
 
       {children && <div className="mt-6 w-full max-w-md">{children}</div>}

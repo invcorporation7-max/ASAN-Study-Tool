@@ -1127,7 +1127,7 @@ export const SuperView: React.FC = () => {
           </div>
 
           {/* All Users & Their Points Directory */}
-          <section className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
+          <section id="supernav-super-users" className="scroll-mt-6 asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
@@ -1524,8 +1524,9 @@ export const SuperView: React.FC = () => {
 
           {/* Configure Action Point Rewards */}
           <form
+            id="supernav-super-rewards"
             onSubmit={handleSavePointRewards}
-            className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4"
+            className="scroll-mt-6 asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
@@ -1619,7 +1620,7 @@ export const SuperView: React.FC = () => {
           />
 
           {/* Global Point Transactions Audit Log */}
-          <section className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
+          <section id="supernav-super-ledger" className="scroll-mt-6 asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
@@ -1690,7 +1691,7 @@ export const SuperView: React.FC = () => {
           </section>
 
           {/* Super-Only Promotional Coupons Manager */}
-          <section className="asan-card-hover rounded-xl border border-violet-200 dark:border-violet-800/80 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
+          <section id="supernav-super-coupons" className="scroll-mt-6 asan-card-hover rounded-xl border border-violet-200 dark:border-violet-800/80 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h2 className="flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-slate-100">
@@ -2145,6 +2146,7 @@ export const SuperView: React.FC = () => {
           </section>
 
           {/* License Key Cancellation Control */}
+          <div id="supernav-super-keys" className="scroll-mt-6">
           {licenseKeys.length > 0 && (
             <section className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2232,6 +2234,7 @@ export const SuperView: React.FC = () => {
               </div>
             </section>
           )}
+          </div>
         </>
       )}
     </div>

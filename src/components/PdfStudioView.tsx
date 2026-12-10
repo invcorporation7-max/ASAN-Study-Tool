@@ -25,6 +25,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   buildImposedBookletPdf,
   computeImpositionSheets,
@@ -196,8 +197,22 @@ export const PdfStudioView: React.FC = () => {
     showTinyPageId: true,
   });
 
+  const { subViewByApp, lastAction, setAppSubView } = useSuperNav();
   // Page View, Scroll & Responsive Fit Zoom
-  const [viewMode, setViewMode] = useState<'scroll' | 'single'>('scroll');
+  const [viewMode, setViewMode] = useState<'scroll' | 'single'>(() =>
+    subViewByApp['pdf-tool'] === 'single' ? 'single' : 'scroll'
+  );
+  const superPdfSub = subViewByApp['pdf-tool'];
+  useEffect(() => {
+    if (superPdfSub === 'scroll' || superPdfSub === 'single') {
+      setViewMode(superPdfSub);
+    }
+  }, [superPdfSub]);
+  useEffect(() => {
+    if (lastAction?.appId === 'pdf-tool' && lastAction.subId === 'camera') {
+      setCameraOpen(true);
+    }
+  }, [lastAction]);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [zoomPercent, setZoomPercent] = useState<number>(60);
   const [autoFitDone, setAutoFitDone] = useState(false);
@@ -1015,7 +1030,10 @@ export const PdfStudioView: React.FC = () => {
           <div className="inline-flex items-center rounded border border-slate-700 bg-slate-800 p-0.5">
             <button
               type="button"
-              onClick={() => setViewMode('scroll')}
+              onClick={() => {
+                setViewMode('scroll');
+                setAppSubView('pdf-tool', 'scroll', { triggerAction: false });
+              }}
               className={`rounded px-2 py-1 text-[11px] font-medium ${
                 viewMode === 'scroll' ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
               }`}
@@ -1024,7 +1042,10 @@ export const PdfStudioView: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('single')}
+              onClick={() => {
+                setViewMode('single');
+                setAppSubView('pdf-tool', 'single', { triggerAction: false });
+              }}
               className={`rounded px-2 py-1 text-[11px] font-medium ${
                 viewMode === 'single' ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
               }`}

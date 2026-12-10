@@ -9,11 +9,22 @@ import type {
 
 export const DEFAULT_DASHBOARD_WIDGET_ORDER: DashboardWidgetId[] = [
   'metrics',
+  'exam-tracker',
   'exam-countdowns',
   'forum-highlights',
   'purchased-materials',
   'tasks',
   'schedule',
+  'whiteboards',
+  'notes',
+  'timers',
+  'calculators',
+  'pdf-studio',
+  'workspace-vault',
+  'virtual-labs',
+  'tool-mail',
+  'study-materials',
+  'subscriptions',
   'contributor-console',
   'admin-console',
   'super-console',
@@ -21,15 +32,40 @@ export const DEFAULT_DASHBOARD_WIDGET_ORDER: DashboardWidgetId[] = [
   'quick-actions',
 ];
 
-export const DEFAULT_HIDDEN_WIDGETS: DashboardWidgetId[] = ['monthly-calendar'];
+export const DEFAULT_HIDDEN_WIDGETS: DashboardWidgetId[] = [
+  'monthly-calendar',
+  'whiteboards',
+  'notes',
+  'timers',
+  'calculators',
+  'pdf-studio',
+  'workspace-vault',
+  'virtual-labs',
+  'tool-mail',
+  'study-materials',
+  'subscriptions',
+];
+
+const AUTO_HIDDEN_OPTIONAL_SET = new Set<DashboardWidgetId>(DEFAULT_HIDDEN_WIDGETS);
 
 export const DEFAULT_WIDGET_SIZES: Record<DashboardWidgetId, DashboardTileSize> = {
   metrics: { colSpan: 2, rowSpan: 1 },
+  'exam-tracker': { colSpan: 2, rowSpan: 1 },
   'exam-countdowns': { colSpan: 2, rowSpan: 1 },
   'forum-highlights': { colSpan: 1, rowSpan: 1 },
   'purchased-materials': { colSpan: 1, rowSpan: 1 },
   tasks: { colSpan: 1, rowSpan: 1 },
   schedule: { colSpan: 1, rowSpan: 1 },
+  whiteboards: { colSpan: 1, rowSpan: 1 },
+  notes: { colSpan: 1, rowSpan: 1 },
+  timers: { colSpan: 1, rowSpan: 1 },
+  calculators: { colSpan: 1, rowSpan: 1 },
+  'pdf-studio': { colSpan: 1, rowSpan: 1 },
+  'workspace-vault': { colSpan: 1, rowSpan: 1 },
+  'virtual-labs': { colSpan: 1, rowSpan: 1 },
+  'tool-mail': { colSpan: 1, rowSpan: 1 },
+  'study-materials': { colSpan: 1, rowSpan: 1 },
+  subscriptions: { colSpan: 1, rowSpan: 1 },
   'contributor-console': { colSpan: 1, rowSpan: 1 },
   'admin-console': { colSpan: 1, rowSpan: 1 },
   'super-console': { colSpan: 1, rowSpan: 1 },
@@ -44,6 +80,10 @@ export const DASHBOARD_WIDGET_META: Record<
   metrics: {
     label: 'Study Overview Metrics',
     description: 'Pending tasks, completed tasks, calendar events, and study time cards.',
+  },
+  'exam-tracker': {
+    label: 'Exam Ledger Dashboard',
+    description: 'Synced Exam Tracker summary: upcoming tests, avg score, weak topics, top priority chapter, and timer/calendar sync.',
   },
   'exam-countdowns': {
     label: 'Exam Countdowns (Optional)',
@@ -65,6 +105,46 @@ export const DASHBOARD_WIDGET_META: Record<
     label: 'Upcoming Schedule',
     description: 'Next upcoming calendar sessions, tuition classes, and exams.',
   },
+  whiteboards: {
+    label: 'Whiteboards Studio (PRO)',
+    description: 'Quick launcher and recent room snapshot for ASAN Paper scientific whiteboards.',
+  },
+  notes: {
+    label: 'My Notes (A4 Notebooks)',
+    description: 'Recent study notebooks, A4 pages, and one-click note launcher.',
+  },
+  timers: {
+    label: 'Focus & Exam Timers',
+    description: 'Saved online/offline exam papers, reading/writing readiness, and stopwatch shortcut.',
+  },
+  calculators: {
+    label: 'Calculators & Formula Suite',
+    description: 'Direct launchers for fx-82MS scientific calc, Formula Calculator, and Pro Math Suite.',
+  },
+  'pdf-studio': {
+    label: 'PDF Booklet Studio (PRO)',
+    description: 'A4 booklet imposition, camera scanning, and print export shortcut.',
+  },
+  'workspace-vault': {
+    label: 'Encrypted Workspace Vault (PRO)',
+    description: 'Encrypted file vault quota status and ASAN-Master-Folder quick launcher.',
+  },
+  'virtual-labs': {
+    label: 'Virtual Labs & 3D Motion (ELITE)',
+    description: 'One-click jumpers for Physics, Chemistry, Computer Lab, and 3D Motion Visualizer.',
+  },
+  'tool-mail': {
+    label: 'Tool Mail Inbox',
+    description: 'Unread academic mail count and latest study inbox preview.',
+  },
+  'study-materials': {
+    label: 'Study Material Repository',
+    description: 'Browse verified question papers, lecture recordings, and community booklets.',
+  },
+  subscriptions: {
+    label: 'Subscriptions & Points Ledger',
+    description: 'Current membership tier, points balance, and active hourly app passes.',
+  },
   'contributor-console': {
     label: "Contributors' Console Widget",
     description: 'Quick summary and launcher for approved Contributors.',
@@ -83,7 +163,7 @@ export const DASHBOARD_WIDGET_META: Record<
   },
   'quick-actions': {
     label: 'Quick Tool Launchers',
-    description: 'One-click shortcuts to A4 Notes, PDF Studio, Math Solvers (Lite), and Tool Mail.',
+    description: 'One-click shortcuts to Exam Tracker, A4 Notes, PDF Studio, Whiteboards, and Tool Mail.',
   },
 };
 
@@ -133,8 +213,8 @@ export function loadDashboardPrefs(userKey: string): DashboardPreferences {
     for (const defId of DEFAULT_DASHBOARD_WIDGET_ORDER) {
       if (!cleanedOrder.includes(defId)) {
         cleanedOrder.push(defId);
-        // Opt-in migration for monthly-calendar on existing profiles
-        if (defId === 'monthly-calendar' && !cleanedHidden.includes(defId)) {
+        // Opt-in migration for newly added optional widgets on existing profiles (exam-tracker stays visible)
+        if (AUTO_HIDDEN_OPTIONAL_SET.has(defId) && !cleanedHidden.includes(defId)) {
           cleanedHidden.push(defId);
         }
       }
@@ -305,6 +385,7 @@ export const APP_SHORTCUT_CATALOG: AppShortcutCatalogEntry[] = [
   { id: 'dashboard', label: 'Dashboard', category: 'Core' },
   { id: 'all-apps', label: 'All Apps', category: 'Core' },
   { id: 'calendar', label: 'Calendar', category: 'Study Workspace' },
+  { id: 'exam-tracker', label: 'Exam Tracker', category: 'Study Workspace' },
   { id: 'tasks', label: 'My Tasks', category: 'Study Workspace' },
   { id: 'notes', label: 'My Notes', category: 'Study Workspace' },
   { id: 'timers', label: 'Timers', category: 'Study Workspace' },
@@ -315,9 +396,11 @@ export const APP_SHORTCUT_CATALOG: AppShortcutCatalogEntry[] = [
   { id: 'study-materials', label: 'Study Material Notes', category: 'Community & Account' },
   { id: 'subscriptions', label: 'Subscriptions and Plans', category: 'Community & Account' },
   { id: 'notifications', label: 'Notifications', category: 'Community & Account' },
+  { id: 'whiteboards', label: 'Whiteboards', category: 'Pro Tools', proOnly: true },
   { id: 'specialized-calculators', label: 'Specialized Calculators (Lite)', category: 'Pro Tools', proOnly: true },
   { id: 'chemistry-lab', label: 'Chemistry Virtual Lab', category: 'Elite Labs', eliteOnly: true },
   { id: 'physics-lab', label: 'Physics Virtual Lab', category: 'Elite Labs', eliteOnly: true },
+  { id: 'computer-lab', label: 'Computer Virtual Lab', category: 'Elite Labs', eliteOnly: true },
   { id: 'motion-3d', label: '3D Motion Visualizer', category: 'Elite Labs', eliteOnly: true },
   { id: 'pdf-tool', label: 'PDF Tool', category: 'Pro Tools', proOnly: true },
   { id: 'workspace', label: 'Google Workspace', category: 'Pro Tools', proOnly: true, requiresWorkspace: true },
@@ -930,4 +1013,119 @@ export function resetMeasurementLeastCounts(userKey: string): MeasurementLeastCo
   });
 }
 
+// --- SUPERNAV HOVER BEHAVIOR PREFERENCES (ALL USER TIERS) ---
+export const SUPERNAV_HOVER_PREFS_UPDATED_EVENT = 'asan-supernav-hover-prefs-updated';
 
+export interface SuperNavHoverPrefs {
+  hoverToOpenSecondary: boolean;
+  hoverBackToOpenPrimary: boolean;
+}
+
+export const DEFAULT_SUPERNAV_HOVER_PREFS: SuperNavHoverPrefs = {
+  hoverToOpenSecondary: false,
+  hoverBackToOpenPrimary: false,
+};
+
+function superNavHoverPrefKey(userKey: string): string {
+  return `asan_supernav_hover_prefs_v1_${userKey || 'guest'}`;
+}
+
+export function loadSuperNavHoverPrefs(userKey: string): SuperNavHoverPrefs {
+  try {
+    const raw = localStorage.getItem(superNavHoverPrefKey(userKey));
+    if (!raw) return { ...DEFAULT_SUPERNAV_HOVER_PREFS };
+    const parsed = JSON.parse(raw) as Partial<SuperNavHoverPrefs>;
+    return {
+      hoverToOpenSecondary: parsed.hoverToOpenSecondary === true,
+      hoverBackToOpenPrimary: parsed.hoverBackToOpenPrimary === true,
+    };
+  } catch {
+    return { ...DEFAULT_SUPERNAV_HOVER_PREFS };
+  }
+}
+
+export function saveSuperNavHoverPrefs(
+  userKey: string,
+  partial: Partial<SuperNavHoverPrefs>
+): SuperNavHoverPrefs {
+  const current = loadSuperNavHoverPrefs(userKey);
+  const next: SuperNavHoverPrefs = {
+    hoverToOpenSecondary:
+      typeof partial.hoverToOpenSecondary === 'boolean'
+        ? partial.hoverToOpenSecondary
+        : current.hoverToOpenSecondary,
+    hoverBackToOpenPrimary:
+      typeof partial.hoverBackToOpenPrimary === 'boolean'
+        ? partial.hoverBackToOpenPrimary
+        : current.hoverBackToOpenPrimary,
+  };
+  try {
+    localStorage.setItem(superNavHoverPrefKey(userKey), JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, {
+          detail: { userKey, prefs: next },
+        })
+      );
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
+}
+
+// --- CUSTOMIZABLE MINIMUM LOADING TRANSITION DURATION ---
+export const MIN_LOADING_MS_UPDATED_EVENT = 'asan-min-loading-ms-updated';
+export const DEFAULT_MIN_LOADING_MS = 5000;
+
+function minLoadingMsKey(userKey: string): string {
+  return `asan_min_loading_ms_v1_${userKey || 'guest'}`;
+}
+
+export function clampMinLoadingMs(ms: unknown): number {
+  const n = Number(ms);
+  if (!Number.isFinite(n)) return DEFAULT_MIN_LOADING_MS;
+  return Math.max(0, Math.min(15000, Math.round(n / 500) * 500));
+}
+
+export function loadMinLoadingMs(userKey: string): number {
+  try {
+    const raw = localStorage.getItem(minLoadingMsKey(userKey));
+    if (raw !== null) {
+      return clampMinLoadingMs(Number(raw));
+    }
+    const bootRaw = localStorage.getItem('asan_boot_visual_prefs_v1');
+    if (bootRaw) {
+      const parsed = JSON.parse(bootRaw) as { minLoadingMs?: unknown };
+      if (parsed && parsed.minLoadingMs !== undefined) {
+        return clampMinLoadingMs(parsed.minLoadingMs);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_MIN_LOADING_MS;
+}
+
+export function saveMinLoadingMs(userKey: string, ms: number): number {
+  const clamped = clampMinLoadingMs(ms);
+  try {
+    localStorage.setItem(minLoadingMsKey(userKey), String(clamped));
+    const bootRaw = localStorage.getItem('asan_boot_visual_prefs_v1');
+    const parsed = bootRaw ? (JSON.parse(bootRaw) as Record<string, unknown>) : {};
+    localStorage.setItem(
+      'asan_boot_visual_prefs_v1',
+      JSON.stringify({ ...parsed, minLoadingMs: clamped })
+    );
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(MIN_LOADING_MS_UPDATED_EVENT, {
+          detail: { userKey, minLoadingMs: clamped },
+        })
+      );
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+  return clamped;
+}

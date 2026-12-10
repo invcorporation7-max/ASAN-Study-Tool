@@ -636,7 +636,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
           </div>
 
           {/* Top-Level National / Board Exam Countdown Timers */}
-          <div className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4">
+          <div id="supernav-admin-countdowns" className="scroll-mt-6 asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h2 className="flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-slate-100">
@@ -768,7 +768,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
           />
 
           {/* Pro Cancellation & Refund Approvals Queue */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 asan-card-hover">
+          <div id="supernav-admin-refunds" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 asan-card-hover">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h2 className="flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-slate-100">
@@ -1267,7 +1267,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
           </div>
 
           {/* Contributor & User Oversight */}
-          <div className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
+          <div id="supernav-admin-users" className="scroll-mt-6 asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
             <div>
               <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Contributor Oversight &amp; User Directory ({data.users.length})
@@ -1502,7 +1502,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
           </div>
 
           {/* Server Storage Files & ASAN-Master-Folder Status */}
-          <div className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+          <div id="supernav-admin-materials" className="scroll-mt-6 asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">

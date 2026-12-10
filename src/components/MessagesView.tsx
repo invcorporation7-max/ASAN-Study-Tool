@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   apiFetch,
   uploadWorkspaceVaultFile,
@@ -66,9 +67,24 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   } = useAuth();
   const isAdmin = dbUser?.role === 'admin' || dbUser?.role === 'super';
 
-  const [tab, setTab] = useState<'inbox' | 'public' | 'self' | 'sent' | 'compose'>(
-    preselectedNoteId ? 'compose' : 'inbox'
-  );
+  const { subViewByApp, setAppSubView } = useSuperNav();
+  const [tab, setTab] = useState<'inbox' | 'public' | 'self' | 'sent' | 'compose'>(() => {
+    if (preselectedNoteId) return 'compose';
+    const sv = subViewByApp.messages;
+    return sv === 'public' || sv === 'self' || sv === 'sent' || sv === 'compose' ? sv : 'inbox';
+  });
+  const superMsgSub = subViewByApp.messages;
+  useEffect(() => {
+    if (
+      superMsgSub === 'inbox' ||
+      superMsgSub === 'public' ||
+      superMsgSub === 'self' ||
+      superMsgSub === 'sent' ||
+      superMsgSub === 'compose'
+    ) {
+      setTab(superMsgSub);
+    }
+  }, [superMsgSub]);
   const [messages, setMessages] = useState<InAppMessageItem[]>([]);
   const [toolUsers, setToolUsers] = useState<ToolUserSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -486,7 +502,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => {
+                  setTab(item.id);
+                  setAppSubView('messages', item.id, { triggerAction: false });
+                }}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
                   tab === item.id
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
@@ -498,7 +517,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             ))}
             <button
               type="button"
-              onClick={() => setTab('compose')}
+              onClick={() => {
+                setTab('compose');
+                setAppSubView('messages', 'compose', { triggerAction: false });
+              }}
               className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
                 tab === 'compose'
                   ? 'bg-blue-600 text-white shadow-xs'

@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, CloudUpload, FileSpreadsheet, Lock, Plus, Search, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   apiFetch,
   downloadWorkspaceVaultFile,
@@ -31,9 +32,24 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
     clearError,
   } = useAuth();
   const isProOrAdmin = isEffectiveProOrAdmin;
+  const { subViewByApp, setAppSubView } = useSuperNav();
   const [driveTxtSaving, setDriveTxtSaving] = useState(false);
 
-  const [filter, setFilter] = useState<'all' | 'todo' | 'in_progress' | 'done'>('all');
+  const [filter, setFilter] = useState<'all' | 'todo' | 'in_progress' | 'done'>(() => {
+    const sv = subViewByApp.tasks;
+    return sv === 'todo' || sv === 'in_progress' || sv === 'done' ? sv : 'all';
+  });
+  const superTasksSub = subViewByApp.tasks;
+  useEffect(() => {
+    if (
+      superTasksSub === 'all' ||
+      superTasksSub === 'todo' ||
+      superTasksSub === 'in_progress' ||
+      superTasksSub === 'done'
+    ) {
+      setFilter(superTasksSub);
+    }
+  }, [superTasksSub]);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Create form
@@ -356,7 +372,10 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, onRefresh }) => {
                 <button
                   key={tab}
                   type="button"
-                  onClick={() => setFilter(tab)}
+                  onClick={() => {
+                    setFilter(tab);
+                    setAppSubView('tasks', tab, { triggerAction: false });
+                  }}
                   className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     filter === tab
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'

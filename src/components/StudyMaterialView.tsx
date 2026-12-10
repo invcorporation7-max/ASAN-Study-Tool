@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   apiFetch,
   apiPublicFetch,
@@ -156,7 +157,36 @@ export const StudyMaterialView: React.FC = () => {
     'question_paper'
   );
   const [mediaKind, setMediaKind] = useState<'auto' | MaterialMediaKind>('auto');
-  const [filterMediaKind, setFilterMediaKind] = useState<'all' | MaterialMediaKind>('all');
+  const { subViewByApp, setAppSubView } = useSuperNav();
+  const [filterMediaKind, setFilterMediaKind] = useState<'all' | MaterialMediaKind>(() => {
+    const sv = subViewByApp['study-materials'];
+    return sv === 'pdf' ||
+      sv === 'photo' ||
+      sv === 'video' ||
+      sv === 'recording' ||
+      sv === 'word' ||
+      sv === 'excel' ||
+      sv === 'ppt' ||
+      sv === 'text'
+      ? sv
+      : 'all';
+  });
+  const superMatSub = subViewByApp['study-materials'];
+  useEffect(() => {
+    if (
+      superMatSub === 'all' ||
+      superMatSub === 'pdf' ||
+      superMatSub === 'photo' ||
+      superMatSub === 'video' ||
+      superMatSub === 'recording' ||
+      superMatSub === 'word' ||
+      superMatSub === 'excel' ||
+      superMatSub === 'ppt' ||
+      superMatSub === 'text'
+    ) {
+      setFilterMediaKind(superMatSub);
+    }
+  }, [superMatSub]);
   const [previewItem, setPreviewItem] = useState<StudyMaterialItem | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(1);
@@ -932,7 +962,10 @@ export const StudyMaterialView: React.FC = () => {
               <button
                 key={k}
                 type="button"
-                onClick={() => setFilterMediaKind(k)}
+                onClick={() => {
+                  setFilterMediaKind(k);
+                  setAppSubView('study-materials', k, { triggerAction: false });
+                }}
                 className={`rounded-md px-2.5 py-1 text-[11px] font-medium border transition-colors ${
                   filterMediaKind === k
                     ? 'border-blue-600 bg-blue-600 text-white'

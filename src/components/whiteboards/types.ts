@@ -74,6 +74,7 @@ export interface ShapeElement extends BaseBoardElement {
   showLabels: boolean;
   showDimensions: boolean;
   labels: Record<string, string>;
+  labelPositions?: Record<string, { x: number; y: number }>;
   dimensions: Record<string, string>;
   params: Record<string, number>;
   wheelAngle?: number;
@@ -269,7 +270,7 @@ export function createInitialWhiteboardState(roomId: string): WhiteboardState {
   const p1 = createBlankPage('ruled', 'white');
   return {
     roomId,
-    title: 'ISC & JEE Lab Notebook',
+    title: 'Physics & Chemistry Notes',
     pages: [p1],
     activePageId: p1.id,
     traversal: 'single',

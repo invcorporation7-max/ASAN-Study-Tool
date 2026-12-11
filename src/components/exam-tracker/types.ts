@@ -461,32 +461,7 @@ export function parseExamDateTimeMs(ddMmYyyy: string, hhMm: string): number {
 }
 
 export function createDefaultSyllabusTargets(): SyllabusTarget[] {
-  return [
-    {
-      id: 'target-isc-11',
-      label: 'Class 11 ISC Completion',
-      typeBoard: 'ISC(SUBJECTIVE)',
-      classes: ['11'],
-      subjects: ['Physics', 'Chemistry', 'Mathematics', 'Computer Science'],
-      targetDate: formatOffsetDate(75),
-      minTargetScore: 85,
-      minStudyMinutesPerChapter: 120,
-      completedChapters: ['Units & Dimensions', 'Mole Concept & Stoichiometry', 'Sets, Relations & Functions'],
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: 'target-jee-main',
-      label: 'JEE Main Complete',
-      typeBoard: 'JEE Main(OBJECTIVE)',
-      classes: ['11', '12'],
-      subjects: ['Physics', 'Chemistry', 'Mathematics'],
-      targetDate: formatOffsetDate(140),
-      minTargetScore: 80,
-      minStudyMinutesPerChapter: 150,
-      completedChapters: ['Units & Dimensions', 'Kinematics 1D & 2D', 'Mole Concept & Stoichiometry'],
-      createdAt: new Date().toISOString(),
-    },
-  ];
+  return [];
 }
 
 export function createSeedExams(): ExamRecord[] {

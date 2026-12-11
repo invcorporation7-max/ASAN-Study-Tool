@@ -68,9 +68,10 @@ export async function listLedgerExams(userId: number | string | null): Promise<R
         .select('*')
         .order('updated_at', { ascending: false });
       if (!error && Array.isArray(data)) {
-        const filtered = userId
+        const filtered = (userId
           ? data.filter((r) => String(r.id || '').startsWith(scopePrefix) || !String(r.id || '').includes(':'))
-          : data;
+          : data
+        ).filter((r) => !String(r.id || '').startsWith('seed-exam-'));
         return filtered.map((row) => ({
           id: String(row.id),
           name: String(row.name || ''),
@@ -104,8 +105,9 @@ export async function listLedgerExams(userId: number | string | null): Promise<R
     }
   }
   const store = readLocalStore();
-  if (!userId) return store.exams;
-  return store.exams.filter((r) => {
+  const nonSeed = store.exams.filter((r) => !String((r as { id?: string }).id || '').startsWith('seed-exam-'));
+  if (!userId) return nonSeed;
+  return nonSeed.filter((r) => {
     const owner = (r as { ownerUserId?: number | string }).ownerUserId;
     return owner === undefined || String(owner) === String(userId);
   });
@@ -302,24 +304,28 @@ export async function listLedgerStudySessions(): Promise<Record<string, unknown>
         .select('*')
         .order('started_at', { ascending: false });
       if (!error && Array.isArray(data)) {
-        return data.map((row) => ({
-          id: String(row.id),
-          subject: String(row.subject || ''),
-          classLevel: String(row.class_level || ''),
-          chapter: String(row.chapter || ''),
-          startedAt: String(row.started_at || ''),
-          endedAt: String(row.ended_at || ''),
-          durationSeconds: Number(row.duration_seconds || 0),
-          durationMinutes: Number(row.duration_minutes || 0),
-          dateIso: String(row.date_iso || ''),
-          notes: String(row.notes || ''),
-        }));
+        return data
+          .filter((row) => !String(row.id || '').startsWith('seed-sess-'))
+          .map((row) => ({
+            id: String(row.id),
+            subject: String(row.subject || ''),
+            classLevel: String(row.class_level || ''),
+            chapter: String(row.chapter || ''),
+            startedAt: String(row.started_at || ''),
+            endedAt: String(row.ended_at || ''),
+            durationSeconds: Number(row.duration_seconds || 0),
+            durationMinutes: Number(row.duration_minutes || 0),
+            dateIso: String(row.date_iso || ''),
+            notes: String(row.notes || ''),
+          }));
       }
     } catch {
       // fallback
     }
   }
-  return readLocalStore().studySessions;
+  return readLocalStore().studySessions.filter(
+    (item) => !String((item as { id?: string }).id || '').startsWith('seed-sess-')
+  );
 }
 
 export async function createLedgerStudySession(session: Record<string, unknown>): Promise<Record<string, unknown>> {

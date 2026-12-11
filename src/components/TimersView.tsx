@@ -994,9 +994,15 @@ export const TimersView: React.FC<TimersViewProps> = ({
       fetch('/api/exam-ledger/exams')
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
-          if (data && Array.isArray(data.records) && data.records.length > 0) {
-            writeCachedExamLedgerRecords(data.records);
-            setLedgerExamQueue(data.records);
+          const rawList = Array.isArray(data?.exams)
+            ? (data.exams as SyncedExamLedgerItem[])
+            : Array.isArray(data?.records)
+              ? (data.records as SyncedExamLedgerItem[])
+              : [];
+          const clean = rawList.filter((item) => item && !String(item.id || '').startsWith('seed-exam-'));
+          if (clean.length > 0) {
+            writeCachedExamLedgerRecords(clean);
+            setLedgerExamQueue(clean);
           }
         })
         .catch(() => {});

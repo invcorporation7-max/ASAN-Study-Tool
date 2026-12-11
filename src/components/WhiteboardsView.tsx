@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CloudUpload,
   Compass,
+  Copy,
   Crosshair,
   Download,
   Eraser,
@@ -19,6 +20,7 @@ import {
   Layers,
   Link2,
   Lock,
+  Minus,
   MousePointer2,
   PanelRightClose,
   PanelRightOpen,
@@ -26,6 +28,8 @@ import {
   Plus,
   Printer,
   Redo2,
+  RotateCcw,
+  RotateCw,
   Share2,
   Shapes,
   Table2,
@@ -34,6 +38,7 @@ import {
   Undo2,
   Unlock,
   Users,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -129,63 +134,159 @@ function drawPaperTemplate(canvas: HTMLCanvasElement, page: WhiteboardPage) {
   ctx.fillStyle = lineColor;
   ctx.lineWidth = 1;
 
-  if (page.template === 'ruled' || page.template === 'single-line') {
-    for (let y = 78; y < A4_HEIGHT - 24; y += spacing) {
+  if (page.template === 'ruled') {
+    // Double horizontal red top header rule
+    ctx.strokeStyle = '#F87171';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, 72);
+    ctx.lineTo(A4_WIDTH, 72);
+    ctx.moveTo(0, 76);
+    ctx.lineTo(A4_WIDTH, 76);
+    ctx.stroke();
+
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = 0.95;
+    for (let y = 76 + spacing; y < A4_HEIGHT - 20; y += spacing) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(A4_WIDTH, y);
       ctx.stroke();
     }
+
+    if (page.showMargin) {
+      ctx.strokeStyle = '#F87171';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(72, 0);
+      ctx.lineTo(72, A4_HEIGHT);
+      ctx.moveTo(76, 0);
+      ctx.lineTo(76, A4_HEIGHT);
+      ctx.stroke();
+    }
+  } else if (page.template === 'single-line') {
+    ctx.strokeStyle = '#F87171';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(0, 76);
     ctx.lineTo(A4_WIDTH, 76);
     ctx.stroke();
+
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = 0.95;
+    for (let y = 76 + spacing; y < A4_HEIGHT - 20; y += spacing) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(A4_WIDTH, y);
+      ctx.stroke();
+    }
+
+    if (page.showMargin) {
+      ctx.strokeStyle = '#F87171';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(74, 0);
+      ctx.lineTo(74, A4_HEIGHT);
+      ctx.stroke();
+    }
   } else if (page.template === 'four-line') {
-    for (let y = 78; y < A4_HEIGHT - 36; y += spacing * 2) {
-      [0, spacing * 0.38, spacing * 0.85, spacing * 1.25].forEach((off, idx) => {
-        ctx.strokeStyle = idx === 1 || idx === 2 ? '#FCA5A5' : lineColor;
+    ctx.strokeStyle = '#F87171';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, 74);
+    ctx.lineTo(A4_WIDTH, 74);
+    ctx.stroke();
+
+    const bandHeight = spacing * 1.26;
+    const gap = Math.max(18, spacing * 0.82);
+    for (let y = 92; y < A4_HEIGHT - bandHeight - 16; y += bandHeight + gap) {
+      [0, spacing * 0.42, spacing * 0.84, spacing * 1.26].forEach((off, idx) => {
+        ctx.strokeStyle = idx === 1 || idx === 2 ? '#60A5FA' : '#F87171';
+        ctx.lineWidth = 0.95;
         ctx.beginPath();
         ctx.moveTo(0, y + off);
         ctx.lineTo(A4_WIDTH, y + off);
         ctx.stroke();
       });
     }
-  } else if (page.template === 'checkline' || page.template === 'graph') {
-    const step = page.template === 'graph' ? Math.max(14, Math.round(spacing * 0.65)) : spacing;
-    for (let x = step; x < A4_WIDTH; x += step) {
-      ctx.lineWidth = page.template === 'graph' && (x / step) % 5 === 0 ? 1.25 : 0.6;
+
+    if (page.showMargin) {
+      ctx.strokeStyle = '#F87171';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(74, 0);
+      ctx.lineTo(74, A4_HEIGHT);
+      ctx.stroke();
+    }
+  } else if (page.template === 'checkline') {
+    ctx.strokeStyle = page.lineColor === '#CBD5E1' ? '#BFDBFE' : lineColor;
+    ctx.lineWidth = 0.85;
+    for (let x = spacing; x < A4_WIDTH; x += spacing) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, A4_HEIGHT);
       ctx.stroke();
     }
-    for (let y = step; y < A4_HEIGHT; y += step) {
-      ctx.lineWidth = page.template === 'graph' && (y / step) % 5 === 0 ? 1.25 : 0.6;
+    for (let y = spacing; y < A4_HEIGHT; y += spacing) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(A4_WIDTH, y);
       ctx.stroke();
     }
+    if (page.showMargin) {
+      ctx.strokeStyle = '#F87171';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(74, 0);
+      ctx.lineTo(74, A4_HEIGHT);
+      ctx.stroke();
+    }
+  } else if (page.template === 'graph') {
+    const pad = 20;
+    const gw = A4_WIDTH - pad * 2;
+    const gh = A4_HEIGHT - pad * 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(pad, pad, gw, gh);
+    ctx.clip();
+
+    const step1 = 5;
+    for (let x = pad; x <= A4_WIDTH - pad + 0.1; x += step1) {
+      const idx = Math.round((x - pad) / step1);
+      const is10 = idx % 10 === 0;
+      const is5 = idx % 5 === 0;
+      ctx.strokeStyle = is10 ? '#22C55E' : is5 ? '#86EFAC' : 'rgba(34, 197, 94, 0.24)';
+      ctx.lineWidth = is10 ? 1.05 : is5 ? 0.75 : 0.45;
+      ctx.beginPath();
+      ctx.moveTo(x, pad);
+      ctx.lineTo(x, A4_HEIGHT - pad);
+      ctx.stroke();
+    }
+    for (let y = pad; y <= A4_HEIGHT - pad + 0.1; y += step1) {
+      const idx = Math.round((y - pad) / step1);
+      const is10 = idx % 10 === 0;
+      const is5 = idx % 5 === 0;
+      ctx.strokeStyle = is10 ? '#22C55E' : is5 ? '#86EFAC' : 'rgba(34, 197, 94, 0.24)';
+      ctx.lineWidth = is10 ? 1.05 : is5 ? 0.75 : 0.45;
+      ctx.beginPath();
+      ctx.moveTo(pad, y);
+      ctx.lineTo(A4_WIDTH - pad, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#16A34A';
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(pad, pad, gw, gh);
   } else if (page.template === 'isometric') {
-    const dx = spacing;
-    const dy = spacing * 0.866;
-    for (let r = 0; r * dy < A4_HEIGHT; r++) {
-      const xOff = r % 2 === 0 ? 0 : dx / 2;
-      for (let x = 20 + xOff; x < A4_WIDTH - 20; x += dx) {
+    ctx.fillStyle = page.lineColor === '#CBD5E1' ? '#94A3B8' : lineColor;
+    const step = spacing;
+    for (let y = 28; y < A4_HEIGHT - 20; y += step) {
+      for (let x = 28; x < A4_WIDTH - 20; x += step) {
         ctx.beginPath();
-        ctx.arc(x, 24 + r * dy, 1.3, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.15, 0, Math.PI * 2);
         ctx.fill();
       }
     }
-  }
-
-  if (page.showMargin && page.template !== 'blank' && page.template !== 'interleaf') {
-    ctx.strokeStyle = '#F87171';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(74, 0);
-    ctx.lineTo(74, A4_HEIGHT);
-    ctx.stroke();
   }
 }
 
@@ -2000,6 +2101,7 @@ export const WhiteboardsView: React.FC<{
               <A4SheetCanvas
                 key={pg.id}
                 page={pg}
+                pageIndex={state.pages.findIndex((p) => p.id === pg.id)}
                 isActive={pg.id === activePage.id}
                 zoom={zoom}
                 leftTool={leftTool}
@@ -2088,7 +2190,7 @@ export const WhiteboardsView: React.FC<{
                     false
                   );
                 }}
-                onResizeElement={(elId, nw, nh) => {
+                onResizeElement={(elId, nw, nh, nx, ny) => {
                   commitState(
                     (prev) => ({
                       ...prev,
@@ -2101,7 +2203,13 @@ export const WhiteboardsView: React.FC<{
                                 const isPulley = e.kind === 'shape' && e.presetId === 'mech-pulley';
                                 const finalW = Math.max(28, nw);
                                 const finalH = isPulley ? finalW : Math.max(28, nh);
-                                return { ...e, width: finalW, height: finalH };
+                                return {
+                                  ...e,
+                                  x: nx !== undefined ? nx : e.x,
+                                  y: ny !== undefined ? ny : e.y,
+                                  width: finalW,
+                                  height: finalH,
+                                };
                               }),
                             }
                           : p
@@ -2109,6 +2217,82 @@ export const WhiteboardsView: React.FC<{
                     }),
                     false
                   );
+                }}
+                onReorderElement={(elId, dir) => {
+                  commitState((prev) => ({
+                    ...prev,
+                    pages: prev.pages.map((p) => {
+                      if (p.id !== pg.id) return p;
+                      const i = p.elements.findIndex((item) => item.id === elId);
+                      if (i < 0) return p;
+                      const next = [...p.elements];
+                      if (dir === 'up' && i < next.length - 1) {
+                        [next[i], next[i + 1]] = [next[i + 1], next[i]];
+                      } else if (dir === 'down' && i > 0) {
+                        [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                      }
+                      return { ...p, elements: next };
+                    }),
+                  }));
+                }}
+                onDuplicateElement={(elId) => {
+                  commitState((prev) => ({
+                    ...prev,
+                    pages: prev.pages.map((p) => {
+                      if (p.id !== pg.id) return p;
+                      const found = p.elements.find((item) => item.id === elId);
+                      if (!found) return p;
+                      const copy: BoardElement = {
+                        ...JSON.parse(JSON.stringify(found)),
+                        id: `el-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                        x: found.x + 24,
+                        y: found.y + 24,
+                      };
+                      setSelectedElementId(copy.id);
+                      return { ...p, elements: [...p.elements, copy] };
+                    }),
+                  }));
+                }}
+                onRotateElement={(elId, delta) => {
+                  commitState((prev) => ({
+                    ...prev,
+                    pages: prev.pages.map((p) =>
+                      p.id === pg.id
+                        ? {
+                            ...p,
+                            elements: p.elements.map((e) =>
+                              e.id === elId ? { ...e, rotation: (e.rotation + delta + 360) % 360 } : e
+                            ),
+                          }
+                        : p
+                    ),
+                  }));
+                }}
+                onToggleLockElement={(elId) => {
+                  commitState((prev) => ({
+                    ...prev,
+                    pages: prev.pages.map((p) =>
+                      p.id === pg.id
+                        ? {
+                            ...p,
+                            elements: p.elements.map((e) =>
+                              e.id === elId ? { ...e, locked: !e.locked } : e
+                            ),
+                          }
+                        : p
+                    ),
+                  }));
+                }}
+                onDeleteElement={(elId) => {
+                  commitState((prev) => ({
+                    ...prev,
+                    pages: prev.pages.map((p) =>
+                      p.id === pg.id
+                        ? { ...p, elements: p.elements.filter((e) => e.id !== elId) }
+                        : p
+                    ),
+                  }));
+                  if (selectedElementId === elId) setSelectedElementId(null);
                 }}
                 onDropPreset={(presetId, x, y) => {
                   commitState((prev) => ({ ...prev, activePageId: pg.id }), false);
@@ -2135,7 +2319,7 @@ export const WhiteboardsView: React.FC<{
                               ...g,
                               x: g.x + dx,
                               y: g.y + dy,
-                              rotation: (g.rotation + (rotDelta || 0)) % 360,
+                              rotation: (g.rotation + (rotDelta || 0) + 360) % 360,
                             }
                           : g
                       ),
@@ -2143,6 +2327,18 @@ export const WhiteboardsView: React.FC<{
                     false
                   );
                 }}
+                onUpdateGeometryTool={(toolId, updater) => {
+                  commitState(
+                    (prev) => ({
+                      ...prev,
+                      geometryTools: prev.geometryTools.map((g) => (g.id === toolId ? updater(g) : g)),
+                    }),
+                    false
+                  );
+                }}
+                onToggleGeometryLock={() =>
+                  commitState((prev) => ({ ...prev, geometryLocked: !prev.geometryLocked }), false)
+                }
                 onCreateTextAt={insertTextBoxAt}
                 onCursorMove={(x, y) => {
                   if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -2369,18 +2565,225 @@ export const WhiteboardsView: React.FC<{
                   {selectedElement?.kind === 'shape' && (() => {
                     const def = PRESET_MAP[selectedElement.presetId];
                     const readout = computePhysicsReadout(selectedElement);
+                    const outlineSwatches = ['#0F172A', '#1D4ED8', '#DC2626', '#16A34A', '#7C3AED', '#D97706', '#0891B2', '#64748B'];
+                    const fillSwatches = ['rgba(29,78,216,0.14)', 'rgba(220,38,38,0.14)', 'rgba(22,163,74,0.14)', 'rgba(124,58,237,0.14)', 'rgba(217,119,6,0.14)', 'rgba(56,189,248,0.2)', 'rgba(15,23,42,0.1)', 'transparent'];
                     return (
                       <div className="space-y-3">
-                        <div className="font-semibold text-sm">{selectedElement.title}</div>
+                        <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                          <div>
+                            <div className="font-semibold text-sm leading-tight">{selectedElement.title}</div>
+                            <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                              {(selectedElement.width / 28).toFixed(1)} × {(selectedElement.height / 28).toFixed(1)} cm
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            title="Delete Shape"
+                            onClick={() => {
+                              updateActivePage((p) => ({
+                                ...p,
+                                elements: p.elements.filter((item) => item.id !== selectedElement.id),
+                              }));
+                              setSelectedElementId(null);
+                            }}
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
                         {readout && (
                           <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 font-mono text-[11px] text-blue-800 dark:text-blue-200">
                             {readout}
                           </div>
                         )}
+
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                            Shape Render Style
+                          </div>
+                          <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 dark:border-slate-700 p-0.5">
+                            {(
+                              [
+                                ['solid', 'Solid'],
+                                ['hollow', 'Hollow'],
+                                ['margin', 'Margin'],
+                              ] as [ShapeRenderStyle, string][]
+                            ).map(([st, lbl]) => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape' ? { ...el, renderStyle: st } : el
+                                  )
+                                }
+                                className={`py-1 rounded text-[11px] font-medium ${
+                                  selectedElement.renderStyle === st ? 'bg-blue-600 text-white' : ''
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
+                          <div>
+                            <div className="flex items-center justify-between text-[11px] font-medium mb-1">
+                              <span>Outline Color</span>
+                              <span className="font-mono text-[10px] text-slate-400">{selectedElement.strokeColor}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <input
+                                type="color"
+                                value={selectedElement.strokeColor.startsWith('#') ? selectedElement.strokeColor : '#0F172A'}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape' ? { ...el, strokeColor: e.target.value } : el
+                                  )
+                                }
+                                className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"
+                              />
+                              {outlineSwatches.map((swColor) => (
+                                <button
+                                  key={swColor}
+                                  type="button"
+                                  onClick={() =>
+                                    updateSelectedElement((el) =>
+                                      el.kind === 'shape' ? { ...el, strokeColor: swColor } : el
+                                    )
+                                  }
+                                  className={`w-4 h-4 rounded-full border ${
+                                    selectedElement.strokeColor === swColor ? 'ring-2 ring-blue-500 scale-110' : 'border-slate-300'
+                                  }`}
+                                  style={{ backgroundColor: swColor }}
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between text-[11px] font-medium mb-1">
+                              <span>Fill Color</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape' ? { ...el, fillColor: 'transparent' } : el
+                                  )
+                                }
+                                className="text-[10px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
+                              >
+                                Clear
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <input
+                                type="color"
+                                value={selectedElement.fillColor.startsWith('#') ? selectedElement.fillColor.slice(0, 7) : '#38BDF8'}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape' ? { ...el, fillColor: `${e.target.value}28` } : el
+                                  )
+                                }
+                                className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"
+                              />
+                              {fillSwatches.map((fColor) => (
+                                <button
+                                  key={fColor}
+                                  type="button"
+                                  onClick={() =>
+                                    updateSelectedElement((el) =>
+                                      el.kind === 'shape' ? { ...el, fillColor: fColor } : el
+                                    )
+                                  }
+                                  className={`w-4 h-4 rounded-full border ${
+                                    selectedElement.fillColor === fColor ? 'ring-2 ring-blue-500 scale-110' : 'border-slate-300'
+                                  }`}
+                                  style={{ backgroundColor: fColor === 'transparent' ? '#FFFFFF' : fColor }}
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 pt-1">
+                            <label className="block font-mono text-[11px]">
+                              <div className="flex justify-between">
+                                <span>Line Weight</span>
+                                <span>{selectedElement.strokeWidth}px</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={1}
+                                max={8}
+                                step={0.5}
+                                value={selectedElement.strokeWidth}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape' ? { ...el, strokeWidth: Number(e.target.value) } : el
+                                  )
+                                }
+                                className="w-full mt-1"
+                              />
+                            </label>
+                            <label className="block font-mono text-[11px]">
+                              <div className="flex justify-between">
+                                <span>Rotation</span>
+                                <span>{selectedElement.rotation}°</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={360}
+                                value={selectedElement.rotation}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) => ({ ...el, rotation: Number(e.target.value) }))
+                                }
+                                className="w-full mt-1"
+                              />
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1 pt-0.5">
+                            {(['solid', 'dashed', 'dotted'] as const).map((ls) => (
+                              <button
+                                key={ls}
+                                type="button"
+                                onClick={() =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape' ? { ...el, lineStyle: ls } : el
+                                  )
+                                }
+                                className={`py-1 rounded border text-[11px] capitalize ${
+                                  selectedElement.lineStyle === ls
+                                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                                    : 'border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {ls}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
                         {def?.controls && def.controls.length > 0 && (
                           <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
-                            <div className="font-semibold text-[11px] uppercase text-slate-500">
-                              Editable Setup Controls
+                            <div className="flex items-center justify-between">
+                              <span className="font-semibold text-[11px] uppercase text-slate-500">
+                                Editable Setup Controls
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape' ? { ...el, params: { ...def.defaultParams } } : el
+                                  )
+                                }
+                                className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[10px] hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+                              >
+                                <RotateCcw className="w-2.5 h-2.5" /> Reset
+                              </button>
                             </div>
                             {def.controls.map((ctrl) => {
                               const val = selectedElement.params[ctrl.key] ?? ctrl.min;
@@ -2429,44 +2832,238 @@ export const WhiteboardsView: React.FC<{
                           </div>
                         )}
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <label className="block">
-                            Outline
-                            <input
-                              type="color"
-                              value={selectedElement.strokeColor}
-                              onChange={(e) =>
+                        {/* Dimensions Section */}
+                        <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <label className="inline-flex items-center gap-1.5 font-semibold text-[11px] uppercase text-slate-500">
+                              <input
+                                type="checkbox"
+                                checked={selectedElement.showDimensions}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape' ? { ...el, showDimensions: e.target.checked } : el
+                                  )
+                                }
+                              />
+                              Dimensions
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const k = `d${Object.keys(selectedElement.dimensions).length + 1}`;
                                 updateSelectedElement((el) =>
-                                  el.kind === 'shape' ? { ...el, strokeColor: e.target.value } : el
-                                )
-                              }
-                              className="w-full h-7 mt-1"
-                            />
-                          </label>
-                          <label className="block font-mono">
-                            Rotation ({selectedElement.rotation}°)
-                            <input
-                              type="range"
-                              min={0}
-                              max={360}
-                              value={selectedElement.rotation}
-                              onChange={(e) =>
-                                updateSelectedElement((el) => ({ ...el, rotation: Number(e.target.value) }))
-                              }
-                              className="w-full mt-2"
-                            />
-                          </label>
+                                  el.kind === 'shape'
+                                    ? { ...el, showDimensions: true, dimensions: { ...el.dimensions, [k]: '10 cm' } }
+                                    : el
+                                );
+                              }}
+                              className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-600 text-[10px] font-semibold"
+                            >
+                              + Add
+                            </button>
+                          </div>
+                          {Object.entries(selectedElement.dimensions).map(([dimKey, dimVal]) => (
+                            <div key={dimKey} className="flex items-center gap-1">
+                              <input
+                                value={dimKey}
+                                onChange={(e) => {
+                                  const nextKey = e.target.value;
+                                  if (!nextKey || nextKey === dimKey) return;
+                                  updateSelectedElement((el) => {
+                                    if (el.kind !== 'shape') return el;
+                                    const entries = Object.entries(el.dimensions).map(([k, v]) =>
+                                      k === dimKey ? [nextKey, v] : [k, v]
+                                    );
+                                    return { ...el, dimensions: Object.fromEntries(entries) };
+                                  });
+                                }}
+                                className="w-16 px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 font-mono text-[11px] bg-transparent"
+                              />
+                              <input
+                                value={dimVal}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape'
+                                      ? { ...el, dimensions: { ...el.dimensions, [dimKey]: e.target.value } }
+                                      : el
+                                  )
+                                }
+                                className="flex-1 px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 font-mono text-[11px] bg-transparent"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSelectedElement((el) => {
+                                    if (el.kind !== 'shape') return el;
+                                    const copy = { ...el.dimensions };
+                                    delete copy[dimKey];
+                                    return { ...el, dimensions: copy };
+                                  })
+                                }
+                                className="p-1 text-slate-400 hover:text-rose-600"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
                         </div>
 
-                        {def?.ports && (
-                          <button
-                            type="button"
-                            onClick={() => setLeftTool('connect')}
-                            className="w-full py-1.5 rounded-lg border border-blue-300 dark:border-blue-800 text-blue-600 font-medium"
-                          >
-                            Connect Terminals / Strings
-                          </button>
-                        )}
+                        {/* Customizable Labels Section */}
+                        <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <label className="inline-flex items-center gap-1.5 font-semibold text-[11px] uppercase text-slate-500">
+                              <input
+                                type="checkbox"
+                                checked={selectedElement.showLabels}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape' ? { ...el, showLabels: e.target.checked } : el
+                                  )
+                                }
+                              />
+                              Customizable Labels
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const k = `L${Object.keys(selectedElement.labels).length + 1}`;
+                                updateSelectedElement((el) =>
+                                  el.kind === 'shape'
+                                    ? { ...el, showLabels: true, labels: { ...el.labels, [k]: k } }
+                                    : el
+                                );
+                              }}
+                              className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-600 text-[10px] font-semibold"
+                            >
+                              + Add Label
+                            </button>
+                          </div>
+                          {Object.entries(selectedElement.labels).map(([lblKey, lblVal]) => {
+                            const off = selectedElement.labelPositions?.[lblKey] || { x: 0, y: 0 };
+                            return (
+                              <div key={lblKey} className="p-2 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5">
+                                <div className="flex items-center gap-1">
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-mono text-[10px] text-slate-600 dark:text-slate-300">
+                                    {lblKey}
+                                  </span>
+                                  <input
+                                    value={lblVal}
+                                    onChange={(e) =>
+                                      updateSelectedElement((el) =>
+                                        el.kind === 'shape'
+                                          ? { ...el, labels: { ...el.labels, [lblKey]: e.target.value } }
+                                          : el
+                                      )
+                                    }
+                                    className="flex-1 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-mono text-[11px] bg-white dark:bg-slate-900"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateSelectedElement((el) => {
+                                        if (el.kind !== 'shape') return el;
+                                        const nextLabels = { ...el.labels };
+                                        delete nextLabels[lblKey];
+                                        return { ...el, labels: nextLabels };
+                                      })
+                                    }
+                                    className="p-0.5 text-slate-400 hover:text-rose-600"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2 font-mono text-[10px] text-slate-500">
+                                  <label className="flex items-center gap-1">
+                                    <span>X</span>
+                                    <input
+                                      type="range"
+                                      min={-120}
+                                      max={120}
+                                      value={off.x}
+                                      onChange={(e) => {
+                                        const nx = Number(e.target.value);
+                                        updateSelectedElement((el) =>
+                                          el.kind === 'shape'
+                                            ? {
+                                                ...el,
+                                                labelPositions: {
+                                                  ...(el.labelPositions || {}),
+                                                  [lblKey]: { ...off, x: nx },
+                                                },
+                                              }
+                                            : el
+                                        );
+                                      }}
+                                      className="w-full"
+                                    />
+                                  </label>
+                                  <label className="flex items-center gap-1">
+                                    <span>Y</span>
+                                    <input
+                                      type="range"
+                                      min={-120}
+                                      max={120}
+                                      value={off.y}
+                                      onChange={(e) => {
+                                        const ny = Number(e.target.value);
+                                        updateSelectedElement((el) =>
+                                          el.kind === 'shape'
+                                            ? {
+                                                ...el,
+                                                labelPositions: {
+                                                  ...(el.labelPositions || {}),
+                                                  [lblKey]: { ...off, y: ny },
+                                                },
+                                              }
+                                            : el
+                                        );
+                                      }}
+                                      className="w-full"
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Connect Parts Quick Modes */}
+                        <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
+                          <div className="font-semibold text-[11px] uppercase text-slate-500">
+                            Connect Parts (Visual Link Mode)
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {(
+                              [
+                                ['wire-ortho', 'Wire 90°'],
+                                ['wire', 'Wire'],
+                                ['string', 'String'],
+                                ['spring', 'Spring'],
+                              ] as [ConnectorKind, string][]
+                            ).map(([k, lbl]) => (
+                              <button
+                                key={k}
+                                type="button"
+                                onClick={() => {
+                                  setConnectorKind(k);
+                                  setLeftTool('connect');
+                                }}
+                                className={`py-1 px-1 rounded border text-[10px] font-medium ${
+                                  connectorKind === k && leftTool === 'connect'
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                          {def?.ports && (
+                            <div className="text-[10px] text-slate-400">
+                              Click a port mode above, then click ports on two shapes to link them.
+                            </div>
+                          )}
+                        </div>
                       </div>
                     );
                   })()}
@@ -2823,110 +3420,153 @@ export const WhiteboardsView: React.FC<{
 
               {/* --- LAYERS TAB --- */}
               {rightTab === 'selection' && (
-                <div className="space-y-1.5">
-                  {activePage.elements.map((el, idx) => (
-                    <div
-                      key={el.id}
-                      onClick={() => {
-                        setSelectedElementId(el.id);
-                        setSelectedConnectorId(null);
-                      }}
-                      className={`p-2 rounded-lg border flex items-center justify-between gap-1.5 cursor-pointer ${
-                        selectedElementId === el.id
-                          ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/20'
-                          : 'border-slate-200 dark:border-slate-800'
-                      }`}
-                    >
-                      <span className="truncate font-medium">
-                        {el.kind === 'shape'
-                          ? el.title
-                          : el.kind === 'table'
-                            ? el.title
-                            : el.kind === 'graph'
-                              ? el.title
-                              : el.kind === 'curve-path'
-                                ? el.name
-                                : el.kind}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          title="Toggle Under/Over Ink"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateActivePage((p) => ({
-                              ...p,
-                              elements: p.elements.map((item) =>
-                                item.id === el.id
-                                  ? { ...item, renderLayer: item.renderLayer === 'over-ink' ? 'under-ink' : 'over-ink' }
-                                  : item
-                              ),
-                            }));
-                          }}
-                          className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono"
-                        >
-                          {el.renderLayer === 'over-ink' ? 'Over' : 'Under'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateActivePage((p) => ({
-                              ...p,
-                              elements: p.elements.map((item) =>
-                                item.id === el.id ? { ...item, visible: !item.visible } : item
-                              ),
-                            }));
-                          }}
-                        >
-                          {el.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400" />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (idx < activePage.elements.length - 1) {
-                              updateActivePage((p) => {
-                                const next = [...p.elements];
-                                [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
-                                return { ...p, elements: next };
-                              });
-                            }
-                          }}
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (idx > 0) {
-                              updateActivePage((p) => {
-                                const next = [...p.elements];
-                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                return { ...p, elements: next };
-                              });
-                            }
-                          }}
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateActivePage((p) => ({
-                              ...p,
-                              elements: p.elements.filter((item) => item.id !== el.id),
-                            }));
-                          }}
-                          className="text-rose-600"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500 pb-1 border-b border-slate-200 dark:border-slate-800">
+                    <span>Selection Pane · {activePage.elements.length} object(s)</span>
+                  </div>
+                  {[...activePage.elements]
+                    .map((el, origIdx) => ({ el, origIdx }))
+                    .reverse()
+                    .map(({ el, origIdx }, visualIdx) => (
+                      <div
+                        key={el.id}
+                        onClick={() => {
+                          setSelectedElementId(el.id);
+                          setSelectedConnectorId(null);
+                        }}
+                        className={`p-2 rounded-lg border flex flex-col gap-1.5 cursor-pointer ${
+                          selectedElementId === el.id
+                            ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/20'
+                            : 'border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px] text-slate-500">
+                              #{visualIdx + 1}
+                              {visualIdx === 0 ? ' Front' : ''}
+                            </span>
+                            <span className="truncate font-medium">
+                              {el.kind === 'shape'
+                                ? el.title
+                                : el.kind === 'table'
+                                  ? el.title
+                                  : el.kind === 'graph'
+                                    ? el.title
+                                    : el.kind === 'curve-path'
+                                      ? el.name
+                                      : el.kind === 'text'
+                                        ? el.text.slice(0, 22)
+                                        : el.caption || el.kind}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            title="Toggle Under/Over Ink"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateActivePage((p) => ({
+                                ...p,
+                                elements: p.elements.map((item) =>
+                                  item.id === el.id
+                                    ? { ...item, renderLayer: item.renderLayer === 'over-ink' ? 'under-ink' : 'over-ink' }
+                                    : item
+                                ),
+                              }));
+                            }}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono shrink-0 ${
+                              el.renderLayer === 'over-ink'
+                                ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600'
+                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700'
+                            }`}
+                          >
+                            {el.renderLayer === 'over-ink' ? 'Over Ink' : 'Under Ink'}
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            title={el.visible ? 'Hide' : 'Show'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateActivePage((p) => ({
+                                ...p,
+                                elements: p.elements.map((item) =>
+                                  item.id === el.id ? { ...item, visible: !item.visible } : item
+                                ),
+                              }));
+                            }}
+                            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            {el.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400" />}
+                          </button>
+                          <button
+                            type="button"
+                            title={el.locked ? 'Unlock' : 'Lock'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateActivePage((p) => ({
+                                ...p,
+                                elements: p.elements.map((item) =>
+                                  item.id === el.id ? { ...item, locked: !item.locked } : item
+                                ),
+                              }));
+                            }}
+                            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            {el.locked ? <Lock className="w-3.5 h-3.5 text-amber-600" /> : <Unlock className="w-3.5 h-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            title="Bring Forward"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (origIdx < activePage.elements.length - 1) {
+                                updateActivePage((p) => {
+                                  const next = [...p.elements];
+                                  [next[origIdx], next[origIdx + 1]] = [next[origIdx + 1], next[origIdx]];
+                                  return { ...p, elements: next };
+                                });
+                              }
+                            }}
+                            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Send Backward"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (origIdx > 0) {
+                                updateActivePage((p) => {
+                                  const next = [...p.elements];
+                                  [next[origIdx - 1], next[origIdx]] = [next[origIdx], next[origIdx - 1]];
+                                  return { ...p, elements: next };
+                                });
+                              }
+                            }}
+                            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateActivePage((p) => ({
+                                ...p,
+                                elements: p.elements.filter((item) => item.id !== el.id),
+                              }));
+                            }}
+                            className="p-1 rounded hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
                   {activePage.elements.length === 0 && (
                     <div className="py-8 text-center text-slate-400">No objects on this page yet.</div>
                   )}
@@ -2940,7 +3580,7 @@ export const WhiteboardsView: React.FC<{
                     <button
                       type="button"
                       onClick={() => {
-                        const np = createBlankPage('ruled', activePage.tint);
+                        const np = createBlankPage(activePage.template, activePage.tint);
                         commitState((p) => ({ ...p, pages: [...p.pages, np], activePageId: np.id }));
                       }}
                       className="py-1.5 rounded bg-blue-600 text-white font-semibold"
@@ -2959,6 +3599,32 @@ export const WhiteboardsView: React.FC<{
                       + Interleaf Pair
                     </button>
                   </div>
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        ['ruled', '+ Ruled'],
+                        ['interleaf', '+ Interleaf'],
+                        ['single-line', '+ Single Line'],
+                        ['four-line', '+ Four Line'],
+                        ['checkline', '+ Checkline'],
+                        ['graph', '+ Graph Sheet'],
+                        ['isometric', '+ Isometric Dots'],
+                        ['blank', '+ Blank'],
+                      ] as [PaperTemplateId, string][]
+                    ).map(([tpl, lbl]) => (
+                      <button
+                        key={tpl}
+                        type="button"
+                        onClick={() => {
+                          const np = createBlankPage(tpl, activePage.tint);
+                          commitState((p) => ({ ...p, pages: [...p.pages, np], activePageId: np.id }));
+                        }}
+                        className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950/30 text-[10.5px] font-medium"
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
                   <div className="space-y-2">
                     {state.pages.map((pg, idx) => (
                       <div
@@ -2971,32 +3637,58 @@ export const WhiteboardsView: React.FC<{
                         }`}
                       >
                         <div>
-                          <div className="font-semibold">
+                          <div className="font-semibold flex items-center gap-1.5">
+                            <span
+                              className="w-3 h-3 rounded-sm border border-slate-300 inline-block shrink-0"
+                              style={{ backgroundColor: pg.bgColor || '#FFFFFF' }}
+                            />
                             Page {idx + 1} · {pg.template}
                           </div>
                           <div className="text-[11px] font-mono text-slate-500">
                             {pg.elements.length} items · {pg.strokes.length} strokes
                           </div>
                         </div>
-                        {state.pages.length > 1 && (
+                        <div className="flex items-center gap-1">
                           <button
                             type="button"
+                            title="Duplicate Page"
                             onClick={(e) => {
                               e.stopPropagation();
-                              commitState((p) => {
-                                const rem = p.pages.filter((x) => x.id !== pg.id);
-                                return {
-                                  ...p,
-                                  pages: rem,
-                                  activePageId: p.activePageId === pg.id ? rem[0].id : p.activePageId,
-                                };
-                              });
+                              const copy: WhiteboardPage = {
+                                ...JSON.parse(JSON.stringify(pg)),
+                                id: `pg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                              };
+                              commitState((p) => ({
+                                ...p,
+                                pages: [...p.pages, copy],
+                                activePageId: copy.id,
+                              }));
                             }}
-                            className="p-1 text-rose-600"
+                            className="p-1 text-slate-500 hover:text-blue-600"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Copy className="w-3.5 h-3.5" />
                           </button>
-                        )}
+                          {state.pages.length > 1 && (
+                            <button
+                              type="button"
+                              title="Delete Page"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                commitState((p) => {
+                                  const rem = p.pages.filter((x) => x.id !== pg.id);
+                                  return {
+                                    ...p,
+                                    pages: rem,
+                                    activePageId: p.activePageId === pg.id ? rem[0].id : p.activePageId,
+                                  };
+                                });
+                              }}
+                              className="p-1 text-rose-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -3078,6 +3770,7 @@ export const WhiteboardsView: React.FC<{
 // ============================================================================
 const A4SheetCanvas: React.FC<{
   page: WhiteboardPage;
+  pageIndex: number;
   isActive: boolean;
   zoom: number;
   leftTool: LeftTool;
@@ -3107,20 +3800,28 @@ const A4SheetCanvas: React.FC<{
   onSelectElement: (id: string | null) => void;
   onSelectConnector: (id: string | null) => void;
   onMoveElement: (id: string, dx: number, dy: number, bypassPhysics: boolean) => void;
-  onResizeElement: (id: string, w: number, h: number) => void;
+  onResizeElement: (id: string, w: number, h: number, nx?: number, ny?: number) => void;
+  onReorderElement: (id: string, dir: 'up' | 'down') => void;
+  onDuplicateElement: (id: string) => void;
+  onRotateElement: (id: string, deltaDeg: number) => void;
+  onToggleLockElement: (id: string) => void;
+  onDeleteElement: (id: string) => void;
   onDropPreset: (presetId: string, x: number, y: number) => void;
   onDropExternalFile: (file: File) => void;
   onStartOrFinishPort: (elId: string, portId: string, x: number, y: number) => void;
   onUpdateConnectCursor: (x: number, y: number) => void;
   onMoveGeometryTool: (toolId: string, dx: number, dy: number, rotDelta?: number) => void;
+  onUpdateGeometryTool: (toolId: string, updater: (g: GeometryToolInstance) => GeometryToolInstance) => void;
+  onToggleGeometryLock: () => void;
   onCreateTextAt: (x: number, y: number) => void;
   onCursorMove: (x: number, y: number) => void;
 }> = (props) => {
-  const { page, zoom, leftTool, geometryTools, geometryLocked, geometryGuides } = props;
+  const { page, pageIndex, zoom, leftTool, geometryTools, geometryLocked, geometryGuides } = props;
   const paperCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const [liveStroke, setLiveStroke] = useState<InkPoint[] | null>(null);
+  const [compassPickCenterId, setCompassPickCenterId] = useState<string | null>(null);
 
   useEffect(() => {
     if (paperCanvasRef.current) drawPaperTemplate(paperCanvasRef.current, page);
@@ -3157,6 +3858,12 @@ const A4SheetCanvas: React.FC<{
     props.onFocusPage();
     if (e.target !== sheetRef.current && e.target !== inkCanvasRef.current) return;
     const raw = toPaperCoords(e.clientX, e.clientY);
+
+    if (compassPickCenterId) {
+      props.onUpdateGeometryTool(compassPickCenterId, (g) => ({ ...g, x: raw.x, y: raw.y }));
+      setCompassPickCenterId(null);
+      return;
+    }
 
     if (props.pickLineMode) {
       const hit = page.strokes.find((st) =>
@@ -3246,14 +3953,21 @@ const A4SheetCanvas: React.FC<{
   };
 
   return (
-    <div
-      style={{ width: A4_WIDTH * zoom, height: A4_HEIGHT * zoom }}
-      className={`relative shrink-0 shadow-md transition-shadow whiteboard-a4-sheet ${
-        props.isActive ? 'ring-2 ring-blue-500/60' : ''
-      }`}
-    >
+    <div className="flex flex-col gap-1.5 shrink-0">
+      <div className="flex items-center justify-between text-[11px] font-medium px-0.5 no-print">
+        <span className="text-slate-400">
+          Page {pageIndex + 1} · Page {pageIndex + 1}
+        </span>
+        {props.isActive && <span className="text-blue-600 font-semibold">Active Sheet</span>}
+      </div>
       <div
-        ref={sheetRef}
+        style={{ width: A4_WIDTH * zoom, height: A4_HEIGHT * zoom }}
+        className={`relative shrink-0 shadow-md transition-shadow whiteboard-a4-sheet ${
+          props.isActive ? 'ring-2 ring-blue-500/60' : ''
+        }`}
+      >
+        <div
+          ref={sheetRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -3458,30 +4172,122 @@ const A4SheetCanvas: React.FC<{
                 />
               )}
 
-              {selected && !el.locked && (
-                <div
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    let sx = e.clientX;
-                    let sy = e.clientY;
-                    const startW = el.width;
-                    const startH = el.height;
-                    const onMv = (mv: PointerEvent) => {
-                      props.onResizeElement(
-                        el.id,
-                        startW + (mv.clientX - sx) / zoom,
-                        startH + (mv.clientY - sy) / zoom
-                      );
-                    };
-                    const onUp = () => {
-                      window.removeEventListener('pointermove', onMv);
-                      window.removeEventListener('pointerup', onUp);
-                    };
-                    window.addEventListener('pointermove', onMv);
-                    window.addEventListener('pointerup', onUp);
-                  }}
-                  className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-full bg-blue-600 border-2 border-white cursor-nwse-resize"
-                />
+              {selected && (
+                <>
+                  {/* Floating dark quick action toolbar above selected element */}
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="absolute -top-10 left-1/2 -translate-x-1/2 px-1.5 py-1 rounded-lg bg-slate-900 text-white shadow-xl flex items-center gap-0.5 text-[11px] whitespace-nowrap z-50"
+                  >
+                    <button
+                      type="button"
+                      title="Bring Forward"
+                      onClick={() => props.onReorderElement(el.id, 'up')}
+                      className="p-1 rounded hover:bg-slate-700"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Send Backward"
+                      onClick={() => props.onReorderElement(el.id, 'down')}
+                      className="p-1 rounded hover:bg-slate-700"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Duplicate"
+                      onClick={() => props.onDuplicateElement(el.id)}
+                      className="p-1 rounded hover:bg-slate-700"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Rotate +45°"
+                      onClick={() => props.onRotateElement(el.id, 45)}
+                      className="p-1 rounded hover:bg-slate-700"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title={el.locked ? 'Unlock' : 'Lock'}
+                      onClick={() => props.onToggleLockElement(el.id)}
+                      className="p-1 rounded hover:bg-slate-700"
+                    >
+                      {el.locked ? <Lock className="w-3.5 h-3.5 text-amber-400" /> : <Unlock className="w-3.5 h-3.5" />}
+                    </button>
+                    <div className="w-px h-3.5 bg-slate-700 mx-0.5" />
+                    <button
+                      type="button"
+                      title="Delete"
+                      onClick={() => props.onDeleteElement(el.id)}
+                      className="p-1 rounded hover:bg-rose-600/30 text-rose-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* 4 corner circular resize handles */}
+                  {!el.locked &&
+                    (['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                      <div
+                        key={corner}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          const sx = e.clientX;
+                          const sy = e.clientY;
+                          const startX = el.x;
+                          const startY = el.y;
+                          const startW = el.width;
+                          const startH = el.height;
+                          const onMv = (mv: PointerEvent) => {
+                            const dx = (mv.clientX - sx) / zoom;
+                            const dy = (mv.clientY - sy) / zoom;
+                            const nw = corner.includes('w') ? startW - dx : startW + dx;
+                            const nh = corner.includes('n') ? startH - dy : startH + dy;
+                            const nx = corner.includes('w') ? startX + Math.min(dx, startW - 28) : startX;
+                            const ny = corner.includes('n') ? startY + Math.min(dy, startH - 28) : startY;
+                            props.onResizeElement(el.id, nw, nh, nx, ny);
+                          };
+                          const onUp = () => {
+                            window.removeEventListener('pointermove', onMv);
+                            window.removeEventListener('pointerup', onUp);
+                          };
+                          window.addEventListener('pointermove', onMv);
+                          window.addEventListener('pointerup', onUp);
+                        }}
+                        className={`absolute w-3 h-3 rounded-full bg-white border-2 border-blue-600 shadow ${
+                          corner === 'nw'
+                            ? '-top-1.5 -left-1.5 cursor-nwse-resize'
+                            : corner === 'ne'
+                              ? '-top-1.5 -right-1.5 cursor-nesw-resize'
+                              : corner === 'sw'
+                                ? '-bottom-1.5 -left-1.5 cursor-nesw-resize'
+                                : '-bottom-1.5 -right-1.5 cursor-nwse-resize'
+                        }`}
+                      />
+                    ))}
+                </>
+              )}
+
+              {/* Bottom dimension callout bar */}
+              {el.kind === 'shape' && el.showDimensions && Object.keys(el.dimensions).length > 0 && (
+                <div className="absolute -bottom-5 left-0 right-0 flex items-center justify-center pointer-events-none">
+                  <div className="flex items-center gap-1 w-full px-1 text-[10px] font-mono text-rose-600">
+                    <span className="text-[8px]">◀</span>
+                    <span className="flex-1 h-px bg-rose-500/80" />
+                    <span className="px-1 bg-white/85 rounded text-rose-700 font-semibold whitespace-nowrap">
+                      {Object.entries(el.dimensions)
+                        .map(([k, v]) => `${k}=${v}`)
+                        .join(' · ')}
+                    </span>
+                    <span className="flex-1 h-px bg-rose-500/80" />
+                    <span className="text-[8px]">▶</span>
+                  </div>
+                </div>
               )}
             </div>
           );
@@ -3590,120 +4396,391 @@ const A4SheetCanvas: React.FC<{
         <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 290 }}>
           {geometryTools
             .filter((t) => t.visible)
-            .map((tool) => (
-              <div
-                key={tool.id}
-                style={{
-                  position: 'absolute',
-                  left: tool.x,
-                  top: tool.y,
-                  transform: `rotate(${tool.rotation}deg) scale(${tool.scale})`,
-                  transformOrigin: 'top left',
-                }}
-                onPointerDown={(e) => {
-                  if (geometryLocked) return;
-                  e.stopPropagation();
-                  let lx = e.clientX;
-                  let ly = e.clientY;
-                  const onMove = (mv: PointerEvent) => {
-                    props.onMoveGeometryTool(tool.id, (mv.clientX - lx) / zoom, (mv.clientY - ly) / zoom);
-                    lx = mv.clientX;
-                    ly = mv.clientY;
-                  };
-                  const onUp = () => {
-                    window.removeEventListener('pointermove', onMove);
-                    window.removeEventListener('pointerup', onUp);
-                  };
-                  window.addEventListener('pointermove', onMove);
-                  window.addEventListener('pointerup', onUp);
-                }}
-                className={`pointer-events-auto ${geometryLocked ? 'cursor-not-allowed' : 'cursor-grab'}`}
-              >
-                {tool.toolKind === 'ruler-15' && (
-                  <svg width={360} height={58}>
-                    <rect x={0} y={0} width={360} height={58} rx={4} fill="rgba(226,232,240,0.82)" stroke="#334155" strokeWidth={1.5} />
-                    {Array.from({ length: 31 }, (_, i) => (
-                      <line key={i} x1={12 + i * 11} y1={0} x2={12 + i * 11} y2={i % 2 === 0 ? 16 : 9} stroke="#0F172A" strokeWidth={1} />
-                    ))}
-                    <text x={180} y={38} fontSize={10} textAnchor="middle" fontFamily="monospace" fill="#0F172A">
-                      Scale 15cm {geometryLocked ? '🔒' : ''}
-                    </text>
-                  </svg>
-                )}
-                {tool.toolKind === 'protractor' && (
-                  <svg width={220} height={114}>
-                    <path d="M 0 110 A 110 110 0 0 1 220 110 Z" fill="rgba(226,232,240,0.78)" stroke="#334155" strokeWidth={1.5} />
-                    <line x1={102} y1={110} x2={118} y2={110} stroke="#DC2626" strokeWidth={1.4} />
-                    <line x1={110} y1={102} x2={110} y2={114} stroke="#DC2626" strokeWidth={1.4} />
-                  </svg>
-                )}
-                {tool.toolKind === 'set-square-45' && (
-                  <svg width={190} height={190}>
-                    <polygon points="0,0 0,190 190,190" fill="rgba(226,232,240,0.78)" stroke="#334155" strokeWidth={1.5} />
-                    <polygon points="34,66 34,158 126,158" fill="rgba(255,255,255,0.45)" stroke="#64748B" />
-                  </svg>
-                )}
-                {tool.toolKind === 'set-square-30' && (
-                  <svg width={130} height={220}>
-                    <polygon points="0,0 0,220 127,220" fill="rgba(226,232,240,0.78)" stroke="#334155" strokeWidth={1.5} />
-                    <polygon points="24,74 24,190 90,190" fill="rgba(255,255,255,0.45)" stroke="#64748B" />
-                  </svg>
-                )}
-                {tool.toolKind === 'compass' && (() => {
-                  const r = tool.compassRadiusPx || 90;
-                  return (
+            .map((tool) => {
+              const startDragMove = (e: React.PointerEvent) => {
+                if (geometryLocked) return;
+                e.stopPropagation();
+                let lx = e.clientX;
+                let ly = e.clientY;
+                const onMove = (mv: PointerEvent) => {
+                  props.onMoveGeometryTool(tool.id, (mv.clientX - lx) / zoom, (mv.clientY - ly) / zoom);
+                  lx = mv.clientX;
+                  ly = mv.clientY;
+                };
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+              };
+
+              const startRotateDrag = (e: React.PointerEvent, originX: number, originY: number) => {
+                if (geometryLocked) return;
+                e.stopPropagation();
+                const rect = sheetRef.current?.getBoundingClientRect();
+                if (!rect) return;
+                const cx = rect.left + originX * zoom;
+                const cy = rect.top + originY * zoom;
+                const baseAngle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+                const startRot = tool.rotation;
+                const onMove = (mv: PointerEvent) => {
+                  const curAngle = (Math.atan2(mv.clientY - cy, mv.clientX - cx) * 180) / Math.PI;
+                  const nextRot = Math.round(startRot + curAngle - baseAngle);
+                  props.onUpdateGeometryTool(tool.id, (g) => ({
+                    ...g,
+                    rotation: ((nextRot % 360) + 360) % 360,
+                  }));
+                };
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+              };
+
+              const cmRadius = ((tool.compassRadiusPx || 90) / 28).toFixed(2);
+
+              return (
+                <div
+                  key={tool.id}
+                  style={{
+                    position: 'absolute',
+                    left: tool.x,
+                    top: tool.y,
+                    transform:
+                      tool.toolKind === 'compass'
+                        ? `scale(${tool.scale})`
+                        : `rotate(${tool.rotation}deg) scale(${tool.scale})`,
+                    transformOrigin: 'top left',
+                  }}
+                  onPointerDown={startDragMove}
+                  className={`pointer-events-auto ${geometryLocked ? 'cursor-not-allowed' : 'cursor-grab'}`}
+                >
+                  {tool.toolKind === 'ruler-15' && (
                     <div className="relative">
-                      <svg width={140} height={120} className="overflow-visible">
-                        <line x1={0} y1={0} x2={4} y2={-95} stroke="#1E293B" strokeWidth={4} />
-                        <line x1={r} y1={0} x2={4} y2={-95} stroke="#2563EB" strokeWidth={4} />
-                        <circle cx={4} cy={-95} r={7} fill="#0F172A" />
-                        <text x={r / 2} y={-28} fontSize={10} fontFamily="monospace" fill="#0F172A">
-                          r={(r / 22).toFixed(1)}cm
+                      {geometryGuides && (
+                        <svg width={520} height={58} className="absolute -left-20 top-0 pointer-events-none overflow-visible">
+                          <line x1={0} y1={0} x2={520} y2={0} stroke="#3B82F6" strokeWidth={1} strokeDasharray="4 4" opacity={0.65} />
+                        </svg>
+                      )}
+                      <svg width={360} height={58} className="drop-shadow-sm">
+                        <rect
+                          x={0}
+                          y={0}
+                          width={360}
+                          height={58}
+                          rx={4}
+                          fill="rgba(254, 252, 232, 0.92)"
+                          stroke="#94A3B8"
+                          strokeWidth={1.3}
+                        />
+                        {Array.from({ length: 76 }, (_, i) => {
+                          const x = 14 + i * 4.42;
+                          const isCm = i % 5 === 0;
+                          const isHalf = i % 5 === 2;
+                          return (
+                            <g key={i}>
+                              <line
+                                x1={x}
+                                y1={0}
+                                x2={x}
+                                y2={isCm ? 14 : isHalf ? 9 : 6}
+                                stroke="#334155"
+                                strokeWidth={isCm ? 1.1 : 0.7}
+                              />
+                              {isCm && (
+                                <text x={x} y={24} fontSize={8.5} textAnchor="middle" fontFamily="monospace" fill="#1E293B">
+                                  {i / 5}
+                                </text>
+                              )}
+                            </g>
+                          );
+                        })}
+                        <text x={320} y={48} fontSize={9.5} textAnchor="end" fontFamily="monospace" fill="#64748B">
+                          {Math.round(tool.rotation)}°
                         </text>
                       </svg>
+                      <div
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="absolute right-6 bottom-1.5 flex items-center gap-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={props.onToggleGeometryLock}
+                          className="p-0.5 rounded bg-white/80 border border-slate-300 text-slate-600 hover:text-slate-900"
+                          title={geometryLocked ? 'Unlock Tools' : 'Lock Tools'}
+                        >
+                          {geometryLocked ? <Lock className="w-3 h-3 text-rose-600" /> : <Unlock className="w-3 h-3" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, visible: false }))}
+                          className="p-0.5 rounded bg-white/80 border border-slate-300 text-slate-600 hover:text-rose-600"
+                          title="Hide Scale"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
                       {!geometryLocked && (
                         <button
                           type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => {
-                            // Draw 360-degree true circular arc directly onto Ink canvas (passes through Locked Barrier clip filter!)
-                            const pts: InkPoint[] = [];
-                            for (let a = 0; a <= 360; a += 6) {
-                              pts.push({
-                                x: tool.x + Math.cos((a * Math.PI) / 180) * r,
-                                y: tool.y + Math.sin((a * Math.PI) / 180) * r,
-                              });
-                            }
-                            props.onAddStroke({
-                              id: `cmp-${Date.now()}`,
-                              style: 'pencil',
-                              color: '#0F172A',
-                              width: 2,
-                              opacity: 1,
-                              points: pts,
-                            });
-                          }}
-                          className="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-semibold"
+                          onPointerDown={(e) => startRotateDrag(e, tool.x, tool.y)}
+                          title="Drag to Rotate Scale"
+                          className="absolute -right-2 -top-2 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-crosshair"
                         >
-                          Sweep Arc
+                          <RotateCw className="w-2.5 h-2.5" />
                         </button>
                       )}
                     </div>
-                  );
-                })()}
-                {!geometryLocked && (
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => props.onMoveGeometryTool(tool.id, 0, 0, 15)}
-                    className="mt-1 px-1.5 py-0.5 rounded bg-slate-900/80 text-white text-[10px] font-mono"
-                    title="Rotate +15°"
-                  >
-                    +15°
-                  </button>
-                )}
-              </div>
-            ))}
+                  )}
+
+                  {tool.toolKind === 'protractor' && (
+                    <div className="relative">
+                      {geometryGuides && (
+                        <svg width={220} height={114} className="absolute inset-0 pointer-events-none overflow-visible">
+                          <line x1={-40} y1={110} x2={260} y2={110} stroke="#3B82F6" strokeWidth={1} strokeDasharray="4 4" opacity={0.6} />
+                          <line x1={110} y1={-35} x2={110} y2={135} stroke="#3B82F6" strokeWidth={1} strokeDasharray="4 4" opacity={0.6} />
+                        </svg>
+                      )}
+                      <svg width={220} height={114} className="drop-shadow-sm">
+                        <path
+                          d="M 2 110 A 108 108 0 0 1 218 110 Z"
+                          fill="rgba(219, 234, 254, 0.48)"
+                          stroke="#3B82F6"
+                          strokeWidth={1.3}
+                        />
+                        {Array.from({ length: 19 }, (_, i) => {
+                          const deg = i * 10;
+                          const rad = (deg * Math.PI) / 180;
+                          const x1 = 110 - Math.cos(rad) * 108;
+                          const y1 = 110 - Math.sin(rad) * 108;
+                          const len = deg % 20 === 0 ? 11 : 6;
+                          const x2 = 110 - Math.cos(rad) * (108 - len);
+                          const y2 = 110 - Math.sin(rad) * (108 - len);
+                          const tx = 110 - Math.cos(rad) * 84;
+                          const ty = 110 - Math.sin(rad) * 84;
+                          return (
+                            <g key={deg}>
+                              <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#1E3A8A" strokeWidth={deg % 20 === 0 ? 1.1 : 0.7} />
+                              {deg % 20 === 0 && deg > 0 && deg < 180 && (
+                                <text x={tx} y={ty + 3} fontSize={7.5} textAnchor="middle" fontFamily="monospace" fill="#1E3A8A">
+                                  {deg}
+                                </text>
+                              )}
+                            </g>
+                          );
+                        })}
+                        <circle cx={110} cy={110} r={3} fill="#DC2626" />
+                        <line x1={102} y1={110} x2={118} y2={110} stroke="#DC2626" strokeWidth={1.2} />
+                        <line x1={110} y1={102} x2={110} y2={114} stroke="#DC2626" strokeWidth={1.2} />
+                      </svg>
+                      <div
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="absolute right-2 bottom-2 flex items-center gap-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={props.onToggleGeometryLock}
+                          className="p-0.5 rounded bg-white/85 border border-slate-300 text-slate-600"
+                          title={geometryLocked ? 'Unlock Tools' : 'Lock Tools'}
+                        >
+                          {geometryLocked ? <Lock className="w-3 h-3 text-rose-600" /> : <Unlock className="w-3 h-3" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, visible: false }))}
+                          className="p-0.5 rounded bg-white/85 border border-slate-300 text-slate-600 hover:text-rose-600"
+                          title="Hide Protractor"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {!geometryLocked && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => startRotateDrag(e, tool.x + 110, tool.y + 110)}
+                          title="Drag to Rotate Protractor"
+                          className="absolute right-0 top-0 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-crosshair"
+                        >
+                          <RotateCw className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {tool.toolKind === 'set-square-45' && (
+                    <div className="relative">
+                      <svg width={190} height={190}>
+                        <polygon points="0,0 0,190 190,190" fill="rgba(226,232,240,0.68)" stroke="#334155" strokeWidth={1.5} />
+                        <polygon points="34,66 34,158 126,158" fill="rgba(255,255,255,0.45)" stroke="#64748B" />
+                      </svg>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, visible: false }))}
+                        className="absolute left-2 bottom-2 p-0.5 rounded bg-white/85 border border-slate-300 text-slate-600 hover:text-rose-600"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                      {!geometryLocked && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => startRotateDrag(e, tool.x, tool.y + 190)}
+                          className="absolute -right-2 bottom-0 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-crosshair"
+                        >
+                          <RotateCw className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {tool.toolKind === 'set-square-30' && (
+                    <div className="relative">
+                      <svg width={130} height={220}>
+                        <polygon points="0,0 0,220 127,220" fill="rgba(226,232,240,0.68)" stroke="#334155" strokeWidth={1.5} />
+                        <polygon points="24,74 24,190 90,190" fill="rgba(255,255,255,0.45)" stroke="#64748B" />
+                      </svg>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, visible: false }))}
+                        className="absolute left-2 bottom-2 p-0.5 rounded bg-white/85 border border-slate-300 text-slate-600 hover:text-rose-600"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                      {!geometryLocked && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => startRotateDrag(e, tool.x, tool.y + 220)}
+                          className="absolute -right-2 bottom-0 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-crosshair"
+                        >
+                          <RotateCw className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {tool.toolKind === 'compass' && (() => {
+                    const r = tool.compassRadiusPx || 90;
+                    const apexX = r * 0.45;
+                    const apexY = -102;
+                    return (
+                      <div className="relative">
+                        {/* Floating Compass Control Bar */}
+                        <div
+                          onPointerDown={(e) => e.stopPropagation()}
+                          className="absolute -top-36 -left-12 px-2 py-1 rounded-lg bg-slate-900 text-white shadow-xl flex items-center gap-1.5 text-[11px] whitespace-nowrap z-20"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              props.onUpdateGeometryTool(tool.id, (g) => ({
+                                ...g,
+                                compassRadiusPx: Math.max(20, (g.compassRadiusPx || 90) - 8),
+                              }))
+                            }
+                            className="p-0.5 rounded hover:bg-slate-700"
+                            title="Decrease Radius"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="font-mono text-[11px]">r={cmRadius}cm</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              props.onUpdateGeometryTool(tool.id, (g) => ({
+                                ...g,
+                                compassRadiusPx: Math.min(260, (g.compassRadiusPx || 90) + 8),
+                              }))
+                            }
+                            className="p-0.5 rounded hover:bg-slate-700"
+                            title="Increase Radius"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                          <div className="w-px h-3.5 bg-slate-700" />
+                          <button
+                            type="button"
+                            onClick={() => setCompassPickCenterId((id) => (id === tool.id ? null : tool.id))}
+                            className={`px-2 py-0.5 rounded font-medium ${
+                              compassPickCenterId === tool.id ? 'bg-amber-500 text-slate-950' : 'bg-slate-700 hover:bg-slate-600'
+                            }`}
+                          >
+                            {compassPickCenterId === tool.id ? 'Click Sheet...' : 'Set Center'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const pts: InkPoint[] = [];
+                              for (let a = 0; a <= 360; a += 5) {
+                                pts.push({
+                                  x: tool.x + Math.cos((a * Math.PI) / 180) * r,
+                                  y: tool.y + Math.sin((a * Math.PI) / 180) * r,
+                                });
+                              }
+                              props.onAddStroke({
+                                id: `cmp-${Date.now()}`,
+                                style: 'pencil',
+                                color: '#0F172A',
+                                width: 1.8,
+                                opacity: 1,
+                                points: pts,
+                              });
+                            }}
+                            className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                          >
+                            360°
+                          </button>
+                          <button
+                            type="button"
+                            onClick={props.onToggleGeometryLock}
+                            className="p-0.5 rounded hover:bg-slate-700"
+                            title="Toggle Geometry Lock"
+                          >
+                            {geometryLocked ? <Lock className="w-3 h-3 text-rose-400" /> : <Unlock className="w-3 h-3" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, visible: false }))}
+                            className="p-0.5 rounded hover:bg-rose-600/30 text-rose-400"
+                            title="Hide Compass"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        <svg width={180} height={140} className="overflow-visible">
+                          {/* Dashed preview orbit & red dashed radius line */}
+                          <circle
+                            cx={0}
+                            cy={0}
+                            r={r}
+                            fill="none"
+                            stroke="#3B82F6"
+                            strokeWidth={1.1}
+                            strokeDasharray="4 4"
+                            opacity={0.75}
+                          />
+                          <line x1={0} y1={0} x2={r} y2={0} stroke="#EF4444" strokeWidth={1.2} strokeDasharray="3 3" />
+                          {/* Hinged legs */}
+                          <line x1={apexX} y1={apexY - 14} x2={apexX} y2={apexY} stroke="#1E293B" strokeWidth={4} strokeLinecap="round" />
+                          <line x1={0} y1={0} x2={apexX} y2={apexY} stroke="#334155" strokeWidth={4.5} strokeLinecap="round" />
+                          <line x1={r} y1={0} x2={apexX} y2={apexY} stroke="#2563EB" strokeWidth={4.5} strokeLinecap="round" />
+                          <circle cx={apexX} cy={apexY} r={7} fill="#0F172A" stroke="#94A3B8" strokeWidth={1.5} />
+                          <circle cx={0} cy={0} r={4.5} fill="#DC2626" stroke="#FFFFFF" strokeWidth={1.2} />
+                          <circle cx={r} cy={0} r={4.5} fill="#2563EB" stroke="#FFFFFF" strokeWidth={1.2} />
+                          <text x={r / 2} y={14} fontSize={10} textAnchor="middle" fontFamily="monospace" fill="#DC2626" fontWeight={600}>
+                            r={cmRadius}cm
+                          </text>
+                        </svg>
+                      </div>
+                    );
+                  })()}
+                </div>
+              );
+            })}
         </div>
 
         {/* Layer 9: Live Collaborator Cursors Overlay (z: 310) */}
@@ -3720,6 +4797,7 @@ const A4SheetCanvas: React.FC<{
               </span>
             </div>
           ))}
+        </div>
         </div>
       </div>
     </div>

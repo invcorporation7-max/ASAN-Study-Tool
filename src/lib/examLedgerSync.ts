@@ -70,7 +70,14 @@ export function readCachedExamLedgerRecords(): SyncedExamLedgerItem[] {
     const raw = window.localStorage.getItem(EXAM_LEDGER_CACHE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as SyncedExamLedgerItem[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    const cleaned = (parsed as SyncedExamLedgerItem[]).filter(
+      (item) => item && !String(item.id || '').startsWith('seed-exam-')
+    );
+    if (cleaned.length !== parsed.length) {
+      window.localStorage.setItem(EXAM_LEDGER_CACHE_KEY, JSON.stringify(cleaned));
+    }
+    return cleaned;
   } catch {
     return [];
   }
@@ -79,7 +86,8 @@ export function readCachedExamLedgerRecords(): SyncedExamLedgerItem[] {
 export function writeCachedExamLedgerRecords(records: SyncedExamLedgerItem[]): void {
   if (typeof window === 'undefined') return;
   try {
-    const compact: SyncedExamLedgerItem[] = records.map((r) => ({
+    const filtered = records.filter((r) => r && !String(r.id || '').startsWith('seed-exam-'));
+    const compact: SyncedExamLedgerItem[] = filtered.map((r) => ({
       id: String(r.id),
       name: String(r.name || ''),
       code: String(r.code || ''),

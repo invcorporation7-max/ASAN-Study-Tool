@@ -60,18 +60,35 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     title: 'Convex Lens Ray Diagram',
     category: 'Physics',
     examTag: 'ISC · JEE · NEET',
-    defaultWidth: 320,
-    defaultHeight: 170,
-    defaultLabels: { obj: 'AB', img: "A'B'" },
+    defaultWidth: 340,
+    defaultHeight: 195,
+    defaultLabels: { O: 'O', F1: 'F₁', F2: 'F₂', obj: 'AB', img: "A'B'" },
     defaultDimensions: { formula: '1/f = 1/v - 1/u' },
-    defaultParams: { focalLen: 55, objDist: 95, objHeight: 34 },
+    defaultParams: { lensOffset: 0, focalLen: 55, objDist: 95, objHeight: 36 },
     controls: [
+      { key: 'lensOffset', label: 'Lens Position', min: -60, max: 60, step: 2, unit: 'px' },
       { key: 'focalLen', label: 'Focal Length f', min: 30, max: 90, step: 2, unit: 'px' },
       { key: 'objDist', label: 'Object Dist |u|', min: 25, max: 140, step: 2, unit: 'px' },
-      { key: 'objHeight', label: 'Object Height h₀', min: 16, max: 52, step: 2, unit: 'px' },
+      { key: 'objHeight', label: 'Object Size (h₀)', min: 16, max: 52, step: 2, unit: 'px' },
     ],
   },
-  { id: 'phy-concave-lens', title: 'Concave Lens (Diverging)', category: 'Physics', examTag: 'ISC · CBSE', defaultWidth: 300, defaultHeight: 160, defaultLabels: { f: 'F' }, defaultDimensions: { type: 'Virtual/Erect' }, defaultParams: { focalLen: 50, objDist: 85 }, controls: [{ key: 'focalLen', label: 'Focal Length |f|', min: 30, max: 80, step: 2 }, { key: 'objDist', label: 'Object Dist |u|', min: 30, max: 130, step: 2 }] },
+  {
+    id: 'phy-concave-lens',
+    title: 'Concave Lens Ray Diagram',
+    category: 'Physics',
+    examTag: 'ISC · CBSE',
+    defaultWidth: 340,
+    defaultHeight: 195,
+    defaultLabels: { O: 'O', F1: 'F₁', F2: 'F₂', img: 'Virtual Image' },
+    defaultDimensions: { f: '-20 cm' },
+    defaultParams: { lensOffset: 0, focalLen: 50, objDist: 85, objHeight: 36 },
+    controls: [
+      { key: 'lensOffset', label: 'Lens Position', min: -60, max: 60, step: 2, unit: 'px' },
+      { key: 'focalLen', label: 'Focal Length |f|', min: 30, max: 90, step: 2, unit: 'px' },
+      { key: 'objDist', label: 'Object Distance |u|', min: 20, max: 140, step: 2, unit: 'px' },
+      { key: 'objHeight', label: 'Object Size (h₀)', min: 16, max: 54, step: 2, unit: 'px' },
+    ],
+  },
   {
     id: 'phy-concave-mirror',
     title: 'Concave Mirror Ray Diagram',
@@ -488,10 +505,17 @@ export function computePhysicsReadout(el: ShapeElement): string | null {
     const f = p.focalLen || 55;
     const u = -(p.objDist || 95);
     const denom = 1 / f + 1 / u;
-    if (Math.abs(denom) < 1e-6) return `f=${f}, |u|=${-u}: Image at ∞`;
+    if (Math.abs(denom) < 1e-6) return `f=${f}, |u|=${-u} · Image at ∞`;
     const v = 1 / denom;
     const m = v / u;
-    return `v = ${v.toFixed(1)} · m = ${m.toFixed(2)} (${v > 0 ? 'Real & Inverted' : 'Virtual & Erect'})`;
+    return `v = ${v.toFixed(1)} · m = ${m >= 0 ? `+${m.toFixed(2)}` : m.toFixed(2)}× · ${v > 0 ? 'Real & Inverted' : 'Virtual & Erect'}`;
+  }
+  if (el.presetId === 'phy-concave-lens') {
+    const f = -(p.focalLen || 50);
+    const u = -(p.objDist || 85);
+    const v = 1 / (1 / f + 1 / u);
+    const m = v / u;
+    return `v = ${v.toFixed(1)}u · m = +${m.toFixed(2)}× · Virtual & Diminished`;
   }
   if (el.presetId === 'phy-concave-mirror') {
     const f = -(p.focalLen || 55);
@@ -636,11 +660,18 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
   const p = el.params || {};
   const id = el.presetId;
 
-  const txt = (x: number, y: number, val: string, size = 11, color = stroke) =>
-    el.showLabels ? (
+  const labelPos = (key: string, dx: number, dy: number) => {
+    const off = el.labelPositions?.[key];
+    return { x: dx + (off?.x || 0), y: dy + (off?.y || 0) };
+  };
+
+  const txt = (x: number, y: number, val: string, size = 11, color = stroke, key?: string) => {
+    if (!el.showLabels || !val) return null;
+    const pt = key ? labelPos(key, x, y) : { x, y };
+    return (
       <text
-        x={x}
-        y={y}
+        x={pt.x}
+        y={pt.y}
         fill={color}
         fontSize={size}
         fontFamily="IBM Plex Mono, monospace"
@@ -649,7 +680,30 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
       >
         {val}
       </text>
-    ) : null;
+    );
+  };
+
+  const renderExtraCustomLabels = (handledKeys: string[]) => {
+    if (!el.showLabels) return null;
+    const extras = Object.entries(el.labels || {}).filter(([k, val]) => !handledKeys.includes(k) && val);
+    return extras.map(([k, val], idx) => {
+      const pt = labelPos(k, w * 0.5, 22 + idx * 14);
+      return (
+        <text
+          key={k}
+          x={pt.x}
+          y={pt.y}
+          fill={stroke}
+          fontSize={10.5}
+          fontFamily="IBM Plex Mono, monospace"
+          fontWeight={600}
+          textAnchor="middle"
+        >
+          {val}
+        </text>
+      );
+    });
+  };
 
   // Special interactive optics/mechanics/circuits renderers + clean parametric SVGs for all 65 parts
   if (id === 'mech-pulley') {
@@ -678,6 +732,7 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
           ))}
         </g>
         <circle cx={cx} cy={cy} r={4} fill={stroke} />
+        {renderExtraCustomLabels([])}
       </svg>
     );
   }
@@ -685,10 +740,11 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
   if (id === 'mech-weight') {
     const hook = (p.hasHook ?? 1) === 1;
     return (
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         {hook && <path d={`M ${w / 2} 14 A 6 6 0 1 1 ${w / 2 + 0.1} 14`} fill="none" stroke={stroke} strokeWidth={sw} />}
         <rect x={10} y={16} width={w - 20} height={h - 24} rx={4} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-        {txt(w / 2, h / 2 + 7, `${p.massKg ?? 5} kg`, 12)}
+        {txt(w / 2, h / 2 + 7, el.labels.m ? `${el.labels.m} = ${p.massKg ?? 5} kg` : `${p.massKg ?? 5} kg`, 11, stroke, 'm')}
+        {renderExtraCustomLabels(['m'])}
       </svg>
     );
   }
@@ -705,41 +761,121 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     }
     pts.push(`${w / 2},${h - 16}`, `${w / 2},${h - 4}`);
     return (
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <polyline points={pts.join(' ')} fill="none" stroke={stroke} strokeWidth={sw} />
+        {el.labels.k && txt(w - 8, h / 2, el.labels.k, 11, stroke, 'k')}
+        {renderExtraCustomLabels(['k'])}
       </svg>
     );
   }
 
   if (id === 'phy-convex-lens' || id === 'phy-concave-lens') {
     const isConvex = id === 'phy-convex-lens';
-    const cx = w / 2;
+    const cx = w / 2 + (p.lensOffset ?? 0);
     const cy = h / 2;
-    const f = p.focalLen ?? 55;
-    const u = -(p.objDist ?? 95);
-    const oh = p.objHeight ?? 34;
+    const f = p.focalLen ?? 50;
+    const u = -(p.objDist ?? 85);
+    const oh = p.objHeight ?? 36;
     const invF = isConvex ? 1 / f : -1 / f;
-    const v = 1 / (invF + 1 / u);
-    const ih = (v / u) * oh;
+    const denom = invF + 1 / u;
+    const v = Math.abs(denom) < 1e-4 ? (isConvex ? 999 : -f) : 1 / denom;
+    const ih = Math.max(-h * 0.45, Math.min(h * 0.45, (v / u) * oh));
+    const lensFill = el.renderStyle === 'margin' ? 'none' : 'rgba(56,189,248,0.22)';
+    const objX = cx + u;
+    const rayRightEndX = w - 10;
+    const parallelRayEndY = isConvex
+      ? cy + ((rayRightEndX - cx) / f) * oh
+      : cy - oh - ((rayRightEndX - cx) / f) * oh;
+    const centerRaySlope = oh / Math.abs(u);
+    const centerRayEndY = cy + (rayRightEndX - cx) * centerRaySlope;
+
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-        <line x1={8} y1={cy} x2={w - 8} y2={cy} stroke={stroke} strokeWidth={1.2} strokeDasharray="4 3" />
+        {/* Principal & vertical axis */}
+        <line x1={8} y1={cy} x2={w - 8} y2={cy} stroke="#475569" strokeWidth={1.1} />
+        <line x1={cx} y1={10} x2={cx} y2={h - 10} stroke="#64748B" strokeWidth={1} strokeDasharray="3 3" />
+
+        {/* Lens shape */}
         {isConvex ? (
-          <path d={`M ${cx} 14 Q ${cx + 22} ${cy} ${cx} ${h - 14} Q ${cx - 22} ${cy} ${cx} 14 Z`} fill={fill} stroke={stroke} strokeWidth={sw} />
+          <path
+            d={`M ${cx} 14 Q ${cx + 22} ${cy} ${cx} ${h - 14} Q ${cx - 22} ${cy} ${cx} 14 Z`}
+            fill={lensFill}
+            stroke={stroke}
+            strokeWidth={sw}
+          />
         ) : (
-          <path d={`M ${cx - 12} 14 Q ${cx} ${cy} ${cx - 12} ${h - 14} L ${cx + 12} ${h - 14} Q ${cx} ${cy} ${cx + 12} 14 Z`} fill={fill} stroke={stroke} strokeWidth={sw} />
+          <path
+            d={`M ${cx - 12} 14 Q ${cx - 2} ${cy} ${cx - 12} ${h - 14} L ${cx + 12} ${h - 14} Q ${cx + 2} ${cy} ${cx + 12} 14 Z`}
+            fill={lensFill}
+            stroke={stroke}
+            strokeWidth={sw}
+          />
         )}
-        <circle cx={cx - f} cy={cy} r={2.5} fill="#DC2626" />
-        <circle cx={cx + f} cy={cy} r={2.5} fill="#DC2626" />
-        {/* Object */}
-        <line x1={cx + u} y1={cy} x2={cx + u} y2={cy - oh} stroke="#1D4ED8" strokeWidth={2.5} />
-        {/* Principal rays */}
-        <polyline points={`${cx + u},${cy - oh} ${cx},${cy - oh} ${cx + (isConvex ? v : f)},${cy - (isConvex ? ih : 0)}`} fill="none" stroke="#DC2626" strokeWidth={1.4} />
-        <line x1={cx + u} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#16A34A" strokeWidth={1.4} />
-        {/* Image */}
-        <line x1={cx + v} y1={cy} x2={cx + v} y2={cy - ih} stroke="#7C3AED" strokeWidth={2.2} strokeDasharray={v < 0 && isConvex ? '4 2' : undefined} />
-        {txt(cx - f, cy + 14, 'F₁', 10)}
-        {txt(cx + f, cy + 14, 'F₂', 10)}
+
+        {/* Focal points */}
+        <circle cx={cx - f} cy={cy} r={2.8} fill="#DC2626" />
+        <circle cx={cx + f} cy={cy} r={2.8} fill="#DC2626" />
+        <circle cx={cx} cy={cy} r={2.5} fill="#0F172A" />
+
+        {/* Object Arrow */}
+        <line x1={objX} y1={cy} x2={objX} y2={cy - oh} stroke="#1D4ED8" strokeWidth={2.4} />
+        <polygon points={`${objX},${cy - oh - 4} ${objX - 4},${cy - oh + 4} ${objX + 4},${cy - oh + 4}`} fill="#1D4ED8" />
+
+        {/* Incident + refracted ray 1 (parallel -> focus) */}
+        <line x1={objX} y1={cy - oh} x2={cx} y2={cy - oh} stroke="#EF4444" strokeWidth={1.5} />
+        {isConvex ? (
+          <>
+            <line x1={cx} y1={cy - oh} x2={v > 0 ? cx + v : rayRightEndX} y2={v > 0 ? cy - ih : cy + ((rayRightEndX - cx) / f) * oh} stroke="#EF4444" strokeWidth={1.5} />
+            {v < 0 && (
+              <line x1={cx} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />
+            )}
+          </>
+        ) : (
+          <>
+            <line x1={cx} y1={cy - oh} x2={rayRightEndX} y2={parallelRayEndY} stroke="#EF4444" strokeWidth={1.5} />
+            <line x1={cx} y1={cy - oh} x2={cx - f} y2={cy} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />
+          </>
+        )}
+
+        {/* Optical center straight ray */}
+        <line x1={objX} y1={cy - oh} x2={v > 0 && isConvex ? cx + v : rayRightEndX} y2={v > 0 && isConvex ? cy - ih : centerRayEndY} stroke="#16A34A" strokeWidth={1.4} />
+        {v < 0 && isConvex && (
+          <line x1={objX} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#16A34A" strokeWidth={1.3} strokeDasharray="4 3" />
+        )}
+
+        {/* Image arrow */}
+        {Math.abs(v) < 600 && (
+          <>
+            <line
+              x1={cx + v}
+              y1={cy}
+              x2={cx + v}
+              y2={cy - ih}
+              stroke="#7C3AED"
+              strokeWidth={2.2}
+              strokeDasharray={v < 0 ? '4 2.5' : undefined}
+            />
+            {ih >= 0 ? (
+              <polygon points={`${cx + v},${cy - ih - 4} ${cx + v - 3.5},${cy - ih + 3} ${cx + v + 3.5},${cy - ih + 3}`} fill="#7C3AED" />
+            ) : (
+              <polygon points={`${cx + v},${cy - ih + 4} ${cx + v - 3.5},${cy - ih - 3} ${cx + v + 3.5},${cy - ih - 3}`} fill="#7C3AED" />
+            )}
+          </>
+        )}
+
+        {txt(cx + 8, cy + 13, el.labels.O ?? 'O', 10, '#0F172A', 'O')}
+        {txt(cx - f, cy + 14, el.labels.F1 ?? el.labels.f ?? 'F₁', 10, '#DC2626', 'F1')}
+        {txt(cx + f, cy + 14, el.labels.F2 ?? 'F₂', 10, '#DC2626', 'F2')}
+        {el.labels.obj && txt(objX - 10, cy - oh / 2, el.labels.obj, 10, '#1D4ED8', 'obj')}
+        {txt(
+          cx + v,
+          cy + (ih >= 0 ? -ih - 9 : -ih + 14),
+          el.labels.img ?? (v < 0 ? 'Virtual Image' : "A'B'"),
+          9.5,
+          '#7C3AED',
+          'img'
+        )}
+        {renderExtraCustomLabels(['O', 'F1', 'F2', 'f', 'obj', 'img'])}
       </svg>
     );
   }
@@ -780,18 +916,20 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
         <line x1={rayInStart.x} y1={rayInStart.y} x2={p1.x} y2={p1.y} stroke="#DC2626" strokeWidth={2} />
         <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#2563EB" strokeWidth={2} />
         <line x1={p2.x} y1={p2.y} x2={rayOutEnd.x} y2={rayOutEnd.y} stroke={tir ? '#D97706' : '#16A34A'} strokeWidth={2} />
-        {txt(apex.x, apex.y - 4, `A=${p.apexAngle ?? 60}°`, 10)}
+        {txt(apex.x, apex.y - 4, `${el.labels.A || 'A'}=${p.apexAngle ?? 60}°`, 10, stroke, 'A')}
+        {renderExtraCustomLabels(['A'])}
       </svg>
     );
   }
 
   if (id === 'cir-galv' || id === 'cir-voltmeter' || id === 'cir-ammeter') {
-    const sym = id === 'cir-galv' ? 'G' : id === 'cir-voltmeter' ? 'V' : 'A';
+    const lblKey = id === 'cir-galv' ? 'g' : id === 'cir-voltmeter' ? 'v' : 'a';
+    const sym = el.labels[lblKey] || (id === 'cir-galv' ? 'G' : id === 'cir-voltmeter' ? 'V' : 'A');
     const defl = p.deflection ?? 0;
     const cx = w / 2;
     const cy = h / 2;
     return (
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <line x1={6} y1={cy} x2={cx - 24} y2={cy} stroke={stroke} strokeWidth={sw} />
         <line x1={cx + 24} y1={cy} x2={w - 6} y2={cy} stroke={stroke} strokeWidth={sw} />
         <circle cx={cx} cy={cy} r={24} fill={fill} stroke={stroke} strokeWidth={sw} />
@@ -803,7 +941,8 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
           stroke="#DC2626"
           strokeWidth={1.8}
         />
-        {txt(cx, cy + 16, sym, 12)}
+        {txt(cx, cy + 16, sym, 12, stroke, lblKey)}
+        {renderExtraCustomLabels([lblKey])}
       </svg>
     );
   }
@@ -817,9 +956,10 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     }
     pts.push(`${w - 18},${h / 2}`, `${w - 6},${h / 2}`);
     return (
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <polyline points={pts.join(' ')} fill="none" stroke={stroke} strokeWidth={sw} />
-        {txt(w / 2, 14, el.labels.R || 'R', 11)}
+        {txt(w / 2, 14, el.labels.R || 'R', 11, stroke, 'R')}
+        {renderExtraCustomLabels(['R'])}
       </svg>
     );
   }
@@ -827,13 +967,14 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
   if (id === 'cir-rheostat') {
     const wx = ((p.wiperPct ?? 50) / 100) * w;
     return (
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <rect x={16} y={h * 0.45} width={w - 32} height={22} rx={3} fill={fill} stroke={stroke} strokeWidth={sw} />
         <line x1={6} y1={h * 0.65} x2={16} y2={h * 0.65} stroke={stroke} strokeWidth={sw} />
         <line x1={w - 16} y1={h * 0.65} x2={w - 6} y2={h * 0.65} stroke={stroke} strokeWidth={sw} />
         <polyline points={`${wx},10 ${wx},${h * 0.45}`} fill="none" stroke="#DC2626" strokeWidth={2} />
         <polygon points={`${wx - 5},${h * 0.36} ${wx + 5},${h * 0.36} ${wx},${h * 0.45}`} fill="#DC2626" />
-        {txt(w / 2, h - 4, 'Rheostat', 10)}
+        {txt(w / 2, h - 4, el.labels.rh || 'Rh', 10, stroke, 'rh')}
+        {renderExtraCustomLabels(['rh'])}
       </svg>
     );
   }
@@ -841,26 +982,26 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
   // Generic crisp scientific SVG covering remaining 2D, 3D (with hidden dashed back edges in hollow), Circuits, Chem & Bio parts
   if (el.category === '3D') {
     return (
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         {id === '3d-cylinder' || id === '3d-cone' || id === '3d-frustum' ? (
           <>
-            <ellipse cx={w / 2} cy={26} rx={w * 0.32} ry={12} fill={fill} stroke={stroke} strokeWidth={sw} />
-            <ellipse cx={w / 2} cy={h - 24} rx={id === '3d-cone' ? w * 0.36 : w * 0.32} ry={12} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={hiddenDash} />
-            <line x1={id === '3d-cone' ? w / 2 : w / 2 - w * 0.32} y1={26} x2={w / 2 - (id === '3d-cone' ? w * 0.36 : w * 0.32)} y2={h - 24} stroke={stroke} strokeWidth={sw} />
-            <line x1={id === '3d-cone' ? w / 2 : w / 2 + w * 0.32} y1={26} x2={w / 2 + (id === '3d-cone' ? w * 0.36 : w * 0.32)} y2={h - 24} stroke={stroke} strokeWidth={sw} />
+            <ellipse cx={w / 2} cy={26} rx={w * 0.32} ry={12} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+            <ellipse cx={w / 2} cy={h - 24} rx={id === '3d-cone' ? w * 0.36 : w * 0.32} ry={12} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={hiddenDash || dash} />
+            <line x1={id === '3d-cone' ? w / 2 : w / 2 - w * 0.32} y1={26} x2={w / 2 - (id === '3d-cone' ? w * 0.36 : w * 0.32)} y2={h - 24} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+            <line x1={id === '3d-cone' ? w / 2 : w / 2 + w * 0.32} y1={26} x2={w / 2 + (id === '3d-cone' ? w * 0.36 : w * 0.32)} y2={h - 24} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
           </>
         ) : id === '3d-sphere' || id === '3d-hemisphere' ? (
           <>
-            <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.38} fill={fill} stroke={stroke} strokeWidth={sw} />
+            <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.38} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
             <ellipse cx={w / 2} cy={h / 2} rx={Math.min(w, h) * 0.38} ry={14} fill="none" stroke={stroke} strokeWidth={1.2} strokeDasharray={hiddenDash || '4 3'} />
           </>
         ) : (
           <>
-            <rect x={20} y={34} width={w - 58} height={h - 56} fill={fill} stroke={stroke} strokeWidth={sw} />
-            <rect x={38} y={18} width={w - 58} height={h - 56} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={hiddenDash} />
-            <line x1={20} y1={34} x2={38} y2={18} stroke={stroke} strokeWidth={sw} />
-            <line x1={w - 38} y1={34} x2={w - 20} y2={18} stroke={stroke} strokeWidth={sw} />
-            <line x1={w - 38} y1={h - 22} x2={w - 20} y2={h - 38} stroke={stroke} strokeWidth={sw} />
+            <rect x={20} y={34} width={w - 58} height={h - 56} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+            <rect x={38} y={18} width={w - 58} height={h - 56} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={hiddenDash || dash} />
+            <line x1={20} y1={34} x2={38} y2={18} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+            <line x1={w - 38} y1={34} x2={w - 20} y2={18} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+            <line x1={w - 38} y1={h - 22} x2={w - 20} y2={h - 38} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
             <line x1={20} y1={h - 22} x2={38} y2={h - 38} stroke={stroke} strokeWidth={1.5} strokeDasharray={hiddenDash || '4 3'} />
             {(id === '3d-bcc' || id === '3d-fcc') && (
               <circle cx={w / 2} cy={h / 2} r={7} fill="#DC2626" />
@@ -868,14 +1009,25 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
           </>
         )}
         {txt(w / 2, h - 5, el.title.split(' ')[0], 10)}
+        {renderExtraCustomLabels([])}
       </svg>
     );
   }
 
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
       {id === '2d-circle' || id === 'bio-plant-cell' ? (
-        <ellipse cx={w / 2} cy={h / 2} rx={w * 0.4} ry={h * 0.4} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        <>
+          <ellipse cx={w / 2} cy={h / 2} rx={w * 0.4} ry={h * 0.4} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+          {id === '2d-circle' && (
+            <>
+              <circle cx={w / 2} cy={h / 2} r={3} fill={stroke} />
+              <line x1={w / 2} y1={h / 2} x2={w * 0.9} y2={h / 2} stroke={stroke} strokeWidth={1.4} strokeDasharray="4 2" />
+              {el.labels.c && txt(w / 2 - 10, h / 2 - 4, el.labels.c, 11, stroke, 'c')}
+              {el.labels.r && txt(w * 0.7, h / 2 - 6, el.labels.r, 11, stroke, 'r')}
+            </>
+          )}
+        </>
       ) : id === 'chem-benzene' ? (
         <>
           <polygon
@@ -883,20 +1035,22 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
             fill={fill}
             stroke={stroke}
             strokeWidth={sw}
+            strokeDasharray={dash}
           />
           <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.22} fill="none" stroke={stroke} strokeWidth={1.6} />
         </>
       ) : id.startsWith('chem-') ? (
         <>
-          <path d={`M ${w * 0.35} 14 L ${w * 0.65} 14 L ${w * 0.65} ${h * 0.35} L ${w * 0.84} ${h - 16} L ${w * 0.16} ${h - 16} L ${w * 0.35} ${h * 0.35} Z`} fill={fill} stroke={stroke} strokeWidth={sw} />
+          <path d={`M ${w * 0.35} 14 L ${w * 0.65} 14 L ${w * 0.65} ${h * 0.35} L ${w * 0.84} ${h - 16} L ${w * 0.16} ${h - 16} L ${w * 0.35} ${h * 0.35} Z`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
           <rect x={w * 0.25} y={h * 0.64} width={w * 0.5} height={h * 0.22} fill="#38BDF8" opacity={0.45} />
         </>
       ) : id.startsWith('2d-') && id.includes('tri') ? (
-        <polygon points={`${w / 2},14 ${w - 14},${h - 16} 14,${h - 16}`} fill={fill} stroke={stroke} strokeWidth={sw} />
+        <polygon points={`${w / 2},14 ${w - 14},${h - 16} 14,${h - 16}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
       ) : (
         <rect x={10} y={14} width={w - 20} height={h - 32} rx={6} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
       )}
-      {txt(w / 2, h / 2 + 4, el.title.split('(')[0].trim().slice(0, 18), 10)}
+      {id !== '2d-circle' && txt(w / 2, h / 2 + 4, el.title.split('(')[0].trim().slice(0, 18), 10)}
+      {renderExtraCustomLabels(id === '2d-circle' ? ['c', 'r'] : [])}
     </svg>
   );
 };

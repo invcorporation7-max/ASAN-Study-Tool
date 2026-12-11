@@ -57,9 +57,6 @@ import {
   BUILTIN_SUBJECTS,
   computePriorityHierarchy,
   createDefaultSyllabusTargets,
-  createSeedExams,
-  createSeedStudyLogs,
-  createSeedStudySessions,
   daysUntilExam,
   DEFAULT_OVERVIEW_WIDGETS,
   getFilteredChapters,
@@ -246,12 +243,13 @@ export const ExamTrackerView: React.FC<{
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      let localExams = await idbLoadAllExams();
-      if (localExams.length === 0) {
-        const seeded = createSeedExams();
-        for (const s of seeded) await idbSaveExam(s);
-        localExams = seeded;
+      const rawLocalExams = await idbLoadAllExams();
+      const staleSeedExams = rawLocalExams.filter((ex) => String(ex.id || '').startsWith('seed-exam-'));
+      for (const stale of staleSeedExams) {
+        await idbDeleteExam(stale.id);
+        void fetch(`/api/exam-ledger/exams/${encodeURIComponent(stale.id)}`, { method: 'DELETE' }).catch(() => {});
       }
+      const localExams = rawLocalExams.filter((ex) => !String(ex.id || '').startsWith('seed-exam-'));
 
       const savedOptions = await idbLoadMeta<CustomOptionsState>(`options_${userKey}`);
       const savedLogs = await idbLoadMeta<StudyLogEntry[]>(`logs_${userKey}`);
@@ -266,14 +264,19 @@ export const ExamTrackerView: React.FC<{
         customPresets: [],
         syllabusTargets: createDefaultSyllabusTargets(),
       };
-      const initLogs = savedLogs && savedLogs.length ? savedLogs : createSeedStudyLogs();
-      const initSessions = savedSessions && savedSessions.length ? savedSessions : createSeedStudySessions();
+      const initLogs: StudyLogEntry[] = Array.isArray(savedLogs) ? savedLogs : [];
+      const cleanedSavedSessions = Array.isArray(savedSessions)
+        ? savedSessions.filter((s) => !String(s.id || '').startsWith('seed-sess-'))
+        : [];
+      if (Array.isArray(savedSessions) && cleanedSavedSessions.length !== savedSessions.length) {
+        await idbSaveMeta(`sessions_${userKey}`, cleanedSavedSessions);
+      }
 
       if (!cancelled) {
         setExams(localExams);
         setOptions(initOptions);
         setStudyLogs(initLogs);
-        setStudySessions(initSessions);
+        setStudySessions(cleanedSavedSessions);
         if (savedWidgets && savedWidgets.length) setWidgets(savedWidgets);
         writeCachedExamLedgerRecords(localExams);
         setLoaded(true);
@@ -293,18 +296,20 @@ export const ExamTrackerView: React.FC<{
         }
         if (examsRes.ok) {
           const data = (await examsRes.json()) as { exams?: ExamRecord[] };
-          if (!cancelled && Array.isArray(data.exams) && data.exams.length > 0) {
-            setExams(data.exams);
-            writeCachedExamLedgerRecords(data.exams);
-            for (const ex of data.exams) await idbSaveExam(ex);
-          } else if (localExams.length > 0) {
-            // push seeded defaults to server cleanly
-            for (const ex of localExams) {
-              void fetch('/api/exam-ledger/exams', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(ex),
-              });
+          if (!cancelled && Array.isArray(data.exams)) {
+            const cleanRemote = data.exams.filter((ex) => !String(ex.id || '').startsWith('seed-exam-'));
+            if (cleanRemote.length > 0) {
+              setExams(cleanRemote);
+              writeCachedExamLedgerRecords(cleanRemote);
+              for (const ex of cleanRemote) await idbSaveExam(ex);
+            } else if (localExams.length > 0) {
+              for (const ex of localExams) {
+                void fetch('/api/exam-ledger/exams', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(ex),
+                });
+              }
             }
           }
         }
@@ -322,8 +327,9 @@ export const ExamTrackerView: React.FC<{
         }
         if (sessRes.ok) {
           const s = (await sessRes.json()) as { sessions?: StudySession[] };
-          if (!cancelled && Array.isArray(s.sessions) && s.sessions.length > 0) {
-            setStudySessions(s.sessions);
+          if (!cancelled && Array.isArray(s.sessions)) {
+            const cleanSessions = s.sessions.filter((item) => !String(item.id || '').startsWith('seed-sess-'));
+            if (cleanSessions.length > 0) setStudySessions(cleanSessions);
           }
         }
       } catch {

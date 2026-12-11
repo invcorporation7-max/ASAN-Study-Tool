@@ -41,6 +41,8 @@ import { apiFetch, apiOptionalAuthFetch } from '../lib/api';
 import {
   EXAM_LEDGER_UPDATED_EVENT,
   armOnlineExamTimerPreset,
+  ddMmYyyyToIso,
+  fetchCanonicalLedgerExams,
   readCachedExamLedgerRecords,
   type SyncedExamLedgerItem,
 } from '../lib/examLedgerSync';
@@ -187,16 +189,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   useEffect(() => {
     const sync = () => setLedgerExams(readCachedExamLedgerRecords());
     window.addEventListener(EXAM_LEDGER_UPDATED_EVENT, sync);
-    if (ledgerExams.length === 0) {
-      fetch('/api/exam-ledger/exams')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data && Array.isArray(data.records)) setLedgerExams(data.records);
-        })
-        .catch(() => {});
-    }
+    void fetchCanonicalLedgerExams().then((fresh) => {
+      if (fresh) setLedgerExams(fresh);
+    });
     return () => window.removeEventListener(EXAM_LEDGER_UPDATED_EVENT, sync);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -386,6 +382,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const openTasks = tasks.filter((t) => t.status !== 'done');
   const completedTasks = tasks.filter((t) => t.status === 'done');
   const scheduledExams = exams.filter((e) => e.status === 'scheduled');
+  const upcomingLedgerExams = useMemo(
+    () =>
+      ledgerExams
+        .filter((e) => e.statusPhase !== 'DONE')
+        .sort((a, b) => {
+          const ka = `${ddMmYyyyToIso(a.date)}T${a.time || '09:00'}`;
+          const kb = `${ddMmYyyyToIso(b.date)}T${b.time || '09:00'}`;
+          return ka.localeCompare(kb);
+        }),
+    [ledgerExams]
+  );
   const totalLoggedMinutes = Math.round(
     studyLogs.reduce((acc, log) => acc + (log.durationSeconds || 0), 0) / 60
   );
@@ -594,10 +601,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Scheduled Exams
             </div>
             <div className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-              {scheduledExams.length}
+              {upcomingLedgerExams.length > 0 ? upcomingLedgerExams.length : scheduledExams.length}
             </div>
             <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {exams.length} total sessions (+10 pts / 30m)
+              {ledgerExams.length} in Exam Ledger · +10 pts / 30m
             </div>
           </div>
 
@@ -964,31 +971,54 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {scheduledExams.slice(0, size.rowSpan === 2 ? 6 : 3).map((exam) => (
-              <div key={`exam-${exam.id}`} className="py-3.5">
+            {upcomingLedgerExams.slice(0, size.rowSpan === 2 ? 6 : 3).map((lex) => (
+              <div key={`lex-sched-${lex.id}`} className="py-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    {exam.subject} {exam.paperName ? `(${exam.paperName})` : ''}
+                  <span className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                    {lex.name} ({lex.code})
                   </span>
                   <span className="text-xs font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap shrink-0">
-                    {exam.examType === 'Other'
-                      ? exam.customExamType || 'Custom Exam'
-                      : exam.examType}
+                    {lex.typeBoard}
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   <span>
-                    {exam.readingMinutes}m reading + {exam.writingMinutes}m writing
+                    {lex.readingTime}m reading + {lex.writingTime}m writing
                   </span>
-                  {exam.seatingTime && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>Seating: {exam.seatingTime.replace('T', ' ')}</span>
-                    </>
-                  )}
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {lex.date} {lex.time || '09:00'} ({lex.statusMode})
+                  </span>
                 </div>
               </div>
             ))}
+
+            {upcomingLedgerExams.length === 0 &&
+              scheduledExams.slice(0, size.rowSpan === 2 ? 6 : 3).map((exam) => (
+                <div key={`exam-${exam.id}`} className="py-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                      {exam.subject} {exam.paperName ? `(${exam.paperName})` : ''}
+                    </span>
+                    <span className="text-xs font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap shrink-0">
+                      {exam.examType === 'Other'
+                        ? exam.customExamType || 'Custom Exam'
+                        : exam.examType}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span>
+                      {exam.readingMinutes}m reading + {exam.writingMinutes}m writing
+                    </span>
+                    {exam.seatingTime && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>Seating: {exam.seatingTime.replace('T', ' ')}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
 
             {upcomingEvents.slice(0, size.rowSpan === 2 ? 10 : 5).map((ev) => (
               <div key={`ev-${ev.id}`} className="py-3.5">
@@ -1006,7 +1036,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             ))}
 
-            {scheduledExams.length === 0 && upcomingEvents.length === 0 && (
+            {upcomingLedgerExams.length === 0 && scheduledExams.length === 0 && upcomingEvents.length === 0 && (
               <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
                 No scheduled exams or events yet. Study events in Calendar earn points.
               </div>

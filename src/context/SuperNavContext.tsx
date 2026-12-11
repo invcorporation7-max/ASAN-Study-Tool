@@ -574,14 +574,17 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
   'contributor-console': {
     appId: 'contributor-console',
     title: "Contributors' Console",
-    subtitle: 'Material Folder Manager',
-    defaultSubView: 'all',
+    subtitle: 'Modular Content Studio',
+    defaultSubView: 'hub',
     items: [
-      { id: 'all', label: 'All Uploads', icon: FolderOpen, group: 'File Type' },
-      { id: 'pdf', label: 'PDF Documents', icon: FileText, group: 'File Type' },
-      { id: 'word', label: 'Office Docs', icon: FileSpreadsheet, group: 'File Type' },
-      { id: 'image', label: 'Images & Diagrams', icon: Image, group: 'File Type' },
-      { id: 'other', label: 'Other Files', icon: FileCode2, group: 'File Type' },
+      { id: 'hub', label: 'Contribution Hub', icon: LayoutDashboard, group: 'Studio' },
+      { id: 'calculator-equations', label: 'Calculator Equations', icon: Sigma, group: 'Modules' },
+      { id: 'exam-syllabus', label: 'Exam Syllabus Packs', icon: CalendarClock, group: 'Modules' },
+      { id: 'study-notes', label: 'Study Material Notes', icon: FolderOpen, group: 'Modules' },
+      { id: 'chem-observations', label: 'Chemistry Observations', icon: FlaskConical, group: 'Modules' },
+      { id: 'physics-lab', label: 'Physics Lab Practicals', icon: Microscope, group: 'Modules' },
+      { id: 'computer-lab', label: 'Computer Lab Problems', icon: Code2, group: 'Modules' },
+      { id: 'questions-base', label: 'Questions Base (Dev)', icon: HelpCircle, group: 'Drafting (vNext)' },
     ],
   },
   admin: {
@@ -702,6 +705,7 @@ export const SuperNavProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     'physics-lab:mode': 'apparatus',
     'exam-tracker': 'overview',
     whiteboards: 'ink',
+    'contributor-console': 'hub',
   });
   const [lastAction, setLastAction] = useState<SuperNavAction | null>(null);
   const [forceExpandAppsRail, setForceExpandAppsRail] = useState(false);

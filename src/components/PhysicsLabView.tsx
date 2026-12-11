@@ -33,6 +33,12 @@ import {
   LabExecutionResult,
   nextLabBlockId,
 } from './studio/LabBlockWorkspace';
+import {
+  CONTRIBUTOR_MODULES_UPDATED_EVENT,
+  fetchPublicContributorModules,
+  type ContributorModulesBundle,
+  type ContributorPhysicsExperiment,
+} from '../lib/contributorModules';
 
 type PhysicsExpId =
   | 'pendulum'
@@ -943,6 +949,80 @@ export const PhysicsLabView: React.FC = () => {
     setSpheroLoupeScrollOffset(0);
   };
 
+  // Contributed Physics practical specs synced from Contributors' Console
+  const [contribPhysicsExps, setContribPhysicsExps] = useState<ContributorPhysicsExperiment[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicContributorModules().then((bundle) => {
+      if (active) setContribPhysicsExps(bundle.physicsExps || []);
+    });
+    const onUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<ContributorModulesBundle>).detail;
+      if (detail && Array.isArray(detail.physicsExps)) {
+        setContribPhysicsExps(detail.physicsExps);
+      }
+    };
+    window.addEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
+    };
+  }, []);
+
+  const applyContributedPhysicsExp = (exp: ContributorPhysicsExperiment) => {
+    setActiveExp(exp.apparatusId);
+    setAppSubView('physics-lab', exp.apparatusId, { triggerAction: false });
+    const val = Number(exp.specimenValue);
+    if (exp.apparatusId === 'vernier') {
+      if (Number.isFinite(val)) {
+        setVernierObjectTrueMm(clamp(val, 2, 20));
+        setVernierObjectPlaced(true);
+        setVernierJawGapMm(clamp(val, 2, 22));
+      }
+      if (exp.zeroErrorMm !== undefined && Number.isFinite(exp.zeroErrorMm)) {
+        setVernierSampleMode('experiment_sample');
+        setVernierRandomZeMm(exp.zeroErrorMm);
+      } else {
+        setVernierSampleMode('normal');
+      }
+    } else if (exp.apparatusId === 'screw_gauge') {
+      if (Number.isFinite(val)) {
+        setScrewObjectTrueMm(clamp(val, 0.5, 18));
+        setScrewObjectPlaced(true);
+        setScrewGapMm(clamp(val, 0.5, 20));
+      }
+      if (exp.zeroErrorMm !== undefined && Number.isFinite(exp.zeroErrorMm)) {
+        setScrewSampleMode('experiment_sample');
+        setScrewRandomZeMm(exp.zeroErrorMm);
+      } else {
+        setScrewSampleMode('normal');
+      }
+    } else if (exp.apparatusId === 'spherometer') {
+      if (Number.isFinite(val)) {
+        setSpheroTrueSagittaMm(clamp(val, 0.5, 7));
+        setSpheroLensPlaced(true);
+        setSpheroScrewTipMm(clamp(val, 0.5, 8));
+      }
+      if (exp.zeroErrorMm !== undefined && Number.isFinite(exp.zeroErrorMm)) {
+        setSpheroSampleMode('experiment_sample');
+        setSpheroRandomZeMm(exp.zeroErrorMm);
+      } else {
+        setSpheroSampleMode('normal');
+      }
+    } else if (exp.apparatusId === 'pendulum' && Number.isFinite(val)) {
+      setPendulumLength(clamp(val, 0.3, 3.0));
+    } else if (exp.apparatusId === 'hookes_law' && Number.isFinite(val)) {
+      setSpringConstant(clamp(val, 10, 120));
+    } else if (exp.apparatusId === 'stokes_law' && Number.isFinite(val)) {
+      setBallRadiusMm(clamp(val, 1, 8));
+    } else if (exp.apparatusId === 'resonance_tube' && Number.isFinite(val)) {
+      setTuningFrequencyHz(clamp(val, 128, 1024));
+    }
+    setCodeStatus(`Loaded contributed practical "${exp.title}" onto ${exp.apparatusId}.`);
+    setTimeout(() => setCodeStatus(null), 4000);
+  };
+
   // Continuous animation loop for pendulum + Hooke's law damped harmonic oscillator
   useEffect(() => {
     let frameId = 0;
@@ -1339,6 +1419,46 @@ export const PhysicsLabView: React.FC = () => {
                 </button>
               );
             })}
+
+            {contribPhysicsExps.length > 0 && (
+              <div className="mt-4 rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-100">
+                  <span>Contributed Practicals ({contribPhysicsExps.length})</span>
+                  <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                    Contributors&apos; Console
+                  </span>
+                </div>
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {contribPhysicsExps.map((exp) => (
+                    <div
+                      key={exp.id}
+                      className={`rounded-xl border p-2.5 text-xs space-y-1.5 ${
+                        exp.apparatusId === activeExp
+                          ? 'border-amber-400 dark:border-amber-600 bg-white dark:bg-slate-900'
+                          : 'border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{exp.title}</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {exp.apparatusId} · {exp.specimenParamLabel}: {exp.specimenValue} · @{exp.authorUsername}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => applyContributedPhysicsExp(exp)}
+                          className="rounded-lg bg-amber-600 hover:bg-amber-500 text-white px-2 py-1 text-[10px] font-semibold shrink-0"
+                        >
+                          Load Spec
+                        </button>
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">{exp.aim}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Workspace: Visual Instrument Stage & Controls */}

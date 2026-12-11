@@ -5,6 +5,7 @@ export interface SyncedExamLedgerItem {
   class: string[];
   typeBoard: string;
   typeScope: string;
+  type?: string;
   subject: string[];
   date: string; // DD-MM-YYYY
   time: string; // HH:MM
@@ -12,12 +13,18 @@ export interface SyncedExamLedgerItem {
   writingTime: number;
   statusPhase: 'UPCOMING' | 'MISSED' | 'DONE';
   statusMode: 'ONLINE' | 'OFFLINE' | 'SELF_ASSESSMENT';
+  status?: string;
   centre: string;
   fullMarks: number | null;
   marksScored: number | null;
   syllabus: string[];
   reminderMinutesBefore: number | null;
   notes?: string;
+  qp?: unknown;
+  as?: unknown;
+  cf?: unknown;
+  ak?: unknown;
+  updatedAt?: string;
 }
 
 export interface ArmedOnlineExamTimerPreset {
@@ -35,6 +42,7 @@ export interface ArmedOnlineExamTimerPreset {
 }
 
 export const EXAM_LEDGER_CACHE_KEY = 'asan_exam_ledger_sync_cache_v1';
+export const EXAM_LEDGER_PENDING_KEY = 'asan_exam_ledger_pending_sync_v1';
 export const EXAM_LEDGER_UPDATED_EVENT = 'asan-exam-ledger-updated';
 export const ARMED_EXAM_TIMER_KEY = 'asan_exam_ledger_armed_timer_v1';
 export const EXAM_LEDGER_TIMER_ARMED_EVENT = 'asan-exam-ledger-timer-armed';
@@ -64,6 +72,70 @@ export function ddMmYyyyAndTimeToDateTimeLocal(ddMmYyyy: string, hhMm: string): 
   return `${iso}T${cleanTime}`;
 }
 
+export function normalizeSyncedExamItem(raw: Partial<SyncedExamLedgerItem>): SyncedExamLedgerItem {
+  const phase =
+    raw.statusPhase === 'DONE' || raw.statusPhase === 'MISSED' ? raw.statusPhase : 'UPCOMING';
+  const mode =
+    raw.statusMode === 'OFFLINE' || raw.statusMode === 'SELF_ASSESSMENT'
+      ? raw.statusMode
+      : 'ONLINE';
+  const typeBoard = String(raw.typeBoard || 'JEE Main(OBJECTIVE)');
+  const typeScope = String(raw.typeScope || 'MODULE');
+  return {
+    id: String(raw.id || `ex-${Date.now().toString(36)}`),
+    name: String(raw.name || 'Untitled Exam'),
+    code: String(raw.code || ''),
+    class: Array.isArray(raw.class) ? raw.class.map(String) : ['11'],
+    typeBoard,
+    typeScope,
+    type: String(raw.type || `${typeBoard} ${typeScope}`),
+    subject: Array.isArray(raw.subject) && raw.subject.length > 0 ? raw.subject.map(String) : ['General'],
+    date: String(raw.date || isoToDdMmYyyy(new Date().toISOString().slice(0, 10))),
+    time: String(raw.time || '09:00'),
+    readingTime: Math.max(0, Number(raw.readingTime ?? 15)),
+    writingTime: Math.max(1, Number(raw.writingTime ?? 180)),
+    statusPhase: phase,
+    statusMode: mode,
+    status: String(raw.status || `${phase} ${mode}`),
+    centre: String(raw.centre || 'Online Proctored Portal'),
+    fullMarks: typeof raw.fullMarks === 'number' ? raw.fullMarks : null,
+    marksScored: typeof raw.marksScored === 'number' ? raw.marksScored : null,
+    syllabus: Array.isArray(raw.syllabus) ? raw.syllabus.map(String) : [],
+    reminderMinutesBefore:
+      typeof raw.reminderMinutesBefore === 'number' ? raw.reminderMinutesBefore : null,
+    notes: typeof raw.notes === 'string' ? raw.notes : '',
+    qp: raw.qp ?? null,
+    as: raw.as ?? null,
+    cf: raw.cf ?? null,
+    ak: raw.ak ?? null,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+  };
+}
+
+export function readPendingExamSyncIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(EXAM_LEDGER_PENDING_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markPendingExamSyncId(id: string, pending: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const set = new Set(readPendingExamSyncIds());
+    if (pending) set.add(id);
+    else set.delete(id);
+    window.localStorage.setItem(EXAM_LEDGER_PENDING_KEY, JSON.stringify(Array.from(set)));
+  } catch {
+    // ignore
+  }
+}
+
 export function readCachedExamLedgerRecords(): SyncedExamLedgerItem[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -87,34 +159,89 @@ export function writeCachedExamLedgerRecords(records: SyncedExamLedgerItem[]): v
   if (typeof window === 'undefined') return;
   try {
     const filtered = records.filter((r) => r && !String(r.id || '').startsWith('seed-exam-'));
-    const compact: SyncedExamLedgerItem[] = filtered.map((r) => ({
-      id: String(r.id),
-      name: String(r.name || ''),
-      code: String(r.code || ''),
-      class: Array.isArray(r.class) ? r.class : [],
-      typeBoard: String(r.typeBoard || ''),
-      typeScope: String(r.typeScope || ''),
-      subject: Array.isArray(r.subject) ? r.subject : [],
-      date: String(r.date || ''),
-      time: String(r.time || ''),
-      readingTime: Number(r.readingTime || 15),
-      writingTime: Number(r.writingTime || 180),
-      statusPhase: r.statusPhase === 'DONE' || r.statusPhase === 'MISSED' ? r.statusPhase : 'UPCOMING',
-      statusMode:
-        r.statusMode === 'OFFLINE' || r.statusMode === 'SELF_ASSESSMENT' ? r.statusMode : 'ONLINE',
-      centre: String(r.centre || ''),
-      fullMarks: typeof r.fullMarks === 'number' ? r.fullMarks : null,
-      marksScored: typeof r.marksScored === 'number' ? r.marksScored : null,
-      syllabus: Array.isArray(r.syllabus) ? r.syllabus : [],
-      reminderMinutesBefore:
-        typeof r.reminderMinutesBefore === 'number' ? r.reminderMinutesBefore : null,
-      notes: typeof r.notes === 'string' ? r.notes : '',
-    }));
+    const compact: SyncedExamLedgerItem[] = filtered.map((r) => normalizeSyncedExamItem(r));
     window.localStorage.setItem(EXAM_LEDGER_CACHE_KEY, JSON.stringify(compact));
     window.dispatchEvent(new CustomEvent(EXAM_LEDGER_UPDATED_EVENT, { detail: { records: compact } }));
   } catch {
     // ignore storage errors
   }
+}
+
+export async function fetchCanonicalLedgerExams(): Promise<SyncedExamLedgerItem[] | null> {
+  try {
+    const res = await fetch('/api/exam-ledger/exams');
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      exams?: SyncedExamLedgerItem[];
+      records?: SyncedExamLedgerItem[];
+    };
+    const rawList = Array.isArray(data?.exams)
+      ? data.exams
+      : Array.isArray(data?.records)
+        ? data.records
+        : null;
+    if (!rawList) return null;
+    const clean = rawList
+      .filter((item) => item && !String(item.id || '').startsWith('seed-exam-'))
+      .map((item) => normalizeSyncedExamItem(item));
+    writeCachedExamLedgerRecords(clean);
+    return clean;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertSyncedExamRecord(
+  input: Partial<SyncedExamLedgerItem> & { id: string }
+): Promise<SyncedExamLedgerItem> {
+  const existing = readCachedExamLedgerRecords().find((r) => r.id === input.id);
+  const merged = normalizeSyncedExamItem({
+    ...(existing || {}),
+    ...input,
+    updatedAt: new Date().toISOString(),
+  });
+  const current = readCachedExamLedgerRecords();
+  const idx = current.findIndex((x) => x.id === merged.id);
+  const next = idx >= 0 ? current.map((x) => (x.id === merged.id ? merged : x)) : [merged, ...current];
+  writeCachedExamLedgerRecords(next);
+
+  markPendingExamSyncId(merged.id, true);
+  try {
+    const res = await fetch('/api/exam-ledger/exams', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(merged),
+    });
+    if (res.ok) {
+      markPendingExamSyncId(merged.id, false);
+    }
+  } catch {
+    // remains marked pending for next sync
+  }
+  return merged;
+}
+
+export async function deleteSyncedExamRecord(id: string): Promise<void> {
+  markPendingExamSyncId(id, false);
+  const current = readCachedExamLedgerRecords();
+  writeCachedExamLedgerRecords(current.filter((x) => x.id !== id));
+  try {
+    await fetch(`/api/exam-ledger/exams/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch {
+    // offline safe
+  }
+}
+
+export function mapTimerExamTypeToBoard(examType: string, customExamType: string): string {
+  const norm = String(examType || '').trim();
+  if (norm === 'JEE Main') return 'JEE Main(OBJECTIVE)';
+  if (norm === 'JEE ADV' || norm === 'JEE Advanced') return 'JEE Advanced(OBJECTIVE)';
+  if (norm === 'NEET UG') return 'NEET UG(OBJECTIVE)';
+  if (norm === 'ISC') return 'ISC(SUBJECTIVE)';
+  if (norm === 'ICSE') return 'ICSE(SUBJECTIVE)';
+  if (norm === 'CBSE') return 'CBSE(SUBJECTIVE)';
+  if (norm === 'CUET') return 'CUET(OBJECTIVE)';
+  return customExamType.trim() || 'Mock Exam';
 }
 
 export function mapBoardToTimerExamType(typeBoard: string): { examType: string; customExamType: string } {
@@ -125,6 +252,7 @@ export function mapBoardToTimerExamType(typeBoard: string): { examType: string; 
   if (upper.includes('ISC')) return { examType: 'ISC', customExamType: '' };
   if (upper.includes('ICSE')) return { examType: 'ICSE', customExamType: '' };
   if (upper.includes('CBSE')) return { examType: 'CBSE', customExamType: '' };
+  if (upper.includes('CUET')) return { examType: 'CUET', customExamType: '' };
   return { examType: 'Custom', customExamType: typeBoard || 'Mock Exam' };
 }
 

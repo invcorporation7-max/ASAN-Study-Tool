@@ -82,6 +82,20 @@ ALTER TABLE public.study_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.study_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.asan_boards ENABLE ROW LEVEL SECURITY;
 
+CREATE TABLE IF NOT EXISTS public.contributor_modules (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  author_id INTEGER,
+  author_username TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_contributor_modules_kind_updated
+  ON public.contributor_modules (kind, updated_at DESC);
+
+ALTER TABLE public.contributor_modules ENABLE ROW LEVEL SECURITY;
+
 -- Storage bucket for ExamLedger attachments
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('exam-materials', 'exam-materials', false)

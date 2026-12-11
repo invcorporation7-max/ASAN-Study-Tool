@@ -77,6 +77,7 @@ export interface ShapeElement extends BaseBoardElement {
   labelPositions?: Record<string, { x: number; y: number }>;
   dimensions: Record<string, string>;
   params: Record<string, number>;
+  opacity?: number;
   wheelAngle?: number;
 }
 
@@ -190,6 +191,7 @@ export interface GeometryToolInstance {
   rotation: number;
   scale: number;
   visible: boolean;
+  flipped?: boolean;
   compassRadiusPx?: number;
 }
 

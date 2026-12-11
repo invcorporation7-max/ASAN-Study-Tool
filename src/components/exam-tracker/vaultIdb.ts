@@ -55,6 +55,16 @@ export async function idbLoadAllExams(): Promise<ExamRecord[]> {
   return (await db.getAll('exams')) as ExamRecord[];
 }
 
+export async function idbReplaceAllExams(exams: ExamRecord[]): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction('exams', 'readwrite');
+  await tx.store.clear();
+  for (const exam of exams) {
+    await tx.store.put(exam);
+  }
+  await tx.done;
+}
+
 export async function idbSaveMeta<T>(key: string, value: T): Promise<void> {
   const db = await getDb();
   await db.put('meta', { key, value, updatedAt: new Date().toISOString() });

@@ -1,16 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  Beaker,
+  CalendarClock,
   ChevronRight,
+  Code2,
   Download,
   FileImage,
   FileText,
+  FlaskConical,
   Folder,
   FolderPlus,
   FolderUp,
-  HardDrive,
+  HelpCircle,
+  LayoutDashboard,
+  Microscope,
+  Plus,
   RefreshCw,
   Send,
   ShieldCheck,
+  Sigma,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -18,12 +28,53 @@ import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import {
   apiFetch,
+  apiPublicFetch,
   downloadContributorFile,
   uploadContributorFileBinary,
 } from '../lib/api';
+import {
+  CHEM_INPUT_OPTIONS,
+  EMPTY_CONTRIBUTOR_MODULES_BUNDLE,
+  deleteContributorModuleItem,
+  evaluateChemObservationRules,
+  fetchPublicContributorModules,
+  formatChemInputLabel,
+  saveContributorModuleItem,
+  type ChemMediumRequirement,
+  type ChemObservationRule,
+  type ChemOperationFunction,
+  type ChemThermalEffect,
+  type ContributorComputerLabProblem,
+  type ContributorModuleSectionId,
+  type ContributorModulesBundle,
+  type ContributorPhysicsExperiment,
+  type ContributorQuestionBankItem,
+  type ContributorSyllabusPack,
+  type PhysicsApparatusTarget,
+} from '../lib/contributorModules';
 import { resolveImmutableUserUid } from '../lib/masterFolderLayout';
-import type { ContributorFileItem, ContributorFolderItem } from '../types';
+import type {
+  ContributorFileItem,
+  ContributorFolderItem,
+  FormulaEquationItem,
+  FormulaSymbolDef,
+} from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+
+const SECTION_IDS: readonly ContributorModuleSectionId[] = [
+  'hub',
+  'calculator-equations',
+  'exam-syllabus',
+  'study-notes',
+  'chem-observations',
+  'physics-lab',
+  'computer-lab',
+  'questions-base',
+];
+
+function isValidSection(val: string | undefined): val is ContributorModuleSectionId {
+  return Boolean(val && (SECTION_IDS as readonly string[]).includes(val));
+}
 
 function classifyFileKind(fileName: string, mimeType: string): 'pdf' | 'word' | 'image' | 'other' {
   const lowerName = fileName.toLowerCase();
@@ -53,6 +104,16 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+const PHYSICS_APPARATUS_LABELS: Record<PhysicsApparatusTarget, { name: string; defaultParam: string; defaultVal: number }> = {
+  vernier: { name: 'Vernier Callipers', defaultParam: 'Specimen Width / Diameter (mm)', defaultVal: 12.4 },
+  screw_gauge: { name: 'Screw Gauge (Micrometer)', defaultParam: 'Wire Thickness (mm)', defaultVal: 2.34 },
+  spherometer: { name: 'Spherometer', defaultParam: 'Sagitta / Lens Curvature (mm)', defaultVal: 2.8 },
+  pendulum: { name: 'Simple Pendulum', defaultParam: 'Effective Length L (m)', defaultVal: 1.25 },
+  hookes_law: { name: "Hooke's Law Apparatus", defaultParam: 'Spring Constant k (N/m)', defaultVal: 35 },
+  stokes_law: { name: "Stokes' Law & Viscosity", defaultParam: 'Steel Ball Radius r (mm)', defaultVal: 3.0 },
+  resonance_tube: { name: 'Acoustic Resonance Tube', defaultParam: 'Tuning Fork Frequency (Hz)', defaultVal: 512 },
+};
+
 export const ContributorConsoleView: React.FC = () => {
   const {
     dbUser,
@@ -64,34 +125,62 @@ export const ContributorConsoleView: React.FC = () => {
   } = useAuth();
   const contributorUidKey = dbUser ? resolveImmutableUserUid(dbUser) : 'UID';
 
+  const { subViewByApp, setAppSubView } = useSuperNav();
+  const superContribSub = subViewByApp['contributor-console'];
+  const [activeSection, setActiveSection] = useState<ContributorModuleSectionId>(() =>
+    isValidSection(superContribSub) ? superContribSub : 'hub'
+  );
+
+  useEffect(() => {
+    if (isValidSection(superContribSub)) {
+      setActiveSection(superContribSub);
+    }
+  }, [superContribSub]);
+
+  const navigateSection = (sec: ContributorModuleSectionId) => {
+    setActiveSection(sec);
+    setAppSubView('contributor-console', sec, { triggerAction: false });
+    setError(null);
+    setNotice(null);
+  };
+
+  // --- Shared Workspace Alerts ---
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyMessage, setBusyMessage] = useState<string | null>(null);
+
+  // --- Modular Bundles + Formulas ---
+  const [modulesBundle, setModulesBundle] = useState<ContributorModulesBundle>(EMPTY_CONTRIBUTOR_MODULES_BUNDLE);
+  const [formulas, setFormulas] = useState<FormulaEquationItem[]>([]);
+  const [loadingModules, setLoadingModules] = useState(true);
+
+  const loadAllModulesAndFormulas = useCallback(async () => {
+    setLoadingModules(true);
+    try {
+      const [bundle, formulaList] = await Promise.all([
+        fetchPublicContributorModules(),
+        apiPublicFetch<FormulaEquationItem[]>('/api/formulas').catch(() => [] as FormulaEquationItem[]),
+      ]);
+      setModulesBundle(bundle);
+      setFormulas(Array.isArray(formulaList) ? formulaList : []);
+    } finally {
+      setLoadingModules(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAllModulesAndFormulas();
+  }, [loadAllModulesAndFormulas]);
+
+  // --- Study Material Notes (Original Nested Folder & AES-256-GCM Manager) ---
   const [folders, setFolders] = useState<ContributorFolderItem[]>([]);
   const [files, setFiles] = useState<ContributorFileItem[]>([]);
   const [sandboxMode, setSandboxMode] = useState(false);
   const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busyMessage, setBusyMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
-  const { subViewByApp, setAppSubView } = useSuperNav();
-  const [typeFilter, setTypeFilter] = useState<'all' | 'pdf' | 'word' | 'image' | 'other'>(() => {
-    const sv = subViewByApp['contributor-console'];
-    return sv === 'pdf' || sv === 'word' || sv === 'image' || sv === 'other' ? sv : 'all';
-  });
-  const superContribSub = subViewByApp['contributor-console'];
-  useEffect(() => {
-    if (
-      superContribSub === 'all' ||
-      superContribSub === 'pdf' ||
-      superContribSub === 'word' ||
-      superContribSub === 'image' ||
-      superContribSub === 'other'
-    ) {
-      setTypeFilter(superContribSub);
-    }
-  }, [superContribSub]);
+  const [typeFilter, setTypeFilter] = useState<'all' | 'pdf' | 'word' | 'image' | 'other'>('all');
   const [requestNote, setRequestNote] = useState('');
   const [requestingContributor, setRequestingContributor] = useState(false);
 
@@ -109,7 +198,7 @@ export const ContributorConsoleView: React.FC = () => {
       folderInputRef.current.setAttribute('webkitdirectory', '');
       folderInputRef.current.setAttribute('directory', '');
     }
-  }, []);
+  }, [activeSection]);
 
   const SANDBOX_STORAGE_KEY = 'asan_dev_contrib_sandbox_v1';
 
@@ -419,7 +508,7 @@ export const ContributorConsoleView: React.FC = () => {
         let targetFolder = currentFolder;
         if (rel && rel.includes('/')) {
           const parts = rel.split('/').filter(Boolean);
-          parts.pop(); // remove filename
+          parts.pop();
           if (parts.length > 0) {
             targetFolder = await ensureFolderPathInDb(parts, folderCache, currentFolder);
           }
@@ -519,6 +608,379 @@ export const ContributorConsoleView: React.FC = () => {
     }
   };
 
+  // --- Module 1: Calculator Equations Form State ---
+  const [eqTitle, setEqTitle] = useState('');
+  const [eqSubject, setEqSubject] = useState('Physics — Mechanics');
+  const [eqCaseName, setEqCaseName] = useState('General');
+  const [eqExpression, setEqExpression] = useState('');
+  const [eqDescription, setEqDescription] = useState('');
+  const [eqSymbols, setEqSymbols] = useState<FormulaSymbolDef[]>([
+    { symbol: 'F', meaning: 'Force', unit: 'N' },
+  ]);
+  const [savingEq, setSavingEq] = useState(false);
+
+  const handleCreateEquation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!eqTitle.trim() || !eqExpression.trim()) {
+      setError('Equation title and mathematical expression are required.');
+      return;
+    }
+    setSavingEq(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const cleanSymbols = eqSymbols.filter((s) => s.symbol.trim() && s.meaning.trim());
+      await apiFetch<FormulaEquationItem>('/api/formulas', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: eqTitle.trim(),
+          subject: eqSubject.trim() || 'General',
+          caseName: eqCaseName.trim() || 'General',
+          expression: eqExpression.trim(),
+          description: eqDescription.trim(),
+          symbols: cleanSymbols,
+        }),
+      });
+      setEqTitle('');
+      setEqExpression('');
+      setEqDescription('');
+      setNotice('Equation added to Formula & Specialized Calculators library.');
+      window.dispatchEvent(new CustomEvent('asan-formulas-updated'));
+      await loadAllModulesAndFormulas();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save equation');
+    } finally {
+      setSavingEq(false);
+    }
+  };
+
+  const handleDeleteEquation = async (id: number) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/formulas/${id}`, { method: 'DELETE' });
+      setNotice('Equation removed.');
+      window.dispatchEvent(new CustomEvent('asan-formulas-updated'));
+      await loadAllModulesAndFormulas();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete equation');
+    }
+  };
+
+  // --- Module 2: Exam Tracker Syllabus Packs State ---
+  const [sylTitle, setSylTitle] = useState('');
+  const [sylBoard, setSylBoard] = useState('CBSE / ISC');
+  const [sylSubject, setSylSubject] = useState('Physics');
+  const [sylClass, setSylClass] = useState('12');
+  const [sylChaptersRaw, setSylChaptersRaw] = useState('');
+  const [savingSyl, setSavingSyl] = useState(false);
+
+  const handleSaveSyllabusPack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const chapters = sylChaptersRaw
+      .split(/\r?\n|,/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (!sylTitle.trim() || !sylSubject.trim() || chapters.length === 0) {
+      setError('Syllabus Pack requires a title, subject, and at least one chapter.');
+      return;
+    }
+    setSavingSyl(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const pack: ContributorSyllabusPack = {
+        id: `syl-${Date.now()}`,
+        title: sylTitle.trim(),
+        boardOrExam: sylBoard.trim() || 'General',
+        subject: sylSubject.trim(),
+        classLevel: sylClass.trim() || '12',
+        chapters,
+        authorId: dbUser?.id,
+        authorUsername: dbUser?.username || 'contributor',
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await saveContributorModuleItem('syllabusPacks', pack);
+      setModulesBundle(updated);
+      setSylTitle('');
+      setSylChaptersRaw('');
+      setNotice(`Syllabus pack "${pack.title}" published to ExamLedger (${chapters.length} chapters).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to publish syllabus pack');
+    } finally {
+      setSavingSyl(false);
+    }
+  };
+
+  // --- Module 4: Chemistry Lab Observation Tables State ---
+  const [chemTitle, setChemTitle] = useState('');
+  const [chemInputA, setChemInputA] = useState('cuso4');
+  const [chemInputB, setChemInputB] = useState('nh4oh');
+  const [chemOp, setChemOp] = useState<ChemOperationFunction>('mix');
+  const [chemMedium, setChemMedium] = useState<ChemMediumRequirement>('aqueous');
+  const [chemLiquidColor, setChemLiquidColor] = useState('#1e3a8a');
+  const [chemPpt, setChemPpt] = useState('');
+  const [chemPptColor, setChemPptColor] = useState('#93c5fd');
+  const [chemGas, setChemGas] = useState('');
+  const [chemThermal, setChemThermal] = useState<ChemThermalEffect>('none');
+  const [chemEquation, setChemEquation] = useState('');
+  const [chemObsLog, setChemObsLog] = useState('');
+  const [chemPriority, setChemPriority] = useState(20);
+  const [savingChem, setSavingChem] = useState(false);
+
+  // Live Rule Tester
+  const [testInputA, setTestInputA] = useState('cuso4');
+  const [testInputB, setTestInputB] = useState('nh4oh');
+  const [testWater, setTestWater] = useState(true);
+  const [testHeat, setTestHeat] = useState(false);
+
+  const groupedChemOptions = useMemo(() => {
+    const groups = new Map<string, typeof CHEM_INPUT_OPTIONS>();
+    CHEM_INPUT_OPTIONS.forEach((opt) => {
+      const list = groups.get(opt.group) || [];
+      list.push(opt);
+      groups.set(opt.group, list);
+    });
+    return Array.from(groups.entries());
+  }, []);
+
+  const liveChemPreview = useMemo(() => {
+    const reagents: string[] = [];
+    let indicator: string | null = null;
+    if (testInputB !== 'none' && testInputB !== 'any' && testInputB !== 'water') {
+      if (['phenolphthalein', 'methyl_orange', 'blue_litmus', 'red_litmus'].includes(testInputB)) {
+        indicator = testInputB;
+      } else {
+        reagents.push(testInputB);
+      }
+    }
+    return evaluateChemObservationRules(modulesBundle.chemRules, {
+      saltId: testInputA,
+      waterMl: testWater ? 10 : 0,
+      reagents,
+      indicator,
+      isHeating: testHeat,
+    });
+  }, [modulesBundle.chemRules, testHeat, testInputA, testInputB, testWater]);
+
+  const handleSaveChemRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chemTitle.trim() || !chemInputA) {
+      setError('Rule title and Input A are required.');
+      return;
+    }
+    setSavingChem(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const rule: ChemObservationRule = {
+        id: `chem-${Date.now()}`,
+        title: chemTitle.trim(),
+        inputA: chemInputA,
+        inputB: chemInputB,
+        operationFunction: chemOp,
+        mediumRequirement: chemMedium,
+        outputEffect: {
+          liquidColor: chemLiquidColor || '#38bdf8',
+          precipitate: chemPpt.trim(),
+          precipitateColor: chemPptColor || '#ffffff',
+          gas: chemGas.trim(),
+          thermalEffect: chemThermal,
+          chemicalEquation: chemEquation.trim(),
+          observationLog:
+            chemObsLog.trim() ||
+            `${chemTitle.trim()}: ${formatChemInputLabel(chemInputA)} + ${formatChemInputLabel(chemInputB)}`,
+        },
+        priority: Math.max(0, Math.min(100, Number(chemPriority) || 20)),
+        authorId: dbUser?.id,
+        authorUsername: dbUser?.username || 'contributor',
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await saveContributorModuleItem('chemRules', rule);
+      setModulesBundle(updated);
+      setChemTitle('');
+      setChemPpt('');
+      setChemGas('');
+      setChemEquation('');
+      setChemObsLog('');
+      setNotice(`Observation rule "${rule.title}" synced to Virtual Chemistry Lab.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save Chemistry rule');
+    } finally {
+      setSavingChem(false);
+    }
+  };
+
+  // --- Module 5: Physics Lab Practicals State ---
+  const [physTitle, setPhysTitle] = useState('');
+  const [physApparatus, setPhysApparatus] = useState<PhysicsApparatusTarget>('vernier');
+  const [physAim, setPhysAim] = useState('');
+  const [physParamLabel, setPhysParamLabel] = useState(PHYSICS_APPARATUS_LABELS.vernier.defaultParam);
+  const [physParamVal, setPhysParamVal] = useState<number>(PHYSICS_APPARATUS_LABELS.vernier.defaultVal);
+  const [physZeroError, setPhysZeroError] = useState<string>('');
+  const [physFormula, setPhysFormula] = useState('');
+  const [physObsNote, setPhysObsNote] = useState('');
+  const [savingPhys, setSavingPhys] = useState(false);
+
+  const handleSavePhysicsExp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!physTitle.trim() || !physAim.trim()) {
+      setError('Physics practical title and aim are required.');
+      return;
+    }
+    setSavingPhys(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const zeParsed = physZeroError.trim() !== '' ? Number(physZeroError) : undefined;
+      const exp: ContributorPhysicsExperiment = {
+        id: `phys-${Date.now()}`,
+        title: physTitle.trim(),
+        apparatusId: physApparatus,
+        aim: physAim.trim(),
+        specimenParamLabel: physParamLabel.trim() || PHYSICS_APPARATUS_LABELS[physApparatus].defaultParam,
+        specimenValue: Number.isFinite(physParamVal) ? physParamVal : 1,
+        ...(zeParsed !== undefined && Number.isFinite(zeParsed) ? { zeroErrorMm: zeParsed } : {}),
+        formulaHint: physFormula.trim(),
+        expectedObservationNote: physObsNote.trim(),
+        authorId: dbUser?.id,
+        authorUsername: dbUser?.username || 'contributor',
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await saveContributorModuleItem('physicsExps', exp);
+      setModulesBundle(updated);
+      setPhysTitle('');
+      setPhysAim('');
+      setPhysFormula('');
+      setPhysObsNote('');
+      setPhysZeroError('');
+      setNotice(`Physics practical "${exp.title}" synced to Virtual Physics Lab.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save Physics practical');
+    } finally {
+      setSavingPhys(false);
+    }
+  };
+
+  // --- Module 6: Computer Lab Problems State ---
+  const [compTitle, setCompTitle] = useState('');
+  const [compClassName, setCompClassName] = useState('PrimeCheck');
+  const [compLang, setCompLang] = useState<'java' | 'python' | 'qbasic'>('java');
+  const [compArch, setCompArch] = useState<'single' | 'multi_separate' | 'inheritance' | 'method_helper'>('single');
+  const [compQText, setCompQText] = useState('');
+  const [compNotes, setCompNotes] = useState('');
+  const [compCode, setCompCode] = useState('');
+  const [compSampleIn, setCompSampleIn] = useState('');
+  const [compExpOut, setCompExpOut] = useState('');
+  const [savingComp, setSavingComp] = useState(false);
+
+  const handleSaveComputerProblem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!compTitle.trim() || !compQText.trim()) {
+      setError('Problem title and question statement are required.');
+      return;
+    }
+    setSavingComp(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const prob: ContributorComputerLabProblem = {
+        id: `comp-${Date.now()}`,
+        title: compTitle.trim(),
+        className: compClassName.trim() || 'ProgramUnit',
+        language: compLang,
+        architecture: compArch,
+        questionText: compQText.trim(),
+        questionNotes: compNotes.trim(),
+        starterCode: compCode.trim(),
+        sampleInputText: compSampleIn.trim(),
+        expectedOutputSummary: compExpOut.trim(),
+        authorId: dbUser?.id,
+        authorUsername: dbUser?.username || 'contributor',
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await saveContributorModuleItem('computerProblems', prob);
+      setModulesBundle(updated);
+      setCompTitle('');
+      setCompQText('');
+      setCompNotes('');
+      setCompCode('');
+      setCompSampleIn('');
+      setCompExpOut('');
+      setNotice(`Computer Lab problem "${prob.title}" synced to PDM IDE.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save Computer Lab problem');
+    } finally {
+      setSavingComp(false);
+    }
+  };
+
+  // --- Module 7: Questions Base (One Question At A Time · Under Development) ---
+  const [qbCategory, setQbCategory] = useState<ContributorQuestionBankItem['labCategory']>('Chemistry Lab');
+  const [qbDiff, setQbDiff] = useState<ContributorQuestionBankItem['difficulty']>('Medium');
+  const [qbMarks, setQbMarks] = useState<number>(5);
+  const [qbTopic, setQbTopic] = useState('');
+  const [qbText, setQbText] = useState('');
+  const [qbKey, setQbKey] = useState('');
+  const [savingQb, setSavingQb] = useState(false);
+
+  const handleSaveSingleQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!qbText.trim()) {
+      setError('Enter the question statement before submitting.');
+      return;
+    }
+    setSavingQb(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const item: ContributorQuestionBankItem = {
+        id: `qb-${Date.now()}`,
+        labCategory: qbCategory,
+        difficulty: qbDiff,
+        marks: Math.max(1, Math.min(100, Number(qbMarks) || 5)),
+        topicTag: qbTopic.trim() || 'Lab Practice',
+        questionText: qbText.trim(),
+        markingKeyOrAnswer: qbKey.trim(),
+        authorId: dbUser?.id,
+        authorUsername: dbUser?.username || 'contributor',
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await saveContributorModuleItem('questionBank', item);
+      setModulesBundle(updated);
+      setQbTopic('');
+      setQbText('');
+      setQbKey('');
+      setNotice('Single question saved to Questions Base staging bank (vNext preview).');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save question');
+    } finally {
+      setSavingQb(false);
+    }
+  };
+
+  const handleDeleteModuleEntry = async (
+    kind: 'chemRules' | 'syllabusPacks' | 'physicsExps' | 'computerProblems' | 'questionBank',
+    id: string,
+    label: string
+  ) => {
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await deleteContributorModuleItem(kind, id);
+      setModulesBundle(updated);
+      setNotice(`Deleted "${label}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete item');
+    }
+  };
+
+  const canDeleteAuthorEntry = (authorId?: number) => {
+    if (dbUser?.role === 'admin' || dbUser?.role === 'super') return true;
+    if (authorId === undefined || authorId === 0) return false;
+    return dbUser?.id === authorId;
+  };
+
   if (!isApprovedContributor) {
     return (
       <div className="mx-auto max-w-3xl space-y-6">
@@ -532,7 +994,7 @@ export const ContributorConsoleView: React.FC = () => {
                 Contributors&apos; Console
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Requires an approved Contributor Tag to create contribution folders, organize PDFs/Word docs/images, and upload full folders.
+                Requires an approved Contributor Tag to author equations, syllabus packs, lab observation tables, practicals, and study material folders.
               </p>
             </div>
           </div>
@@ -550,7 +1012,7 @@ export const ContributorConsoleView: React.FC = () => {
                 rows={3}
                 value={requestNote}
                 onChange={(e) => setRequestNote(e.target.value)}
-                placeholder="Briefly mention the subjects, PDFs, or folders you plan to contribute..."
+                placeholder="Briefly mention the equations, syllabus packs, lab modules, or notes you plan to contribute..."
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               />
               <button
@@ -580,47 +1042,176 @@ export const ContributorConsoleView: React.FC = () => {
     );
   }
 
+  const HUB_CARDS: {
+    id: ContributorModuleSectionId;
+    title: string;
+    targetApp: string;
+    description: string;
+    countLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+    accent: string;
+    badge?: string;
+  }[] = [
+    {
+      id: 'calculator-equations',
+      title: 'Calculator Equations',
+      targetApp: 'Specialized & Formula Calculators',
+      description: 'Define algebraic, physics, or chemistry formulas with typed symbols and units.',
+      countLabel: `${formulas.length} Equation(s)`,
+      icon: Sigma,
+      accent: 'text-blue-600 dark:text-cyan-400 bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-900/60',
+    },
+    {
+      id: 'exam-syllabus',
+      title: 'Exam Syllabus Packs',
+      targetApp: 'ExamLedger Tracker',
+      description: 'Publish structured board/exam chapter lists synced directly into ExamLedger.',
+      countLabel: `${modulesBundle.syllabusPacks.length} Pack(s)`,
+      icon: CalendarClock,
+      accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 border-indigo-200 dark:border-indigo-900/60',
+    },
+    {
+      id: 'study-notes',
+      title: 'Study Material Notes',
+      targetApp: 'Master Resource Pool',
+      description: 'Upload PDFs, Word docs, images, and full folders with AES-256-GCM encryption.',
+      countLabel: `${folders.length} Folders · ${files.length} Files`,
+      icon: FolderUp,
+      accent: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900/60',
+    },
+    {
+      id: 'chem-observations',
+      title: 'Chemistry Observation Tables',
+      targetApp: 'Virtual Chemistry Lab',
+      description: 'Objective Input A + Input B + Operation -> Output Effect rules for wet & dry tests.',
+      countLabel: `${modulesBundle.chemRules.length} Rule(s)`,
+      icon: FlaskConical,
+      accent: 'text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/50 border-cyan-200 dark:border-cyan-900/60',
+    },
+    {
+      id: 'physics-lab',
+      title: 'Physics Lab Practicals',
+      targetApp: 'Virtual Physics Lab',
+      description: 'Publish apparatus specs, zero-error cases, and expected notes for 7 instruments.',
+      countLabel: `${modulesBundle.physicsExps.length} Practical(s)`,
+      icon: Microscope,
+      accent: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900/60',
+    },
+    {
+      id: 'computer-lab',
+      title: 'Computer Lab Problems',
+      targetApp: 'PDM Computer Virtual Lab',
+      description: 'Author Java, Python, and QBasic coding problems with starter code and I/O cases.',
+      countLabel: `${modulesBundle.computerProblems.length} Problem(s)`,
+      icon: Code2,
+      accent: 'text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/50 border-violet-200 dark:border-violet-900/60',
+    },
+    {
+      id: 'questions-base',
+      title: 'Questions Base',
+      targetApp: 'Lab Practice Staging',
+      description: 'Add one lab practice question at a time for future question paper workflows.',
+      countLabel: `${modulesBundle.questionBank.length} Question(s)`,
+      icon: HelpCircle,
+      accent: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-900/60',
+      badge: 'Under Development · Not part of v1.13',
+    },
+  ];
+
+  const inputCls =
+    'w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none';
+
   return (
     <div className="space-y-6">
       {/* Header Banner */}
       <div className="asan-tool-top-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 asan-card-hover">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-                Contributors&apos; Console
+                Contributors&apos; Console · Modular Hub
               </h2>
               <span className="rounded border border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/50 px-2 py-0.5 text-[11px] font-semibold text-red-700 dark:text-red-300">
                 @{dbUser?.username || 'contributor'}
               </span>
+              <span className="rounded border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                v1.13 Studio
+              </span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Organize PDFs, Word docs, and images inside nested subfolders. All files are AES-256-GCM encrypted and routed cleanly under <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-slate-800 dark:text-slate-200">ASAN-Master-Folder/Contributor/Resources/{contributorUidKey}</code> without requesting personal Drive permissions.
+              Contribute equations, ExamLedger syllabus packs, encrypted Study Notes, Chemistry observation rules, Physics practicals, Computer Lab problems, and Questions Base entries.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {activeSection !== 'hub' && (
+              <button
+                type="button"
+                onClick={() => navigateSection('hub')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                All 7 Hub Cards
+              </button>
+            )}
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" />
-              AES-256-GCM · UID: {contributorUidKey}
+              UID: {contributorUidKey}
             </span>
             <button
               type="button"
-              onClick={() => void loadWorkspace()}
+              onClick={() => {
+                void loadWorkspace();
+                void loadAllModulesAndFormulas();
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Refresh
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingModules ? 'animate-spin' : ''}`} />
+              Sync
             </button>
           </div>
         </div>
 
+        {/* Section Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 dark:border-slate-800 pt-3">
+          <button
+            type="button"
+            onClick={() => navigateSection('hub')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              activeSection === 'hub'
+                ? 'bg-slate-900 dark:bg-blue-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <LayoutDashboard className="h-3.5 w-3.5" />
+            Hub
+          </button>
+          {HUB_CARDS.map((card) => {
+            const Icon = card.icon;
+            const isActive = activeSection === card.id;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => navigateSection(card.id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  isActive
+                    ? 'bg-slate-900 dark:bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {card.title}
+              </button>
+            );
+          })}
+        </div>
+
         {sandboxMode && (
           <div className="rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200">
-            Sandbox Contributor Workspace active — folder and upload operations are isolated in browser session storage for testing and do not modify production database records.
+            Sandbox Contributor Workspace active — file folder operations in Study Notes are isolated in browser session storage for testing.
           </div>
         )}
-
         {busyMessage && (
           <div className="rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/40 px-3.5 py-2 text-xs font-medium text-blue-700 dark:text-blue-300">
             {busyMessage}
@@ -638,288 +1229,1427 @@ export const ContributorConsoleView: React.FC = () => {
         )}
       </div>
 
-      {/* Controls Toolbar: Breadcrumbs + Create Subfolder + Upload Files / Upload Whole Folder */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 asan-card-hover">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
-          <nav className="flex flex-wrap items-center gap-1 text-xs font-medium">
-            <button
-              type="button"
-              onClick={() => setCurrentFolderId(null)}
-              className={`rounded px-2 py-1 ${
-                currentFolderId === null
-                  ? 'bg-slate-900 dark:bg-blue-600 text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              Contributions Root ({dbUser?.username})
-            </button>
-            {breadcrumbs.map((bc) => (
-              <React.Fragment key={bc.id}>
-                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+      {/* SECTION 0: 7-CARD HUB OVERVIEW */}
+      {activeSection === 'hub' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {HUB_CARDS.map((card) => {
+            const Icon = card.icon;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => navigateSection(card.id)}
+                className="group text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 hover:border-blue-400 dark:hover:border-blue-600 transition-all asan-card-hover flex flex-col justify-between"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${card.accent}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                      <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
+                        {card.countLabel}
+                      </span>
+                      {card.badge && (
+                        <span className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                          {card.badge}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-cyan-400 transition-colors">
+                      {card.title}
+                    </h3>
+                    <div className="text-[11px] font-medium text-blue-600 dark:text-cyan-400 mt-0.5">
+                      Syncs with {card.targetApp}
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                      {card.description}
+                    </p>
+                  </div>
+                </div>
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span>Open Contributor Module</span>
+                  <ChevronRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* SECTION 1: CALCULATOR EQUATIONS */}
+      {activeSection === 'calculator-equations' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleCreateEquation}
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5"
+          >
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Add Equation to Specialized &amp; Formula Calculators
+            </h3>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Equation Title</label>
+              <input
+                type="text"
+                value={eqTitle}
+                onChange={(e) => setEqTitle(e.target.value)}
+                placeholder="e.g. Newton's Law of Gravitation"
+                className={inputCls}
+                required
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Subject</label>
+                <input
+                  type="text"
+                  value={eqSubject}
+                  onChange={(e) => setEqSubject(e.target.value)}
+                  placeholder="Physics / Calculus / Algebra"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Topic / Case</label>
+                <input
+                  type="text"
+                  value={eqCaseName}
+                  onChange={(e) => setEqCaseName(e.target.value)}
+                  placeholder="General"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Expression</label>
+              <input
+                type="text"
+                value={eqExpression}
+                onChange={(e) => setEqExpression(e.target.value)}
+                placeholder="e.g. F = G * m1 * m2 / r^2"
+                className={`${inputCls} font-mono`}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Notes / Applicability</label>
+              <textarea
+                rows={2}
+                value={eqDescription}
+                onChange={(e) => setEqDescription(e.target.value)}
+                placeholder="Concise description of assumptions and applicability..."
+                className={inputCls}
+              />
+            </div>
+            <div className="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Variables &amp; Units</span>
                 <button
                   type="button"
-                  onClick={() => setCurrentFolderId(bc.id)}
+                  onClick={() => setEqSymbols((p) => [...p, { symbol: '', meaning: '', unit: '' }])}
+                  className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <Plus className="h-3 w-3" /> Symbol
+                </button>
+              </div>
+              {eqSymbols.map((sym, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                  <input
+                    type="text"
+                    value={sym.symbol}
+                    onChange={(e) =>
+                      setEqSymbols((prev) => prev.map((it, i) => (i === idx ? { ...it, symbol: e.target.value } : it)))
+                    }
+                    placeholder="Sym"
+                    className={`${inputCls} col-span-3 font-mono`}
+                  />
+                  <input
+                    type="text"
+                    value={sym.meaning}
+                    onChange={(e) =>
+                      setEqSymbols((prev) => prev.map((it, i) => (i === idx ? { ...it, meaning: e.target.value } : it)))
+                    }
+                    placeholder="Meaning"
+                    className={`${inputCls} col-span-5`}
+                  />
+                  <input
+                    type="text"
+                    value={sym.unit || ''}
+                    onChange={(e) =>
+                      setEqSymbols((prev) => prev.map((it, i) => (i === idx ? { ...it, unit: e.target.value } : it)))
+                    }
+                    placeholder="Unit"
+                    className={`${inputCls} col-span-3`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setEqSymbols((prev) => prev.filter((_, i) => i !== idx))}
+                    className="col-span-1 flex justify-center text-slate-400 hover:text-red-500"
+                    title="Remove symbol"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="submit"
+              disabled={savingEq}
+              className="w-full rounded-lg bg-blue-600 hover:bg-blue-700 text-white py-2 text-xs font-bold disabled:opacity-60"
+            >
+              {savingEq ? 'Publishing Equation...' : 'Publish Equation'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Published Equations ({formulas.length})
+            </h3>
+            <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-1">
+              {formulas.length === 0 ? (
+                <div className="text-xs text-slate-500 py-8 text-center">No equations saved yet.</div>
+              ) : (
+                formulas.map((f) => (
+                  <div
+                    key={f.id}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{f.title}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {f.subject} {f.caseName ? `· ${f.caseName}` : ''} · by @{f.authorUsername}
+                        </div>
+                      </div>
+                      {canDeleteAuthorEntry(f.authorId) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteEquation(f.id)}
+                          className="rounded p-1 text-slate-400 hover:text-red-600"
+                          title="Delete equation"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="font-mono text-xs rounded bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-blue-700 dark:text-cyan-300 border border-slate-200/70 dark:border-slate-800">
+                      {f.expression}
+                    </div>
+                    {f.description && (
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400">{f.description}</div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 2: EXAM TRACKER SYLLABUS PACKS */}
+      {activeSection === 'exam-syllabus' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveSyllabusPack}
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5"
+          >
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Publish ExamLedger Syllabus Pack
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Chapters published here automatically appear in ExamLedger&apos;s Study Clock chapter dropdown, Exam Syllabus checklist, and Priority engine.
+            </p>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Pack Title</label>
+              <input
+                type="text"
+                value={sylTitle}
+                onChange={(e) => setSylTitle(e.target.value)}
+                placeholder="e.g. ISC Class 12 Physics Complete Term Pack"
+                className={inputCls}
+                required
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Board / Exam</label>
+                <input
+                  type="text"
+                  value={sylBoard}
+                  onChange={(e) => setSylBoard(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Subject</label>
+                <input
+                  type="text"
+                  value={sylSubject}
+                  onChange={(e) => setSylSubject(e.target.value)}
+                  placeholder="Physics"
+                  className={inputCls}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Class / Tier</label>
+                <input
+                  type="text"
+                  value={sylClass}
+                  onChange={(e) => setSylClass(e.target.value)}
+                  placeholder="12"
+                  className={inputCls}
+                  required
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Chapters / Units (one per line or comma-separated)
+              </label>
+              <textarea
+                rows={6}
+                value={sylChaptersRaw}
+                onChange={(e) => setSylChaptersRaw(e.target.value)}
+                placeholder={'Electrostatics\nCurrent Electricity\nMoving Charges and Magnetism\nRay Optics'}
+                className={inputCls}
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingSyl}
+              className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white py-2 text-xs font-bold disabled:opacity-60"
+            >
+              {savingSyl ? 'Publishing Pack...' : 'Publish Syllabus Pack'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Published Syllabus Packs ({modulesBundle.syllabusPacks.length})
+            </h3>
+            <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+              {modulesBundle.syllabusPacks.length === 0 ? (
+                <div className="text-xs text-slate-500 py-8 text-center">No syllabus packs published yet.</div>
+              ) : (
+                modulesBundle.syllabusPacks.map((pack) => (
+                  <div
+                    key={pack.id}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{pack.title}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {pack.boardOrExam} · {pack.subject} · Class {pack.classLevel} · by @{pack.authorUsername}
+                        </div>
+                      </div>
+                      {canDeleteAuthorEntry(pack.authorId) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteModuleEntry('syllabusPacks', pack.id, pack.title)}
+                          className="rounded p-1 text-slate-400 hover:text-red-600"
+                          title="Delete pack"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {pack.chapters.map((ch, idx) => (
+                        <span
+                          key={`${ch}-${idx}`}
+                          className="rounded bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/70 dark:border-indigo-900/60 px-2 py-0.5 text-[11px] text-indigo-800 dark:text-indigo-200"
+                        >
+                          {ch}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 3: STUDY MATERIAL NOTES (EXISTING ENCRYPTED FOLDER MANAGER) */}
+      {activeSection === 'study-notes' && (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 asan-card-hover">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <nav className="flex flex-wrap items-center gap-1 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setCurrentFolderId(null)}
                   className={`rounded px-2 py-1 ${
-                    currentFolderId === bc.id
+                    currentFolderId === null
                       ? 'bg-slate-900 dark:bg-blue-600 text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
-                  {bc.name}
+                  Contributions Root ({dbUser?.username})
                 </button>
-              </React.Fragment>
-            ))}
-          </nav>
+                {breadcrumbs.map((bc) => (
+                  <React.Fragment key={bc.id}>
+                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                    <button
+                      type="button"
+                      onClick={() => setCurrentFolderId(bc.id)}
+                      className={`rounded px-2 py-1 ${
+                        currentFolderId === bc.id
+                          ? 'bg-slate-900 dark:bg-blue-600 text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {bc.name}
+                    </button>
+                  </React.Fragment>
+                ))}
+              </nav>
 
-          <div className="flex flex-wrap items-center gap-1 border border-slate-200 dark:border-slate-700 rounded-lg p-0.5 text-xs">
-            {(
-              [
-                ['all', 'All'],
-                ['pdf', 'PDFs'],
-                ['word', 'Word Docs'],
-                ['image', 'Images'],
-                ['other', 'Other'],
-              ] as const
-            ).map(([k, lbl]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => {
-                  setTypeFilter(k);
-                  setAppSubView('contributor-console', k, { triggerAction: false });
-                }}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  typeFilter === k
-                    ? 'bg-slate-900 dark:bg-blue-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
+              <div className="flex flex-wrap items-center gap-1 border border-slate-200 dark:border-slate-700 rounded-lg p-0.5 text-xs">
+                {(
+                  [
+                    ['all', 'All'],
+                    ['pdf', 'PDFs'],
+                    ['word', 'Word Docs'],
+                    ['image', 'Images'],
+                    ['other', 'Other'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setTypeFilter(k)}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      typeFilter === k
+                        ? 'bg-slate-900 dark:bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+              <form onSubmit={handleCreateSubfolder} className="lg:col-span-6 flex gap-2">
+                <input
+                  type="text"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  placeholder={`New subfolder inside "${currentFolder?.name || 'Root'}"...`}
+                  className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={creatingFolder || !newFolderName.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+                >
+                  <FolderPlus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  Create Subfolder
+                </button>
+              </form>
+
+              <div className="lg:col-span-6 flex flex-wrap items-center justify-end gap-2.5">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*"
+                  onChange={(e) => void handleUploadFiles(e.target.files)}
+                  className="hidden"
+                />
+                <input
+                  ref={folderInputRef}
+                  type="file"
+                  multiple
+                  onChange={(e) => void handleUploadFiles(e.target.files)}
+                  className="hidden"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={Boolean(busyMessage)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 px-3.5 py-2 text-sm font-medium text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60"
+                >
+                  <Upload className="h-4 w-4" />
+                  Upload PDFs / Docs / Images
+                </button>
+                <button
+                  type="button"
+                  onClick={() => folderInputRef.current?.click()}
+                  disabled={Boolean(busyMessage)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  <FolderUp className="h-4 w-4" />
+                  Upload Whole Folder
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 asan-card-hover">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Subfolders ({childFolders.length})
+              </h3>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Total folders: {folders.length} · Total files: {files.length}
+              </span>
+            </div>
+
+            {loading ? (
+              <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                Loading contributor directory...
+              </div>
+            ) : childFolders.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                No subfolders inside this directory yet. Create one above or upload a whole folder!
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {childFolders.map((folder) => (
+                  <div
+                    key={folder.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-3 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-colors asan-card-hover"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setCurrentFolderId(folder.id)}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                    >
+                      <Folder className="h-5 w-5 text-amber-500 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {folder.name}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {folder.path}
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({ kind: 'folder', id: folder.id, label: folder.name })
+                      }
+                      className="rounded p-1.5 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400"
+                      title="Delete folder"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Files in {currentFolder ? `"${currentFolder.name}"` : 'Contributions Root'} ({childFiles.length})
+              </h3>
+
+              {childFiles.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No files matching this filter in the current folder. Upload PDFs, Word documents (.doc/.docx), or images above.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+                        <th className="py-2 pr-3 font-semibold">File</th>
+                        <th className="py-2 pr-3 font-semibold">Type</th>
+                        <th className="py-2 pr-3 font-semibold">Size</th>
+                        <th className="py-2 pr-3 font-semibold">Master Pool Status</th>
+                        <th className="py-2 text-right font-semibold">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {childFiles.map((f) => {
+                        const kind = classifyFileKind(f.fileName, f.mimeType);
+                        return (
+                          <tr key={f.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                            <td className="py-2.5 pr-3">
+                              <div className="flex items-center gap-2">
+                                {kind === 'image' ? (
+                                  <FileImage className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : (
+                                  <FileText
+                                    className={`h-4 w-4 shrink-0 ${
+                                      kind === 'pdf'
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : kind === 'word'
+                                          ? 'text-blue-600 dark:text-blue-400'
+                                          : 'text-slate-500 dark:text-slate-400'
+                                    }`}
+                                  />
+                                )}
+                                <span className="font-medium text-slate-900 dark:text-slate-100">{f.fileName}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 pr-3 uppercase text-slate-500 dark:text-slate-400">{kind}</td>
+                            <td className="py-2.5 pr-3 text-slate-600 dark:text-slate-300 tabular-nums">
+                              {formatBytes(f.fileSizeBytes)}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium ${
+                                  f.masterDriveFileId
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                                }`}
+                              >
+                                {f.masterDriveFileId ? 'Encrypted · Master Synced' : 'Encrypted · In ASAN Pool'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (sandboxMode) {
+                                      const blob = new Blob(
+                                        [`Sandbox preview file: ${f.fileName}\nFolder: ${f.folderPath || 'Root'}\nSize: ${f.fileSizeBytes} bytes`],
+                                        { type: 'text/plain;charset=utf-8' }
+                                      );
+                                      const url = URL.createObjectURL(blob);
+                                      const a = document.createElement('a');
+                                      a.href = url;
+                                      a.download = f.fileName;
+                                      a.click();
+                                      URL.revokeObjectURL(url);
+                                      return;
+                                    }
+                                    void downloadContributorFile(f.id, f.fileName);
+                                  }}
+                                  className="rounded border border-slate-200 dark:border-slate-700 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  title="Download file"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmDelete({ kind: 'file', id: f.id, label: f.fileName })
+                                  }
+                                  className="rounded border border-slate-200 dark:border-slate-700 p-1.5 text-slate-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400"
+                                  title="Delete file"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>
+      )}
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <form onSubmit={handleCreateSubfolder} className="lg:col-span-6 flex gap-2">
-            <input
-              type="text"
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              placeholder={`New subfolder inside "${currentFolder?.name || 'Root'}"...`}
-              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-            />
+      {/* SECTION 4: CHEMISTRY LAB OBSERVATION TABLES (OBJECTIVE INPUT A + INPUT B + FUNCTION -> OUTPUT) */}
+      {activeSection === 'chem-observations' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveChemRule}
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5"
+          >
+            <div className="flex items-center gap-2">
+              <Beaker className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                Objective Observation Rule Builder
+              </h3>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Define exact deterministic outputs when Input A + Input B undergo an operation in the Virtual Chemistry Lab.
+            </p>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Rule Title</label>
+              <input
+                type="text"
+                value={chemTitle}
+                onChange={(e) => setChemTitle(e.target.value)}
+                placeholder="e.g. Tetraamminecopper(II) Deep Blue Complex"
+                className={inputCls}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Input A (Primary Sample / Acid)</label>
+                <select value={chemInputA} onChange={(e) => setChemInputA(e.target.value)} className={inputCls}>
+                  {groupedChemOptions.map(([grp, opts]) => (
+                    <optgroup key={grp} label={grp}>
+                      {opts.map((o) => (
+                        <option key={o.id} value={o.id}>{o.label}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Input B (Reagent / Indicator)</label>
+                <select value={chemInputB} onChange={(e) => setChemInputB(e.target.value)} className={inputCls}>
+                  {groupedChemOptions.map(([grp, opts]) => (
+                    <optgroup key={grp} label={grp}>
+                      {opts.map((o) => (
+                        <option key={o.id} value={o.id}>{o.label}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Operation Function</label>
+                <select
+                  value={chemOp}
+                  onChange={(e) => setChemOp(e.target.value as ChemOperationFunction)}
+                  className={inputCls}
+                >
+                  <option value="mix">Mix (Room Temp)</option>
+                  <option value="heat">Dry / Direct Heat</option>
+                  <option value="mix_and_heat">Mix + Heat</option>
+                  <option value="dilute">Dilute with H₂O</option>
+                  <option value="indicator_test">Indicator Test</option>
+                  <option value="titrate">Titrate</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Medium</label>
+                <select
+                  value={chemMedium}
+                  onChange={(e) => setChemMedium(e.target.value as ChemMediumRequirement)}
+                  className={inputCls}
+                >
+                  <option value="any">Any Medium</option>
+                  <option value="aqueous">Aqueous Only</option>
+                  <option value="dry">Dry Solid Only</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Priority (0–100)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={chemPriority}
+                  onChange={(e) => setChemPriority(Number(e.target.value) || 0)}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60 p-3 space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-cyan-700 dark:text-cyan-400">
+                Output Effect Specification
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1">Solution Color</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={chemLiquidColor.startsWith('#') ? chemLiquidColor : '#1e3a8a'}
+                      onChange={(e) => setChemLiquidColor(e.target.value)}
+                      className="h-8 w-10 rounded cursor-pointer border border-slate-300 dark:border-slate-700"
+                    />
+                    <input
+                      type="text"
+                      value={chemLiquidColor}
+                      onChange={(e) => setChemLiquidColor(e.target.value)}
+                      className={`${inputCls} font-mono`}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1">Precipitate Color</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={chemPptColor.startsWith('#') ? chemPptColor : '#ffffff'}
+                      onChange={(e) => setChemPptColor(e.target.value)}
+                      className="h-8 w-10 rounded cursor-pointer border border-slate-300 dark:border-slate-700"
+                    />
+                    <input
+                      type="text"
+                      value={chemPptColor}
+                      onChange={(e) => setChemPptColor(e.target.value)}
+                      className={`${inputCls} font-mono`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1">Precipitate Formed</label>
+                  <input
+                    type="text"
+                    value={chemPpt}
+                    onChange={(e) => setChemPpt(e.target.value)}
+                    placeholder="e.g. Pale Blue Cu(OH)2 -> Deep Blue"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1">Gas Evolved</label>
+                  <input
+                    type="text"
+                    value={chemGas}
+                    onChange={(e) => setChemGas(e.target.value)}
+                    placeholder="e.g. NH3 / CO2 / H2S"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1">Thermal Effect</label>
+                  <select
+                    value={chemThermal}
+                    onChange={(e) => setChemThermal(e.target.value as ChemThermalEffect)}
+                    className={inputCls}
+                  >
+                    <option value="none">None / Neutral</option>
+                    <option value="exothermic">Exothermic (Heats Up)</option>
+                    <option value="endothermic">Endothermic (Cools)</option>
+                    <option value="sublimation">Sublimation</option>
+                    <option value="boil_fumes">Dense Boiling Fumes</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1">Balanced Equation</label>
+                  <input
+                    type="text"
+                    value={chemEquation}
+                    onChange={(e) => setChemEquation(e.target.value)}
+                    placeholder="Cu²⁺ + 4NH₃ → [Cu(NH₃)₄]²⁺"
+                    className={`${inputCls} font-mono`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1">Observation Log Text</label>
+                <textarea
+                  rows={2}
+                  value={chemObsLog}
+                  onChange={(e) => setChemObsLog(e.target.value)}
+                  placeholder="Describe visible precipitate solubility, odor, and confirmation inference..."
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
             <button
               type="submit"
-              disabled={creatingFolder || !newFolderName.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+              disabled={savingChem}
+              className="w-full rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white py-2 text-xs font-bold disabled:opacity-60"
             >
-              <FolderPlus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              Create Subfolder
+              {savingChem ? 'Saving Observation Rule...' : 'Save Observation Table Rule'}
             </button>
           </form>
 
-          <div className="lg:col-span-6 flex flex-wrap items-center justify-end gap-2.5">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*"
-              onChange={(e) => void handleUploadFiles(e.target.files)}
-              className="hidden"
-            />
-            <input
-              ref={folderInputRef}
-              type="file"
-              multiple
-              onChange={(e) => void handleUploadFiles(e.target.files)}
-              className="hidden"
-            />
-
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={Boolean(busyMessage)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 px-3.5 py-2 text-sm font-medium text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60"
-            >
-              <Upload className="h-4 w-4" />
-              Upload PDFs / Docs / Images
-            </button>
-            <button
-              type="button"
-              onClick={() => folderInputRef.current?.click()}
-              disabled={Boolean(busyMessage)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-            >
-              <FolderUp className="h-4 w-4" />
-              Upload Whole Folder
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Subfolders Grid */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 asan-card-hover">
-        <div className="flex items-center justify-between">
-          <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Subfolders ({childFolders.length})
-          </h3>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Total folders: {folders.length} · Total files: {files.length}
-          </span>
-        </div>
-
-        {loading ? (
-          <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
-            Loading contributor directory...
-          </div>
-        ) : childFolders.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
-            No subfolders inside this directory yet. Create one above or upload a whole folder!
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {childFolders.map((folder) => (
-              <div
-                key={folder.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-3 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-colors asan-card-hover"
-              >
-                <button
-                  type="button"
-                  onClick={() => setCurrentFolderId(folder.id)}
-                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
-                >
-                  <Folder className="h-5 w-5 text-amber-500 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {folder.name}
+          <div className="lg:col-span-7 space-y-4">
+            {/* Live Rule Evaluation Sandbox */}
+            <div className="rounded-xl border border-cyan-200 dark:border-cyan-900/60 bg-cyan-50/40 dark:bg-cyan-950/20 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                  Live Observation Engine Simulator
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Verifies rule matching priority used in Chemistry Lab
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                <select value={testInputA} onChange={(e) => setTestInputA(e.target.value)} className={inputCls}>
+                  {CHEM_INPUT_OPTIONS.map((o) => (
+                    <option key={o.id} value={o.id}>{o.label}</option>
+                  ))}
+                </select>
+                <select value={testInputB} onChange={(e) => setTestInputB(e.target.value)} className={inputCls}>
+                  {CHEM_INPUT_OPTIONS.map((o) => (
+                    <option key={o.id} value={o.id}>{o.label}</option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 cursor-pointer">
+                  <input type="checkbox" checked={testWater} onChange={(e) => setTestWater(e.target.checked)} />
+                  <span>Aqueous (H₂O)</span>
+                </label>
+                <label className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 cursor-pointer">
+                  <input type="checkbox" checked={testHeat} onChange={(e) => setTestHeat(e.target.checked)} />
+                  <span>Bunsen Heat</span>
+                </label>
+              </div>
+              {liveChemPreview.matchedRule ? (
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 flex items-center justify-between gap-3 text-xs">
+                  <div className="space-y-1">
+                    <div className="font-bold text-slate-900 dark:text-slate-100">
+                      Matched Rule: {liveChemPreview.matchedRule.title}
                     </div>
-                    <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                      {folder.path}
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                      {liveChemPreview.observations[0]}
                     </div>
                   </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setConfirmDelete({ kind: 'folder', id: folder.id, label: folder.name })
-                  }
-                  className="rounded p-1.5 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400"
-                  title="Delete folder"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Files Table */}
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-          <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Files in {currentFolder ? `"${currentFolder.name}"` : 'Contributions Root'} ({childFiles.length})
-          </h3>
-
-          {childFiles.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-              No files matching this filter in the current folder. Upload PDFs, Word documents (.doc/.docx), or images above.
+                  <div
+                    className="h-9 w-9 rounded-lg border border-slate-300 dark:border-slate-700 shrink-0"
+                    style={{ backgroundColor: liveChemPreview.matchedRule.outputEffect.liquidColor }}
+                    title="Output Solution Color"
+                  />
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  No custom contributor rule matched this test combination (Chemistry Lab falls back to built-in reactions).
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-                    <th className="py-2 pr-3 font-semibold">File</th>
-                    <th className="py-2 pr-3 font-semibold">Type</th>
-                    <th className="py-2 pr-3 font-semibold">Size</th>
-                    <th className="py-2 pr-3 font-semibold">Master Pool Status</th>
-                    <th className="py-2 text-right font-semibold">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {childFiles.map((f) => {
-                    const kind = classifyFileKind(f.fileName, f.mimeType);
-                    return (
-                      <tr key={f.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                        <td className="py-2.5 pr-3">
-                          <div className="flex items-center gap-2">
-                            {kind === 'image' ? (
-                              <FileImage className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                            ) : (
-                              <FileText
-                                className={`h-4 w-4 shrink-0 ${
-                                  kind === 'pdf'
-                                    ? 'text-red-600 dark:text-red-400'
-                                    : kind === 'word'
-                                      ? 'text-blue-600 dark:text-blue-400'
-                                      : 'text-slate-500 dark:text-slate-400'
-                                }`}
-                              />
-                            )}
-                            <span className="font-medium text-slate-900 dark:text-slate-100">{f.fileName}</span>
-                          </div>
-                        </td>
-                        <td className="py-2.5 pr-3 uppercase text-slate-500 dark:text-slate-400">{kind}</td>
-                        <td className="py-2.5 pr-3 text-slate-600 dark:text-slate-300 tabular-nums">
-                          {formatBytes(f.fileSizeBytes)}
-                        </td>
-                        <td className="py-2.5 pr-3">
+
+            {/* Saved Observation Rules Table */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                Chemistry Observation Rules ({modulesBundle.chemRules.length})
+              </h3>
+              <div className="space-y-2.5 max-h-[440px] overflow-y-auto pr-1">
+                {modulesBundle.chemRules.length === 0 ? (
+                  <div className="text-xs text-slate-500 py-8 text-center">No observation rules contributed yet.</div>
+                ) : (
+                  modulesBundle.chemRules.map((rule) => (
+                    <div
+                      key={rule.id}
+                      className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2">
                           <span
-                            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium ${
-                              f.masterDriveFileId
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
-                            }`}
-                          >
-                            {f.masterDriveFileId ? 'Encrypted · Master Synced' : 'Encrypted · In ASAN Pool'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (sandboxMode) {
-                                  const blob = new Blob(
-                                    [`Sandbox preview file: ${f.fileName}\nFolder: ${f.folderPath || 'Root'}\nSize: ${f.fileSizeBytes} bytes`],
-                                    { type: 'text/plain;charset=utf-8' }
-                                  );
-                                  const url = URL.createObjectURL(blob);
-                                  const a = document.createElement('a');
-                                  a.href = url;
-                                  a.download = f.fileName;
-                                  a.click();
-                                  URL.revokeObjectURL(url);
-                                  return;
-                                }
-                                void downloadContributorFile(f.id, f.fileName);
-                              }}
-                              className="rounded border border-slate-200 dark:border-slate-700 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                              title="Download file"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setConfirmDelete({ kind: 'file', id: f.id, label: f.fileName })
-                              }
-                              className="rounded border border-slate-200 dark:border-slate-700 p-1.5 text-slate-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400"
-                              title="Delete file"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            className="h-4 w-4 rounded border border-slate-300 dark:border-slate-700 shrink-0"
+                            style={{ backgroundColor: rule.outputEffect.liquidColor }}
+                          />
+                          <div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{rule.title}</div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {formatChemInputLabel(rule.inputA)} + {formatChemInputLabel(rule.inputB)} ·{' '}
+                              <span className="uppercase">{rule.operationFunction}</span> · {rule.mediumRequirement} · by @{rule.authorUsername}
+                            </div>
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        </div>
+                        {canDeleteAuthorEntry(rule.authorId) && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteModuleEntry('chemRules', rule.id, rule.title)}
+                            className="rounded p-1 text-slate-400 hover:text-red-600"
+                            title="Delete rule"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                        <div>Ppt: {rule.outputEffect.precipitate || 'None'}</div>
+                        <div>Gas: {rule.outputEffect.gas || 'None'}</div>
+                        <div>Thermal: {rule.outputEffect.thermalEffect}</div>
+                      </div>
+                      {rule.outputEffect.chemicalEquation && (
+                        <div className="font-mono text-[11px] text-cyan-700 dark:text-cyan-300 bg-cyan-50/70 dark:bg-cyan-950/30 px-2 py-1 rounded">
+                          {rule.outputEffect.chemicalEquation}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
-          )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* SECTION 5: PHYSICS LAB PRACTICALS */}
+      {activeSection === 'physics-lab' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSavePhysicsExp}
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5"
+          >
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Add Physics Lab Practical Spec
+            </h3>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Apparatus</label>
+              <select
+                value={physApparatus}
+                onChange={(e) => {
+                  const target = e.target.value as PhysicsApparatusTarget;
+                  setPhysApparatus(target);
+                  setPhysParamLabel(PHYSICS_APPARATUS_LABELS[target].defaultParam);
+                  setPhysParamVal(PHYSICS_APPARATUS_LABELS[target].defaultVal);
+                }}
+                className={inputCls}
+              >
+                {Object.entries(PHYSICS_APPARATUS_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>{v.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Practical Title</label>
+              <input
+                type="text"
+                value={physTitle}
+                onChange={(e) => setPhysTitle(e.target.value)}
+                placeholder="e.g. Steel Ball Diameter with Positive Zero Error"
+                className={inputCls}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Aim</label>
+              <textarea
+                rows={2}
+                value={physAim}
+                onChange={(e) => setPhysAim(e.target.value)}
+                placeholder="Determine the true diameter and correct for instrument zero error..."
+                className={inputCls}
+                required
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Parameter Label</label>
+                <input
+                  type="text"
+                  value={physParamLabel}
+                  onChange={(e) => setPhysParamLabel(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Specimen Value</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={physParamVal}
+                  onChange={(e) => setPhysParamVal(Number(e.target.value) || 0)}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Zero Error (mm, optional)</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={physZeroError}
+                  onChange={(e) => setPhysZeroError(e.target.value)}
+                  placeholder="e.g. 0.04 or -0.02"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Formula Hint</label>
+                <input
+                  type="text"
+                  value={physFormula}
+                  onChange={(e) => setPhysFormula(e.target.value)}
+                  placeholder="D = MSR + (VSD × LC) - ZE"
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Expected Observation Note</label>
+              <textarea
+                rows={2}
+                value={physObsNote}
+                onChange={(e) => setPhysObsNote(e.target.value)}
+                placeholder="State coincidence expectation or precaution..."
+                className={inputCls}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingPhys}
+              className="w-full rounded-lg bg-amber-600 hover:bg-amber-700 text-white py-2 text-xs font-bold disabled:opacity-60"
+            >
+              {savingPhys ? 'Publishing Practical...' : 'Publish Physics Practical'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Published Physics Practicals ({modulesBundle.physicsExps.length})
+            </h3>
+            <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-1">
+              {modulesBundle.physicsExps.length === 0 ? (
+                <div className="text-xs text-slate-500 py-8 text-center">No Physics practicals published yet.</div>
+              ) : (
+                modulesBundle.physicsExps.map((exp) => (
+                  <div
+                    key={exp.id}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{exp.title}</div>
+                        <div className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                          {PHYSICS_APPARATUS_LABELS[exp.apparatusId]?.name || exp.apparatusId} · by @{exp.authorUsername}
+                        </div>
+                      </div>
+                      {canDeleteAuthorEntry(exp.authorId) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteModuleEntry('physicsExps', exp.id, exp.title)}
+                          className="rounded p-1 text-slate-400 hover:text-red-600"
+                          title="Delete practical"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">{exp.aim}</div>
+                    <div className="flex flex-wrap gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      <span>{exp.specimenParamLabel}: {exp.specimenValue}</span>
+                      {exp.zeroErrorMm !== undefined && <span>· ZE: {exp.zeroErrorMm} mm</span>}
+                      {exp.formulaHint && <span>· {exp.formulaHint}</span>}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 6: COMPUTER LAB PROBLEMS */}
+      {activeSection === 'computer-lab' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveComputerProblem}
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+          >
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Add Computer Lab Problem (PDM Workspace)
+            </h3>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Problem Title</label>
+              <input
+                type="text"
+                value={compTitle}
+                onChange={(e) => setCompTitle(e.target.value)}
+                placeholder="e.g. Disarium Number Verification"
+                className={inputCls}
+                required
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Class / Unit</label>
+                <input
+                  type="text"
+                  value={compClassName}
+                  onChange={(e) => setCompClassName(e.target.value)}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Language</label>
+                <select
+                  value={compLang}
+                  onChange={(e) => setCompLang(e.target.value as 'java' | 'python' | 'qbasic')}
+                  className={inputCls}
+                >
+                  <option value="java">Java</option>
+                  <option value="python">Python</option>
+                  <option value="qbasic">QBasic</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Architecture</label>
+                <select
+                  value={compArch}
+                  onChange={(e) =>
+                    setCompArch(
+                      e.target.value as 'single' | 'multi_separate' | 'inheritance' | 'method_helper'
+                    )
+                  }
+                  className={inputCls}
+                >
+                  <option value="single">Single Class</option>
+                  <option value="multi_separate">Multi-Class</option>
+                  <option value="inheritance">Inheritance</option>
+                  <option value="method_helper">Method Helper</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Problem Statement</label>
+              <textarea
+                rows={3}
+                value={compQText}
+                onChange={(e) => setCompQText(e.target.value)}
+                placeholder="Write a program to accept a number and verify..."
+                className={inputCls}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Starter / Reference Code</label>
+              <textarea
+                rows={4}
+                value={compCode}
+                onChange={(e) => setCompCode(e.target.value)}
+                placeholder="public class Disarium { ... }"
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Sample Input</label>
+                <input
+                  type="text"
+                  value={compSampleIn}
+                  onChange={(e) => setCompSampleIn(e.target.value)}
+                  placeholder="135"
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Expected Output</label>
+                <input
+                  type="text"
+                  value={compExpOut}
+                  onChange={(e) => setCompExpOut(e.target.value)}
+                  placeholder="135 is a Disarium Number"
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={savingComp}
+              className="w-full rounded-lg bg-violet-600 hover:bg-violet-700 text-white py-2 text-xs font-bold disabled:opacity-60"
+            >
+              {savingComp ? 'Publishing Problem...' : 'Publish Computer Lab Problem'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Published Computer Lab Problems ({modulesBundle.computerProblems.length})
+            </h3>
+            <div className="space-y-2.5 max-h-[580px] overflow-y-auto pr-1">
+              {modulesBundle.computerProblems.length === 0 ? (
+                <div className="text-xs text-slate-500 py-8 text-center">No Computer Lab problems published yet.</div>
+              ) : (
+                modulesBundle.computerProblems.map((prob) => (
+                  <div
+                    key={prob.id}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{prob.title}</div>
+                        <div className="text-[11px] text-violet-700 dark:text-violet-300 font-mono">
+                          {prob.language.toUpperCase()} · {prob.className} · {prob.architecture} · by @{prob.authorUsername}
+                        </div>
+                      </div>
+                      {canDeleteAuthorEntry(prob.authorId) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteModuleEntry('computerProblems', prob.id, prob.title)}
+                          className="rounded p-1 text-slate-400 hover:text-red-600"
+                          title="Delete problem"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">{prob.questionText}</div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 7: QUESTIONS BASE (ONE QUESTION AT A TIME · UNDER DEVELOPMENT) */}
+      {activeSection === 'questions-base' && (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                Questions Base — Under Development (Not part of v1.13)
+              </div>
+              <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                First-stage single-question collector for upcoming lab practice paper tools in a future release. Enter one question at a time; automated question paper assembly is deferred from v1.13.
+              </p>
+            </div>
+            <span className="rounded-md border border-amber-400/70 dark:border-amber-700 bg-white/70 dark:bg-amber-950 px-2.5 py-1 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+              Staging Bank Only · vNext
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <form
+              onSubmit={handleSaveSingleQuestion}
+              className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5"
+            >
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                Add Single Lab Practice Question
+              </h3>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Lab Category</label>
+                  <select
+                    value={qbCategory}
+                    onChange={(e) =>
+                      setQbCategory(e.target.value as ContributorQuestionBankItem['labCategory'])
+                    }
+                    className={inputCls}
+                  >
+                    <option value="Chemistry Lab">Chemistry Lab</option>
+                    <option value="Physics Lab">Physics Lab</option>
+                    <option value="Computer Lab">Computer Lab</option>
+                    <option value="Practical Viva">Practical Viva</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Difficulty</label>
+                  <select
+                    value={qbDiff}
+                    onChange={(e) =>
+                      setQbDiff(e.target.value as ContributorQuestionBankItem['difficulty'])
+                    }
+                    className={inputCls}
+                  >
+                    <option value="Easy">Easy</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Hard">Hard</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Marks</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={qbMarks}
+                    onChange={(e) => setQbMarks(Number(e.target.value) || 1)}
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Topic Tag</label>
+                <input
+                  type="text"
+                  value={qbTopic}
+                  onChange={(e) => setQbTopic(e.target.value)}
+                  placeholder="e.g. Salt Analysis — Cation Group IV"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Single Question Text
+                </label>
+                <textarea
+                  rows={4}
+                  value={qbText}
+                  onChange={(e) => setQbText(e.target.value)}
+                  placeholder="Enter one complete lab question at a time..."
+                  className={inputCls}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Marking Key / Reference Answer (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={qbKey}
+                  onChange={(e) => setQbKey(e.target.value)}
+                  placeholder="Expected steps, inference, or key marks..."
+                  className={inputCls}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingQb}
+                className="w-full rounded-lg bg-rose-600 hover:bg-rose-700 text-white py-2 text-xs font-bold disabled:opacity-60"
+              >
+                {savingQb ? 'Saving Question...' : 'Save Single Question'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                Collected Questions Base ({modulesBundle.questionBank.length})
+              </h3>
+              <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
+                {modulesBundle.questionBank.length === 0 ? (
+                  <div className="text-xs text-slate-500 py-8 text-center">No individual questions collected yet.</div>
+                ) : (
+                  modulesBundle.questionBank.map((q) => (
+                    <div
+                      key={q.id}
+                      className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="rounded bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 font-semibold text-rose-700 dark:text-rose-300">
+                            {q.labCategory}
+                          </span>
+                          <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-medium text-slate-700 dark:text-slate-300">
+                            {q.difficulty} · {q.marks}m
+                          </span>
+                          <span className="text-slate-500">{q.topicTag} · by @{q.authorUsername}</span>
+                        </div>
+                        {canDeleteAuthorEntry(q.authorId) && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteModuleEntry('questionBank', q.id, q.topicTag)}
+                            className="rounded p-1 text-slate-400 hover:text-red-600"
+                            title="Delete question"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="text-xs font-medium text-slate-900 dark:text-slate-100 whitespace-pre-wrap">
+                        {q.questionText}
+                      </div>
+                      {q.markingKeyOrAnswer && (
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-1">
+                          Key: {q.markingKeyOrAnswer}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         open={Boolean(confirmDelete)}

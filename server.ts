@@ -223,6 +223,12 @@ import {
   upsertLedgerExam,
   upsertLedgerStudyLog,
 } from './src/lib/examLedgerServerStore.ts';
+import {
+  deleteContributorModuleEntry,
+  isContributorModuleKind,
+  listAllContributorModules,
+  upsertContributorModuleEntry,
+} from './src/lib/contributorModulesStore.ts';
 
 dotenv.config();
 
@@ -4588,6 +4594,77 @@ except Exception:
       return res.json({ ok: true, ...saved });
     } catch (error) {
       return res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save whiteboard.' });
+    }
+  });
+
+  // --- MODULAR CONTRIBUTOR STUDIO API ---
+  app.get('/api/contributor-modules', optionalAuth, async (_req, res) => {
+    try {
+      const bundle = await listAllContributorModules();
+      return res.json(bundle);
+    } catch (error) {
+      return res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load contributor modules.',
+      });
+    }
+  });
+
+  app.post('/api/contributor-modules/:kind', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const kind = String(req.params.kind || '').trim();
+      if (!isContributorModuleKind(kind)) {
+        return res.status(400).json({ error: 'Unsupported contributor module kind.' });
+      }
+      const isAuthorized =
+        req.dbUser?.role === 'super' ||
+        req.dbUser?.role === 'admin' ||
+        (req.dbUser?.role === 'contributor' && req.dbUser?.contributorApproved);
+      if (!isAuthorized) {
+        return res.status(403).json({
+          error: 'Contributing module content requires approved Contributor, Admin, or Super role.',
+        });
+      }
+      const isAdminOrSuper = req.dbUser?.role === 'admin' || req.dbUser?.role === 'super';
+      const updated = await upsertContributorModuleEntry(
+        kind,
+        (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>,
+        {
+          id: req.dbUser!.id,
+          username: req.dbUser!.username || req.dbUser!.displayName || 'contributor',
+          isAdminOrSuper,
+        }
+      );
+      return res.status(201).json(updated);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to save contributor module item.';
+      return res.status(msg.includes('Only the author') ? 403 : 400).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/contributor-modules/:kind/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const kind = String(req.params.kind || '').trim();
+      if (!isContributorModuleKind(kind)) {
+        return res.status(400).json({ error: 'Unsupported contributor module kind.' });
+      }
+      const isAuthorized =
+        req.dbUser?.role === 'super' ||
+        req.dbUser?.role === 'admin' ||
+        (req.dbUser?.role === 'contributor' && req.dbUser?.contributorApproved);
+      if (!isAuthorized) {
+        return res.status(403).json({
+          error: 'Managing contributor module content requires approved Contributor, Admin, or Super role.',
+        });
+      }
+      const isAdminOrSuper = req.dbUser?.role === 'admin' || req.dbUser?.role === 'super';
+      const updated = await deleteContributorModuleEntry(kind, String(req.params.id || ''), {
+        id: req.dbUser!.id,
+        isAdminOrSuper,
+      });
+      return res.json(updated);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to delete contributor module item.';
+      return res.status(msg.includes('Only the author') ? 403 : 400).json({ error: msg });
     }
   });
 

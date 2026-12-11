@@ -26,7 +26,6 @@ import { useSuperNav } from '../context/SuperNavContext';
 import { apiFetch, apiPublicFetch } from '../lib/api';
 import {
   guestCreateCountdown,
-  guestCreateExam,
   guestCreateStudyLog,
   guestDeleteCountdown,
   guestDeleteExam,
@@ -65,8 +64,13 @@ import {
   EXAM_LEDGER_UPDATED_EVENT,
   buildTimerPresetFromSyncedExam,
   consumeArmedOnlineExamTimer,
+  ddMmYyyyToIso,
+  deleteSyncedExamRecord,
+  fetchCanonicalLedgerExams,
+  isoToDdMmYyyy,
+  mapTimerExamTypeToBoard,
   readCachedExamLedgerRecords,
-  writeCachedExamLedgerRecords,
+  upsertSyncedExamRecord,
   type ArmedOnlineExamTimerPreset,
   type SyncedExamLedgerItem,
 } from '../lib/examLedgerSync';
@@ -77,6 +81,9 @@ import type {
   StudyLogItem,
 } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { generateExamCode } from './exam-tracker/examCode';
+import type { ExamRecord } from './exam-tracker/types';
+import { idbDeleteExam, idbSaveExam } from './exam-tracker/vaultIdb';
 
 interface TimersViewProps {
   exams: ExamScheduleItem[];
@@ -327,6 +334,8 @@ export const TimersView: React.FC<TimersViewProps> = ({
   const [testSoundPlaying, setTestSoundPlaying] = useState(false);
   const [examLogBanner, setExamLogBanner] = useState<string | null>(null);
   const [deleteExamTarget, setDeleteExamTarget] = useState<ExamScheduleItem | null>(null);
+  const [deleteLedgerTarget, setDeleteLedgerTarget] = useState<SyncedExamLedgerItem | null>(null);
+  const [armedLedgerExamId, setArmedLedgerExamId] = useState<string | null>(null);
   const [ledgerExamQueue, setLedgerExamQueue] = useState<SyncedExamLedgerItem[]>(() =>
     readCachedExamLedgerRecords()
   );
@@ -874,43 +883,95 @@ export const TimersView: React.FC<TimersViewProps> = ({
   const handleScheduleOrStartExam = async (mode: 'start_now' | 'schedule') => {
     const resolvedLabel =
       examType === 'Other' ? customExamType.trim() || 'Other Exam' : examType;
+    const cleanSubject = subject.trim() || 'General';
+    const cleanPaper = paperName.trim() || `${cleanSubject} ${resolvedLabel}`;
 
-    const payload = {
-      subject: subject.trim() || 'General',
-      paperName: paperName.trim(),
-      examType,
-      customExamType: examType === 'Other' ? customExamType.trim() : '',
-      readingMinutes: readingMinutes,
-      writingMinutes: writingMinutes,
-      seatingTime: seatingTime,
-      alarmEnabled,
-      hourlyAlarm,
-      status: mode === 'start_now' ? 'running' : 'scheduled',
-    };
+    const nowDate = new Date();
+    const fallbackIso = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(
+      2,
+      '0'
+    )}-${String(nowDate.getDate()).padStart(2, '0')}`;
+    const fallbackTime = `${String(nowDate.getHours()).padStart(2, '0')}:${String(
+      nowDate.getMinutes()
+    ).padStart(2, '0')}`;
 
-    const saved = isGuest
-      ? guestCreateExam(payload)
-      : await apiFetch<ExamScheduleItem>('/api/exams', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-    await onRefresh();
+    const seatIsoDate = seatingTime && seatingTime.includes('T') ? seatingTime.slice(0, 10) : fallbackIso;
+    const seatTime = seatingTime && seatingTime.includes('T') ? seatingTime.slice(11, 16) : fallbackTime;
+    const formattedDate = isoToDdMmYyyy(seatIsoDate) || isoToDdMmYyyy(fallbackIso);
+
+    const existingLedger = armedLedgerExamId
+      ? ledgerExamQueue.find((item) => item.id === armedLedgerExamId)
+      : undefined;
+
+    const typeBoard = existingLedger?.typeBoard || mapTimerExamTypeToBoard(examType, customExamType);
+    const subjectList = cleanSubject
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const finalSubjects = subjectList.length > 0 ? subjectList : ['General'];
+
+    const examId = existingLedger?.id || `ex-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const code =
+      existingLedger?.code ||
+      generateExamCode({
+        typeBoard,
+        typeScope: 'MODULE',
+        classes: existingLedger?.class || ['11'],
+        subjects: finalSubjects,
+        date: formattedDate,
+        statusMode: 'ONLINE',
+        existingCodes: ledgerExamQueue.map((item) => item.code),
+      });
+
+    const syncedRecord = await upsertSyncedExamRecord({
+      ...(existingLedger || {}),
+      id: examId,
+      name: cleanPaper,
+      code,
+      class: existingLedger?.class || ['11'],
+      typeBoard,
+      typeScope: existingLedger?.typeScope || 'MODULE',
+      subject: finalSubjects,
+      date: formattedDate,
+      time: seatTime || '09:00',
+      readingTime: Math.max(0, Number(readingMinutes || 0)),
+      writingTime: Math.max(1, Number(writingMinutes || 1)),
+      statusPhase: existingLedger?.statusPhase === 'DONE' ? 'UPCOMING' : existingLedger?.statusPhase || 'UPCOMING',
+      statusMode: 'ONLINE',
+      centre: existingLedger?.centre || 'Online Proctored Portal',
+      fullMarks: existingLedger?.fullMarks ?? null,
+      marksScored: existingLedger?.marksScored ?? null,
+      syllabus: existingLedger?.syllabus || [],
+      reminderMinutesBefore: existingLedger?.reminderMinutesBefore ?? 60,
+      notes: existingLedger?.notes || '',
+    });
+
+    await idbSaveExam(syncedRecord as unknown as ExamRecord);
+    setArmedLedgerExamId(syncedRecord.id);
 
     startExamSession({
-      id: saved.id,
-      subject: saved.subject,
-      paperName: saved.paperName,
+      subject: cleanSubject,
+      paperName: cleanPaper,
       examLabel: resolvedLabel,
-      readingMin: saved.readingMinutes,
-      writingMin: saved.writingMinutes,
-      seatingIso: saved.seatingTime,
-      alarm: saved.alarmEnabled,
-      hourly: saved.hourlyAlarm,
+      readingMin: syncedRecord.readingTime,
+      writingMin: syncedRecord.writingTime,
+      seatingIso: seatingTime,
+      alarm: alarmEnabled,
+      hourly: hourlyAlarm,
       immediate: mode === 'start_now',
     });
   };
 
   const handleConfirmDeleteExam = async () => {
+    if (deleteLedgerTarget) {
+      await deleteSyncedExamRecord(deleteLedgerTarget.id);
+      await idbDeleteExam(deleteLedgerTarget.id);
+      if (armedLedgerExamId === deleteLedgerTarget.id) {
+        setArmedLedgerExamId(null);
+      }
+      setDeleteLedgerTarget(null);
+      return;
+    }
     if (!deleteExamTarget) return;
     if (isGuest) {
       guestDeleteExam(deleteExamTarget.id);
@@ -942,6 +1003,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
   const applyArmedPreset = useCallback(
     (preset: ArmedOnlineExamTimerPreset) => {
       const mapped = resolveTimerExamType(preset.examType, preset.customExamType);
+      setArmedLedgerExamId(preset.examId || null);
       setSubject(preset.subject || 'General');
       setPaperName(preset.paperName || '');
       setExamType(mapped.examType);
@@ -990,23 +1052,9 @@ export const TimersView: React.FC<TimersViewProps> = ({
     const syncQueue = () => setLedgerExamQueue(readCachedExamLedgerRecords());
     window.addEventListener(EXAM_LEDGER_TIMER_ARMED_EVENT, onArmed);
     window.addEventListener(EXAM_LEDGER_UPDATED_EVENT, syncQueue);
-    if (readCachedExamLedgerRecords().length === 0) {
-      fetch('/api/exam-ledger/exams')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          const rawList = Array.isArray(data?.exams)
-            ? (data.exams as SyncedExamLedgerItem[])
-            : Array.isArray(data?.records)
-              ? (data.records as SyncedExamLedgerItem[])
-              : [];
-          const clean = rawList.filter((item) => item && !String(item.id || '').startsWith('seed-exam-'));
-          if (clean.length > 0) {
-            writeCachedExamLedgerRecords(clean);
-            setLedgerExamQueue(clean);
-          }
-        })
-        .catch(() => {});
-    }
+    void fetchCanonicalLedgerExams().then((fresh) => {
+      if (fresh) setLedgerExamQueue(fresh);
+    });
     return () => {
       window.removeEventListener(EXAM_LEDGER_TIMER_ARMED_EVENT, onArmed);
       window.removeEventListener(EXAM_LEDGER_UPDATED_EVENT, syncQueue);
@@ -2125,17 +2173,110 @@ export const TimersView: React.FC<TimersViewProps> = ({
               )}
             </div>
 
-            {/* Scheduled Exams List */}
+            {/* Synced Exam Ledger & Scheduled Timers */}
             <div className="asan-card-hover rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                Scheduled & Saved Exams
-              </h3>
-              {exams.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Synced Exam Ledger &amp; Scheduled Timers
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Synchronized live with Exam Tracker, Calendar, and Dashboard.
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                  {ledgerExamQueue.filter((e) => e.statusPhase !== 'DONE').length} upcoming · {ledgerExamQueue.length} total
+                </span>
+              </div>
+
+              {ledgerExamQueue.length === 0 && exams.length === 0 ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  No scheduled exams yet. Use "Schedule Seating" or "Start Exam Now" to store sessions.
+                  No scheduled exams yet. Use &ldquo;Schedule Seating&rdquo;, &ldquo;Start Exam Now&rdquo;, or add exams in Exam Tracker.
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {[...ledgerExamQueue]
+                    .sort((a, b) => {
+                      const rank = (p: SyncedExamLedgerItem['statusPhase']) =>
+                        p === 'UPCOMING' ? 0 : p === 'MISSED' ? 1 : 2;
+                      const diff = rank(a.statusPhase) - rank(b.statusPhase);
+                      if (diff !== 0) return diff;
+                      const ka = `${ddMmYyyyToIso(a.date)}T${a.time || '09:00'}`;
+                      const kb = `${ddMmYyyyToIso(b.date)}T${b.time || '09:00'}`;
+                      return ka.localeCompare(kb);
+                    })
+                    .map((item) => {
+                      const preset = buildTimerPresetFromSyncedExam(item, false);
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex flex-wrap items-center justify-between gap-3 py-3 ${
+                            armedLedgerExamId === item.id ? 'bg-blue-50/50 dark:bg-blue-950/20 -mx-2 px-2 rounded-lg' : ''
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                                {item.name}
+                              </span>
+                              {item.code && (
+                                <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400 tabular-nums">
+                                  {item.code}
+                                </span>
+                              )}
+                              <span
+                                className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
+                                  item.statusPhase === 'DONE'
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                    : item.statusPhase === 'MISSED'
+                                      ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                                      : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                                }`}
+                              >
+                                {item.statusPhase}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                              {item.typeBoard} · {item.subject.join(', ')} · {item.date}{' '}
+                              {item.time ? `at ${item.time}` : ''} · Read {item.readingTime}m / Write{' '}
+                              {item.writingTime}m
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => applyArmedPreset(preset)}
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                            >
+                              Prepare Timer
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                applyArmedPreset({
+                                  ...preset,
+                                  autoStart: true,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                            >
+                              <Play className="h-3.5 w-3.5" />
+                              Start
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteLedgerTarget(item)}
+                              className="rounded p-1.5 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-600"
+                              aria-label={`Delete ${item.name}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
                   {exams.map((ex) => {
                     const label =
                       ex.examType === 'Other'
@@ -2143,7 +2284,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
                         : ex.examType;
                     return (
                       <div
-                        key={ex.id}
+                        key={`legacy-${ex.id}`}
                         className="flex flex-wrap items-center justify-between gap-3 py-3"
                       >
                         <div>
@@ -2151,11 +2292,8 @@ export const TimersView: React.FC<TimersViewProps> = ({
                             {ex.subject} {ex.paperName ? `— ${ex.paperName}` : ''}
                           </div>
                           <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                            {label} · Read {ex.readingMinutes}m / Write{' '}
-                            {ex.writingMinutes}m
-                            {ex.seatingTime
-                              ? ` · Seating: ${ex.seatingTime.replace('T', ' ')}`
-                              : ''}
+                            {label} · Read {ex.readingMinutes}m / Write {ex.writingMinutes}m
+                            {ex.seatingTime ? ` · Seating: ${ex.seatingTime.replace('T', ' ')}` : ''}
                           </div>
                         </div>
 
@@ -2752,13 +2890,20 @@ export const TimersView: React.FC<TimersViewProps> = ({
       )}
 
       <ConfirmDialog
-        open={Boolean(deleteExamTarget)}
+        open={Boolean(deleteExamTarget || deleteLedgerTarget)}
         title="Delete Scheduled Exam?"
-        description={`Delete "${deleteExamTarget?.subject}" (${deleteExamTarget?.examType})?`}
+        description={
+          deleteLedgerTarget
+            ? `Delete "${deleteLedgerTarget.name}" (${deleteLedgerTarget.code || deleteLedgerTarget.typeBoard}) from Exam Ledger & Timers?`
+            : `Delete "${deleteExamTarget?.subject}" (${deleteExamTarget?.examType})?`
+        }
         confirmLabel="Delete Forever"
         destructive
         onConfirm={handleConfirmDeleteExam}
-        onCancel={() => setDeleteExamTarget(null)}
+        onCancel={() => {
+          setDeleteExamTarget(null);
+          setDeleteLedgerTarget(null);
+        }}
       />
     </div>
   );

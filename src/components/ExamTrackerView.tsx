@@ -43,11 +43,21 @@ import {
 } from 'recharts';
 import { useSuperNav } from '../context/SuperNavContext';
 import {
+  EXAM_LEDGER_UPDATED_EVENT,
   armOnlineExamTimerPreset,
   ddMmYyyyToIso,
   isoToDdMmYyyy,
+  markPendingExamSyncId,
+  readPendingExamSyncIds,
   writeCachedExamLedgerRecords,
+  type SyncedExamLedgerItem,
 } from '../lib/examLedgerSync';
+import {
+  CONTRIBUTOR_MODULES_UPDATED_EVENT,
+  fetchPublicContributorModules,
+  type ContributorModulesBundle,
+  type ContributorSyllabusPack,
+} from '../lib/contributorModules';
 import type { NavSection } from '../types';
 import { decodeExamCode } from './exam-tracker/examCode';
 import { ExamFormModal, FileViewerModal } from './exam-tracker/Modals';
@@ -79,6 +89,7 @@ import {
   idbListFiles,
   idbLoadAllExams,
   idbLoadMeta,
+  idbReplaceAllExams,
   idbSaveExam,
   idbSaveMeta,
   shareMaterialFile,
@@ -298,18 +309,27 @@ export const ExamTrackerView: React.FC<{
           const data = (await examsRes.json()) as { exams?: ExamRecord[] };
           if (!cancelled && Array.isArray(data.exams)) {
             const cleanRemote = data.exams.filter((ex) => !String(ex.id || '').startsWith('seed-exam-'));
-            if (cleanRemote.length > 0) {
-              setExams(cleanRemote);
-              writeCachedExamLedgerRecords(cleanRemote);
-              for (const ex of cleanRemote) await idbSaveExam(ex);
-            } else if (localExams.length > 0) {
-              for (const ex of localExams) {
-                void fetch('/api/exam-ledger/exams', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(ex),
-                });
-              }
+            const remoteIds = new Set(cleanRemote.map((ex) => ex.id));
+            const pendingSet = new Set(readPendingExamSyncIds());
+            const offlinePending = localExams.filter(
+              (ex) => pendingSet.has(ex.id) && !remoteIds.has(ex.id)
+            );
+            const reconciled = [...offlinePending, ...cleanRemote];
+            await idbReplaceAllExams(reconciled);
+            if (!cancelled) {
+              setExams(reconciled);
+              writeCachedExamLedgerRecords(reconciled);
+            }
+            for (const ex of offlinePending) {
+              void fetch('/api/exam-ledger/exams', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(ex),
+              })
+                .then((r) => {
+                  if (r.ok) markPendingExamSyncId(ex.id, false);
+                })
+                .catch(() => {});
             }
           }
         }
@@ -342,12 +362,61 @@ export const ExamTrackerView: React.FC<{
       }
     })();
 
+    const onExternalLedgerUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ records?: SyncedExamLedgerItem[] }>).detail;
+      if (!detail || !Array.isArray(detail.records)) return;
+      const incoming = detail.records;
+      setExams((prev) => {
+        const prevMap = new Map(prev.map((x) => [x.id, x]));
+        const nextRecords: ExamRecord[] = incoming.map((item) => {
+          const existing = prevMap.get(item.id);
+          return {
+            ...(existing || {}),
+            ...(item as Partial<ExamRecord>),
+            type:
+              item.type ||
+              existing?.type ||
+              `${item.typeBoard} ${item.typeScope || 'MODULE'}`,
+            status:
+              item.status ||
+              existing?.status ||
+              `${item.statusPhase} ${item.statusMode}`,
+            qp: (item.qp as ExamRecord['qp']) ?? existing?.qp ?? null,
+            as: (item.as as ExamRecord['as']) ?? existing?.as ?? null,
+            cf: (item.cf as ExamRecord['cf']) ?? existing?.cf ?? null,
+            ak: (item.ak as ExamRecord['ak']) ?? existing?.ak ?? null,
+            notes: typeof item.notes === 'string' ? item.notes : existing?.notes || '',
+          } as ExamRecord;
+        });
+        const sameLength = nextRecords.length === prev.length;
+        const identical =
+          sameLength &&
+          nextRecords.every(
+            (r, i) =>
+              prev[i] &&
+              prev[i].id === r.id &&
+              prev[i].date === r.date &&
+              prev[i].time === r.time &&
+              prev[i].readingTime === r.readingTime &&
+              prev[i].writingTime === r.writingTime &&
+              prev[i].statusPhase === r.statusPhase &&
+              prev[i].name === r.name &&
+              prev[i].marksScored === r.marksScored
+          );
+        if (identical) return prev;
+        void idbReplaceAllExams(nextRecords);
+        return nextRecords;
+      });
+    };
+
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
+    window.addEventListener(EXAM_LEDGER_UPDATED_EVENT, onExternalLedgerUpdate);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     return () => {
       cancelled = true;
+      window.removeEventListener(EXAM_LEDGER_UPDATED_EVENT, onExternalLedgerUpdate);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
@@ -398,18 +467,21 @@ export const ExamTrackerView: React.FC<{
     setPrefillDate(null);
     setPrefillSubject(null);
     setPrefillChapter(null);
+    markPendingExamSyncId(record.id, true);
     try {
-      await fetch('/api/exam-ledger/exams', {
+      const res = await fetch('/api/exam-ledger/exams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(record),
       });
+      if (res.ok) markPendingExamSyncId(record.id, false);
     } catch {
       // offline safe
     }
   };
 
   const handleDeleteExam = async (id: string) => {
+    markPendingExamSyncId(id, false);
     await idbDeleteExam(id);
     setExams((prev) => {
       const next = prev.filter((x) => x.id !== id);
@@ -535,6 +607,52 @@ export const ExamTrackerView: React.FC<{
     }
   };
 
+  // --- CONTRIBUTED SYLLABUS PACKS ---
+  const [contribSyllabusPacks, setContribSyllabusPacks] = useState<ContributorSyllabusPack[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicContributorModules().then((bundle) => {
+      if (active) setContribSyllabusPacks(bundle.syllabusPacks || []);
+    });
+    const onUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<ContributorModulesBundle>).detail;
+      if (detail && Array.isArray(detail.syllabusPacks)) {
+        setContribSyllabusPacks(detail.syllabusPacks);
+      }
+    };
+    window.addEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
+    };
+  }, []);
+
+  const effectiveSyllabusCatalog = useMemo(() => {
+    if (contribSyllabusPacks.length === 0) return options.syllabusCatalog;
+    const merged: Record<string, string[]> = { ...options.syllabusCatalog };
+    for (const pack of contribSyllabusPacks) {
+      const key = `${pack.subject}::${pack.classLevel}`;
+      const existing = Array.isArray(merged[key]) ? merged[key] : [];
+      const seen = new Set(existing.map((c) => c.trim().toLowerCase()));
+      const additions = pack.chapters.filter((ch) => {
+        const clean = ch.trim();
+        if (!clean || seen.has(clean.toLowerCase())) return false;
+        seen.add(clean.toLowerCase());
+        return true;
+      });
+      if (additions.length > 0 || !merged[key]) {
+        merged[key] = [...existing, ...additions];
+      }
+    }
+    return merged;
+  }, [options.syllabusCatalog, contribSyllabusPacks]);
+
+  const effectiveOptions = useMemo<CustomOptionsState>(
+    () => ({ ...options, syllabusCatalog: effectiveSyllabusCatalog }),
+    [options, effectiveSyllabusCatalog]
+  );
+
   // --- COMPUTED METRICS & ANALYTICS ---
   const activeTarget: SyllabusTarget | null = useMemo(() => {
     if (activeTargetId === '__all__') return null;
@@ -546,10 +664,10 @@ export const ExamTrackerView: React.FC<{
       computePriorityHierarchy({
         exams,
         sessions: studySessions,
-        catalog: options.syllabusCatalog,
+        catalog: effectiveSyllabusCatalog,
         activeTarget,
       }),
-    [exams, studySessions, options.syllabusCatalog, activeTarget]
+    [exams, studySessions, effectiveSyllabusCatalog, activeTarget]
   );
 
   const upcomingExams = useMemo(
@@ -2494,6 +2612,34 @@ export const ExamTrackerView: React.FC<{
                 </div>
               </div>
 
+              {/* Contributed Syllabus Packs Banner */}
+              {contribSyllabusPacks.length > 0 && (
+                <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/20 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-indigo-900 dark:text-indigo-200">
+                      Community Syllabus Packs Active ({contribSyllabusPacks.length})
+                    </span>
+                    <span className="text-[11px] text-indigo-700 dark:text-indigo-300">
+                      Merged into priority chapters, study clock, and exam forms
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {contribSyllabusPacks.map((pack) => (
+                      <button
+                        key={pack.id}
+                        type="button"
+                        onClick={() => {
+                          setPlannerSubj(pack.subject);
+                        }}
+                        className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-indigo-800 dark:text-indigo-200 hover:border-indigo-400"
+                      >
+                        {pack.title} · {pack.subject} Cl.{pack.classLevel} ({pack.chapters.length} ch)
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* 4. Suggested Chapter Priority Hierarchy Table */}
               <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
                 <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
@@ -2700,7 +2846,7 @@ export const ExamTrackerView: React.FC<{
           const filteredClockChapters = getFilteredChapters(
             [clock.subject],
             [clock.classLevel],
-            options.syllabusCatalog
+            effectiveSyllabusCatalog
           );
           return (
             <div className="space-y-4">
@@ -3051,7 +3197,7 @@ export const ExamTrackerView: React.FC<{
         prefillSubject={prefillSubject}
         prefillChapter={prefillChapter}
         existingCodes={exams.map((e) => e.code)}
-        options={options}
+        options={effectiveOptions}
         onUpdateOptions={(next) => void persistOptions(next)}
         onSave={(rec) => void handleSaveExam(rec)}
         onClose={() => {

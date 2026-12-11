@@ -1351,3 +1351,35 @@ html.dark .cad-slider {
     break-after: page;
   }
 }
+
+/* ============================================================================
+   High-Contrast Dual-Stroke Custom Cursors for ASAN Paper (Light & Dark Tints)
+   ============================================================================ */
+.cursor-hc-pointer {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4.5 2.5L18.5 13L11.5 14.3L14.5 20.5L11.8 21.7L8.8 15.5L4.5 19.2Z' fill='%230F172A' stroke='%23FFFFFF' stroke-width='2.1' stroke-linejoin='round'/%3E%3C/svg%3E") 4 2, default;
+}
+
+.cursor-hc-crosshair {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cline x1='12' y1='2' x2='12' y2='22' stroke='%23FFFFFF' stroke-width='3.8' stroke-linecap='round'/%3E%3Cline x1='2' y1='12' x2='22' y2='12' stroke='%23FFFFFF' stroke-width='3.8' stroke-linecap='round'/%3E%3Cline x1='12' y1='2' x2='12' y2='22' stroke='%230F172A' stroke-width='1.8' stroke-linecap='round'/%3E%3Cline x1='2' y1='12' x2='22' y2='12' stroke='%230F172A' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='3.1' fill='%232563EB' stroke='%23FFFFFF' stroke-width='1.5'/%3E%3C/svg%3E") 12 12, crosshair;
+}
+
+.cursor-hc-laser {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23FFFFFF' stroke-width='3.6'/%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%230F172A' stroke-width='1.6'/%3E%3Ccircle cx='12' cy='12' r='3.4' fill='%23EF4444' stroke='%23FFFFFF' stroke-width='1.2'/%3E%3C/svg%3E") 12 12, crosshair;
+}
+
+.cursor-hc-eraser {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8.5' fill='rgba(255,255,255,0.22)' stroke='%23FFFFFF' stroke-width='3.6'/%3E%3Ccircle cx='12' cy='12' r='8.5' fill='none' stroke='%230F172A' stroke-width='1.6'/%3E%3Cpath d='M9 9L15 15M15 9L9 15' stroke='%23EF4444' stroke-width='2.1' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, cell;
+}
+
+.cursor-hc-text {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M8 4H16M8 20H16M12 4V20' fill='none' stroke='%23FFFFFF' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M8 4H16M8 20H16M12 4V20' fill='none' stroke='%230F172A' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, text;
+}
+
+.cursor-hc-move {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M12 2L9 5.5H11V11H5.5V9L2 12L5.5 15V13H11V18.5H9L12 22L15 18.5H13V13H18.5V15L22 12L18.5 9V11H13V5.5H15Z' fill='%230F172A' stroke='%23FFFFFF' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, move;
+}
+
+.cursor-hc-grab {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='6.5' fill='rgba(15,23,42,0.18)' stroke='%23FFFFFF' stroke-width='3.6'/%3E%3Ccircle cx='12' cy='12' r='6.5' fill='none' stroke='%230F172A' stroke-width='1.7'/%3E%3Ccircle cx='12' cy='12' r='2.2' fill='%230F172A' stroke='%23FFFFFF' stroke-width='1'/%3E%3C/svg%3E") 12 12, grab;
+}
+

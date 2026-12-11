@@ -123,6 +123,11 @@ import {
   resolveUserMasterTierFolder,
   resolveUserVaultQuota,
 } from './masterFolderLayout';
+import {
+  EMPTY_CONTRIBUTOR_MODULES_BUNDLE,
+  type ContributorModuleKind,
+  type ContributorModulesBundle,
+} from './contributorModules';
 
 function toApdEncryptedNameInbuilt(plainFileName: string): string {
   const bytes = new TextEncoder().encode(plainFileName || 'file.dat');
@@ -310,6 +315,7 @@ interface InbuiltStore {
   forumAttachments: any[];
   formulaEquations: any[];
   formulaMeteredSessions: Record<string, any>;
+  contributorModules?: ContributorModulesBundle;
   coupons?: any[];
   appSubscriptions?: any[];
   planSubscriptions?: any[];
@@ -351,6 +357,13 @@ function emptyStore(): InbuiltStore {
     forumAttachments: [],
     formulaEquations: [],
     formulaMeteredSessions: {},
+    contributorModules: {
+      chemRules: [],
+      syllabusPacks: [],
+      physicsExps: [],
+      computerProblems: [],
+      questionBank: [],
+    },
     coupons: [],
     appSubscriptions: [],
     planSubscriptions: [],
@@ -1208,6 +1221,17 @@ export async function handleInbuiltApiRequest<T>(
         return ka.localeCompare(kb) || a.id - b.id;
       });
     return rows as T;
+  }
+
+  if (path === '/api/contributor-modules' && method === 'GET') {
+    const bundle = store.contributorModules || EMPTY_CONTRIBUTOR_MODULES_BUNDLE;
+    return {
+      chemRules: Array.isArray(bundle.chemRules) ? bundle.chemRules : [],
+      syllabusPacks: Array.isArray(bundle.syllabusPacks) ? bundle.syllabusPacks : [],
+      physicsExps: Array.isArray(bundle.physicsExps) ? bundle.physicsExps : [],
+      computerProblems: Array.isArray(bundle.computerProblems) ? bundle.computerProblems : [],
+      questionBank: Array.isArray(bundle.questionBank) ? bundle.questionBank : [],
+    } as T;
   }
 
   if (path === '/api/auth/register' && method === 'POST') {
@@ -4877,6 +4901,69 @@ export async function handleInbuiltApiRequest<T>(
     saveStore(store);
     const refreshed = await handleInbuiltApiRequest<any>(`/api/forum/posts/${pid}`, { method: 'GET' }, token);
     return { roomId: post.roomId, postId: pid, replyId: rid, solverUserId: rep.authorId, pointsAwarded: pts, post: refreshed } as T;
+  }
+
+  const contribModPostMatch = path.match(
+    /^\/api\/contributor-modules\/(chemRules|syllabusPacks|physicsExps|computerProblems|questionBank)$/
+  );
+  if (contribModPostMatch && method === 'POST') {
+    const kind = contribModPostMatch[1] as ContributorModuleKind;
+    const isContribAuthorized =
+      isElevated || (user.role === 'contributor' && Boolean(user.contributorApproved));
+    if (!isContribAuthorized) {
+      throw new Error('Contributing module content requires approved Contributor, Admin, or Super role.');
+    }
+    if (!store.contributorModules) {
+      store.contributorModules = {
+        chemRules: [],
+        syllabusPacks: [],
+        physicsExps: [],
+        computerProblems: [],
+        questionBank: [],
+      };
+    }
+    const itemId = String(body.id || `${kind}-${Date.now()}`);
+    const list = store.contributorModules[kind] as { id: string; authorId?: number }[];
+    const existing = list.find((it) => it.id === itemId);
+    if (existing && existing.authorId !== undefined && existing.authorId !== user.id && !isElevated) {
+      throw new Error('Only the author or an Admin/Super user can modify this contributed item.');
+    }
+    const stamped = {
+      ...body,
+      id: itemId,
+      authorId: user.id,
+      authorUsername: user.username,
+      createdAt: String(body.createdAt || new Date().toISOString()),
+    };
+    const idx = list.findIndex((it) => it.id === itemId);
+    if (idx >= 0) list[idx] = stamped as never;
+    else list.unshift(stamped as never);
+    saveStore(store);
+    return store.contributorModules as T;
+  }
+
+  const contribModDelMatch = path.match(
+    /^\/api\/contributor-modules\/(chemRules|syllabusPacks|physicsExps|computerProblems|questionBank)\/([^/]+)$/
+  );
+  if (contribModDelMatch && method === 'DELETE') {
+    const kind = contribModDelMatch[1] as ContributorModuleKind;
+    const itemId = decodeURIComponent(contribModDelMatch[2]);
+    const isContribAuthorized =
+      isElevated || (user.role === 'contributor' && Boolean(user.contributorApproved));
+    if (!isContribAuthorized) {
+      throw new Error('Managing contributor module content requires approved Contributor, Admin, or Super role.');
+    }
+    const list = (store.contributorModules?.[kind] || []) as { id: string; authorId?: number }[];
+    const existing = list.find((it) => it.id === itemId);
+    if (!existing) throw new Error('Contributed item not found.');
+    if (existing.authorId !== undefined && existing.authorId !== user.id && !isElevated) {
+      throw new Error('Only the author or an Admin/Super user can delete this contributed item.');
+    }
+    if (store.contributorModules) {
+      store.contributorModules[kind] = list.filter((it) => it.id !== itemId) as never;
+      saveStore(store);
+    }
+    return (store.contributorModules || EMPTY_CONTRIBUTOR_MODULES_BUNDLE) as T;
   }
 
   throw new Error(`Unsupported inbuilt API endpoint: ${method} ${path}`);

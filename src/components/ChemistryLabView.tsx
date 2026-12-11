@@ -29,6 +29,14 @@ import {
   LabExecutionResult,
   nextLabBlockId,
 } from './studio/LabBlockWorkspace';
+import {
+  CONTRIBUTOR_MODULES_UPDATED_EVENT,
+  evaluateChemObservationRules,
+  fetchPublicContributorModules,
+  formatChemInputLabel,
+  type ChemObservationRule,
+  type ContributorModulesBundle,
+} from '../lib/contributorModules';
 
 export interface SaltItem {
   id: string;
@@ -186,7 +194,10 @@ export interface TubeSlot {
   notes: string;
 }
 
-export function computeReaction(tube: TubeSlot): {
+export function computeReaction(
+  tube: TubeSlot,
+  contribRules: ChemObservationRule[] = []
+): {
   liquidColor: string;
   liquidVolumeMl: number;
   precipitate: string;
@@ -316,6 +327,29 @@ export function computeReaction(tube: TubeSlot): {
 
   if (tube.customColor) {
     liquidColor = tube.customColor;
+  }
+
+  // Evaluate contributed Chemistry observation rules (Input A + Input B + Operation -> Output Effect)
+  if (contribRules.length > 0 && !tube.customColor) {
+    const evalRes = evaluateChemObservationRules(contribRules, {
+      saltId,
+      waterMl: tube.waterMl,
+      reagents: tube.reagents,
+      indicator: tube.indicator,
+      isHeating: tube.isHeating,
+    });
+    if (evalRes.matchedRule) {
+      const eff = evalRes.matchedRule.outputEffect;
+      if (eff.liquidColor) liquidColor = eff.liquidColor;
+      if (eff.precipitate) precipitate = eff.precipitate;
+      if (eff.precipitateColor) precipitateColor = eff.precipitateColor;
+      if (eff.gas) gas = eff.gas;
+      evalRes.observations.forEach((obs) => {
+        if (!observations.includes(obs)) {
+          observations.push(`[Contributed Rule: ${evalRes.matchedRule!.title}] ${obs}`);
+        }
+      });
+    }
   }
 
   return { liquidColor, liquidVolumeMl, precipitate, precipitateColor, gas, observations };
@@ -515,6 +549,27 @@ export const ChemistryLabView: React.FC = () => {
   const [titrationIndicator, setTitrationIndicator] = useState<string>('phenolphthalein');
   const [buretteStopcockOpen, setBuretteStopcockOpen] = useState<boolean>(false);
 
+  // Contributed observation table rules synced from Contributors' Console
+  const [contribChemRules, setContribChemRules] = useState<ChemObservationRule[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicContributorModules().then((bundle) => {
+      if (active) setContribChemRules(bundle.chemRules || []);
+    });
+    const onUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<ContributorModulesBundle>).detail;
+      if (detail && Array.isArray(detail.chemRules)) {
+        setContribChemRules(detail.chemRules);
+      }
+    };
+    window.addEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
+    };
+  }, []);
+
   // Contributor customizer state
   const [contributorCustomColor, setContributorCustomColor] = useState<string>('#38bdf8');
   const [contributorPptName, setContributorPptName] = useState<string>('Dense White Precipitate');
@@ -551,7 +606,7 @@ export const ChemistryLabView: React.FC = () => {
     };
   }, []);
 
-  const heldReaction = computeReaction(heldTube);
+  const heldReaction = computeReaction(heldTube, contribChemRules);
 
   const triggerPourAnimation = (
     sourceKind: 'beaker' | 'test_tube',
@@ -710,7 +765,7 @@ export const ChemistryLabView: React.FC = () => {
         setBenchNotice(`Source Test Tube #${srcId} is empty.`);
         return;
       }
-      const srcRx = computeReaction(srcSlot);
+      const srcRx = computeReaction(srcSlot, contribChemRules);
       const transferMl = Math.min(4, Number((srcSlot.waterMl / 2 || srcSlot.waterMl).toFixed(2)));
       setStandTubes((prev) =>
         prev.map((slot) =>
@@ -1820,7 +1875,7 @@ export const ChemistryLabView: React.FC = () => {
               <div className="grid grid-cols-5 sm:grid-cols-10 gap-2.5 p-4 rounded-xl border border-amber-800/40 bg-gradient-to-b from-amber-100/60 via-amber-50/30 to-amber-200/50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 shadow-inner">
                 {standTubes.map((slot) => {
                   const isMounted = mountedSlotId === slot.id;
-                  const rx = computeReaction(slot);
+                  const rx = computeReaction(slot, contribChemRules);
                   const hasLiquid = rx.liquidVolumeMl > 0;
                   return (
                     <button
@@ -2078,6 +2133,71 @@ export const ChemistryLabView: React.FC = () => {
                 ))}
               </div>
             </div>
+
+            {contribChemRules.length > 0 && (
+              <div className="rounded-2xl border border-cyan-200 dark:border-cyan-900/60 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Contributed Observation Rules ({contribChemRules.length})
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Community-authored deterministic Input A + Input B rules from Contributors&apos; Console. Automatically evaluated on the Lab Bench.
+                  </p>
+                </div>
+                <div className="space-y-2.5">
+                  {contribChemRules.map((rule) => (
+                    <div
+                      key={rule.id}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-slate-100">{rule.title}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {formatChemInputLabel(rule.inputA)} + {formatChemInputLabel(rule.inputB)} ·{' '}
+                          <span className="uppercase">{rule.operationFunction}</span> · by @{rule.authorUsername}
+                        </div>
+                        {rule.outputEffect.chemicalEquation && (
+                          <div className="text-[11px] font-mono text-cyan-700 dark:text-cyan-400">
+                            {rule.outputEffect.chemicalEquation}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const foundSalt = [...KNOWN_SALTS, ...UNKNOWN_SALTS].find((s) => s.id === rule.inputA) || null;
+                          const regs: string[] = [];
+                          let ind: string | null = null;
+                          if (rule.inputB && rule.inputB !== 'any' && rule.inputB !== 'none' && rule.inputB !== 'water') {
+                            if (INDICATORS.some((i) => i.id === rule.inputB)) ind = rule.inputB;
+                            else regs.push(rule.inputB);
+                          }
+                          setHeldTube((prev) => ({
+                            ...prev,
+                            salt: foundSalt,
+                            waterMl: rule.mediumRequirement === 'dry' ? 0 : 8,
+                            reagents: regs,
+                            indicator: ind,
+                            isHeating: rule.operationFunction === 'heat' || rule.operationFunction === 'mix_and_heat',
+                            customColor: undefined,
+                            customPrecipitate: undefined,
+                            customPptColor: undefined,
+                            customGas: undefined,
+                          }));
+                          setBenchNotice(`Loaded contributed rule "${rule.title}" onto clamped test tube.`);
+                          setActiveTab('bench');
+                          setAppSubView('chemistry-lab', 'bench', { triggerAction: false });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white px-2.5 py-1.5 text-xs font-semibold shrink-0"
+                      >
+                        <Play className="h-3 w-3" />
+                        Test on Bench
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Contributor Experiment Specification & Color Picker */}

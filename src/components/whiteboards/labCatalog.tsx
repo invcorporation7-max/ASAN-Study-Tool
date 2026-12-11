@@ -63,30 +63,30 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultWidth: 340,
     defaultHeight: 195,
     defaultLabels: { O: 'O', F1: 'F₁', F2: 'F₂', obj: 'AB', img: "A'B'" },
-    defaultDimensions: { formula: '1/f = 1/v - 1/u' },
-    defaultParams: { lensOffset: 0, focalLen: 55, objDist: 95, objHeight: 36 },
+    defaultDimensions: { formula: '1/v - 1/u = 1/f' },
+    defaultParams: { lensPct: 50, focalLen: 30, objDist: 52, objHeight: 34 },
     controls: [
-      { key: 'lensOffset', label: 'Lens Position', min: -60, max: 60, step: 2, unit: 'px' },
-      { key: 'focalLen', label: 'Focal Length f', min: 30, max: 90, step: 2, unit: 'px' },
-      { key: 'objDist', label: 'Object Dist |u|', min: 25, max: 140, step: 2, unit: 'px' },
-      { key: 'objHeight', label: 'Object Size (h₀)', min: 16, max: 52, step: 2, unit: 'px' },
+      { key: 'lensPct', label: 'Lens Position', min: 34, max: 66, step: 1, unit: '%' },
+      { key: 'focalLen', label: 'Focal Length f', min: 18, max: 46, step: 1, unit: 'u' },
+      { key: 'objDist', label: 'Object Dist |u|', min: 14, max: 82, step: 1, unit: 'u' },
+      { key: 'objHeight', label: 'Object Size (h₀)', min: 14, max: 56, step: 2, unit: 'px' },
     ],
   },
   {
     id: 'phy-concave-lens',
-    title: 'Concave Lens Ray Diagram',
+    title: 'Concave Lens (Diverging)',
     category: 'Physics',
     examTag: 'ISC · CBSE',
     defaultWidth: 340,
     defaultHeight: 195,
-    defaultLabels: { O: 'O', F1: 'F₁', F2: 'F₂', img: 'Virtual Image' },
-    defaultDimensions: { f: '-20 cm' },
-    defaultParams: { lensOffset: 0, focalLen: 50, objDist: 85, objHeight: 36 },
+    defaultLabels: { O: 'O', F1: 'F₁', F2: 'F₂', obj: 'AB', img: "A'B'" },
+    defaultDimensions: { formula: '1/v - 1/u = 1/f' },
+    defaultParams: { lensPct: 54, focalLen: 32, objDist: 56, objHeight: 36 },
     controls: [
-      { key: 'lensOffset', label: 'Lens Position', min: -60, max: 60, step: 2, unit: 'px' },
-      { key: 'focalLen', label: 'Focal Length |f|', min: 30, max: 90, step: 2, unit: 'px' },
-      { key: 'objDist', label: 'Object Distance |u|', min: 20, max: 140, step: 2, unit: 'px' },
-      { key: 'objHeight', label: 'Object Size (h₀)', min: 16, max: 54, step: 2, unit: 'px' },
+      { key: 'lensPct', label: 'Lens Position', min: 34, max: 66, step: 1, unit: '%' },
+      { key: 'focalLen', label: 'Focal Length |f|', min: 18, max: 48, step: 1, unit: 'u' },
+      { key: 'objDist', label: 'Object Distance |u|', min: 14, max: 82, step: 1, unit: 'u' },
+      { key: 'objHeight', label: 'Object Size (h₀)', min: 14, max: 56, step: 2, unit: 'px' },
     ],
   },
   {
@@ -94,17 +94,35 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     title: 'Concave Mirror Ray Diagram',
     category: 'Physics',
     examTag: 'ISC · JEE · NEET',
-    defaultWidth: 300,
-    defaultHeight: 170,
-    defaultLabels: { P: 'P', F: 'F', C: 'C' },
-    defaultDimensions: { formula: '1/f = 1/v + 1/u' },
-    defaultParams: { focalLen: 55, objDist: 95 },
+    defaultWidth: 320,
+    defaultHeight: 185,
+    defaultLabels: { P: 'P', F: 'F', C: 'C', obj: 'AB', img: "A'B'" },
+    defaultDimensions: { formula: '1/v + 1/u = 1/f' },
+    defaultParams: { mirrorPct: 72, focalLen: 34, objDist: 68, objHeight: 34 },
     controls: [
-      { key: 'focalLen', label: 'Focal Length f', min: 30, max: 85, step: 2 },
-      { key: 'objDist', label: 'Object Dist |u|', min: 25, max: 145, step: 2 },
+      { key: 'mirrorPct', label: 'Mirror Position P', min: 52, max: 84, step: 1, unit: '%' },
+      { key: 'focalLen', label: 'Focal Length |f|', min: 18, max: 46, step: 1, unit: 'u' },
+      { key: 'objDist', label: 'Object Dist |u|', min: 14, max: 86, step: 1, unit: 'u' },
+      { key: 'objHeight', label: 'Object Size (h₀)', min: 14, max: 52, step: 2, unit: 'px' },
     ],
   },
-  { id: 'phy-convex-mirror', title: 'Convex Mirror (Diverging)', category: 'Physics', examTag: 'CBSE · NEET', defaultWidth: 280, defaultHeight: 160, defaultLabels: { F: 'F', C: 'C' }, defaultDimensions: { img: 'Diminished' }, defaultParams: {} },
+  {
+    id: 'phy-convex-mirror',
+    title: 'Convex Mirror (Diverging)',
+    category: 'Physics',
+    examTag: 'CBSE · NEET',
+    defaultWidth: 310,
+    defaultHeight: 180,
+    defaultLabels: { P: 'P', F: 'F', C: 'C', obj: 'AB', img: "A'B'" },
+    defaultDimensions: { img: 'Virtual Erect' },
+    defaultParams: { mirrorPct: 58, focalLen: 34, objDist: 56, objHeight: 34 },
+    controls: [
+      { key: 'mirrorPct', label: 'Mirror Position P', min: 45, max: 72, step: 1, unit: '%' },
+      { key: 'focalLen', label: 'Focal Length f', min: 18, max: 46, step: 1, unit: 'u' },
+      { key: 'objDist', label: 'Object Dist |u|', min: 14, max: 80, step: 1, unit: 'u' },
+      { key: 'objHeight', label: 'Object Size (h₀)', min: 14, max: 52, step: 2, unit: 'px' },
+    ],
+  },
   {
     id: 'phy-prism',
     title: 'Glass Prism Refraction',
@@ -113,20 +131,102 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultWidth: 260,
     defaultHeight: 200,
     defaultLabels: { A: 'A', delta: 'δ' },
-    defaultDimensions: { law: 'Snell Law' },
+    defaultDimensions: { law: 'μ = sin((A+δₘ)/2)/sin(A/2)' },
     defaultParams: { apexAngle: 60, incidenceDeg: 45, muX100: 150 },
     controls: [
-      { key: 'apexAngle', label: 'Prism Angle A', min: 30, max: 75, step: 1, unit: '°' },
-      { key: 'incidenceDeg', label: 'Incidence i', min: 15, max: 75, step: 1, unit: '°' },
-      { key: 'muX100', label: 'Refractive μ×100', min: 120, max: 190, step: 2 },
+      { key: 'apexAngle', label: 'Prism Angle A', min: 36, max: 78, step: 1, unit: '°' },
+      { key: 'incidenceDeg', label: 'Incidence Angle i', min: 22, max: 74, step: 1, unit: '°' },
+      { key: 'muX100', label: 'Refractive Index μ×100', min: 120, max: 200, step: 2 },
     ],
   },
-  { id: 'phy-ydse', title: "Young's Double Slit (YDSE)", category: 'Physics', examTag: 'JEE · NEET', defaultWidth: 280, defaultHeight: 170, defaultLabels: { d: 'd', D: 'D' }, defaultDimensions: { beta: 'β=λD/d' }, defaultParams: { slitD: 40 }, controls: [{ key: 'slitD', label: 'Slit Gap d', min: 20, max: 65, step: 5 }] },
-  { id: 'phy-wheatstone', title: 'Wheatstone Bridge Circuit', category: 'Physics', examTag: 'ISC · JEE', defaultWidth: 220, defaultHeight: 190, defaultLabels: { P: 'P', Q: 'Q', R: 'R', S: 'S' }, defaultDimensions: { cond: 'P/Q = R/S' }, defaultParams: { rP: 10, rQ: 10, rR: 20, rS: 20 }, controls: [{ key: 'rP', label: 'P (Ω)', min: 5, max: 50, step: 5 }, { key: 'rQ', label: 'Q (Ω)', min: 5, max: 50, step: 5 }] },
-  { id: 'phy-lcr', title: 'Series LCR AC Circuit', category: 'Physics', examTag: 'ISC · JEE', defaultWidth: 260, defaultHeight: 140, defaultLabels: { L: 'L', C: 'C', R: 'R' }, defaultDimensions: { f0: '1/2π√LC' }, defaultParams: {} },
-  { id: 'phy-incline-fbd', title: 'Inclined Plane & Pulley FBD', category: 'Physics', examTag: 'JEE · NEET', defaultWidth: 240, defaultHeight: 170, defaultLabels: { N: 'N', mg: 'mg', f: 'f' }, defaultDimensions: { θ: 'θ' }, defaultParams: { angle: 32 }, controls: [{ key: 'angle', label: 'Incline θ', min: 15, max: 60, step: 1, unit: '°' }] },
-  { id: 'phy-solenoid', title: 'Solenoid & Magnetic Field', category: 'Physics', examTag: 'ISC · JEE', defaultWidth: 240, defaultHeight: 140, defaultLabels: { B: 'B = μ₀nI' }, defaultDimensions: { N: 'Turns' }, defaultParams: {} },
-  { id: 'phy-pn-diode', title: 'P-N Junction Diode / Transistor', category: 'Physics', examTag: 'CBSE · NEET', defaultWidth: 220, defaultHeight: 140, defaultLabels: { P: 'P', N: 'N' }, defaultDimensions: { Vb: '0.7V' }, defaultParams: {} },
+  {
+    id: 'phy-ydse',
+    title: "Young's Double Slit (YDSE)",
+    category: 'Physics',
+    examTag: 'JEE · NEET',
+    defaultWidth: 300,
+    defaultHeight: 195,
+    defaultLabels: { s: 'S', s1: 'S₁', s2: 'S₂', d: 'd', D: 'D' },
+    defaultDimensions: { beta: 'β = λD/d' },
+    defaultParams: { slitD: 42, screenDist: 155, screenY: 62 },
+    controls: [
+      { key: 'slitD', label: 'Slit Separation d', min: 22, max: 78, step: 2, unit: 'u' },
+      { key: 'screenDist', label: 'Screen Distance D', min: 128, max: 180, step: 2, unit: 'u' },
+      { key: 'screenY', label: 'Point P(y)', min: 24, max: 174, step: 2, unit: 'u' },
+    ],
+  },
+  {
+    id: 'phy-wheatstone',
+    title: 'Wheatstone Bridge Circuit',
+    category: 'Physics',
+    examTag: 'ISC · JEE',
+    defaultWidth: 240,
+    defaultHeight: 205,
+    defaultLabels: { P: 'P', Q: 'Q', R: 'R', S: 'S', G: 'G' },
+    defaultDimensions: { cond: 'P/Q = R/S' },
+    defaultParams: { rP: 10, rQ: 10, rR: 20, rS: 20 },
+    controls: [
+      { key: 'rP', label: 'P (Ω)', min: 5, max: 50, step: 5, unit: 'Ω' },
+      { key: 'rQ', label: 'Q (Ω)', min: 5, max: 50, step: 5, unit: 'Ω' },
+      { key: 'rR', label: 'R (Ω)', min: 5, max: 50, step: 5, unit: 'Ω' },
+      { key: 'rS', label: 'S (Ω)', min: 5, max: 50, step: 5, unit: 'Ω' },
+    ],
+  },
+  {
+    id: 'phy-lcr',
+    title: 'Series LCR AC Circuit',
+    category: 'Physics',
+    examTag: 'ISC · JEE',
+    defaultWidth: 270,
+    defaultHeight: 155,
+    defaultLabels: { L: 'L', C: 'C', R: 'R', ac: 'V = V₀sinωt' },
+    defaultDimensions: { f0: '1 / 2π√LC' },
+    defaultParams: {},
+  },
+  {
+    id: 'phy-incline-fbd',
+    title: 'Inclined Plane & Pulley FBD',
+    category: 'Physics',
+    examTag: 'JEE · NEET',
+    defaultWidth: 265,
+    defaultHeight: 195,
+    defaultLabels: { m1: 'm₁', m2: 'm₂', N: 'N', T: 'T' },
+    defaultDimensions: { θ: 'θ = 32°' },
+    defaultParams: { stringPos: 0, angle: 32, m1Size: 28, m2Size: 26 },
+    controls: [
+      { key: 'stringPos', label: 'Pulley String Position', min: -30, max: 30, step: 2, unit: 'px' },
+      { key: 'angle', label: 'Incline Angle θ', min: 20, max: 52, step: 1, unit: '°' },
+      { key: 'm1Size', label: 'Block m₁ Size', min: 20, max: 36, step: 2, unit: 'px' },
+      { key: 'm2Size', label: 'Hanging m₂ Size', min: 18, max: 34, step: 2, unit: 'px' },
+    ],
+  },
+  {
+    id: 'phy-solenoid',
+    title: 'Solenoid & Magnetic Field',
+    category: 'Physics',
+    examTag: 'ISC · JEE',
+    defaultWidth: 260,
+    defaultHeight: 155,
+    defaultLabels: { B: 'B = μ₀nI' },
+    defaultDimensions: { pole: 'N ← → S' },
+    defaultParams: { turns: 7, fieldSpread: 40 },
+    controls: [
+      { key: 'turns', label: 'Coil Windings', min: 4, max: 11, step: 1 },
+      { key: 'fieldSpread', label: 'Magnetic Loop Spread', min: 18, max: 66, step: 2, unit: 'u' },
+    ],
+  },
+  {
+    id: 'phy-pn-diode',
+    title: 'P-N Junction Diode / Transistor',
+    category: 'Physics',
+    examTag: 'CBSE · NEET',
+    defaultWidth: 245,
+    defaultHeight: 150,
+    defaultLabels: { P: 'P-Type (+)', N: 'N-Type (-)' },
+    defaultDimensions: { Vb: '0.7V Si' },
+    defaultParams: { biasWidth: 32 },
+    controls: [{ key: 'biasWidth', label: 'Depletion Width / Bias', min: 10, max: 72, step: 2, unit: 'u' }],
+  },
 
   // --- 4. MODULAR PULLEY & MECHANICS PARTS (6) ---
   {
@@ -139,10 +239,10 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     lockSquare: true,
     defaultLabels: { T: 'P' },
     defaultDimensions: { R: 'r' },
-    defaultParams: { radiusPct: 38, mountType: 1 },
+    defaultParams: { radiusPx: 38, mountType: 1 },
     controls: [
-      { key: 'radiusPct', label: 'Wheel Radius', min: 26, max: 44, step: 2, unit: '%' },
-      { key: 'mountType', label: 'Fixed Mount (1=Fixed, 0=Movable)', min: 0, max: 1, step: 1, isToggle: true },
+      { key: 'radiusPx', label: 'Wheel Radius', min: 24, max: 46, step: 2, unit: 'px' },
+      { key: 'mountType', label: 'Mount (0 Free / 1 Ceiling / 2 Floor)', min: 0, max: 2, step: 1 },
     ],
     ports: [
       { id: 'left', label: 'Left Rim', normX: 0.12, normY: 0.5 },
@@ -157,11 +257,15 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     title: 'String / Rope (Tension T)',
     category: 'Pulley/Mech',
     examTag: 'JEE · Mechanics',
-    defaultWidth: 20,
+    defaultWidth: 26,
     defaultHeight: 120,
     defaultLabels: { T: 'T' },
     defaultDimensions: { L: 'L' },
-    defaultParams: {},
+    defaultParams: { showTension: 1, gauge: 2.5 },
+    controls: [
+      { key: 'showTension', label: 'Tension Arrows', min: 0, max: 1, step: 1, isToggle: true },
+      { key: 'gauge', label: 'Rope Gauge', min: 1.5, max: 5, step: 0.5, unit: 'px' },
+    ],
     ports: [
       { id: 'start', label: 'Top End', normX: 0.5, normY: 0.04 },
       { id: 'end', label: 'Bottom End', normX: 0.5, normY: 0.96 },
@@ -176,10 +280,11 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultHeight: 88,
     defaultLabels: { m: 'm' },
     defaultDimensions: { kg: '5 kg' },
-    defaultParams: { massKg: 5, hasHook: 1 },
+    defaultParams: { massKg: 5, hasHook: 1, aspectPct: 80 },
     controls: [
       { key: 'massKg', label: 'Mass m', min: 1, max: 50, step: 1, unit: 'kg' },
       { key: 'hasHook', label: 'Top Hook', min: 0, max: 1, step: 1, isToggle: true },
+      { key: 'aspectPct', label: 'Block Aspect Ratio', min: 55, max: 100, step: 5, unit: '%' },
     ],
     ports: [
       { id: 'top', label: 'Top Hook', normX: 0.5, normY: 0.06 },
@@ -194,16 +299,16 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultWidth: 190,
     defaultHeight: 130,
     defaultLabels: { theta: 'θ' },
-    defaultDimensions: { angle: '30°' },
+    defaultDimensions: { angle: '35°' },
     defaultParams: { angleDeg: 35, flip: 0 },
     controls: [
-      { key: 'angleDeg', label: 'Slope Angle θ', min: 15, max: 65, step: 1, unit: '°' },
+      { key: 'angleDeg', label: 'Wedge Angle θ', min: 15, max: 65, step: 1, unit: '°' },
       { key: 'flip', label: 'Flip Slope Left/Right', min: 0, max: 1, step: 1, isToggle: true },
     ],
     ports: [
       { id: 'apex', label: 'Apex', normX: 0.1, normY: 0.14 },
       { id: 'slope', label: 'Slope Mid', normX: 0.5, normY: 0.52 },
-      { id: 'base', label: 'Base Right', normX: 0.92, normY: 0.9 },
+      { id: 'base', label: 'Base Corner', normX: 0.92, normY: 0.9 },
     ],
   },
   {
@@ -211,14 +316,15 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     title: 'Rigid Rod / Beam & Pivot',
     category: 'Pulley/Mech',
     examTag: 'JEE · Torque',
-    defaultWidth: 210,
-    defaultHeight: 70,
+    defaultWidth: 215,
+    defaultHeight: 74,
     defaultLabels: { L: 'L, M' },
     defaultDimensions: { pivot: 'O' },
-    defaultParams: { pivotPct: 50, thickness: 12 },
+    defaultParams: { pivotPct: 50, showPivot: 1, thickness: 12 },
     controls: [
-      { key: 'pivotPct', label: 'Pivot Position', min: 15, max: 85, step: 5, unit: '%' },
-      { key: 'thickness', label: 'Beam Thickness', min: 6, max: 20, step: 2, unit: 'px' },
+      { key: 'pivotPct', label: 'Pivot / Hinge Position', min: 0, max: 100, step: 5, unit: '%' },
+      { key: 'showPivot', label: 'Show Pivot Fulcrum', min: 0, max: 1, step: 1, isToggle: true },
+      { key: 'thickness', label: 'Rod Thickness', min: 6, max: 22, step: 2, unit: 'px' },
     ],
     ports: [
       { id: 'left', label: 'Left End', normX: 0.05, normY: 0.45 },
@@ -235,10 +341,11 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultHeight: 140,
     defaultLabels: { k: 'k' },
     defaultDimensions: { F: '-kx' },
-    defaultParams: { coils: 7, coilWidth: 50 },
+    defaultParams: { coils: 7, coilWidth: 18, stretchPct: 100 },
     controls: [
-      { key: 'coils', label: 'Coils Count', min: 4, max: 12, step: 1 },
-      { key: 'coilWidth', label: 'Coil Width', min: 25, max: 85, step: 5, unit: '%' },
+      { key: 'coils', label: 'Spring Coils', min: 4, max: 14, step: 1 },
+      { key: 'coilWidth', label: 'Coil Width', min: 10, max: 32, step: 2, unit: 'px' },
+      { key: 'stretchPct', label: 'Stretch / Length', min: 50, max: 100, step: 5, unit: '%' },
     ],
     ports: [
       { id: 'start', label: 'Top End', normX: 0.5, normY: 0.04 },
@@ -272,8 +379,8 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultHeight: 84,
     defaultLabels: { v: 'V' },
     defaultDimensions: { V: '5.0V' },
-    defaultParams: { deflection: 18 },
-    controls: [{ key: 'deflection', label: 'Reading Angle', min: -45, max: 45, step: 1, unit: '°' }],
+    defaultParams: { deflection: 60 },
+    controls: [{ key: 'deflection', label: 'Needle Deflection', min: 0, max: 100, step: 2, unit: '%' }],
     ports: [
       { id: 'left', label: '+', normX: 0.06, normY: 0.5 },
       { id: 'right', label: '-', normX: 0.94, normY: 0.5 },
@@ -288,8 +395,8 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultHeight: 84,
     defaultLabels: { a: 'A' },
     defaultDimensions: { I: '1.2A' },
-    defaultParams: { deflection: 22 },
-    controls: [{ key: 'deflection', label: 'Current Angle', min: -45, max: 45, step: 1, unit: '°' }],
+    defaultParams: { deflection: 55 },
+    controls: [{ key: 'deflection', label: 'Needle Deflection', min: 0, max: 100, step: 2, unit: '%' }],
     ports: [
       { id: 'left', label: '+', normX: 0.06, normY: 0.5 },
       { id: 'right', label: '-', normX: 0.94, normY: 0.5 },
@@ -304,8 +411,8 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultHeight: 60,
     defaultLabels: { R: 'R' },
     defaultDimensions: { ohm: '10 Ω' },
-    defaultParams: { peaks: 6 },
-    controls: [{ key: 'peaks', label: 'Zigzag Peaks', min: 3, max: 10, step: 1 }],
+    defaultParams: { peaks: 5 },
+    controls: [{ key: 'peaks', label: 'Resistor Peaks', min: 3, max: 7, step: 1 }],
     ports: [
       { id: 'left', label: 'Left Lead', normX: 0.04, normY: 0.5 },
       { id: 'right', label: 'Right Lead', normX: 0.96, normY: 0.5 },
@@ -321,7 +428,7 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultLabels: { s: 'S' },
     defaultDimensions: {},
     defaultParams: { closed: 0 },
-    controls: [{ key: 'closed', label: 'Switch Closed', min: 0, max: 1, step: 1, isToggle: true }],
+    controls: [{ key: 'closed', label: 'Switch State (Closed)', min: 0, max: 1, step: 1, isToggle: true }],
     ports: [
       { id: 'left', label: 'Left', normX: 0.06, normY: 0.65 },
       { id: 'right', label: 'Right', normX: 0.94, normY: 0.65 },
@@ -337,7 +444,7 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultLabels: { k: 'K' },
     defaultDimensions: {},
     defaultParams: { closed: 1 },
-    controls: [{ key: 'closed', label: 'Key Plugged', min: 0, max: 1, step: 1, isToggle: true }],
+    controls: [{ key: 'closed', label: 'Plug Key (Plugged)', min: 0, max: 1, step: 1, isToggle: true }],
     ports: [
       { id: 'left', label: 'Left', normX: 0.06, normY: 0.55 },
       { id: 'right', label: 'Right', normX: 0.94, normY: 0.55 },
@@ -353,7 +460,7 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultLabels: { E: 'E' },
     defaultDimensions: { V: '6V' },
     defaultParams: { cells: 3 },
-    controls: [{ key: 'cells', label: 'Cells Count', min: 2, max: 5, step: 1 }],
+    controls: [{ key: 'cells', label: 'Number of Cells', min: 2, max: 5, step: 1 }],
     ports: [
       { id: 'left', label: '+ Terminal', normX: 0.05, normY: 0.5 },
       { id: 'right', label: '- Terminal', normX: 0.95, normY: 0.5 },
@@ -384,7 +491,7 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultLabels: { b: 'L' },
     defaultDimensions: {},
     defaultParams: { lit: 1 },
-    controls: [{ key: 'lit', label: 'Lamp Lit', min: 0, max: 1, step: 1, isToggle: true }],
+    controls: [{ key: 'lit', label: 'Bulb Glow (Lit)', min: 0, max: 1, step: 1, isToggle: true }],
     ports: [
       { id: 'left', label: 'Left Lead', normX: 0.08, normY: 0.72 },
       { id: 'right', label: 'Right Lead', normX: 0.92, normY: 0.72 },
@@ -400,7 +507,7 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultLabels: { rh: 'Rh' },
     defaultDimensions: {},
     defaultParams: { wiperPct: 50 },
-    controls: [{ key: 'wiperPct', label: 'Jockey Position', min: 12, max: 88, step: 2, unit: '%' }],
+    controls: [{ key: 'wiperPct', label: 'Sliding Jockey Position', min: 12, max: 88, step: 2, unit: '%' }],
     ports: [
       { id: 'left', label: 'Left End', normX: 0.06, normY: 0.65 },
       { id: 'right', label: 'Right End', normX: 0.94, normY: 0.65 },
@@ -418,8 +525,8 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     defaultDimensions: {},
     defaultParams: { loops: 4, ironCore: 1 },
     controls: [
-      { key: 'loops', label: 'Loop Turns', min: 3, max: 7, step: 1 },
-      { key: 'ironCore', label: 'Iron Core Bar', min: 0, max: 1, step: 1, isToggle: true },
+      { key: 'loops', label: 'Number of Loops', min: 3, max: 8, step: 1 },
+      { key: 'ironCore', label: 'Iron Core', min: 0, max: 1, step: 1, isToggle: true },
     ],
     ports: [
       { id: 'left', label: 'Left', normX: 0.05, normY: 0.6 },
@@ -431,12 +538,15 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     title: 'Bar Magnet (N-S)',
     category: 'Circuits',
     examTag: 'ISC · CBSE',
-    defaultWidth: 170,
-    defaultHeight: 110,
+    defaultWidth: 175,
+    defaultHeight: 120,
     defaultLabels: { N: 'N', S: 'S' },
     defaultDimensions: {},
-    defaultParams: { showField: 1 },
-    controls: [{ key: 'showField', label: 'Field Lines', min: 0, max: 1, step: 1, isToggle: true }],
+    defaultParams: { showField: 1, fieldSpread: 38 },
+    controls: [
+      { key: 'showField', label: 'Field Lines', min: 0, max: 1, step: 1, isToggle: true },
+      { key: 'fieldSpread', label: 'Field Arc Spread', min: 16, max: 62, step: 2, unit: 'u' },
+    ],
     ports: [
       { id: 'left', label: 'N Pole', normX: 0.12, normY: 0.5 },
       { id: 'right', label: 'S Pole', normX: 0.88, normY: 0.5 },
@@ -444,14 +554,89 @@ export const LAB_PRESETS: ShapePresetDef[] = [
   },
 
   // --- 6. CHEMISTRY LAB APPARATUS & STRUCTURES (8) ---
-  { id: 'chem-burette', title: 'Burette & Titration Setup', category: 'Chem Lab', examTag: 'ISC · CBSE Lab', defaultWidth: 160, defaultHeight: 240, defaultLabels: { tit: 'Titre' }, defaultDimensions: { vol: '24.5 mL' }, defaultParams: { buretteLvl: 65, flaskLvl: 45, tapOpen: 0 }, controls: [{ key: 'buretteLvl', label: 'Burette Level', min: 15, max: 90, step: 5, unit: '%' }, { key: 'flaskLvl', label: 'Flask Level', min: 20, max: 75, step: 5, unit: '%' }, { key: 'tapOpen', label: 'Stopcock Flow', min: 0, max: 1, step: 1, isToggle: true }] },
-  { id: 'chem-conical', title: 'Conical Flask (Erlenmeyer)', category: 'Chem Lab', examTag: 'ISC · CBSE', defaultWidth: 120, defaultHeight: 150, defaultLabels: { sol: '250 mL' }, defaultDimensions: {}, defaultParams: { level: 45 }, controls: [{ key: 'level', label: 'Liquid Level', min: 10, max: 85, step: 5, unit: '%' }] },
-  { id: 'chem-beaker', title: 'Graduated Beaker', category: 'Chem Lab', examTag: 'ICSE · CBSE', defaultWidth: 115, defaultHeight: 140, defaultLabels: { b: '100 mL' }, defaultDimensions: {}, defaultParams: { level: 55 }, controls: [{ key: 'level', label: 'Liquid Level', min: 10, max: 85, step: 5, unit: '%' }] },
-  { id: 'chem-rb-burner', title: 'Round-Bottom Flask & Burner', category: 'Chem Lab', examTag: 'ISC · JEE', defaultWidth: 140, defaultHeight: 200, defaultLabels: { heat: 'Δ' }, defaultDimensions: {}, defaultParams: { level: 50, flame: 60 }, controls: [{ key: 'level', label: 'Liquid Level', min: 15, max: 80, step: 5, unit: '%' }, { key: 'flame', label: 'Burner Flame', min: 0, max: 100, step: 10, unit: '%' }] },
-  { id: 'chem-distill', title: 'Distillation & Liebig Condenser', category: 'Chem Lab', examTag: 'ISC · CBSE', defaultWidth: 260, defaultHeight: 180, defaultLabels: { in: 'Water In', out: 'Out' }, defaultDimensions: {}, defaultParams: {} },
-  { id: 'chem-galvanic', title: 'Daniel / Galvanic Cell', category: 'Chem Lab', examTag: 'ISC · JEE · NEET', defaultWidth: 230, defaultHeight: 165, defaultLabels: { anode: 'Zn (-)', cathode: 'Cu (+)' }, defaultDimensions: { E: '1.10 V' }, defaultParams: { level: 55 }, controls: [{ key: 'level', label: 'Electrolyte Level', min: 25, max: 80, step: 5, unit: '%' }] },
+  {
+    id: 'chem-burette',
+    title: 'Burette & Titration Setup',
+    category: 'Chem Lab',
+    examTag: 'ISC · CBSE Lab',
+    defaultWidth: 170,
+    defaultHeight: 255,
+    defaultLabels: { tit: 'Burette', flask: 'Analyte' },
+    defaultDimensions: { vol: '24.5 mL' },
+    defaultParams: { buretteLvl: 72, flaskLvl: 45, tapOpen: 0 },
+    controls: [
+      { key: 'buretteLvl', label: 'Burette Titrant Level', min: 10, max: 95, step: 5, unit: '%' },
+      { key: 'flaskLvl', label: 'Flask Solution Level', min: 15, max: 85, step: 5, unit: '%' },
+      { key: 'tapOpen', label: 'Stopcock Flow', min: 0, max: 1, step: 1, isToggle: true },
+    ],
+  },
+  {
+    id: 'chem-conical',
+    title: 'Conical Flask (Erlenmeyer)',
+    category: 'Chem Lab',
+    examTag: 'ISC · CBSE',
+    defaultWidth: 120,
+    defaultHeight: 150,
+    defaultLabels: { sol: '250 mL' },
+    defaultDimensions: {},
+    defaultParams: { level: 55 },
+    controls: [{ key: 'level', label: 'Liquid Level', min: 12, max: 85, step: 5, unit: '%' }],
+  },
+  {
+    id: 'chem-beaker',
+    title: 'Graduated Beaker',
+    category: 'Chem Lab',
+    examTag: 'ICSE · CBSE',
+    defaultWidth: 115,
+    defaultHeight: 140,
+    defaultLabels: { b: '100 mL' },
+    defaultDimensions: {},
+    defaultParams: { level: 58 },
+    controls: [{ key: 'level', label: 'Liquid Level', min: 12, max: 88, step: 4, unit: '%' }],
+  },
+  {
+    id: 'chem-rb-burner',
+    title: 'Round-Bottom Flask & Burner',
+    category: 'Chem Lab',
+    examTag: 'ISC · JEE',
+    defaultWidth: 145,
+    defaultHeight: 210,
+    defaultLabels: { heat: 'Δ Heat' },
+    defaultDimensions: {},
+    defaultParams: { level: 50, flame: 70 },
+    controls: [
+      { key: 'level', label: 'Liquid Level', min: 15, max: 82, step: 5, unit: '%' },
+      { key: 'flame', label: 'Burner Flame', min: 0, max: 100, step: 5, unit: '%' },
+    ],
+  },
+  {
+    id: 'chem-distill',
+    title: 'Distillation & Liebig Condenser',
+    category: 'Chem Lab',
+    examTag: 'ISC · CBSE',
+    defaultWidth: 265,
+    defaultHeight: 185,
+    defaultLabels: { in: 'Water In', out: 'Out' },
+    defaultDimensions: {},
+    defaultParams: {},
+  },
+  {
+    id: 'chem-galvanic',
+    title: 'Daniel / Galvanic Cell',
+    category: 'Chem Lab',
+    examTag: 'ISC · JEE · NEET',
+    defaultWidth: 245,
+    defaultHeight: 175,
+    defaultLabels: { anode: 'Zn (-)', cathode: 'Cu (+)' },
+    defaultDimensions: { E: '1.10 V' },
+    defaultParams: { level: 68, electrodeDepth: 66 },
+    controls: [
+      { key: 'level', label: 'Electrolyte Level', min: 30, max: 88, step: 4, unit: '%' },
+      { key: 'electrodeDepth', label: 'Electrode Dip Depth', min: 25, max: 82, step: 3, unit: '%' },
+    ],
+  },
   { id: 'chem-benzene', title: 'Benzene Ring (Aromatic)', category: 'Chem Lab', examTag: 'Organic · JEE', defaultWidth: 130, defaultHeight: 140, defaultLabels: { c: 'C₆H₆' }, defaultDimensions: {}, defaultParams: {} },
-  { id: 'chem-chair', title: 'Cyclohexane Chair Conformer', category: 'Chem Lab', examTag: 'JEE Organic', defaultWidth: 180, defaultHeight: 125, defaultLabels: { eq: 'eq', ax: 'ax' }, defaultDimensions: {}, defaultParams: {} },
+  { id: 'chem-chair', title: 'Cyclohexane Chair Conformer', category: 'Chem Lab', examTag: 'JEE Organic', defaultWidth: 180, defaultHeight: 130, defaultLabels: { eq: 'eq', ax: 'ax' }, defaultDimensions: {}, defaultParams: {} },
 
   // --- 7. BIOLOGY (3) ---
   { id: 'bio-dna', title: 'DNA Double Helix Segment', category: 'Biology', examTag: 'NEET · ISC', defaultWidth: 150, defaultHeight: 220, defaultLabels: { bp: 'A=T · G≡C' }, defaultDimensions: { pitch: '3.4 nm' }, defaultParams: {} },
@@ -476,17 +661,35 @@ export function getElementPortsWorld(
     let normX = port.normX;
     let normY = port.normY;
     if (el.presetId === 'cir-rheostat' && port.id === 'wiper') {
-      normX = (el.params.wiperPct ?? 50) / 100;
+      const pct = el.params.wiperPct ?? 50;
+      normX = 0.12 + 0.76 * (pct / 100);
+      normY = 0.14;
     }
     if (el.presetId === 'mech-rod' && port.id === 'pivot') {
-      normX = (el.params.pivotPct ?? 50) / 100;
+      normX = 0.08 + 0.84 * ((el.params.pivotPct ?? 50) / 100);
     }
     if (el.presetId === 'mech-pulley') {
-      const rNorm = Math.min(0.45, Math.max(0.24, (el.params.radiusPct ?? 38) / 100));
+      const rNorm = Math.min(0.46, Math.max(0.24, (el.params.radiusPx ?? 38) / Math.max(40, el.width)));
       if (port.id === 'left') normX = 0.5 - rNorm;
       if (port.id === 'right') normX = 0.5 + rNorm;
       if (port.id === 'top') normY = 0.5 - rNorm;
       if (port.id === 'bottom') normY = 0.5 + rNorm;
+    }
+    if (el.presetId === 'mech-wedge') {
+      const flip = (el.params.flip ?? 0) === 1;
+      const deg = el.params.angleDeg ?? 35;
+      const slopeRise = Math.min(0.78, Math.max(0.24, Math.tan((deg * Math.PI) / 180) * 0.65));
+      const topY = 0.9 - slopeRise;
+      if (port.id === 'apex') {
+        normX = flip ? 0.9 : 0.1;
+        normY = topY;
+      } else if (port.id === 'slope') {
+        normX = 0.5;
+        normY = (topY + 0.9) / 2;
+      } else if (port.id === 'base') {
+        normX = flip ? 0.1 : 0.9;
+        normY = 0.9;
+      }
     }
     const lx = el.x + normX * el.width - cx;
     const ly = el.y + normY * el.height - cy;
@@ -502,29 +705,36 @@ export function getElementPortsWorld(
 export function computePhysicsReadout(el: ShapeElement): string | null {
   const p = el.params || {};
   if (el.presetId === 'phy-convex-lens') {
-    const f = p.focalLen || 55;
-    const u = -(p.objDist || 95);
+    const f = p.focalLen || 30;
+    const u = -(p.objDist || 52);
     const denom = 1 / f + 1 / u;
-    if (Math.abs(denom) < 1e-6) return `f=${f}, |u|=${-u} · Image at ∞`;
+    if (Math.abs(denom) < 1e-6) return `f=+${f}u · |u|=${-u}u · Image at ∞`;
     const v = 1 / denom;
     const m = v / u;
-    return `v = ${v.toFixed(1)} · m = ${m >= 0 ? `+${m.toFixed(2)}` : m.toFixed(2)}× · ${v > 0 ? 'Real & Inverted' : 'Virtual & Erect'}`;
+    return `v = ${v >= 0 ? `+${v.toFixed(1)}` : v.toFixed(1)}u · m = ${m >= 0 ? `+${m.toFixed(2)}` : m.toFixed(2)}× · ${v > 0 ? 'Real & Inverted' : 'Virtual & Erect'}`;
   }
   if (el.presetId === 'phy-concave-lens') {
-    const f = -(p.focalLen || 50);
-    const u = -(p.objDist || 85);
+    const f = -(p.focalLen || 32);
+    const u = -(p.objDist || 56);
     const v = 1 / (1 / f + 1 / u);
     const m = v / u;
     return `v = ${v.toFixed(1)}u · m = +${m.toFixed(2)}× · Virtual & Diminished`;
   }
   if (el.presetId === 'phy-concave-mirror') {
-    const f = -(p.focalLen || 55);
-    const u = -(p.objDist || 95);
+    const f = -(p.focalLen || 34);
+    const u = -(p.objDist || 68);
     const denom = 1 / f - 1 / u;
-    if (Math.abs(denom) < 1e-6) return `f=${-f}, |u|=${-u}: Image at ∞`;
+    if (Math.abs(denom) < 1e-6) return `f=${f}u · |u|=${-u}u · Image at ∞`;
     const v = 1 / denom;
     const m = -v / u;
-    return `v = ${v.toFixed(1)} · m = ${m.toFixed(2)} (${v < 0 ? 'Real' : 'Virtual'})`;
+    return `v = ${v.toFixed(1)}u · m = ${m >= 0 ? `+${m.toFixed(2)}` : m.toFixed(2)}× · ${v < 0 ? 'Real & Inverted' : 'Virtual & Erect'}`;
+  }
+  if (el.presetId === 'phy-convex-mirror') {
+    const f = p.focalLen || 34;
+    const u = -(p.objDist || 56);
+    const v = 1 / (1 / f - 1 / u);
+    const m = -v / u;
+    return `v = +${v.toFixed(1)}u · m = +${m.toFixed(2)}× · Virtual & Diminished`;
   }
   if (el.presetId === 'phy-prism') {
     const A = p.apexAngle ?? 60;
@@ -534,29 +744,51 @@ export function computePhysicsReadout(el: ShapeElement): string | null {
     const r1 = (Math.asin(Math.min(1, sinR1)) * 180) / Math.PI;
     const r2 = A - r1;
     const sinE = mu * Math.sin((r2 * Math.PI) / 180);
-    if (sinE > 1) return `A=${A}°, i=${i}°, μ=${mu.toFixed(2)} · r₁=${r1.toFixed(1)}°, r₂=${r2.toFixed(1)}° → Total Internal Reflection (TIR)`;
+    if (sinE > 1) return `r₁=${r1.toFixed(1)}° · r₂=${r2.toFixed(1)}° → Total Internal Reflection (TIR)`;
     const e = (Math.asin(sinE) * 180) / Math.PI;
     const delta = i + e - A;
-    return `r₁=${r1.toFixed(1)}°, r₂=${r2.toFixed(1)}°, e=${e.toFixed(1)}°, δ=${delta.toFixed(1)}° (μ=${mu.toFixed(2)})`;
+    return `r₁=${r1.toFixed(1)}° · r₂=${r2.toFixed(1)}° · e=${e.toFixed(1)}° · δ=${delta.toFixed(1)}°`;
   }
-  if (el.presetId === 'mech-pulley') {
-    return `${(p.mountType ?? 1) === 1 ? 'Fixed Pulley (MA = 1)' : 'Movable Pulley (MA = 2)'} · Wheel ${Math.round(el.wheelAngle || 0)}°`;
-  }
-  if (el.presetId === 'cir-galv') {
-    const d = p.deflection ?? 0;
-    return d === 0 ? 'Balanced · Null Deflection (0°)' : `Needle Deflection: ${d > 0 ? `+${d}` : d}°`;
-  }
-  if (el.presetId === 'cir-switch' || el.presetId === 'cir-plug-key') {
-    return (p.closed ?? 0) === 1 ? 'Circuit Closed (Conducting)' : 'Circuit Open (No Current)';
+  if (el.presetId === 'phy-ydse') {
+    const d = p.slitD ?? 42;
+    const D = p.screenDist ?? 155;
+    const y = (p.screenY ?? 62) - 97;
+    const pathDiff = (y * d) / (D || 1);
+    return `d=${d}u · D=${D}u · Δx ≈ ${pathDiff.toFixed(2)}u`;
   }
   if (el.presetId === 'phy-wheatstone') {
     const balanced = (p.rP || 10) * (p.rS || 20) === (p.rQ || 10) * (p.rR || 20);
-    return balanced ? 'Bridge Balanced (P·S = Q·R → Ig = 0)' : 'Unbalanced Bridge (Ig ≠ 0)';
+    return balanced ? 'Null Deflection (Balanced Bridge! P/Q = R/S)' : `Unbalanced Bridge (P·S=${(p.rP || 10) * (p.rS || 20)}, Q·R=${(p.rQ || 10) * (p.rR || 20)})`;
+  }
+  if (el.presetId === 'phy-pn-diode') {
+    const w = p.biasWidth ?? 32;
+    return w < 24 ? 'Forward Bias (Barrier Narrowed)' : w > 42 ? 'Reverse Bias (Depletion Widened)' : 'Unbiased Equilibrium (V₀ ≈ 0.7V)';
+  }
+  if (el.presetId === 'mech-pulley') {
+    const mt = p.mountType ?? 1;
+    const lbl = mt === 0 ? 'Movable Pulley (MA = 2)' : mt === 2 ? 'Fixed Floor Mount (MA = 1)' : 'Fixed Ceiling Mount (MA = 1)';
+    return `${lbl} · Wheel ${Math.round(el.wheelAngle || 0)}°`;
+  }
+  if (el.presetId === 'cir-galv') {
+    const d = p.deflection ?? 0;
+    return d === 0 ? 'Null Deflection (Balanced Bridge!)' : `Needle Deflection: ${d > 0 ? `+${d}` : d}°`;
+  }
+  if (el.presetId === 'cir-voltmeter') {
+    return `Reading: ${(((p.deflection ?? 60) / 100) * 10).toFixed(1)} V`;
+  }
+  if (el.presetId === 'cir-ammeter') {
+    return `Current: ${(((p.deflection ?? 55) / 100) * 5).toFixed(2)} A`;
+  }
+  if (el.presetId === 'cir-switch' || el.presetId === 'cir-plug-key') {
+    return (p.closed ?? 0) === 1 ? 'Circuit CLOSED' : 'Circuit OPEN';
+  }
+  if (el.presetId === 'cir-bulb') {
+    return (p.lit ?? 1) === 1 ? 'Lamp ON (Incandescent Glow)' : 'Lamp OFF';
   }
   return null;
 }
 
-// Inextensible string / movable pulley / V-H string constraint / wheel rotation live kinematics
+// Live multi-object pulley-weight-spring kinematics
 export function solveLiveKinematics(params: {
   movedId: string;
   dx: number;
@@ -593,18 +825,27 @@ export function solveLiveKinematics(params: {
       const neighbor = elMap.get(neighborId);
       if (!neighbor) continue;
 
+      const pa = getElementPortsWorld(currEl).find((p) =>
+        p.id === (c.fromElementId === curr.id ? c.fromPortId : c.toPortId)
+      );
+      const pb = getElementPortsWorld(neighbor).find((p) =>
+        p.id === (c.toElementId === neighbor.id ? c.toPortId : c.fromPortId)
+      );
+      const dist = pa && pb ? Math.hypot(pb.x - pa.x, pb.y - pa.y) : c.restLength;
+      const slackCondition = c.allowSlack && dist < c.restLength - 4;
+      const compliance = c.extensible ? Math.max(0.25, Math.min(0.95, 100 / Math.max(40, c.stiffness))) : 1;
+
       if (neighbor.kind === 'shape' && neighbor.presetId === 'mech-pulley') {
-        const isFixed = (neighbor.params.mountType ?? 1) === 1;
-        const rPx = Math.max(18, ((neighbor.params.radiusPct ?? 38) / 100) * neighbor.width);
+        const isFixed = (neighbor.params.mountType ?? 1) !== 0;
+        const rPx = Math.max(18, neighbor.params.radiusPx ?? 38);
         const angleDelta = (curr.shiftY / rPx) * (180 / Math.PI);
         neighbor.wheelAngle = (neighbor.wheelAngle || 0) + angleDelta;
 
-        if (!isFixed) {
-          // Movable pulley halves travel (2:1 MA)
-          neighbor.y += curr.shiftY * 0.5;
+        if (!isFixed && !slackCondition) {
+          // Movable pulley MA = 2
+          neighbor.y += curr.shiftY * 0.5 * compliance;
         }
 
-        // Propagate opposite vertical displacement across pulley rim counterparts
         const otherConns = mechConns.filter(
           (oc) =>
             oc.id !== c.id &&
@@ -615,28 +856,56 @@ export function solveLiveKinematics(params: {
           if (!visited.has(oppId)) {
             const oppEl = elMap.get(oppId);
             if (oppEl) {
-              const oppShiftY = isFixed && !oc.extensible ? -curr.shiftY : curr.shiftY * 0.5;
+              const oppCompliance = oc.extensible ? 0.65 : 1;
+              const oppShiftY = isFixed ? -curr.shiftY * oppCompliance : curr.shiftY * 0.5;
               oppEl.y += oppShiftY;
+
+              if (vhStrings || oc.orthoStrings) {
+                const pRim = getElementPortsWorld(neighbor).find((p) =>
+                  p.id === (oc.fromElementId === neighbor.id ? oc.fromPortId : oc.toPortId)
+                );
+                const pOpp = getElementPortsWorld(oppEl).find((p) =>
+                  p.id === (oc.toElementId === oppEl.id ? oc.toPortId : oc.fromPortId)
+                );
+                if (pRim && pOpp) {
+                  oppEl.x += pRim.x - pOpp.x;
+                }
+              }
+
               visited.add(oppId);
               queue.push({ id: oppId, shiftY: oppShiftY, shiftX: 0 });
             }
           }
         }
         visited.add(neighbor.id);
-      } else if (neighbor.kind === 'shape' && neighbor.presetId === 'mech-weight') {
+      } else if (!slackCondition) {
+        let targetShiftY = curr.shiftY * compliance;
         if (currEl.kind === 'shape' && currEl.presetId === 'mech-pulley' && (currEl.params.mountType ?? 1) === 0) {
-          neighbor.y += curr.shiftY * 2;
-        } else if (!c.extensible && c.kind === 'string') {
-          neighbor.y += curr.shiftY;
+          targetShiftY = curr.shiftY * 2 * compliance;
         }
-        if (vhStrings || c.orthoStrings) {
-          const portsA = getElementPortsWorld(currEl);
-          const pa = portsA[0];
-          if (pa && currEl.kind === 'shape' && currEl.presetId === 'mech-pulley') {
-            neighbor.x += pa.x - (neighbor.x + neighbor.width / 2);
+        if (c.kind === 'spring') {
+          const minLen = c.restLength * (c.minCompressionRatio || 0.4);
+          const maxLen = c.restLength * (c.maxStretchRatio || 2.2);
+          if (dist < minLen || dist > maxLen) {
+            neighbor.y += targetShiftY;
+          } else {
+            neighbor.y += targetShiftY * 0.35;
+          }
+        } else {
+          neighbor.y += targetShiftY;
+        }
+
+        if ((vhStrings || c.orthoStrings) && pa && pb) {
+          const dxPort = Math.abs(pa.x - pb.x);
+          const dyPort = Math.abs(pa.y - pb.y);
+          if (dyPort >= dxPort) {
+            neighbor.x += pa.x - pb.x;
+          } else {
+            neighbor.y += pa.y - pb.y;
           }
         }
         visited.add(neighbor.id);
+        queue.push({ id: neighbor.id, shiftY: targetShiftY, shiftX: 0 });
       }
     }
   }
@@ -656,7 +925,7 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
         : el.fillColor || 'rgba(29,78,216,0.12)';
   const sw = el.strokeWidth || 2;
   const dash = el.lineStyle === 'dashed' ? '6 4' : el.lineStyle === 'dotted' ? '2 3' : undefined;
-  const hiddenDash = el.renderStyle === 'hollow' ? '4 4' : undefined;
+  const hiddenDash = el.renderStyle === 'hollow' ? '4 3' : undefined;
   const p = el.params || {};
   const id = el.presetId;
 
@@ -665,7 +934,7 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     return { x: dx + (off?.x || 0), y: dy + (off?.y || 0) };
   };
 
-  const txt = (x: number, y: number, val: string, size = 11, color = stroke, key?: string) => {
+  const txt = (x: number, y: number, val: string, size = 10.5, color = stroke, key?: string) => {
     if (!el.showLabels || !val) return null;
     const pt = key ? labelPos(key, x, y) : { x, y };
     return (
@@ -687,14 +956,14 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     if (!el.showLabels) return null;
     const extras = Object.entries(el.labels || {}).filter(([k, val]) => !handledKeys.includes(k) && val);
     return extras.map(([k, val], idx) => {
-      const pt = labelPos(k, w * 0.5, 22 + idx * 14);
+      const pt = labelPos(k, w * 0.5, 20 + idx * 13);
       return (
         <text
           key={k}
           x={pt.x}
           y={pt.y}
           fill={stroke}
-          fontSize={10.5}
+          fontSize={10}
           fontFamily="IBM Plex Mono, monospace"
           fontWeight={600}
           textAnchor="middle"
@@ -705,17 +974,30 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     });
   };
 
-  // Special interactive optics/mechanics/circuits renderers + clean parametric SVGs for all 65 parts
+  // --- MODULAR MECHANICS ---
   if (id === 'mech-pulley') {
-    const r = Math.min(w, h) * ((p.radiusPct ?? 38) / 100);
+    const r = Math.min(w, h) * Math.min(0.46, Math.max(0.24, (p.radiusPx ?? 38) / Math.max(40, w)));
     const cx = w / 2;
     const cy = h / 2;
     const rot = el.wheelAngle || 0;
-    const isFixed = (p.mountType ?? 1) === 1;
+    const mt = p.mountType ?? 1; // 0 movable, 1 ceiling, 2 floor
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-        {isFixed && <line x1={cx - 18} y1={4} x2={cx + 18} y2={4} stroke={stroke} strokeWidth={3} />}
-        {isFixed && <line x1={cx} y1={4} x2={cx} y2={cy} stroke={stroke} strokeWidth={sw} />}
+        {mt === 1 && (
+          <>
+            <line x1={cx - 18} y1={3} x2={cx + 18} y2={3} stroke={stroke} strokeWidth={3} />
+            <line x1={cx} y1={3} x2={cx} y2={cy} stroke={stroke} strokeWidth={sw} />
+          </>
+        )}
+        {mt === 2 && (
+          <>
+            <line x1={cx - 18} y1={h - 3} x2={cx + 18} y2={h - 3} stroke={stroke} strokeWidth={3} />
+            <line x1={cx} y1={h - 3} x2={cx} y2={cy} stroke={stroke} strokeWidth={sw} />
+          </>
+        )}
+        {mt === 0 && (
+          <path d={`M ${cx} ${h - 6} L ${cx} ${cy}`} stroke={stroke} strokeWidth={sw} strokeDasharray="3 2" />
+        )}
         <g transform={`rotate(${rot} ${cx} ${cy})`}>
           <circle cx={cx} cy={cy} r={r} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
           <circle cx={cx} cy={cy} r={r * 0.72} fill="none" stroke={stroke} strokeWidth={1} opacity={0.5} />
@@ -737,49 +1019,126 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     );
   }
 
+  if (id === 'mech-string') {
+    const gauge = p.gauge ?? 2.5;
+    const showTension = (p.showTension ?? 1) === 1;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <line x1={w / 2} y1={4} x2={w / 2} y2={h - 4} stroke={stroke} strokeWidth={gauge} strokeDasharray={dash} />
+        <circle cx={w / 2} cy={5} r={2.5} fill={stroke} />
+        <circle cx={w / 2} cy={h - 5} r={2.5} fill={stroke} />
+        {showTension && (
+          <>
+            <polygon points={`${w / 2},${h * 0.28} ${w / 2 - 4},${h * 0.36} ${w / 2 + 4},${h * 0.36}`} fill="#DC2626" />
+            <polygon points={`${w / 2},${h * 0.72} ${w / 2 - 4},${h * 0.64} ${w / 2 + 4},${h * 0.64}`} fill="#DC2626" />
+            {txt(w / 2 + 12, h / 2 + 3, el.labels.T || 'T', 10.5, '#DC2626', 'T')}
+          </>
+        )}
+        {renderExtraCustomLabels(['T'])}
+      </svg>
+    );
+  }
+
   if (id === 'mech-weight') {
     const hook = (p.hasHook ?? 1) === 1;
+    const asp = (p.aspectPct ?? 80) / 100;
+    const bw = Math.max(24, (w - 16) * asp);
+    const bx = (w - bw) / 2;
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         {hook && <path d={`M ${w / 2} 14 A 6 6 0 1 1 ${w / 2 + 0.1} 14`} fill="none" stroke={stroke} strokeWidth={sw} />}
-        <rect x={10} y={16} width={w - 20} height={h - 24} rx={4} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-        {txt(w / 2, h / 2 + 7, el.labels.m ? `${el.labels.m} = ${p.massKg ?? 5} kg` : `${p.massKg ?? 5} kg`, 11, stroke, 'm')}
+        <rect x={bx} y={16} width={bw} height={h - 24} rx={4} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        {txt(w / 2, h / 2 + 6, `${el.labels.m || 'm'}=${p.massKg ?? 5}kg`, 10.5, stroke, 'm')}
         {renderExtraCustomLabels(['m'])}
+      </svg>
+    );
+  }
+
+  if (id === 'mech-wedge') {
+    const deg = p.angleDeg ?? 35;
+    const flip = (p.flip ?? 0) === 1;
+    const slopeRise = Math.min(0.78, Math.max(0.24, Math.tan((deg * Math.PI) / 180) * 0.65));
+    const topY = h * (0.9 - slopeRise);
+    const baseY = h * 0.9;
+    const lx = w * 0.1;
+    const rx = w * 0.9;
+    const pts = flip ? `${rx},${topY} ${rx},${baseY} ${lx},${baseY}` : `${lx},${topY} ${lx},${baseY} ${rx},${baseY}`;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <polygon points={pts} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        <path
+          d={
+            flip
+              ? `M ${lx + 24} ${baseY} A 24 24 0 0 0 ${lx + 19} ${baseY - 14}`
+              : `M ${rx - 24} ${baseY} A 24 24 0 0 1 ${rx - 19} ${baseY - 14}`
+          }
+          fill="none"
+          stroke="#DC2626"
+          strokeWidth={1.4}
+        />
+        {txt(flip ? lx + 34 : rx - 34, baseY - 7, `${el.labels.theta || 'θ'}=${deg}°`, 10, '#DC2626', 'theta')}
+        {renderExtraCustomLabels(['theta'])}
+      </svg>
+    );
+  }
+
+  if (id === 'mech-rod') {
+    const pivX = w * (0.08 + 0.84 * ((p.pivotPct ?? 50) / 100));
+    const thick = p.thickness ?? 12;
+    const showPivot = (p.showPivot ?? 1) === 1;
+    const by = h * 0.45 - thick / 2;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <rect x={w * 0.05} y={by} width={w * 0.9} height={thick} rx={3} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        {showPivot && (
+          <>
+            <polygon
+              points={`${pivX},${by + thick} ${pivX - 10},${by + thick + 18} ${pivX + 10},${by + thick + 18}`}
+              fill="#F59E0B"
+              stroke={stroke}
+              strokeWidth={1.5}
+            />
+            <circle cx={pivX} cy={by + thick / 2} r={3.5} fill="#0F172A" />
+          </>
+        )}
+        {txt(w / 2, by - 6, el.labels.L || 'L, M', 10.5, stroke, 'L')}
+        {renderExtraCustomLabels(['L'])}
       </svg>
     );
   }
 
   if (id === 'mech-spring') {
     const coils = Math.max(4, Math.round(p.coils ?? 7));
-    const amp = (w * ((p.coilWidth ?? 50) / 100)) * 0.5;
-    const pts: string[] = [`${w / 2},4`, `${w / 2},16`];
-    const bodyH = h - 32;
+    const amp = Math.min(w * 0.45, Math.max(6, (p.coilWidth ?? 18) * 0.7));
+    const effH = Math.max(45, (h - 28) * ((p.stretchPct ?? 100) / 100));
+    const pts: string[] = [`${w / 2},4`, `${w / 2},14`];
     for (let i = 0; i < coils; i++) {
-      const y1 = 16 + ((i + 0.25) / coils) * bodyH;
-      const y2 = 16 + ((i + 0.75) / coils) * bodyH;
+      const y1 = 14 + ((i + 0.25) / coils) * effH;
+      const y2 = 14 + ((i + 0.75) / coils) * effH;
       pts.push(`${w / 2 - amp},${y1.toFixed(1)}`, `${w / 2 + amp},${y2.toFixed(1)}`);
     }
-    pts.push(`${w / 2},${h - 16}`, `${w / 2},${h - 4}`);
+    pts.push(`${w / 2},${14 + effH}`, `${w / 2},${Math.min(h - 4, 24 + effH)}`);
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <polyline points={pts.join(' ')} fill="none" stroke={stroke} strokeWidth={sw} />
-        {el.labels.k && txt(w - 8, h / 2, el.labels.k, 11, stroke, 'k')}
+        {txt(w - 6, h / 2, el.labels.k || 'k', 10.5, stroke, 'k')}
         {renderExtraCustomLabels(['k'])}
       </svg>
     );
   }
 
+  // --- PHYSICS RAY OPTICS ---
   if (id === 'phy-convex-lens' || id === 'phy-concave-lens') {
     const isConvex = id === 'phy-convex-lens';
-    const cx = w / 2 + (p.lensOffset ?? 0);
+    const cx = w * ((p.lensPct ?? (isConvex ? 50 : 54)) / 100);
     const cy = h / 2;
-    const f = p.focalLen ?? 50;
-    const u = -(p.objDist ?? 85);
-    const oh = p.objHeight ?? 36;
+    const f = p.focalLen ?? 30;
+    const u = -(p.objDist ?? 52);
+    const oh = p.objHeight ?? 34;
     const invF = isConvex ? 1 / f : -1 / f;
     const denom = invF + 1 / u;
     const v = Math.abs(denom) < 1e-4 ? (isConvex ? 999 : -f) : 1 / denom;
-    const ih = Math.max(-h * 0.45, Math.min(h * 0.45, (v / u) * oh));
+    const ih = Math.max(-h * 0.44, Math.min(h * 0.44, (v / u) * oh));
     const lensFill = el.renderStyle === 'margin' ? 'none' : 'rgba(56,189,248,0.22)';
     const objX = cx + u;
     const rayRightEndX = w - 10;
@@ -791,44 +1150,23 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
 
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-        {/* Principal & vertical axis */}
         <line x1={8} y1={cy} x2={w - 8} y2={cy} stroke="#475569" strokeWidth={1.1} />
         <line x1={cx} y1={10} x2={cx} y2={h - 10} stroke="#64748B" strokeWidth={1} strokeDasharray="3 3" />
-
-        {/* Lens shape */}
         {isConvex ? (
-          <path
-            d={`M ${cx} 14 Q ${cx + 22} ${cy} ${cx} ${h - 14} Q ${cx - 22} ${cy} ${cx} 14 Z`}
-            fill={lensFill}
-            stroke={stroke}
-            strokeWidth={sw}
-          />
+          <path d={`M ${cx} 14 Q ${cx + 22} ${cy} ${cx} ${h - 14} Q ${cx - 22} ${cy} ${cx} 14 Z`} fill={lensFill} stroke={stroke} strokeWidth={sw} />
         ) : (
-          <path
-            d={`M ${cx - 12} 14 Q ${cx - 2} ${cy} ${cx - 12} ${h - 14} L ${cx + 12} ${h - 14} Q ${cx + 2} ${cy} ${cx + 12} 14 Z`}
-            fill={lensFill}
-            stroke={stroke}
-            strokeWidth={sw}
-          />
+          <path d={`M ${cx - 12} 14 Q ${cx - 2} ${cy} ${cx - 12} ${h - 14} L ${cx + 12} ${h - 14} Q ${cx + 2} ${cy} ${cx + 12} 14 Z`} fill={lensFill} stroke={stroke} strokeWidth={sw} />
         )}
-
-        {/* Focal points */}
         <circle cx={cx - f} cy={cy} r={2.8} fill="#DC2626" />
         <circle cx={cx + f} cy={cy} r={2.8} fill="#DC2626" />
         <circle cx={cx} cy={cy} r={2.5} fill="#0F172A" />
-
-        {/* Object Arrow */}
         <line x1={objX} y1={cy} x2={objX} y2={cy - oh} stroke="#1D4ED8" strokeWidth={2.4} />
         <polygon points={`${objX},${cy - oh - 4} ${objX - 4},${cy - oh + 4} ${objX + 4},${cy - oh + 4}`} fill="#1D4ED8" />
-
-        {/* Incident + refracted ray 1 (parallel -> focus) */}
         <line x1={objX} y1={cy - oh} x2={cx} y2={cy - oh} stroke="#EF4444" strokeWidth={1.5} />
         {isConvex ? (
           <>
             <line x1={cx} y1={cy - oh} x2={v > 0 ? cx + v : rayRightEndX} y2={v > 0 ? cy - ih : cy + ((rayRightEndX - cx) / f) * oh} stroke="#EF4444" strokeWidth={1.5} />
-            {v < 0 && (
-              <line x1={cx} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />
-            )}
+            {v < 0 && <line x1={cx} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />}
           </>
         ) : (
           <>
@@ -836,25 +1174,11 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
             <line x1={cx} y1={cy - oh} x2={cx - f} y2={cy} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />
           </>
         )}
-
-        {/* Optical center straight ray */}
         <line x1={objX} y1={cy - oh} x2={v > 0 && isConvex ? cx + v : rayRightEndX} y2={v > 0 && isConvex ? cy - ih : centerRayEndY} stroke="#16A34A" strokeWidth={1.4} />
-        {v < 0 && isConvex && (
-          <line x1={objX} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#16A34A" strokeWidth={1.3} strokeDasharray="4 3" />
-        )}
-
-        {/* Image arrow */}
-        {Math.abs(v) < 600 && (
+        {v < 0 && isConvex && <line x1={objX} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#16A34A" strokeWidth={1.3} strokeDasharray="4 3" />}
+        {Math.abs(v) < 550 && (
           <>
-            <line
-              x1={cx + v}
-              y1={cy}
-              x2={cx + v}
-              y2={cy - ih}
-              stroke="#7C3AED"
-              strokeWidth={2.2}
-              strokeDasharray={v < 0 ? '4 2.5' : undefined}
-            />
+            <line x1={cx + v} y1={cy} x2={cx + v} y2={cy - ih} stroke="#7C3AED" strokeWidth={2.2} strokeDasharray={v < 0 ? '4 2.5' : undefined} />
             {ih >= 0 ? (
               <polygon points={`${cx + v},${cy - ih - 4} ${cx + v - 3.5},${cy - ih + 3} ${cx + v + 3.5},${cy - ih + 3}`} fill="#7C3AED" />
             ) : (
@@ -862,20 +1186,73 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
             )}
           </>
         )}
+        {txt(cx + 8, cy + 13, el.labels.O ?? 'O', 9.5, '#0F172A', 'O')}
+        {txt(cx - f, cy + 14, el.labels.F1 ?? 'F₁', 9.5, '#DC2626', 'F1')}
+        {txt(cx + f, cy + 14, el.labels.F2 ?? 'F₂', 9.5, '#DC2626', 'F2')}
+        {txt(objX - 10, cy - oh / 2, el.labels.obj ?? 'AB', 9.5, '#1D4ED8', 'obj')}
+        {Math.abs(v) < 550 && txt(cx + v, cy + (ih >= 0 ? -ih - 9 : -ih + 14), el.labels.img ?? "A'B'", 9.5, '#7C3AED', 'img')}
+        {renderExtraCustomLabels(['O', 'F1', 'F2', 'obj', 'img'])}
+      </svg>
+    );
+  }
 
-        {txt(cx + 8, cy + 13, el.labels.O ?? 'O', 10, '#0F172A', 'O')}
-        {txt(cx - f, cy + 14, el.labels.F1 ?? el.labels.f ?? 'F₁', 10, '#DC2626', 'F1')}
-        {txt(cx + f, cy + 14, el.labels.F2 ?? 'F₂', 10, '#DC2626', 'F2')}
-        {el.labels.obj && txt(objX - 10, cy - oh / 2, el.labels.obj, 10, '#1D4ED8', 'obj')}
-        {txt(
-          cx + v,
-          cy + (ih >= 0 ? -ih - 9 : -ih + 14),
-          el.labels.img ?? (v < 0 ? 'Virtual Image' : "A'B'"),
-          9.5,
-          '#7C3AED',
-          'img'
+  if (id === 'phy-concave-mirror' || id === 'phy-convex-mirror') {
+    const isConcave = id === 'phy-concave-mirror';
+    const px = w * ((p.mirrorPct ?? (isConcave ? 72 : 58)) / 100);
+    const cy = h / 2;
+    const fMag = p.focalLen ?? 34;
+    const f = isConcave ? -fMag : fMag;
+    const u = -(p.objDist ?? (isConcave ? 68 : 56));
+    const oh = p.objHeight ?? 34;
+    const denom = 1 / f - 1 / u;
+    const v = Math.abs(denom) < 1e-4 ? -999 : 1 / denom;
+    const ih = Math.max(-h * 0.44, Math.min(h * 0.44, (-v / u) * oh));
+    const objX = px + u;
+    const imgX = px + v;
+    const curveDir = isConcave ? 16 : -16;
+
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <line x1={8} y1={cy} x2={w - 8} y2={cy} stroke="#475569" strokeWidth={1.1} />
+        <path d={`M ${px - curveDir * 0.4} 18 Q ${px + curveDir} ${cy} ${px - curveDir * 0.4} ${h - 18}`} fill="none" stroke={stroke} strokeWidth={3} />
+        {/* Silver hatching behind mirror */}
+        {[26, 44, 62, 80, 98, 116, 134, 152].filter((y) => y < h - 22).map((yy) => (
+          <line key={yy} x1={px + 2} y1={yy} x2={px + 8} y2={yy - 5} stroke="#64748B" strokeWidth={1.2} />
+        ))}
+        <circle cx={px + f} cy={cy} r={2.8} fill="#DC2626" />
+        <circle cx={px + 2 * f} cy={cy} r={2.8} fill="#0F172A" />
+        <circle cx={px} cy={cy} r={2.5} fill="#0F172A" />
+        {/* Object */}
+        <line x1={objX} y1={cy} x2={objX} y2={cy - oh} stroke="#1D4ED8" strokeWidth={2.4} />
+        <polygon points={`${objX},${cy - oh - 4} ${objX - 4},${cy - oh + 4} ${objX + 4},${cy - oh + 4}`} fill="#1D4ED8" />
+        {/* Parallel incident -> reflected through F */}
+        <line x1={objX} y1={cy - oh} x2={px} y2={cy - oh} stroke="#EF4444" strokeWidth={1.5} />
+        {v < 0 ? (
+          <line x1={px} y1={cy - oh} x2={imgX} y2={cy - ih} stroke="#EF4444" strokeWidth={1.5} />
+        ) : (
+          <>
+            <line x1={px} y1={cy - oh} x2={px - 90} y2={cy - oh - ((90) / Math.abs(f)) * oh * (isConcave ? -1 : 1)} stroke="#EF4444" strokeWidth={1.5} />
+            <line x1={px} y1={cy - oh} x2={imgX} y2={cy - ih} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />
+          </>
         )}
-        {renderExtraCustomLabels(['O', 'F1', 'F2', 'f', 'obj', 'img'])}
+        {/* Pole ray */}
+        <line x1={objX} y1={cy - oh} x2={px} y2={cy} stroke="#16A34A" strokeWidth={1.4} />
+        <line x1={px} y1={cy} x2={v < 0 ? imgX : px - 80} y2={v < 0 ? cy - ih : cy + (80 / Math.abs(u)) * oh} stroke="#16A34A" strokeWidth={1.4} />
+        {v > 0 && <line x1={px} y1={cy} x2={imgX} y2={cy - ih} stroke="#16A34A" strokeWidth={1.3} strokeDasharray="4 3" />}
+        {Math.abs(v) < 400 && (
+          <>
+            <line x1={imgX} y1={cy} x2={imgX} y2={cy - ih} stroke="#7C3AED" strokeWidth={2.2} strokeDasharray={v > 0 ? '4 2.5' : undefined} />
+            {ih >= 0 ? (
+              <polygon points={`${imgX},${cy - ih - 4} ${imgX - 3.5},${cy - ih + 3} ${imgX + 3.5},${cy - ih + 3}`} fill="#7C3AED" />
+            ) : (
+              <polygon points={`${imgX},${cy - ih + 4} ${imgX - 3.5},${cy - ih - 3} ${imgX + 3.5},${cy - ih - 3}`} fill="#7C3AED" />
+            )}
+          </>
+        )}
+        {txt(px + 9, cy + 13, el.labels.P || 'P', 9.5, '#0F172A', 'P')}
+        {txt(px + f, cy + 13, el.labels.F || 'F', 9.5, '#DC2626', 'F')}
+        {txt(px + 2 * f, cy + 13, el.labels.C || 'C', 9.5, '#0F172A', 'C')}
+        {renderExtraCustomLabels(['P', 'F', 'C', 'obj', 'img'])}
       </svg>
     );
   }
@@ -892,13 +1269,9 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     const faceAngleLeft = Math.atan2(bl.y - apex.y, bl.x - apex.x);
     const normalLeftOut = faceAngleLeft + Math.PI / 2;
     const incRad = (incDeg * Math.PI) / 180;
-    const rayInStart = {
-      x: p1.x + Math.cos(normalLeftOut - incRad) * 65,
-      y: p1.y + Math.sin(normalLeftOut - incRad) * 65,
-    };
+    const rayInStart = { x: p1.x + Math.cos(normalLeftOut - incRad) * 65, y: p1.y + Math.sin(normalLeftOut - incRad) * 65 };
     const r1 = Math.asin(Math.min(1, Math.sin(incRad) / mu));
     const internalAngle = normalLeftOut + Math.PI + r1;
-    // Ray hit right face (apex -> br)
     const rayEndProbe = { x: p1.x + Math.cos(internalAngle) * 300, y: p1.y + Math.sin(internalAngle) * 300 };
     const denom = (rayEndProbe.x - p1.x) * (br.y - apex.y) - (rayEndProbe.y - p1.y) * (br.x - apex.x) || 1;
     const tHit = ((apex.x - p1.x) * (br.y - apex.y) - (apex.y - p1.y) * (br.x - apex.x)) / denom;
@@ -913,6 +1286,7 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <polygon points={`${apex.x},${apex.y} ${bl.x},${bl.y} ${br.x},${br.y}`} fill={fill} stroke={stroke} strokeWidth={sw} />
+        <line x1={p1.x - Math.cos(normalLeftOut) * 28} y1={p1.y - Math.sin(normalLeftOut) * 28} x2={p1.x + Math.cos(normalLeftOut) * 28} y2={p1.y + Math.sin(normalLeftOut) * 28} stroke="#64748B" strokeWidth={1} strokeDasharray="3 3" />
         <line x1={rayInStart.x} y1={rayInStart.y} x2={p1.x} y2={p1.y} stroke="#DC2626" strokeWidth={2} />
         <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#2563EB" strokeWidth={2} />
         <line x1={p2.x} y1={p2.y} x2={rayOutEnd.x} y2={rayOutEnd.y} stroke={tir ? '#D97706' : '#16A34A'} strokeWidth={2} />
@@ -922,10 +1296,166 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     );
   }
 
+  if (id === 'phy-ydse') {
+    const sd = p.slitD ?? 42;
+    const scrX = Math.min(w - 22, 60 + (p.screenDist ?? 155));
+    const py = p.screenY ?? 62;
+    const slitX = 85;
+    const s1y = h / 2 - sd / 2;
+    const s2y = h / 2 + sd / 2;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <circle cx={26} cy={h / 2} r={5} fill="#F59E0B" />
+        <line x1={26} y1={h / 2} x2={slitX} y2={s1y} stroke="#F59E0B" strokeWidth={1.3} strokeDasharray="3 3" />
+        <line x1={26} y1={h / 2} x2={slitX} y2={s2y} stroke="#F59E0B" strokeWidth={1.3} strokeDasharray="3 3" />
+        {/* Slits wall */}
+        <line x1={slitX} y1={16} x2={slitX} y2={s1y - 4} stroke={stroke} strokeWidth={3} />
+        <line x1={slitX} y1={s1y + 4} x2={slitX} y2={s2y - 4} stroke={stroke} strokeWidth={3} />
+        <line x1={slitX} y1={s2y + 4} x2={slitX} y2={h - 16} stroke={stroke} strokeWidth={3} />
+        {/* Screen */}
+        <line x1={scrX} y1={14} x2={scrX} y2={h - 14} stroke={stroke} strokeWidth={3} />
+        {/* Interfering rays */}
+        <line x1={slitX} y1={s1y} x2={scrX} y2={py} stroke="#2563EB" strokeWidth={1.6} />
+        <line x1={slitX} y1={s2y} x2={scrX} y2={py} stroke="#DC2626" strokeWidth={1.6} />
+        <circle cx={scrX} cy={py} r={4} fill="#7C3AED" />
+        {txt(slitX - 12, s1y, 'S₁', 9.5)}
+        {txt(slitX - 12, s2y + 6, 'S₂', 9.5)}
+        {txt(scrX + 12, py + 3, 'P(y)', 9.5, '#7C3AED')}
+        {renderExtraCustomLabels(['s', 's1', 's2', 'd', 'D'])}
+      </svg>
+    );
+  }
+
+  if (id === 'phy-wheatstone') {
+    const cx = w / 2;
+    const cy = h / 2;
+    const dx = w * 0.34;
+    const dy = h * 0.34;
+    const bal = (p.rP || 10) * (p.rS || 20) - (p.rQ || 10) * (p.rR || 20);
+    const needle = Math.max(-35, Math.min(35, bal * 0.15));
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <polygon points={`${cx},${cy - dy} ${cx + dx},${cy} ${cx},${cy + dy} ${cx - dx},${cy}`} fill="none" stroke={stroke} strokeWidth={sw} />
+        <line x1={cx} y1={cy - dy} x2={cx} y2={cy + dy} stroke={stroke} strokeWidth={1.5} />
+        <circle cx={cx} cy={cy} r={14} fill={fill} stroke={stroke} strokeWidth={sw} />
+        <line x1={cx} y1={cy + 6} x2={cx + Math.sin((needle * Math.PI) / 180) * 10} y2={cy - Math.cos((needle * Math.PI) / 180) * 10} stroke="#DC2626" strokeWidth={1.8} />
+        {txt(cx - dx * 0.56, cy - dy * 0.56, `P=${p.rP ?? 10}`, 9.5)}
+        {txt(cx + dx * 0.56, cy - dy * 0.56, `Q=${p.rQ ?? 10}`, 9.5)}
+        {txt(cx - dx * 0.56, cy + dy * 0.65, `R=${p.rR ?? 20}`, 9.5)}
+        {txt(cx + dx * 0.56, cy + dy * 0.65, `S=${p.rS ?? 20}`, 9.5)}
+        {renderExtraCustomLabels(['P', 'Q', 'R', 'S', 'G'])}
+      </svg>
+    );
+  }
+
+  if (id === 'phy-lcr') {
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <rect x={24} y={32} width={w - 48} height={h - 62} fill="none" stroke={stroke} strokeWidth={sw} />
+        {/* L coil */}
+        <path d="M 48 32 Q 56 18 64 32 Q 72 18 80 32 Q 88 18 96 32" fill="none" stroke="#2563EB" strokeWidth={2.2} />
+        {/* C plates */}
+        <line x1={w * 0.48} y1={20} x2={w * 0.48} y2={44} stroke="#16A34A" strokeWidth={2.5} />
+        <line x1={w * 0.53} y1={20} x2={w * 0.53} y2={44} stroke="#16A34A" strokeWidth={2.5} />
+        {/* R zigzag */}
+        <polyline points={`${w * 0.65},32 ${w * 0.68},24 ${w * 0.72},40 ${w * 0.76},24 ${w * 0.8},32`} fill="none" stroke="#DC2626" strokeWidth={2} />
+        {/* AC source bottom */}
+        <circle cx={w / 2} cy={h - 30} r={14} fill="#FFFFFF" stroke={stroke} strokeWidth={2} />
+        <path d={`M ${w / 2 - 7} ${h - 30} Q ${w / 2 - 3.5} ${h - 36} ${w / 2} ${h - 30} T ${w / 2 + 7} ${h - 30}`} fill="none" stroke={stroke} strokeWidth={1.6} />
+        {txt(72, 14, el.labels.L || 'L', 10, '#2563EB', 'L')}
+        {txt(w * 0.505, 14, el.labels.C || 'C', 10, '#16A34A', 'C')}
+        {txt(w * 0.725, 14, el.labels.R || 'R', 10, '#DC2626', 'R')}
+        {renderExtraCustomLabels(['L', 'C', 'R', 'ac'])}
+      </svg>
+    );
+  }
+
+  if (id === 'phy-incline-fbd') {
+    const thetaDeg = p.angle ?? 32;
+    const rad = (thetaDeg * Math.PI) / 180;
+    const shift = p.stringPos ?? 0;
+    const bx = 26;
+    const by = h - 22;
+    const run = 148;
+    const rise = Math.min(h - 46, Math.tan(rad) * run);
+    const px = bx + run;
+    const py = by - rise;
+    const lenSlope = Math.hypot(px - bx, py - by);
+    const ux = (px - bx) / lenSlope;
+    const uy = (py - by) / lenSlope;
+    const midFrac = Math.max(0.22, Math.min(0.75, 0.5 + shift / 90));
+    const m1x = bx + ux * lenSlope * midFrac;
+    const m1y = by + uy * lenSlope * midFrac;
+    const s1 = p.m1Size ?? 28;
+    const s2 = p.m2Size ?? 26;
+    const hangX = px + 18;
+    const hangY = Math.max(py + 20, Math.min(by - s2 - 4, py + 58 - shift));
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <polygon points={`${bx},${by} ${px},${py} ${px},${by}`} fill={fill} stroke={stroke} strokeWidth={sw} />
+        <circle cx={px + 6} cy={py - 6} r={8} fill="#E2E8F0" stroke={stroke} strokeWidth={1.8} />
+        {/* Block m1 */}
+        <g transform={`translate(${m1x}, ${m1y}) rotate(${-thetaDeg})`}>
+          <rect x={-s1 / 2} y={-s1} width={s1} height={s1} rx={3} fill="rgba(59,130,246,0.28)" stroke="#1D4ED8" strokeWidth={1.8} />
+          <line x1={0} y1={-s1} x2={0} y2={-s1 - 24} stroke="#16A34A" strokeWidth={1.5} />
+          <text x={0} y={-s1 / 2 + 4} fontSize={9.5} textAnchor="middle" fill="#1E3A8A" fontWeight={700}>m₁</text>
+        </g>
+        {/* String */}
+        <line x1={m1x - uy * (s1 * 0.5)} y1={m1y + ux * (-s1 * 0.5)} x2={px + 4} y2={py - 11} stroke="#0F172A" strokeWidth={1.5} />
+        <line x1={hangX} y1={py - 4} x2={hangX} y2={hangY} stroke="#0F172A" strokeWidth={1.5} />
+        {/* Hanging block m2 */}
+        <rect x={hangX - s2 / 2} y={hangY} width={s2} height={s2} rx={3} fill="rgba(220,38,38,0.2)" stroke="#DC2626" strokeWidth={1.8} />
+        <text x={hangX} y={hangY + s2 / 2 + 4} fontSize={9.5} textAnchor="middle" fill="#991B1B" fontWeight={700}>m₂</text>
+        {txt(bx + 36, by - 6, `${thetaDeg}°`, 10)}
+        {renderExtraCustomLabels(['m1', 'm2', 'N', 'T'])}
+      </svg>
+    );
+  }
+
+  if (id === 'phy-solenoid') {
+    const turns = Math.round(p.turns ?? 7);
+    const spread = p.fieldSpread ?? 40;
+    const step = (w - 60) / turns;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        {/* Field loops */}
+        <ellipse cx={w / 2} cy={h / 2} rx={w * 0.44} ry={spread} fill="none" stroke="#3B82F6" strokeWidth={1.2} strokeDasharray="4 3" />
+        <ellipse cx={w / 2} cy={h / 2} rx={w * 0.42} ry={spread * 0.55} fill="none" stroke="#3B82F6" strokeWidth={1.2} strokeDasharray="4 3" />
+        <line x1={12} y1={h / 2} x2={w - 12} y2={h / 2} stroke="#DC2626" strokeWidth={1.6} />
+        <rect x={28} y={h / 2 - 14} width={w - 56} height={28} rx={3} fill={fill} stroke={stroke} strokeWidth={1.4} />
+        {Array.from({ length: turns }, (_, i) => (
+          <ellipse key={i} cx={32 + (i + 0.5) * step} cy={h / 2} rx={step * 0.36} ry={20} fill="none" stroke={stroke} strokeWidth={2} />
+        ))}
+        {txt(w / 2, 14, el.labels.B || 'B = μ₀nI', 10, '#2563EB', 'B')}
+        {renderExtraCustomLabels(['B'])}
+      </svg>
+    );
+  }
+
+  if (id === 'phy-pn-diode') {
+    const dep = p.biasWidth ?? 32;
+    const cx = w / 2;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <rect x={28} y={24} width={cx - 28 - dep / 2} height={h - 60} fill="rgba(59,130,246,0.22)" stroke={stroke} strokeWidth={sw} />
+        <rect x={cx - dep / 2} y={24} width={dep} height={h - 60} fill="rgba(245,158,11,0.28)" stroke="#D97706" strokeWidth={1.5} strokeDasharray="3 2" />
+        <rect x={cx + dep / 2} y={24} width={w - 28 - (cx + dep / 2)} height={h - 60} fill="rgba(16,185,129,0.22)" stroke={stroke} strokeWidth={sw} />
+        <line x1={10} y1={h / 2 - 6} x2={28} y2={h / 2 - 6} stroke={stroke} strokeWidth={2} />
+        <line x1={w - 28} y1={h / 2 - 6} x2={w - 10} y2={h / 2 - 6} stroke={stroke} strokeWidth={2} />
+        {txt(54, h / 2 - 2, 'P (+)', 11, '#1D4ED8', 'P')}
+        {txt(w - 54, h / 2 - 2, 'N (-)', 11, '#047857', 'N')}
+        {txt(cx, h - 14, 'Depletion Layer', 9.5, '#B45309')}
+        {renderExtraCustomLabels(['P', 'N'])}
+      </svg>
+    );
+  }
+
+  // --- MODULAR CIRCUITS & MAGNETISM ---
   if (id === 'cir-galv' || id === 'cir-voltmeter' || id === 'cir-ammeter') {
     const lblKey = id === 'cir-galv' ? 'g' : id === 'cir-voltmeter' ? 'v' : 'a';
     const sym = el.labels[lblKey] || (id === 'cir-galv' ? 'G' : id === 'cir-voltmeter' ? 'V' : 'A');
-    const defl = p.deflection ?? 0;
+    const rawVal = p.deflection ?? (id === 'cir-galv' ? 0 : 55);
+    const angleDeg = id === 'cir-galv' ? rawVal : -45 + (rawVal / 100) * 90;
     const cx = w / 2;
     const cy = h / 2;
     return (
@@ -933,22 +1463,15 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
         <line x1={6} y1={cy} x2={cx - 24} y2={cy} stroke={stroke} strokeWidth={sw} />
         <line x1={cx + 24} y1={cy} x2={w - 6} y2={cy} stroke={stroke} strokeWidth={sw} />
         <circle cx={cx} cy={cy} r={24} fill={fill} stroke={stroke} strokeWidth={sw} />
-        <line
-          x1={cx}
-          y1={cy + 8}
-          x2={cx + Math.sin((defl * Math.PI) / 180) * 18}
-          y2={cy - Math.cos((defl * Math.PI) / 180) * 18}
-          stroke="#DC2626"
-          strokeWidth={1.8}
-        />
-        {txt(cx, cy + 16, sym, 12, stroke, lblKey)}
+        <line x1={cx} y1={cy + 8} x2={cx + Math.sin((angleDeg * Math.PI) / 180) * 18} y2={cy - Math.cos((angleDeg * Math.PI) / 180) * 18} stroke="#DC2626" strokeWidth={1.9} />
+        {txt(cx, cy + 16, sym, 11.5, stroke, lblKey)}
         {renderExtraCustomLabels([lblKey])}
       </svg>
     );
   }
 
   if (id === 'cir-resistor') {
-    const peaks = p.peaks ?? 6;
+    const peaks = p.peaks ?? 5;
     const step = (w - 36) / peaks;
     const pts = [`6,${h / 2}`, `18,${h / 2}`];
     for (let i = 0; i < peaks; i++) {
@@ -958,14 +1481,97 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <polyline points={pts.join(' ')} fill="none" stroke={stroke} strokeWidth={sw} />
-        {txt(w / 2, 14, el.labels.R || 'R', 11, stroke, 'R')}
+        {txt(w / 2, 13, el.labels.R || 'R', 11, stroke, 'R')}
         {renderExtraCustomLabels(['R'])}
       </svg>
     );
   }
 
+  if (id === 'cir-switch') {
+    const closed = (p.closed ?? 0) === 1;
+    const cy = h * 0.65;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <line x1={6} y1={cy} x2={w * 0.3} y2={cy} stroke={stroke} strokeWidth={sw} />
+        <line x1={w * 0.7} y1={cy} x2={w - 6} y2={cy} stroke={stroke} strokeWidth={sw} />
+        <circle cx={w * 0.3} cy={cy} r={3.5} fill={stroke} />
+        <circle cx={w * 0.7} cy={cy} r={3.5} fill={stroke} />
+        <line x1={w * 0.3} y1={cy} x2={w * 0.7} y2={closed ? cy : cy - 22} stroke="#2563EB" strokeWidth={2.5} strokeLinecap="round" />
+        {txt(w / 2, 16, el.labels.s || 'S', 11, stroke, 's')}
+        {renderExtraCustomLabels(['s'])}
+      </svg>
+    );
+  }
+
+  if (id === 'cir-plug-key') {
+    const closed = (p.closed ?? 1) === 1;
+    const cy = h * 0.55;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <line x1={6} y1={cy} x2={w * 0.28} y2={cy} stroke={stroke} strokeWidth={sw} />
+        <line x1={w * 0.72} y1={cy} x2={w - 6} y2={cy} stroke={stroke} strokeWidth={sw} />
+        <path d={`M ${w * 0.28} ${cy - 8} A 18 14 0 0 1 ${w * 0.28} ${cy + 8}`} fill="none" stroke={stroke} strokeWidth={sw} />
+        <path d={`M ${w * 0.72} ${cy - 8} A 18 14 0 0 0 ${w * 0.72} ${cy + 8}`} fill="none" stroke={stroke} strokeWidth={sw} />
+        {closed ? (
+          <circle cx={w / 2} cy={cy} r={5} fill="#D97706" stroke={stroke} strokeWidth={1.5} />
+        ) : (
+          <circle cx={w / 2} cy={cy - 18} r={4.5} fill="#FDE68A" stroke="#D97706" strokeWidth={1.3} />
+        )}
+        {txt(w / 2, h - 4, el.labels.k || 'K', 10.5, stroke, 'k')}
+        {renderExtraCustomLabels(['k'])}
+      </svg>
+    );
+  }
+
+  if (id === 'cir-battery' || id === 'cir-cell') {
+    const cells = id === 'cir-cell' ? 1 : Math.round(p.cells ?? 3);
+    const cy = h / 2;
+    const startX = w / 2 - (cells * 14) / 2;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <line x1={6} y1={cy} x2={startX} y2={cy} stroke={stroke} strokeWidth={sw} />
+        <line x1={startX + cells * 14 - 4} y1={cy} x2={w - 6} y2={cy} stroke={stroke} strokeWidth={sw} />
+        {Array.from({ length: cells }, (_, i) => {
+          const x = startX + i * 14;
+          return (
+            <g key={i}>
+              <line x1={x} y1={cy - 18} x2={x} y2={cy + 18} stroke={stroke} strokeWidth={2} />
+              <line x1={x + 8} y1={cy - 9} x2={x + 8} y2={cy + 9} stroke={stroke} strokeWidth={3.5} />
+            </g>
+          );
+        })}
+        {txt(w / 2, 13, el.labels.E || 'E', 10.5, stroke, 'E')}
+        {renderExtraCustomLabels(['E'])}
+      </svg>
+    );
+  }
+
+  if (id === 'cir-bulb') {
+    const lit = (p.lit ?? 1) === 1;
+    const cx = w / 2;
+    const cy = h * 0.44;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        {lit && (
+          <>
+            <circle cx={cx} cy={cy} r={30} fill="rgba(250, 204, 21, 0.28)" />
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+              <line key={a} x1={cx + Math.cos((a * Math.PI) / 180) * 21} y1={cy + Math.sin((a * Math.PI) / 180) * 21} x2={cx + Math.cos((a * Math.PI) / 180) * 29} y2={cy + Math.sin((a * Math.PI) / 180) * 29} stroke="#F59E0B" strokeWidth={1.8} strokeLinecap="round" />
+            ))}
+          </>
+        )}
+        <circle cx={cx} cy={cy} r={18} fill={lit ? 'rgba(254, 240, 138, 0.7)' : fill} stroke={stroke} strokeWidth={sw} />
+        <polyline points={`${cx - 10},${cy + 16} ${cx - 6},${cy - 4} ${cx},${cy + 4} ${cx + 6},${cy - 4} ${cx + 10},${cy + 16}`} fill="none" stroke={lit ? '#D97706' : stroke} strokeWidth={1.6} />
+        <line x1={6} y1={h * 0.72} x2={cx - 10} y2={h * 0.72} stroke={stroke} strokeWidth={sw} />
+        <line x1={cx + 10} y1={h * 0.72} x2={w - 6} y2={h * 0.72} stroke={stroke} strokeWidth={sw} />
+        {renderExtraCustomLabels(['b'])}
+      </svg>
+    );
+  }
+
   if (id === 'cir-rheostat') {
-    const wx = ((p.wiperPct ?? 50) / 100) * w;
+    const pct = p.wiperPct ?? 50;
+    const wx = w * (0.12 + 0.76 * (pct / 100));
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <rect x={16} y={h * 0.45} width={w - 32} height={22} rx={3} fill={fill} stroke={stroke} strokeWidth={sw} />
@@ -979,21 +1585,362 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     );
   }
 
-  // Generic crisp scientific SVG covering remaining 2D, 3D (with hidden dashed back edges in hollow), Circuits, Chem & Bio parts
+  if (id === 'cir-inductor') {
+    const loops = Math.round(p.loops ?? 4);
+    const iron = (p.ironCore ?? 1) === 1;
+    const cy = h * 0.6;
+    const span = w - 36;
+    const step = span / loops;
+    let d = `M 6 ${cy} L 18 ${cy}`;
+    for (let i = 0; i < loops; i++) {
+      d += ` A ${step / 2} ${step * 0.55} 0 0 1 ${18 + (i + 1) * step} ${cy}`;
+    }
+    d += ` L ${w - 6} ${cy}`;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        {iron && (
+          <>
+            <line x1={18} y1={cy - 18} x2={w - 18} y2={cy - 18} stroke={stroke} strokeWidth={2} />
+            <line x1={18} y1={cy - 23} x2={w - 18} y2={cy - 23} stroke={stroke} strokeWidth={2} />
+          </>
+        )}
+        <path d={d} fill="none" stroke={stroke} strokeWidth={sw} />
+        {txt(w / 2, 13, el.labels.L || 'L', 10.5, stroke, 'L')}
+        {renderExtraCustomLabels(['L'])}
+      </svg>
+    );
+  }
+
+  if (id === 'cir-magnet') {
+    const showField = (p.showField ?? 1) === 1;
+    const spread = p.fieldSpread ?? 38;
+    const cy = h / 2;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        {showField && (
+          <>
+            <ellipse cx={w / 2} cy={cy} rx={w * 0.44} ry={spread} fill="none" stroke="#3B82F6" strokeWidth={1.2} strokeDasharray="4 3" />
+            <ellipse cx={w / 2} cy={cy} rx={w * 0.42} ry={spread * 0.52} fill="none" stroke="#3B82F6" strokeWidth={1.2} strokeDasharray="4 3" />
+          </>
+        )}
+        <rect x={22} y={cy - 16} width={(w - 44) / 2} height={32} fill="rgba(220,38,38,0.28)" stroke={stroke} strokeWidth={sw} />
+        <rect x={w / 2} y={cy - 16} width={(w - 44) / 2} height={32} fill="rgba(59,130,246,0.24)" stroke={stroke} strokeWidth={sw} />
+        {txt(22 + (w - 44) / 4, cy + 4, el.labels.N || 'N', 12, '#991B1B', 'N')}
+        {txt(w / 2 + (w - 44) / 4, cy + 4, el.labels.S || 'S', 12, '#1E3A8A', 'S')}
+        {renderExtraCustomLabels(['N', 'S'])}
+      </svg>
+    );
+  }
+
+  // --- CHEMISTRY LAB APPARATUS ---
+  if (id === 'chem-burette') {
+    const bLvl = p.buretteLvl ?? 72;
+    const fLvl = p.flaskLvl ?? 45;
+    const tapOpen = (p.tapOpen ?? 0) === 1;
+    const tubeX = w * 0.52;
+    const tubeTop = 22;
+    const tubeBot = h * 0.56;
+    const bLiqTop = tubeBot - ((tubeBot - tubeTop) * bLvl) / 100;
+    const flaskTopY = h * 0.72;
+    const flaskBotY = h - 14;
+    const fLiqTopY = flaskBotY - ((flaskBotY - flaskTopY) * fLvl) / 100;
+    const fFrac = (flaskBotY - fLiqTopY) / (flaskBotY - flaskTopY);
+    const halfTopW = 36 - fFrac * 24;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        {/* Retort Stand */}
+        <line x1={26} y1={10} x2={26} y2={h - 8} stroke="#334155" strokeWidth={3} />
+        <line x1={12} y1={h - 8} x2={w - 14} y2={h - 8} stroke="#334155" strokeWidth={4} />
+        <line x1={26} y1={h * 0.28} x2={tubeX - 7} y2={h * 0.28} stroke="#475569" strokeWidth={2.5} />
+        {/* Burette Titrant */}
+        <rect x={tubeX - 6} y={bLiqTop} width={12} height={tubeBot - bLiqTop} fill="rgba(56,189,248,0.55)" />
+        <ellipse cx={tubeX} cy={bLiqTop} rx={6} ry={2.2} fill="#0284C7" opacity={0.65} />
+        <rect x={tubeX - 7} y={tubeTop} width={14} height={tubeBot - tubeTop} rx={2} fill="none" stroke={stroke} strokeWidth={1.8} />
+        {[0, 1, 2, 3, 4, 5].map((t) => (
+          <line key={t} x1={tubeX - 7} y1={tubeTop + 14 + t * 18} x2={tubeX - 1} y2={tubeTop + 14 + t * 18} stroke={stroke} strokeWidth={1} />
+        ))}
+        {/* Stopcock */}
+        <path d={`M ${tubeX - 2} ${tubeBot} L ${tubeX + 2} ${tubeBot} L ${tubeX + 1} ${tubeBot + 24} L ${tubeX - 1} ${tubeBot + 24} Z`} fill="none" stroke={stroke} strokeWidth={1.5} />
+        <line x1={tapOpen ? tubeX : tubeX - 11} y1={tapOpen ? tubeBot + 4 : tubeBot + 10} x2={tapOpen ? tubeX : tubeX + 11} y2={tapOpen ? tubeBot + 18 : tubeBot + 10} stroke="#DC2626" strokeWidth={3} strokeLinecap="round" />
+        {tapOpen && (
+          <>
+            <circle cx={tubeX} cy={tubeBot + 31} r={2.2} fill="#0284C7" />
+            <circle cx={tubeX} cy={tubeBot + 42} r={2.4} fill="#0284C7" />
+          </>
+        )}
+        {/* Conical flask below */}
+        <polygon points={`${tubeX - halfTopW},${fLiqTopY} ${tubeX + halfTopW},${fLiqTopY} ${tubeX + 38},${flaskBotY - 8} ${tubeX - 38},${flaskBotY - 8}`} fill="rgba(236,72,153,0.45)" />
+        <path d={`M ${tubeX - 12} ${flaskTopY} L ${tubeX + 12} ${flaskTopY} L ${tubeX + 12} ${flaskTopY + 12} L ${tubeX + 40} ${flaskBotY - 8} L ${tubeX - 40} ${flaskBotY - 8} L ${tubeX - 12} ${flaskTopY + 12} Z`} fill="none" stroke={stroke} strokeWidth={1.8} />
+        {renderExtraCustomLabels(['tit', 'flask'])}
+      </svg>
+    );
+  }
+
+  if (id === 'chem-conical') {
+    const lvl = p.level ?? 55;
+    const botY = h - 14;
+    const topBodyY = h * 0.34;
+    const liqTopY = botY - ((botY - topBodyY) * lvl) / 100;
+    const frac = (botY - liqTopY) / (botY - topBodyY);
+    const halfW = w * (0.36 - frac * 0.21);
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <polygon points={`${w / 2 - halfW},${liqTopY} ${w / 2 + halfW},${liqTopY} ${w * 0.86},${botY} ${w * 0.14},${botY}`} fill="rgba(56,189,248,0.45)" />
+        <ellipse cx={w / 2} cy={liqTopY} rx={halfW} ry={3.5} fill="#0284C7" opacity={0.55} />
+        <path d={`M ${w * 0.35} 14 L ${w * 0.65} 14 L ${w * 0.65} ${topBodyY} L ${w * 0.87} ${botY} L ${w * 0.13} ${botY} L ${w * 0.35} ${topBodyY} Z`} fill={el.renderStyle === 'margin' ? 'none' : fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        {renderExtraCustomLabels(['sol'])}
+      </svg>
+    );
+  }
+
+  if (id === 'chem-beaker') {
+    const lvl = p.level ?? 58;
+    const topY = 18;
+    const botY = h - 14;
+    const liqY = botY - ((botY - topY - 8) * lvl) / 100;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <rect x={w * 0.19} y={liqY} width={w * 0.62} height={botY - liqY} fill="rgba(16,185,129,0.38)" />
+        <ellipse cx={w / 2} cy={liqY} rx={w * 0.31} ry={3.5} fill="#059669" opacity={0.5} />
+        <path d={`M ${w * 0.14} ${topY} L ${w * 0.18} ${topY + 6} L ${w * 0.18} ${botY} L ${w * 0.82} ${botY} L ${w * 0.82} ${topY}`} fill="none" stroke={stroke} strokeWidth={sw} />
+        {[0, 1, 2, 3].map((i) => (
+          <line key={i} x1={w * 0.25} y1={topY + 26 + i * 20} x2={w * 0.4} y2={topY + 26 + i * 20} stroke={stroke} strokeWidth={1.1} />
+        ))}
+        {renderExtraCustomLabels(['b'])}
+      </svg>
+    );
+  }
+
+  if (id === 'chem-rb-burner') {
+    const lvl = p.level ?? 50;
+    const flame = p.flame ?? 70;
+    const cy = h * 0.42;
+    const r = Math.min(w, h) * 0.24;
+    const liqH = (r * 2 * lvl) / 100;
+    const clipId = `rb-${el.id}`;
+    const flameScale = flame / 100;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <defs>
+          <clipPath id={clipId}>
+            <circle cx={w / 2} cy={cy} r={r - 2} />
+          </clipPath>
+        </defs>
+        <rect x={w / 2 - r} y={cy + r - liqH} width={r * 2} height={liqH + 4} fill="rgba(56,189,248,0.48)" clipPath={`url(#${clipId})`} />
+        <circle cx={w / 2} cy={cy} r={r} fill="none" stroke={stroke} strokeWidth={sw} />
+        <rect x={w / 2 - 11} y={12} width={22} height={cy - r - 8} fill="none" stroke={stroke} strokeWidth={sw} />
+        {/* Tripod */}
+        <line x1={w * 0.25} y1={cy + r + 8} x2={w * 0.75} y2={cy + r + 8} stroke="#475569" strokeWidth={2.5} />
+        <line x1={w * 0.28} y1={cy + r + 8} x2={w * 0.2} y2={h - 6} stroke="#475569" strokeWidth={2} />
+        <line x1={w * 0.72} y1={cy + r + 8} x2={w * 0.8} y2={h - 6} stroke="#475569" strokeWidth={2} />
+        {/* Bunsen Burner */}
+        <rect x={w / 2 - 5} y={h - 38} width={10} height={32} fill="#64748B" />
+        <rect x={w / 2 - 14} y={h - 8} width={28} height={6} rx={2} fill="#334155" />
+        {flame > 0 && (
+          <>
+            <path d={`M ${w / 2 - 7} ${h - 38} Q ${w / 2} ${h - 38 - 28 * flameScale} ${w / 2 + 7} ${h - 38} Z`} fill="#F97316" opacity={0.85} />
+            <path d={`M ${w / 2 - 4} ${h - 38} Q ${w / 2} ${h - 38 - 18 * flameScale} ${w / 2 + 4} ${h - 38} Z`} fill="#38BDF8" />
+          </>
+        )}
+        {renderExtraCustomLabels(['heat'])}
+      </svg>
+    );
+  }
+
+  if (id === 'chem-distill') {
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <circle cx={46} cy={112} r={28} fill="rgba(56,189,248,0.28)" stroke={stroke} strokeWidth={sw} />
+        <rect x={38} y={36} width={16} height={50} fill="none" stroke={stroke} strokeWidth={sw} />
+        <line x1={46} y1={14} x2={46} y2={76} stroke="#DC2626" strokeWidth={2} />
+        {/* Liebig condenser */}
+        <line x1={54} y1={62} x2={w - 58} y2={116} stroke={stroke} strokeWidth={3} />
+        <polygon points={`78,64 ${w - 76},98 ${w - 84},114 70,80`} fill="rgba(186,230,253,0.45)" stroke="#0284C7" strokeWidth={1.5} />
+        {/* Receiver */}
+        <path d={`M ${w - 60} 116 L ${w - 46} 116 L ${w - 32} ${h - 14} L ${w - 74} ${h - 14} Z`} fill="rgba(56,189,248,0.28)" stroke={stroke} strokeWidth={sw} />
+        {txt(w * 0.56, 56, el.labels.out || 'Out', 9, '#0284C7', 'out')}
+        {txt(w * 0.65, 130, el.labels.in || 'Water In', 9, '#0284C7', 'in')}
+        {renderExtraCustomLabels(['in', 'out'])}
+      </svg>
+    );
+  }
+
+  if (id === 'chem-galvanic') {
+    const lvl = p.level ?? 68;
+    const dip = p.electrodeDepth ?? 66;
+    const topY = 58;
+    const botY = h - 18;
+    const liqY = botY - ((botY - topY) * lvl) / 100;
+    const dipBot = 36 + ((botY - 40) * dip) / 100;
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        {/* Left ZnSO4 beaker */}
+        <rect x={18} y={liqY} width={72} height={botY - liqY} fill="rgba(148,163,184,0.3)" />
+        <path d={`M 18 ${topY} L 18 ${botY} L 90 ${botY} L 90 ${topY}`} fill="none" stroke={stroke} strokeWidth={sw} />
+        {/* Right CuSO4 beaker */}
+        <rect x={w - 90} y={liqY} width={72} height={botY - liqY} fill="rgba(59,130,246,0.35)" />
+        <path d={`M ${w - 90} ${topY} L ${w - 90} ${botY} L ${w - 18} ${botY} L ${w - 18} ${topY}`} fill="none" stroke={stroke} strokeWidth={sw} />
+        {/* Salt Bridge */}
+        <path d={`M 74 ${botY - 22} L 74 42 Q ${w / 2} 28 ${w - 74} 42 L ${w - 74} ${botY - 22}`} fill="none" stroke="#F59E0B" strokeWidth={10} opacity={0.55} />
+        <path d={`M 74 ${botY - 22} L 74 42 Q ${w / 2} 28 ${w - 74} 42 L ${w - 74} ${botY - 22}`} fill="none" stroke={stroke} strokeWidth={1.3} />
+        {/* Zn & Cu Electrodes */}
+        <rect x={32} y={32} width={14} height={dipBot - 32} fill="#94A3B8" stroke={stroke} strokeWidth={1.5} />
+        <rect x={w - 46} y={32} width={14} height={dipBot - 32} fill="#EA580C" stroke={stroke} strokeWidth={1.5} />
+        {/* Wire + Voltmeter */}
+        <polyline points={`39,32 39,14 ${w - 39},14 ${w - 39},32`} fill="none" stroke={stroke} strokeWidth={1.6} />
+        <circle cx={w / 2} cy={14} r={11} fill="#FFFFFF" stroke={stroke} strokeWidth={1.6} />
+        {txt(w / 2, 17, 'V', 10, '#1D4ED8')}
+        {txt(48, botY + 12, el.labels.anode || 'Zn (-)', 9.5, stroke, 'anode')}
+        {txt(w - 48, botY + 12, el.labels.cathode || 'Cu (+)', 9.5, '#C2410C', 'cathode')}
+        {renderExtraCustomLabels(['anode', 'cathode'])}
+      </svg>
+    );
+  }
+
+  if (id === 'chem-benzene' || id === 'chem-chair') {
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        {id === 'chem-benzene' ? (
+          <>
+            <polygon points={`${w / 2},12 ${w - 16},${h * 0.33} ${w - 16},${h * 0.67} ${w / 2},${h - 12} 16,${h * 0.67} 16,${h * 0.33}`} fill={fill} stroke={stroke} strokeWidth={sw} />
+            <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.22} fill="none" stroke={stroke} strokeWidth={1.6} />
+            {txt(w / 2, h / 2 + 4, el.labels.c || 'C₆H₆', 11)}
+          </>
+        ) : (
+          <>
+            <polygon points={`${w * 0.28},${h * 0.36} ${w * 0.56},${h * 0.36} ${w * 0.78},${h * 0.56} ${w * 0.68},${h * 0.78} ${w * 0.42},${h * 0.78} ${w * 0.18},${h * 0.56}`} fill={fill} stroke={stroke} strokeWidth={sw} />
+            <line x1={w * 0.28} y1={h * 0.36} x2={w * 0.28} y2={h * 0.14} stroke="#DC2626" strokeWidth={1.6} />
+            <line x1={w * 0.78} y1={h * 0.56} x2={w * 0.94} y2={h * 0.48} stroke="#2563EB" strokeWidth={1.6} />
+            {txt(w * 0.28, h * 0.1, el.labels.ax || 'ax', 10, '#DC2626', 'ax')}
+            {txt(w * 0.92, h * 0.42, el.labels.eq || 'eq', 10, '#2563EB', 'eq')}
+          </>
+        )}
+        {renderExtraCustomLabels(['c', 'ax', 'eq'])}
+      </svg>
+    );
+  }
+
+  // --- BIOLOGY (3) ---
+  if (id === 'bio-dna') {
+    const ptsA: string[] = [];
+    const ptsB: string[] = [];
+    for (let i = 0; i <= 30; i++) {
+      const f = i / 30;
+      const y = 16 + f * (h - 32);
+      const x1 = w / 2 + Math.sin(f * Math.PI * 3) * (w * 0.28);
+      const x2 = w / 2 - Math.sin(f * Math.PI * 3) * (w * 0.28);
+      ptsA.push(`${x1.toFixed(1)},${y.toFixed(1)}`);
+      ptsB.push(`${x2.toFixed(1)},${y.toFixed(1)}`);
+    }
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        {[1, 3, 5, 7, 9].map((k) => {
+          const f = k / 10;
+          const y = 16 + f * (h - 32);
+          const x1 = w / 2 + Math.sin(f * Math.PI * 3) * (w * 0.28);
+          const x2 = w / 2 - Math.sin(f * Math.PI * 3) * (w * 0.28);
+          return <line key={k} x1={x1} y1={y} x2={x2} y2={y} stroke="#16A34A" strokeWidth={2} />;
+        })}
+        <polyline points={ptsA.join(' ')} fill="none" stroke="#2563EB" strokeWidth={2.8} />
+        <polyline points={ptsB.join(' ')} fill="none" stroke="#DC2626" strokeWidth={2.8} />
+        {txt(w / 2, h - 4, el.labels.bp || 'A=T · G≡C', 9.5)}
+        {renderExtraCustomLabels(['bp'])}
+      </svg>
+    );
+  }
+
+  if (id === 'bio-neuron') {
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <path d={`M 45 ${h / 2} L 20 ${h * 0.25} M 45 ${h / 2} L 12 ${h * 0.5} M 45 ${h / 2} L 22 ${h * 0.78}`} stroke={stroke} strokeWidth={1.6} />
+        <circle cx={62} cy={h / 2} r={22} fill={fill} stroke={stroke} strokeWidth={sw} />
+        <circle cx={62} cy={h / 2} r={7} fill="#2563EB" opacity={0.5} />
+        <line x1={84} y1={h / 2} x2={w - 34} y2={h / 2} stroke={stroke} strokeWidth={2.5} />
+        {[0.4, 0.54, 0.68].map((f, idx) => (
+          <rect key={idx} x={w * f} y={h / 2 - 8} width={22} height={16} rx={5} fill="#FDE68A" stroke="#D97706" strokeWidth={1.3} />
+        ))}
+        <path d={`M ${w - 34} ${h / 2} L ${w - 10} ${h * 0.3} M ${w - 34} ${h / 2} L ${w - 10} ${h * 0.7}`} stroke={stroke} strokeWidth={1.8} />
+        {txt(62, h / 2 + 34, el.labels.soma || 'Cyton', 9.5)}
+        {txt(w * 0.58, h / 2 - 14, el.labels.axon || 'Axon', 9.5)}
+        {renderExtraCustomLabels(['soma', 'axon'])}
+      </svg>
+    );
+  }
+
+  if (id === 'bio-plant-cell') {
+    return (
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <rect x={14} y={14} width={w - 28} height={h - 28} rx={18} fill="rgba(34,197,94,0.16)" stroke="#16A34A" strokeWidth={3} />
+        <ellipse cx={w * 0.55} cy={h * 0.55} rx={w * 0.22} ry={h * 0.24} fill="rgba(56,189,248,0.35)" stroke="#0284C7" strokeWidth={1.5} />
+        <circle cx={w * 0.26} cy={h * 0.34} r={14} fill="rgba(124,58,237,0.35)" stroke="#7C3AED" strokeWidth={1.5} />
+        {txt(w * 0.55, h * 0.58, el.labels.vac || 'Vacuole', 9.5, '#0369A1')}
+        {txt(w * 0.26, h * 0.37, el.labels.nuc || 'Nucleus', 8.5, '#5B21B6')}
+        {renderExtraCustomLabels(['vac', 'nuc'])}
+      </svg>
+    );
+  }
+
+  // --- 3D SOLIDS & CRYSTALS (with Hollow hidden dashed lines) ---
   if (el.category === '3D') {
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         {id === '3d-cylinder' || id === '3d-cone' || id === '3d-frustum' ? (
           <>
-            <ellipse cx={w / 2} cy={26} rx={w * 0.32} ry={12} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-            <ellipse cx={w / 2} cy={h - 24} rx={id === '3d-cone' ? w * 0.36 : w * 0.32} ry={12} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={hiddenDash || dash} />
-            <line x1={id === '3d-cone' ? w / 2 : w / 2 - w * 0.32} y1={26} x2={w / 2 - (id === '3d-cone' ? w * 0.36 : w * 0.32)} y2={h - 24} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-            <line x1={id === '3d-cone' ? w / 2 : w / 2 + w * 0.32} y1={26} x2={w / 2 + (id === '3d-cone' ? w * 0.36 : w * 0.32)} y2={h - 24} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+            <ellipse
+              cx={w / 2}
+              cy={26}
+              rx={id === '3d-cone' ? 2 : id === '3d-frustum' ? w * 0.2 : w * 0.32}
+              ry={id === '3d-cone' ? 2 : 10}
+              fill={fill}
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={dash}
+            />
+            <ellipse
+              cx={w / 2}
+              cy={h - 24}
+              rx={w * 0.34}
+              ry={12}
+              fill={fill}
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={hiddenDash || dash}
+            />
+            <line
+              x1={id === '3d-cone' ? w / 2 : w / 2 - (id === '3d-frustum' ? w * 0.2 : w * 0.32)}
+              y1={26}
+              x2={w / 2 - w * 0.34}
+              y2={h - 24}
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={dash}
+            />
+            <line
+              x1={id === '3d-cone' ? w / 2 : w / 2 + (id === '3d-frustum' ? w * 0.2 : w * 0.32)}
+              y1={26}
+              x2={w / 2 + w * 0.34}
+              y2={h - 24}
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={dash}
+            />
           </>
         ) : id === '3d-sphere' || id === '3d-hemisphere' ? (
+          id === '3d-sphere' ? (
+            <>
+              <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.38} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+              <ellipse cx={w / 2} cy={h / 2} rx={Math.min(w, h) * 0.38} ry={14} fill="none" stroke={stroke} strokeWidth={1.2} strokeDasharray={hiddenDash || '4 3'} />
+            </>
+          ) : (
+            <>
+              <path d={`M ${w * 0.14} ${h * 0.45} A ${w * 0.36} ${h * 0.42} 0 0 0 ${w * 0.86} ${h * 0.45} Z`} fill={fill} stroke={stroke} strokeWidth={sw} />
+              <ellipse cx={w / 2} cy={h * 0.45} rx={w * 0.36} ry={12} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={hiddenDash} />
+            </>
+          )
+        ) : id === '3d-tetrahedron' || id === '3d-sq-pyramid' ? (
           <>
-            <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.38} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-            <ellipse cx={w / 2} cy={h / 2} rx={Math.min(w, h) * 0.38} ry={14} fill="none" stroke={stroke} strokeWidth={1.2} strokeDasharray={hiddenDash || '4 3'} />
+            <polygon points={`${w / 2},16 ${w * 0.14},${h - 28} ${w * 0.86},${h - 28}`} fill={fill} stroke={stroke} strokeWidth={sw} />
+            <line x1={w / 2} y1={16} x2={w * 0.56} y2={h - 14} stroke={stroke} strokeWidth={1.6} strokeDasharray={hiddenDash || '4 3'} />
           </>
         ) : (
           <>
@@ -1004,52 +1951,92 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
             <line x1={w - 38} y1={h - 22} x2={w - 20} y2={h - 38} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
             <line x1={20} y1={h - 22} x2={38} y2={h - 38} stroke={stroke} strokeWidth={1.5} strokeDasharray={hiddenDash || '4 3'} />
             {(id === '3d-bcc' || id === '3d-fcc') && (
-              <circle cx={w / 2} cy={h / 2} r={7} fill="#DC2626" />
+              <>
+                {[
+                  [20, 34], [w - 38, 34], [20, h - 22], [w - 38, h - 22],
+                  [38, 18], [w - 20, 18], [38, h - 38], [w - 20, h - 38],
+                ].map(([ax, ay], i) => (
+                  <circle key={i} cx={ax} cy={ay} r={4.5} fill="#2563EB" />
+                ))}
+                {id === '3d-bcc' && <circle cx={w / 2} cy={h / 2} r={7.5} fill="#DC2626" />}
+                {id === '3d-fcc' &&
+                  [
+                    [(20 + w - 38) / 2, (34 + h - 22) / 2],
+                    [(38 + w - 20) / 2, (18 + h - 38) / 2],
+                    [w / 2, 26],
+                    [w / 2, h - 30],
+                  ].map(([fx, fy], i) => <circle key={i} cx={fx} cy={fy} r={5} fill="#16A34A" />)}
+              </>
             )}
           </>
         )}
-        {txt(w / 2, h - 5, el.title.split(' ')[0], 10)}
+        {txt(w / 2, h - 4, el.title.split('(')[0].trim(), 9.5)}
         {renderExtraCustomLabels([])}
       </svg>
     );
   }
 
+  // --- 2D GEOMETRY (12) ---
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-      {id === '2d-circle' || id === 'bio-plant-cell' ? (
+      {id === '2d-circle' ? (
         <>
           <ellipse cx={w / 2} cy={h / 2} rx={w * 0.4} ry={h * 0.4} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-          {id === '2d-circle' && (
-            <>
-              <circle cx={w / 2} cy={h / 2} r={3} fill={stroke} />
-              <line x1={w / 2} y1={h / 2} x2={w * 0.9} y2={h / 2} stroke={stroke} strokeWidth={1.4} strokeDasharray="4 2" />
-              {el.labels.c && txt(w / 2 - 10, h / 2 - 4, el.labels.c, 11, stroke, 'c')}
-              {el.labels.r && txt(w * 0.7, h / 2 - 6, el.labels.r, 11, stroke, 'r')}
-            </>
-          )}
+          <circle cx={w / 2} cy={h / 2} r={3} fill={stroke} />
+          <line x1={w / 2} y1={h / 2} x2={w * 0.9} y2={h / 2} stroke={stroke} strokeWidth={1.4} strokeDasharray="4 2" />
+          {txt(w / 2 - 10, h / 2 - 4, el.labels.c || 'O', 11, stroke, 'c')}
+          {txt(w * 0.7, h / 2 - 6, el.labels.r || 'r', 11, stroke, 'r')}
         </>
-      ) : id === 'chem-benzene' ? (
+      ) : id === '2d-right-tri' ? (
         <>
-          <polygon
-            points={`${w / 2},12 ${w - 16},${h * 0.33} ${w - 16},${h * 0.67} ${w / 2},${h - 12} 16,${h * 0.67} 16,${h * 0.33}`}
-            fill={fill}
-            stroke={stroke}
-            strokeWidth={sw}
-            strokeDasharray={dash}
+          <polygon points={`20,16 20,${h - 18} ${w - 20},${h - 18}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+          <rect x={20} y={h - 32} width={14} height={14} fill="none" stroke="#DC2626" strokeWidth={1.3} />
+        </>
+      ) : id === '2d-eq-tri' ? (
+        <polygon points={`${w / 2},14 ${w - 16},${h - 16} 16,${h - 16}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+      ) : id === '2d-parallelogram' ? (
+        <polygon points={`46,20 ${w - 14},20 ${w - 46},${h - 20} 14,${h - 20}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+      ) : id === '2d-trapezium' ? (
+        <polygon points={`${w * 0.28},20 ${w * 0.72},20 ${w - 16},${h - 20} 16,${h - 20}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+      ) : id === '2d-hexagon' ? (
+        <polygon points={`${w * 0.28},14 ${w * 0.72},14 ${w - 14},${h / 2} ${w * 0.72},${h - 14} ${w * 0.28},${h - 14} 14,${h / 2}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+      ) : id === '2d-pentagon' ? (
+        <polygon points={`${w / 2},12 ${w - 14},${h * 0.42} ${w * 0.78},${h - 14} ${w * 0.22},${h - 14} 14,${h * 0.42}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+      ) : id === '2d-ellipse' ? (
+        <ellipse cx={w / 2} cy={h / 2} rx={w * 0.42} ry={h * 0.42 * ((p.ecc ?? 70) / 100)} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+      ) : id === '2d-parabola' ? (
+        <>
+          <line x1={16} y1={h / 2} x2={w - 12} y2={h / 2} stroke="#94A3B8" strokeWidth={1} />
+          <line x1={38} y1={14} x2={38} y2={h - 14} stroke="#94A3B8" strokeWidth={1} />
+          <path d={`M ${w - 22} 20 Q 12 ${h / 2} ${w - 22} ${h - 20}`} fill="none" stroke={stroke} strokeWidth={sw} />
+          <circle cx={68} cy={h / 2} r={3} fill="#DC2626" />
+          {txt(68, h / 2 + 13, el.labels.f || 'S(a,0)', 9.5, '#DC2626', 'f')}
+        </>
+      ) : id === '2d-hyperbola' ? (
+        <>
+          <line x1={16} y1={16} x2={w - 16} y2={h - 16} stroke="#94A3B8" strokeWidth={1} strokeDasharray="4 3" />
+          <line x1={16} y1={h - 16} x2={w - 16} y2={16} stroke="#94A3B8" strokeWidth={1} strokeDasharray="4 3" />
+          <path d={`M 22 20 Q ${w * 0.45} ${h / 2} 22 ${h - 20}`} fill="none" stroke={stroke} strokeWidth={sw} />
+          <path d={`M ${w - 22} 20 Q ${w * 0.55} ${h / 2} ${w - 22} ${h - 20}`} fill="none" stroke={stroke} strokeWidth={sw} />
+        </>
+      ) : id === '2d-argand' ? (
+        <>
+          <line x1={18} y1={h - 24} x2={w - 14} y2={h - 24} stroke="#475569" strokeWidth={1.3} />
+          <line x1={32} y1={14} x2={32} y2={h - 12} stroke="#475569" strokeWidth={1.3} />
+          <line
+            x1={32}
+            y1={h - 24}
+            x2={32 + Math.cos(((p.angle ?? 35) * Math.PI) / 180) * 105}
+            y2={h - 24 - Math.sin(((p.angle ?? 35) * Math.PI) / 180) * 105}
+            stroke="#2563EB"
+            strokeWidth={2.5}
           />
-          <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.22} fill="none" stroke={stroke} strokeWidth={1.6} />
+          {txt(w * 0.6, 26, el.labels.z || 'z = x+iy', 10, '#2563EB', 'z')}
         </>
-      ) : id.startsWith('chem-') ? (
-        <>
-          <path d={`M ${w * 0.35} 14 L ${w * 0.65} 14 L ${w * 0.65} ${h * 0.35} L ${w * 0.84} ${h - 16} L ${w * 0.16} ${h - 16} L ${w * 0.35} ${h * 0.35} Z`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-          <rect x={w * 0.25} y={h * 0.64} width={w * 0.5} height={h * 0.22} fill="#38BDF8" opacity={0.45} />
-        </>
-      ) : id.startsWith('2d-') && id.includes('tri') ? (
-        <polygon points={`${w / 2},14 ${w - 14},${h - 16} 14,${h - 16}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
       ) : (
-        <rect x={10} y={14} width={w - 20} height={h - 32} rx={6} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        <rect x={14} y={18} width={w - 28} height={h - 36} rx={3} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
       )}
-      {id !== '2d-circle' && txt(w / 2, h / 2 + 4, el.title.split('(')[0].trim().slice(0, 18), 10)}
+      {id !== '2d-circle' && id !== '2d-argand' && txt(w / 2, h - 4, el.title.split('(')[0].trim().slice(0, 18), 9.5)}
       {renderExtraCustomLabels(id === '2d-circle' ? ['c', 'r'] : [])}
     </svg>
   );

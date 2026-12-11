@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSuperNav } from '../context/SuperNavContext';
+import { apiPublicFetch } from '../lib/api';
 import { extractConicCoeffsFromEquation } from '../lib/formulaEngine';
+import type { FormulaEquationItem } from '../types';
 import {
   solveAlgebra,
   solveCalculus,
@@ -248,6 +250,41 @@ export function SpecializedCalculatorsView() {
     convType: 'deg-rad-dms',
     convX: 45.5, convY: 60, convZ: 0,
   });
+
+  const [contributedEquations, setContributedEquations] = useState<FormulaEquationItem[]>([]);
+  const [eqFilter, setEqFilter] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const loadFormulas = async () => {
+      try {
+        const list = await apiPublicFetch<FormulaEquationItem[]>('/api/formulas');
+        if (active && Array.isArray(list)) setContributedEquations(list);
+      } catch {
+        // ignore offline fetch failure
+      }
+    };
+    void loadFormulas();
+    const onUpdated = () => {
+      void loadFormulas();
+    };
+    window.addEventListener('asan-formulas-updated', onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('asan-formulas-updated', onUpdated);
+    };
+  }, []);
+
+  const filteredEquations = useMemo(() => {
+    const q = eqFilter.trim().toLowerCase();
+    if (!q) return contributedEquations;
+    return contributedEquations.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.subject.toLowerCase().includes(q) ||
+        item.expression.toLowerCase().includes(q)
+    );
+  }, [contributedEquations, eqFilter]);
 
   const activeResult = useMemo<CalcResult>(() => {
     switch (activeTab) {
@@ -1244,6 +1281,56 @@ export function SpecializedCalculatorsView() {
         <div className="lg:col-span-6">
           <ResultCard result={activeResult} />
         </div>
+      </div>
+
+      {/* Contributed Calculator Equations Library */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              Contributed Equations Reference ({filteredEquations.length})
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Live formulas published via Contributors&apos; Console (Calculator Equations module).
+            </p>
+          </div>
+          <input
+            type="text"
+            value={eqFilter}
+            onChange={(e) => setEqFilter(e.target.value)}
+            placeholder="Filter subject, title, or formula..."
+            className="w-full sm:w-64 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+          />
+        </div>
+        {filteredEquations.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-800 py-5 text-center text-xs text-slate-500">
+            No equations match the current filter.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredEquations.slice(0, 12).map((item) => (
+              <div
+                key={item.id}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{item.title}</div>
+                  <span className="rounded bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-cyan-300 shrink-0">
+                    {item.subject}
+                  </span>
+                </div>
+                <div className="font-mono text-xs text-emerald-700 dark:text-emerald-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 break-all">
+                  {item.expression}
+                </div>
+                {item.symbols && item.symbols.length > 0 && (
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    {item.symbols.map((s) => `${s.symbol}: ${s.meaning}${s.unit ? ` (${s.unit})` : ''}`).join(' · ')}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

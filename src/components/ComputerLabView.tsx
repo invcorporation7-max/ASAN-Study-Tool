@@ -65,6 +65,12 @@ import {
   ShareExportView,
   TestCaseGeneratorPanel,
 } from './pdm/PdmToolPanels';
+import {
+  CONTRIBUTOR_MODULES_UPDATED_EVENT,
+  fetchPublicContributorModules,
+  type ContributorComputerLabProblem,
+  type ContributorModulesBundle,
+} from '../lib/contributorModules';
 
 type SectionId = '01' | '02' | '03' | '04' | '05' | '06';
 type LabSubView = 'progress' | SectionId | 'save' | 'share';
@@ -243,6 +249,67 @@ export const ComputerLabView: React.FC = () => {
     updateItem(itemId, {
       statuses: { ...found.statuses, [field]: nextStatus },
     });
+  };
+
+  const [contribComputerProblems, setContribComputerProblems] = useState<ContributorComputerLabProblem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicContributorModules().then((bundle) => {
+      if (active) setContribComputerProblems(bundle.computerProblems || []);
+    });
+    const onUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<ContributorModulesBundle>).detail;
+      if (detail && Array.isArray(detail.computerProblems)) {
+        setContribComputerProblems(detail.computerProblems);
+      }
+    };
+    window.addEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
+    };
+  }, []);
+
+  const handleImportContributedProblem = (prob: ContributorComputerLabProblem) => {
+    if (!activeWorkspace) return;
+    const nextSl = activeWorkspace.items.reduce((m, i) => Math.max(m, i.slNo), 0) + 1;
+    const base = createStarterQuestionItem(nextSl, prob.language);
+    const mappedArch: ClassArchitecture =
+      prob.architecture === 'multi_separate'
+        ? 'multi-class'
+        : prob.architecture === 'inheritance'
+          ? 'inheritance'
+          : 'single';
+    const firstClsId = base.classes[0].id;
+    const imported: ProgramQuestionItem = {
+      ...base,
+      architecture: mappedArch,
+      classes: [{ ...base.classes[0], name: prob.className || base.classes[0].name }],
+      questionText: `${prob.title}\n\n${prob.questionText}`,
+      questionNotes: [
+        prob.questionNotes,
+        prob.sampleInputText ? `Sample Input: ${prob.sampleInputText}` : '',
+        prob.expectedOutputSummary ? `Expected Output: ${prob.expectedOutputSummary}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      programsByClass: prob.starterCode
+        ? { ...base.programsByClass, [firstClsId]: prob.starterCode }
+        : base.programsByClass,
+      statuses: {
+        ...base.statuses,
+        question: 'DONE',
+        ...(prob.starterCode ? { sourceCode: 'DONE' } : {}),
+      },
+    };
+    updateWorkspace(activeWorkspace.id, (ws) => ({
+      ...ws,
+      activeItemId: imported.id,
+      items: [...ws.items, imported],
+    }));
+    setActiveClassId(firstClsId);
+    navigateTo('02');
   };
 
   const handleAddQuestion = (lang: ProgrammingLanguage) => {
@@ -709,6 +776,52 @@ export const ComputerLabView: React.FC = () => {
           onDeleteQuestion={handleDeleteQuestion}
           onOpenNewWorkspace={() => setCreatingWs((v) => !v)}
         />
+      )}
+
+      {activeView === 'progress' && contribComputerProblems.length > 0 && (
+        <div className="rounded-xl border border-violet-200 dark:border-violet-900/60 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                Community Contributed Coding Problems ({contribComputerProblems.length})
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Import contributed practical statements and starter skeletons directly into your active PDM record.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {contribComputerProblems.map((prob) => (
+              <div
+                key={prob.id}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 flex flex-col justify-between gap-2"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{prob.title}</div>
+                    <span className="rounded bg-violet-100 dark:bg-violet-950/70 px-1.5 py-0.5 text-[10px] font-mono font-bold text-violet-700 dark:text-violet-300 uppercase shrink-0">
+                      {prob.language}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono">
+                    {prob.className} · by @{prob.authorUsername}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-3">
+                    {prob.questionText}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleImportContributedProblem(prob)}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white px-3 py-1.5 text-xs font-semibold"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Import into PDM Workspace
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* VIEW 2: SAVE & SHARE */}

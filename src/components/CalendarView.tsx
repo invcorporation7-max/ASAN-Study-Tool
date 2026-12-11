@@ -22,8 +22,8 @@ import {
   EXAM_LEDGER_UPDATED_EVENT,
   armOnlineExamTimerPreset,
   ddMmYyyyToIso,
+  fetchCanonicalLedgerExams,
   readCachedExamLedgerRecords,
-  writeCachedExamLedgerRecords,
   type SyncedExamLedgerItem,
 } from '../lib/examLedgerSync';
 import {
@@ -134,19 +134,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   useEffect(() => {
     const syncFromCache = () => setLedgerExams(readCachedExamLedgerRecords());
     window.addEventListener(EXAM_LEDGER_UPDATED_EVENT, syncFromCache);
-    if (ledgerExams.length === 0) {
-      fetch('/api/exam-ledger/exams')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data && Array.isArray(data.records) && data.records.length > 0) {
-            writeCachedExamLedgerRecords(data.records);
-            setLedgerExams(data.records);
-          }
-        })
-        .catch(() => {});
-    }
+    void fetchCanonicalLedgerExams().then((fresh) => {
+      if (fresh) setLedgerExams(fresh);
+    });
     return () => window.removeEventListener(EXAM_LEDGER_UPDATED_EVENT, syncFromCache);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const superCalSub = subViewByApp.calendar;

@@ -255,8 +255,8 @@ function drawPaperTemplate(canvas: HTMLCanvasElement, page: WhiteboardPage) {
       const idx = Math.round((x - pad) / step1);
       const is10 = idx % 10 === 0;
       const is5 = idx % 5 === 0;
-      ctx.strokeStyle = is10 ? '#22C55E' : is5 ? '#86EFAC' : 'rgba(34, 197, 94, 0.24)';
-      ctx.lineWidth = is10 ? 1.05 : is5 ? 0.75 : 0.45;
+      ctx.strokeStyle = is10 ? '#16A34A' : is5 ? 'rgba(22, 163, 74, 0.62)' : 'rgba(22, 163, 74, 0.36)';
+      ctx.lineWidth = is10 ? 1.15 : is5 ? 0.8 : 0.55;
       ctx.beginPath();
       ctx.moveTo(x, pad);
       ctx.lineTo(x, A4_HEIGHT - pad);
@@ -266,8 +266,8 @@ function drawPaperTemplate(canvas: HTMLCanvasElement, page: WhiteboardPage) {
       const idx = Math.round((y - pad) / step1);
       const is10 = idx % 10 === 0;
       const is5 = idx % 5 === 0;
-      ctx.strokeStyle = is10 ? '#22C55E' : is5 ? '#86EFAC' : 'rgba(34, 197, 94, 0.24)';
-      ctx.lineWidth = is10 ? 1.05 : is5 ? 0.75 : 0.45;
+      ctx.strokeStyle = is10 ? '#16A34A' : is5 ? 'rgba(22, 163, 74, 0.62)' : 'rgba(22, 163, 74, 0.36)';
+      ctx.lineWidth = is10 ? 1.15 : is5 ? 0.8 : 0.55;
       ctx.beginPath();
       ctx.moveTo(pad, y);
       ctx.lineTo(A4_WIDTH - pad, y);
@@ -279,22 +279,26 @@ function drawPaperTemplate(canvas: HTMLCanvasElement, page: WhiteboardPage) {
     ctx.strokeRect(pad, pad, gw, gh);
   } else if (page.template === 'isometric') {
     ctx.fillStyle = page.lineColor === '#CBD5E1' ? '#94A3B8' : lineColor;
-    const step = spacing;
-    for (let y = 28; y < A4_HEIGHT - 20; y += step) {
-      for (let x = 28; x < A4_WIDTH - 20; x += step) {
+    const dx = Math.max(18, spacing);
+    const dy = (dx * Math.sqrt(3)) / 2;
+    const startX = 24;
+    const startY = 24;
+    let rowIdx = 0;
+    for (let y = startY; y <= A4_HEIGHT - 20; y += dy) {
+      const xOffset = rowIdx % 2 === 1 ? dx / 2 : 0;
+      for (let x = startX + xOffset; x <= A4_WIDTH - 20; x += dx) {
         ctx.beginPath();
-        ctx.arc(x, y, 1.15, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.2, 0, Math.PI * 2);
         ctx.fill();
       }
+      rowIdx += 1;
     }
   }
 }
 
 function drawInkCanvas(
   canvas: HTMLCanvasElement,
-  strokes: InkStroke[],
-  tools: GeometryToolInstance[],
-  geometryLocked: boolean
+  strokes: InkStroke[]
 ) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = A4_WIDTH * dpr;
@@ -305,8 +309,8 @@ function drawInkCanvas(
   ctx.clearRect(0, 0, A4_WIDTH, A4_HEIGHT);
 
   for (const stroke of strokes) {
-    const segments = clipStrokeAgainstLockedTools(stroke.points, tools, geometryLocked);
-    for (const seg of segments) {
+    const seg = stroke.points;
+    {
       if (seg.length === 0) continue;
       ctx.save();
       ctx.lineCap = stroke.style === 'highlighter' ? 'butt' : 'round';
@@ -481,8 +485,9 @@ export const WhiteboardsView: React.FC<{
   >({});
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Laser state
+  // Laser state & scroll/pan ref
   const [laserPts, setLaserPts] = useState<{ pageId: string; x: number; y: number; ts: number }[]>([]);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const printoutInputRef = useRef<HTMLInputElement | null>(null);
@@ -778,6 +783,7 @@ export const WhiteboardsView: React.FC<{
       labels: { ...def.defaultLabels },
       dimensions: { ...def.defaultDimensions },
       params: { ...def.defaultParams },
+      opacity: 1,
       wheelAngle: 0,
     };
     updateActivePage((p) => ({ ...p, elements: [...p.elements, el] }));
@@ -1147,6 +1153,27 @@ export const WhiteboardsView: React.FC<{
 
   // --- PDF & PNG EXPORTS + SAVE PDF TO MASTER DRIVE ---
   const renderPageCompositeCanvas = async (page: WhiteboardPage): Promise<HTMLCanvasElement> => {
+    const sheetNode = document.querySelector(`[data-asan-sheet-id="${page.id}"]`) as HTMLElement | null;
+    if (sheetNode) {
+      try {
+        const { toCanvas } = await import('html-to-image');
+        const rendered = await toCanvas(sheetNode, {
+          width: A4_WIDTH,
+          height: A4_HEIGHT,
+          pixelRatio: 1.5,
+          backgroundColor: page.bgColor || '#FFFFFF',
+          style: { transform: 'none', transformOrigin: 'top left' },
+          filter: (node) => {
+            if (node instanceof HTMLElement && node.classList.contains('no-print')) return false;
+            return true;
+          },
+        });
+        return rendered;
+      } catch {
+        // fallback below if DOM snapshot fails for off-screen traversal page
+      }
+    }
+
     const out = document.createElement('canvas');
     out.width = A4_WIDTH * 1.5;
     out.height = A4_HEIGHT * 1.5;
@@ -1157,7 +1184,6 @@ export const WhiteboardsView: React.FC<{
     drawPaperTemplate(bgC, page);
     ctx.drawImage(bgC, 0, 0, A4_WIDTH, A4_HEIGHT);
 
-    // Elements boxes & labels cleanly rasterized
     for (const el of page.elements) {
       if (!el.visible) continue;
       ctx.save();
@@ -1198,7 +1224,7 @@ export const WhiteboardsView: React.FC<{
     }
 
     const inkC = document.createElement('canvas');
-    drawInkCanvas(inkC, page.strokes, state.geometryTools, state.geometryLocked);
+    drawInkCanvas(inkC, page.strokes);
     ctx.drawImage(inkC, 0, 0, A4_WIDTH, A4_HEIGHT);
     return out;
   };
@@ -1848,6 +1874,20 @@ export const WhiteboardsView: React.FC<{
                 {lbl}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                const last = activePage.strokes[activePage.strokes.length - 1];
+                if (last) {
+                  convertStrokeToCurvePath(last);
+                } else {
+                  setPickLineMode((v) => !v);
+                }
+              }}
+              className="px-2 py-1 rounded bg-slate-900 dark:bg-white dark:text-slate-900 text-white font-medium whitespace-nowrap"
+            >
+              Pen → Path
+            </button>
           </>
         )}
 
@@ -2087,7 +2127,32 @@ export const WhiteboardsView: React.FC<{
         </aside>
 
         {/* 2. CENTER A4 PAPER VIEWPORT */}
-        <main className="flex-1 overflow-auto p-6 sm:p-10 relative flex justify-center items-start whiteboard-print-root">
+        <main
+          ref={mainScrollRef}
+          onPointerDown={(e) => {
+            if (leftTool !== 'pan' && e.button !== 1) return;
+            const scroller = mainScrollRef.current;
+            if (!scroller) return;
+            e.preventDefault();
+            let lx = e.clientX;
+            let ly = e.clientY;
+            const onMv = (mv: PointerEvent) => {
+              scroller.scrollLeft -= mv.clientX - lx;
+              scroller.scrollTop -= mv.clientY - ly;
+              lx = mv.clientX;
+              ly = mv.clientY;
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMv);
+              window.removeEventListener('pointerup', onUp);
+            };
+            window.addEventListener('pointermove', onMv);
+            window.addEventListener('pointerup', onUp);
+          }}
+          className={`flex-1 overflow-auto p-6 sm:p-10 relative flex justify-center items-start whiteboard-print-root ${
+            leftTool === 'pan' ? 'cursor-hc-grab' : ''
+          }`}
+        >
           <div
             className={`flex gap-8 ${
               state.traversal === 'vertical'
@@ -2116,6 +2181,7 @@ export const WhiteboardsView: React.FC<{
                 geometryTools={pg.id === activePage.id ? state.geometryTools : []}
                 geometryLocked={state.geometryLocked}
                 geometryGuides={state.geometryGuides}
+                geometrySnap={state.geometrySnap}
                 liveMotion={state.liveMotion}
                 vhStrings={state.vhStrings}
                 selectedElementId={pg.id === activePage.id ? selectedElementId : null}
@@ -2576,20 +2642,44 @@ export const WhiteboardsView: React.FC<{
                               {(selectedElement.width / 28).toFixed(1)} × {(selectedElement.height / 28).toFixed(1)} cm
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            title="Delete Shape"
-                            onClick={() => {
-                              updateActivePage((p) => ({
-                                ...p,
-                                elements: p.elements.filter((item) => item.id !== selectedElement.id),
-                              }));
-                              setSelectedElementId(null);
-                            }}
-                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              title="Duplicate Shape"
+                              onClick={() => {
+                                const copy: ShapeElement = {
+                                  ...JSON.parse(JSON.stringify(selectedElement)),
+                                  id: `el-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                                  x: selectedElement.x + 24,
+                                  y: selectedElement.y + 24,
+                                };
+                                updateActivePage((p) => ({ ...p, elements: [...p.elements, copy] }));
+                                setSelectedElementId(copy.id);
+                              }}
+                              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete Shape"
+                              onClick={() => {
+                                updateActivePage((p) => ({
+                                  ...p,
+                                  elements: p.elements.filter((item) => item.id !== selectedElement.id),
+                                  connectors: p.connectors.filter(
+                                    (c) =>
+                                      c.fromElementId !== selectedElement.id &&
+                                      c.toElementId !== selectedElement.id
+                                  ),
+                                }));
+                                setSelectedElementId(null);
+                              }}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
 
                         {readout && (
@@ -2764,6 +2854,123 @@ export const WhiteboardsView: React.FC<{
                                 {ls}
                               </button>
                             ))}
+                          </div>
+
+                          <div className="flex items-center gap-1 pt-0.5">
+                            {[0, 45, 90, 180].map((deg) => (
+                              <button
+                                key={deg}
+                                type="button"
+                                onClick={() =>
+                                  updateSelectedElement((el) => ({ ...el, rotation: deg }))
+                                }
+                                className={`flex-1 py-0.5 rounded border font-mono text-[10px] ${
+                                  Math.round(selectedElement.rotation) === deg
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                {deg}°
+                              </button>
+                            ))}
+                          </div>
+
+                          <label className="block font-mono text-[11px] pt-1">
+                            <div className="flex justify-between">
+                              <span>Opacity</span>
+                              <span>{Math.round((selectedElement.opacity ?? 1) * 100)}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={10}
+                              max={100}
+                              step={5}
+                              value={Math.round((selectedElement.opacity ?? 1) * 100)}
+                              onChange={(e) =>
+                                updateSelectedElement((el) =>
+                                  el.kind === 'shape' ? { ...el, opacity: Number(e.target.value) / 100 } : el
+                                )
+                              }
+                              className="w-full mt-1"
+                            />
+                          </label>
+
+                          <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-[11px]">
+                            <label className="block">
+                              <span className="text-[10px] text-slate-500">Width (px)</span>
+                              <input
+                                type="number"
+                                min={28}
+                                max={760}
+                                value={Math.round(selectedElement.width)}
+                                onChange={(e) => {
+                                  const w = Math.max(28, Math.min(760, Number(e.target.value) || 28));
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape'
+                                      ? {
+                                          ...el,
+                                          width: w,
+                                          height: el.presetId === 'mech-pulley' ? w : el.height,
+                                        }
+                                      : el
+                                  );
+                                }}
+                                className="w-full mt-0.5 px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-transparent"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-[10px] text-slate-500">
+                                Height {selectedElement.presetId === 'mech-pulley' ? '(1:1)' : '(px)'}
+                              </span>
+                              <input
+                                type="number"
+                                min={28}
+                                max={1080}
+                                value={Math.round(selectedElement.height)}
+                                onChange={(e) => {
+                                  const h = Math.max(28, Math.min(1080, Number(e.target.value) || 28));
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'shape'
+                                      ? {
+                                          ...el,
+                                          height: h,
+                                          width: el.presetId === 'mech-pulley' ? h : el.width,
+                                        }
+                                      : el
+                                  );
+                                }}
+                                className="w-full mt-0.5 px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-transparent"
+                              />
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateSelectedElement((el) => ({
+                                  ...el,
+                                  renderLayer: el.renderLayer === 'over-ink' ? 'under-ink' : 'over-ink',
+                                }))
+                              }
+                              className="py-1 px-2 rounded border border-slate-200 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                            >
+                              {selectedElement.renderLayer === 'over-ink' ? 'Layer: Over Ink' : 'Layer: Under Ink'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateSelectedElement((el) => ({ ...el, locked: !el.locked }))
+                              }
+                              className={`py-1 px-2 rounded border text-[11px] font-medium inline-flex items-center justify-center gap-1 ${
+                                selectedElement.locked
+                                  ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300'
+                                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {selectedElement.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                              {selectedElement.locked ? 'Locked' : 'Unlocked'}
+                            </button>
                           </div>
                         </div>
 
@@ -3058,11 +3265,62 @@ export const WhiteboardsView: React.FC<{
                               </button>
                             ))}
                           </div>
-                          {def?.ports && (
-                            <div className="text-[10px] text-slate-400">
-                              Click a port mode above, then click ports on two shapes to link them.
-                            </div>
-                          )}
+                          {(() => {
+                            const attached = activePage.connectors.filter(
+                              (c) =>
+                                c.fromElementId === selectedElement.id ||
+                                c.toElementId === selectedElement.id
+                            );
+                            if (attached.length === 0) {
+                              return def?.ports ? (
+                                <div className="text-[10px] text-slate-400">
+                                  Click a port mode above, then click ports on two shapes to link them.
+                                </div>
+                              ) : null;
+                            }
+                            return (
+                              <div className="space-y-1 pt-1 border-t border-slate-200 dark:border-slate-800">
+                                <div className="text-[10px] font-semibold text-slate-500">
+                                  Attached Links ({attached.length})
+                                </div>
+                                {attached.map((c) => {
+                                  const otherId =
+                                    c.fromElementId === selectedElement.id
+                                      ? c.toElementId
+                                      : c.fromElementId;
+                                  const otherEl = activePage.elements.find((e) => e.id === otherId);
+                                  const otherTitle =
+                                    otherEl?.kind === 'shape' ? otherEl.title : otherEl?.kind || 'Part';
+                                  return (
+                                    <div key={c.id} className="flex items-center justify-between gap-1 text-[10px]">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedConnectorId(c.id);
+                                          setSelectedElementId(null);
+                                        }}
+                                        className="flex-1 text-left truncate px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:text-blue-600 font-mono"
+                                      >
+                                        {c.kind} → {otherTitle}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateActivePage((p) => ({
+                                            ...p,
+                                            connectors: p.connectors.filter((x) => x.id !== c.id),
+                                          }))
+                                        }
+                                        className="p-0.5 text-slate-400 hover:text-rose-600"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     );
@@ -3148,9 +3406,9 @@ export const WhiteboardsView: React.FC<{
                   )}
 
                   {selectedElement?.kind === 'table' && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       <div className="font-semibold">{selectedElement.title}</div>
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-1">
                         <button
                           type="button"
                           onClick={() =>
@@ -3160,9 +3418,56 @@ export const WhiteboardsView: React.FC<{
                                 : el
                             )
                           }
-                          className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700"
+                          className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px]"
                         >
                           + Row
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedElement((el) =>
+                              el.kind === 'table' && el.rows.length > 1
+                                ? { ...el, rows: el.rows.slice(0, -1) }
+                                : el
+                            )
+                          }
+                          className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px]"
+                        >
+                          - Row
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedElement((el) =>
+                              el.kind === 'table'
+                                ? {
+                                    ...el,
+                                    headers: [...el.headers, `Col ${el.headers.length + 1}`],
+                                    rows: el.rows.map((r) => [...r, '0']),
+                                  }
+                                : el
+                            )
+                          }
+                          className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px]"
+                        >
+                          + Col
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedElement((el) =>
+                              el.kind === 'table' && el.headers.length > 1
+                                ? {
+                                    ...el,
+                                    headers: el.headers.slice(0, -1),
+                                    rows: el.rows.map((r) => r.slice(0, -1)),
+                                  }
+                                : el
+                            )
+                          }
+                          className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px]"
+                        >
+                          - Col
                         </button>
                         <button
                           type="button"
@@ -3172,11 +3477,67 @@ export const WhiteboardsView: React.FC<{
                               .filter((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y));
                             insertGraphPreset('bestfit', pts);
                           }}
-                          className="px-2 py-1 rounded bg-blue-600 text-white font-medium"
+                          className="px-2 py-1 rounded bg-blue-600 text-white font-medium text-[11px]"
                         >
                           Plot Table as Graph
                         </button>
                       </div>
+
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={selectedElement.hasHeaderRow}
+                            onChange={(e) =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'table' ? { ...el, hasHeaderRow: e.target.checked } : el
+                              )
+                            }
+                          />
+                          Header Row
+                        </label>
+                        <div className="flex items-center gap-1">
+                          {(['none', 'mean', 'sum'] as const).map((sm) => (
+                            <button
+                              key={sm}
+                              type="button"
+                              onClick={() =>
+                                updateSelectedElement((el) =>
+                                  el.kind === 'table' ? { ...el, summaryMode: sm } : el
+                                )
+                              }
+                              className={`px-1.5 py-0.5 rounded border text-[10px] capitalize ${
+                                selectedElement.summaryMode === sm
+                                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900'
+                                  : 'border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {sm}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {selectedElement.hasHeaderRow && (
+                        <div className="flex gap-1">
+                          {selectedElement.headers.map((hdr, hIdx) => (
+                            <input
+                              key={hIdx}
+                              value={hdr}
+                              onChange={(e) => {
+                                const nextHeaders = selectedElement.headers.map((h, i) =>
+                                  i === hIdx ? e.target.value : h
+                                );
+                                updateSelectedElement((el) =>
+                                  el.kind === 'table' ? { ...el, headers: nextHeaders } : el
+                                );
+                              }}
+                              className="w-full px-1.5 py-1 rounded border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20 font-semibold text-[11px]"
+                            />
+                          ))}
+                        </div>
+                      )}
+
                       <div className="space-y-1 max-h-60 overflow-y-auto">
                         {selectedElement.rows.map((row, rIdx) => (
                           <div key={rIdx} className="flex gap-1">
@@ -3208,12 +3569,97 @@ export const WhiteboardsView: React.FC<{
                     return (
                       <div className="space-y-2.5">
                         <div className="font-semibold">{selectedElement.title}</div>
+                        <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
+                          {(
+                            [
+                              ['4-quadrant', '4-Quadrant'],
+                              ['q1', 'Q1 Practical'],
+                            ] as const
+                          ).map(([gm, lbl]) => (
+                            <button
+                              key={gm}
+                              type="button"
+                              onClick={() =>
+                                updateSelectedElement((el) =>
+                                  el.kind === 'graph'
+                                    ? {
+                                        ...el,
+                                        mode: gm,
+                                        xMin: gm === 'q1' ? 0 : -6,
+                                        yMin: gm === 'q1' ? 0 : -6,
+                                      }
+                                    : el
+                                )
+                              }
+                              className={`py-1 rounded font-medium ${
+                                selectedElement.mode === gm ? 'bg-blue-600 text-white' : ''
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                          <label className="block">
+                            X Label
+                            <input
+                              value={selectedElement.xLabel}
+                              onChange={(e) =>
+                                updateSelectedElement((el) =>
+                                  el.kind === 'graph' ? { ...el, xLabel: e.target.value } : el
+                                )
+                              }
+                              className="w-full mt-0.5 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-transparent"
+                            />
+                          </label>
+                          <label className="block">
+                            Y Label
+                            <input
+                              value={selectedElement.yLabel}
+                              onChange={(e) =>
+                                updateSelectedElement((el) =>
+                                  el.kind === 'graph' ? { ...el, yLabel: e.target.value } : el
+                                )
+                              }
+                              className="w-full mt-0.5 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-transparent"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
+                          {(
+                            [
+                              ['xMin', 'Xmin'],
+                              ['xMax', 'Xmax'],
+                              ['yMin', 'Ymin'],
+                              ['yMax', 'Ymax'],
+                            ] as const
+                          ).map(([key, lbl]) => (
+                            <label key={key} className="block">
+                              {lbl}
+                              <input
+                                type="number"
+                                value={selectedElement[key]}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'graph'
+                                      ? { ...el, [key]: Number(e.target.value) }
+                                      : el
+                                  )
+                                }
+                                className="w-full mt-0.5 px-1 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent"
+                              />
+                            </label>
+                          ))}
+                        </div>
+
                         {fit && (
                           <div className="p-2 rounded bg-emerald-50 dark:bg-emerald-950/30 font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
                             Best-Fit: y = {fit.m.toFixed(3)}x + {fit.c.toFixed(3)} · R² = {fit.r2.toFixed(4)}
                           </div>
                         )}
-                        <label className="flex items-center gap-2">
+                        <label className="flex items-center gap-2 text-[11px]">
                           <input
                             type="checkbox"
                             checked={selectedElement.showBestFit}
@@ -3225,42 +3671,173 @@ export const WhiteboardsView: React.FC<{
                           />
                           Linear Best-Fit Line
                         </label>
-                        {selectedElement.equations.map((fn, idx) => (
-                          <div key={fn.id} className="flex gap-1">
-                            <input
-                              value={fn.equation}
-                              onChange={(e) =>
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                            <span>Functions</span>
+                            <button
+                              type="button"
+                              onClick={() =>
                                 updateSelectedElement((el) =>
                                   el.kind === 'graph'
                                     ? {
                                         ...el,
-                                        equations: el.equations.map((eq, i) =>
-                                          i === idx ? { ...eq, equation: e.target.value } : eq
-                                        ),
+                                        equations: [
+                                          ...el.equations,
+                                          { id: `fn-${Date.now()}`, equation: 'x', color: '#DC2626' },
+                                        ],
                                       }
                                     : el
                                 )
                               }
-                              className="flex-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-mono"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => insertCurvePathPreset(`y = ${fn.equation}`)}
-                              className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700"
-                              title="Convert to Curve Path"
+                              className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-600 text-[10px]"
                             >
-                              →Path
+                              + Function
                             </button>
                           </div>
-                        ))}
+                          {selectedElement.equations.map((fn, idx) => (
+                            <div key={fn.id} className="flex items-center gap-1">
+                              <input
+                                type="color"
+                                value={fn.color}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'graph'
+                                      ? {
+                                          ...el,
+                                          equations: el.equations.map((eq, i) =>
+                                            i === idx ? { ...eq, color: e.target.value } : eq
+                                          ),
+                                        }
+                                      : el
+                                  )
+                                }
+                                className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                              />
+                              <input
+                                value={fn.equation}
+                                onChange={(e) =>
+                                  updateSelectedElement((el) =>
+                                    el.kind === 'graph'
+                                      ? {
+                                          ...el,
+                                          equations: el.equations.map((eq, i) =>
+                                            i === idx ? { ...eq, equation: e.target.value } : eq
+                                          ),
+                                        }
+                                      : el
+                                  )
+                                }
+                                className="flex-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-mono text-[11px]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => insertCurvePathPreset(`y = ${fn.equation}`)}
+                                className="px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-[10px]"
+                                title="Convert to Curve Path"
+                              >
+                                →Path
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                            <span>Data Points ({selectedElement.points.length})</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateSelectedElement((el) =>
+                                  el.kind === 'graph'
+                                    ? {
+                                        ...el,
+                                        points: [...el.points, { x: el.points.length + 1, y: el.points.length + 1 }],
+                                      }
+                                    : el
+                                )
+                              }
+                              className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-600 text-[10px]"
+                            >
+                              + Point
+                            </button>
+                          </div>
+                          <div className="max-h-36 overflow-y-auto space-y-1">
+                            {selectedElement.points.map((pt, pIdx) => (
+                              <div key={pIdx} className="flex items-center gap-1 font-mono text-[11px]">
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  value={pt.x}
+                                  onChange={(e) =>
+                                    updateSelectedElement((el) =>
+                                      el.kind === 'graph'
+                                        ? {
+                                            ...el,
+                                            points: el.points.map((p, i) =>
+                                              i === pIdx ? { ...p, x: Number(e.target.value) } : p
+                                            ),
+                                          }
+                                        : el
+                                    )
+                                  }
+                                  className="w-full px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent"
+                                />
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  value={pt.y}
+                                  onChange={(e) =>
+                                    updateSelectedElement((el) =>
+                                      el.kind === 'graph'
+                                        ? {
+                                            ...el,
+                                            points: el.points.map((p, i) =>
+                                              i === pIdx ? { ...p, y: Number(e.target.value) } : p
+                                            ),
+                                          }
+                                        : el
+                                    )
+                                  }
+                                  className="w-full px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateSelectedElement((el) =>
+                                      el.kind === 'graph'
+                                        ? { ...el, points: el.points.filter((_, i) => i !== pIdx) }
+                                        : el
+                                    )
+                                  }
+                                  className="p-0.5 text-slate-400 hover:text-rose-600"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
                       </div>
                     );
                   })()}
 
                   {selectedElement?.kind === 'curve-path' && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       <div className="font-semibold">Curve Path</div>
-                      <label className="block">
+                      <label className="block text-[11px]">
+                        Path Name
+                        <input
+                          value={selectedElement.name}
+                          onChange={(e) =>
+                            updateSelectedElement((el) =>
+                              el.kind === 'curve-path' ? { ...el, name: e.target.value } : el
+                            )
+                          }
+                          className="w-full mt-0.5 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-transparent"
+                        />
+                      </label>
+                      <label className="block text-[11px]">
                         Equation
                         <input
                           value={selectedElement.equation}
@@ -3279,9 +3856,179 @@ export const WhiteboardsView: React.FC<{
                               el.kind === 'curve-path' ? { ...el, equation: eq, name: eq, points: pts } : el
                             );
                           }}
-                          className="w-full mt-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-mono"
+                          className="w-full mt-0.5 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-mono"
                         />
                       </label>
+                      <div className="flex flex-wrap gap-1">
+                        {['2*x + 3*y - 6 = 0', 'y = 0.8*x + 1', 'x^2 + y^2 = 25', 'y = 0.4*x^2 - 2'].map(
+                          (presetEq) => (
+                            <button
+                              key={presetEq}
+                              type="button"
+                              onClick={() => {
+                                const pts = sampleCurveToBoxPoints({
+                                  equation: presetEq,
+                                  xMin: selectedElement.xMin,
+                                  xMax: selectedElement.xMax,
+                                  yMin: selectedElement.yMin,
+                                  yMax: selectedElement.yMax,
+                                  boxWidth: selectedElement.width,
+                                  boxHeight: selectedElement.height,
+                                });
+                                updateSelectedElement((el) =>
+                                  el.kind === 'curve-path'
+                                    ? { ...el, equation: presetEq, name: presetEq, points: pts }
+                                    : el
+                                );
+                              }}
+                              className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-mono text-[10px] hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              {presetEq}
+                            </button>
+                          )
+                        )}
+                      </div>
+                      <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
+                        {(
+                          [
+                            ['xMin', 'Xmin'],
+                            ['xMax', 'Xmax'],
+                            ['yMin', 'Ymin'],
+                            ['yMax', 'Ymax'],
+                          ] as const
+                        ).map(([k, lbl]) => (
+                          <label key={k} className="block">
+                            {lbl}
+                            <input
+                              type="number"
+                              value={selectedElement[k]}
+                              onChange={(e) => {
+                                const v = Number(e.target.value);
+                                const nextBounds = {
+                                  xMin: k === 'xMin' ? v : selectedElement.xMin,
+                                  xMax: k === 'xMax' ? v : selectedElement.xMax,
+                                  yMin: k === 'yMin' ? v : selectedElement.yMin,
+                                  yMax: k === 'yMax' ? v : selectedElement.yMax,
+                                };
+                                const pts = sampleCurveToBoxPoints({
+                                  equation: selectedElement.equation,
+                                  ...nextBounds,
+                                  boxWidth: selectedElement.width,
+                                  boxHeight: selectedElement.height,
+                                });
+                                updateSelectedElement((el) =>
+                                  el.kind === 'curve-path' ? { ...el, ...nextBounds, points: pts } : el
+                                );
+                              }}
+                              className="w-full mt-0.5 px-1 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <label className="flex items-center gap-1.5">
+                          <span>Color</span>
+                          <input
+                            type="color"
+                            value={selectedElement.color}
+                            onChange={(e) =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'curve-path' ? { ...el, color: e.target.value } : el
+                              )
+                            }
+                            className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1.5 font-mono">
+                          <span>Width</span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={6}
+                            step={0.5}
+                            value={selectedElement.strokeWidth}
+                            onChange={(e) =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'curve-path'
+                                  ? { ...el, strokeWidth: Number(e.target.value) }
+                                  : el
+                              )
+                            }
+                            className="w-20"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(['solid', 'dashed', 'dotted'] as const).map((ls) => (
+                          <button
+                            key={ls}
+                            type="button"
+                            onClick={() =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'curve-path' ? { ...el, lineStyle: ls } : el
+                              )
+                            }
+                            className={`py-1 rounded border text-[10px] capitalize ${
+                              selectedElement.lineStyle === ls
+                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900'
+                                : 'border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {ls}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={selectedElement.showEquationLabel}
+                            onChange={(e) =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'curve-path'
+                                  ? { ...el, showEquationLabel: e.target.checked }
+                                  : el
+                              )
+                            }
+                          />
+                          Equation Label
+                        </label>
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={selectedElement.showEndpoints}
+                            onChange={(e) =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'curve-path' ? { ...el, showEndpoints: e.target.checked } : el
+                              )
+                            }
+                          />
+                          Init/Final Dots
+                        </label>
+                      </div>
+                      {(() => {
+                        const paired = activePage.elements.filter(
+                          (o) => o.usePath?.pathId === selectedElement.id
+                        );
+                        if (paired.length === 0) return null;
+                        return (
+                          <div className="p-2 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1">
+                            <div className="text-[10px] font-semibold uppercase text-slate-500">
+                              Paired Objects ({paired.length})
+                            </div>
+                            {paired.map((po) => (
+                              <button
+                                key={po.id}
+                                type="button"
+                                onClick={() => setSelectedElementId(po.id)}
+                                className="w-full text-left text-[11px] font-mono text-blue-600 hover:underline truncate"
+                              >
+                                {po.kind === 'shape' ? po.title : po.kind} · {Math.round((po.usePath?.t || 0) * 100)}%
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -3298,6 +4045,112 @@ export const WhiteboardsView: React.FC<{
                         }
                         className="w-full p-2 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
                       />
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                        <select
+                          value={selectedElement.fontFamily}
+                          onChange={(e) =>
+                            updateSelectedElement((el) =>
+                              el.kind === 'text' ? { ...el, fontFamily: e.target.value } : el
+                            )
+                          }
+                          className="px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                        >
+                          <option value="DM Sans, sans-serif">DM Sans</option>
+                          <option value="Plus Jakarta Sans, sans-serif">Jakarta Sans</option>
+                          <option value="IBM Plex Mono, monospace">Plex Mono</option>
+                          <option value="Georgia, serif">Academic Serif</option>
+                        </select>
+                        <label className="flex items-center gap-1.5 font-mono">
+                          <span>{selectedElement.fontSize}px</span>
+                          <input
+                            type="range"
+                            min={10}
+                            max={42}
+                            value={selectedElement.fontSize}
+                            onChange={(e) =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'text' ? { ...el, fontSize: Number(e.target.value) } : el
+                              )
+                            }
+                            className="w-full"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(['left', 'center', 'right'] as const).map((al) => (
+                          <button
+                            key={al}
+                            type="button"
+                            onClick={() =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'text' ? { ...el, align: al } : el
+                              )
+                            }
+                            className={`py-1 rounded border text-[11px] capitalize ${
+                              selectedElement.align === al
+                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900'
+                                : 'border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {al}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <label className="flex items-center gap-1.5">
+                          <span>Ink</span>
+                          <input
+                            type="color"
+                            value={selectedElement.color}
+                            onChange={(e) =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'text' ? { ...el, color: e.target.value } : el
+                              )
+                            }
+                            className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1.5">
+                          <span>Highlight</span>
+                          <input
+                            type="color"
+                            value={
+                              selectedElement.highlightColor.startsWith('#')
+                                ? selectedElement.highlightColor
+                                : '#FEF08A'
+                            }
+                            onChange={(e) =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'text' ? { ...el, highlightColor: e.target.value } : el
+                              )
+                            }
+                            className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedElement((el) =>
+                              el.kind === 'text' ? { ...el, highlightColor: 'transparent' } : el
+                            )
+                          }
+                          className="text-[10px] underline text-slate-500"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                      <label className="flex items-center gap-1.5 text-[11px]">
+                        <input
+                          type="checkbox"
+                          checked={selectedElement.showBorder}
+                          onChange={(e) =>
+                            updateSelectedElement((el) =>
+                              el.kind === 'text' ? { ...el, showBorder: e.target.checked } : el
+                            )
+                          }
+                        />
+                        Show Box Border
+                      </label>
                       <div className="text-[11px] text-slate-500">
                         Use <code className="font-mono">{'_{sub}'}</code> and{' '}
                         <code className="font-mono">{'^{sup}'}</code> for chem/math scripts
@@ -3322,8 +4175,63 @@ export const WhiteboardsView: React.FC<{
                   )}
 
                   {selectedElement?.kind === 'image' && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       <div className="font-semibold">Image / Printout</div>
+                      <label className="block text-[11px]">
+                        Caption
+                        <input
+                          value={selectedElement.caption}
+                          onChange={(e) =>
+                            updateSelectedElement((el) =>
+                              el.kind === 'image' ? { ...el, caption: e.target.value } : el
+                            )
+                          }
+                          className="w-full mt-0.5 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-transparent"
+                        />
+                      </label>
+                      <label className="block font-mono text-[11px]">
+                        <div className="flex justify-between">
+                          <span>Opacity</span>
+                          <span>{Math.round(selectedElement.opacity * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          step={5}
+                          value={Math.round(selectedElement.opacity * 100)}
+                          onChange={(e) =>
+                            updateSelectedElement((el) =>
+                              el.kind === 'image' ? { ...el, opacity: Number(e.target.value) / 100 } : el
+                            )
+                          }
+                          className="w-full mt-1"
+                        />
+                      </label>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={selectedElement.showBorder}
+                            onChange={(e) =>
+                              updateSelectedElement((el) =>
+                                el.kind === 'image' ? { ...el, showBorder: e.target.checked } : el
+                              )
+                            }
+                          />
+                          Show Border
+                        </label>
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={selectedElement.locked}
+                            onChange={(e) =>
+                              updateSelectedElement((el) => ({ ...el, locked: e.target.checked }))
+                            }
+                          />
+                          Lock Position
+                        </label>
+                      </div>
                       <button
                         type="button"
                         onClick={() =>
@@ -3357,9 +4265,32 @@ export const WhiteboardsView: React.FC<{
                       }));
                     };
                     return (
-                      <div className="space-y-3">
-                        <div className="font-semibold">Connector ({selectedConnector.kind})</div>
-                        <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 font-mono text-[11px] space-y-1">
+                      <div className="space-y-2.5">
+                        <div className="font-semibold">Connector Inspector</div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {(
+                            [
+                              ['wire-ortho', 'Wire 90°'],
+                              ['wire', 'Wire'],
+                              ['string', 'String'],
+                              ['spring', 'Spring'],
+                            ] as [ConnectorKind, string][]
+                          ).map(([k, lbl]) => (
+                            <button
+                              key={k}
+                              type="button"
+                              onClick={() => updateConn((c) => ({ ...c, kind: k }))}
+                              className={`py-1 px-1 rounded border text-[10px] font-medium ${
+                                selectedConnector.kind === k
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 font-mono text-[11px] space-y-1.5">
                           <div>
                             L = {curLen}px · L₀ = {selectedConnector.restLength}px · ΔL = {deltaL}px
                           </div>
@@ -3368,31 +4299,175 @@ export const WhiteboardsView: React.FC<{
                               ? 'Slack / Sagging'
                               : `Taut · Force F = k·|ΔL| = ${force} N`}
                           </div>
+                          <div className="flex items-center gap-1.5 pt-1">
+                            <span>Rest L₀:</span>
+                            <input
+                              type="number"
+                              min={15}
+                              max={900}
+                              value={selectedConnector.restLength}
+                              onChange={(e) =>
+                                updateConn((c) => ({
+                                  ...c,
+                                  restLength: Math.max(15, Number(e.target.value) || 20),
+                                }))
+                              }
+                              className="w-18 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => updateConn((c) => ({ ...c, restLength: Math.max(15, curLen) }))}
+                              className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-600 text-[10px] font-sans font-semibold"
+                            >
+                              Set = L
+                            </button>
+                          </div>
                         </div>
-                        <label className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={selectedConnector.extensible}
-                            onChange={(e) => updateConn((c) => ({ ...c, extensible: e.target.checked }))}
-                          />
-                          Extensible (Can Stretch)
-                        </label>
-                        <label className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={selectedConnector.allowSlack}
-                            onChange={(e) => updateConn((c) => ({ ...c, allowSlack: e.target.checked }))}
-                          />
-                          Allow Slack / Sag
-                        </label>
-                        <label className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={selectedConnector.orthoStrings}
-                            onChange={(e) => updateConn((c) => ({ ...c, orthoStrings: e.target.checked }))}
-                          />
-                          Keep Vertical / Horizontal (V/H)
-                        </label>
+
+                        <div className="space-y-1 text-[11px]">
+                          <label className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedConnector.extensible}
+                              onChange={(e) => updateConn((c) => ({ ...c, extensible: e.target.checked }))}
+                            />
+                            Extensible (Can Stretch)
+                          </label>
+                          <label className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedConnector.compressible}
+                              onChange={(e) => updateConn((c) => ({ ...c, compressible: e.target.checked }))}
+                            />
+                            Compressible
+                          </label>
+                          <label className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedConnector.allowSlack}
+                              onChange={(e) => updateConn((c) => ({ ...c, allowSlack: e.target.checked }))}
+                            />
+                            Allow Slack / Sag
+                          </label>
+                          <label className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedConnector.orthoStrings}
+                              onChange={(e) => updateConn((c) => ({ ...c, orthoStrings: e.target.checked }))}
+                            />
+                            Keep Vertical / Horizontal (V/H)
+                          </label>
+                          <label className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedConnector.showArrow}
+                              onChange={(e) => updateConn((c) => ({ ...c, showArrow: e.target.checked }))}
+                            />
+                            Show Tension / Current Arrow
+                          </label>
+                        </div>
+
+                        <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2 font-mono text-[11px]">
+                          <label className="block">
+                            <div className="flex justify-between">
+                              <span>Stiffness (k)</span>
+                              <span>{selectedConnector.stiffness} N/m</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={20}
+                              max={400}
+                              step={10}
+                              value={selectedConnector.stiffness}
+                              onChange={(e) => updateConn((c) => ({ ...c, stiffness: Number(e.target.value) }))}
+                              className="w-full"
+                            />
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="block">
+                              <span>Min Comp {Math.round(selectedConnector.minCompressionRatio * 100)}%</span>
+                              <input
+                                type="range"
+                                min={20}
+                                max={95}
+                                step={5}
+                                value={Math.round(selectedConnector.minCompressionRatio * 100)}
+                                onChange={(e) =>
+                                  updateConn((c) => ({ ...c, minCompressionRatio: Number(e.target.value) / 100 }))
+                                }
+                                className="w-full"
+                              />
+                            </label>
+                            <label className="block">
+                              <span>Max Str {Math.round(selectedConnector.maxStretchRatio * 100)}%</span>
+                              <input
+                                type="range"
+                                min={110}
+                                max={350}
+                                step={10}
+                                value={Math.round(selectedConnector.maxStretchRatio * 100)}
+                                onChange={(e) =>
+                                  updateConn((c) => ({ ...c, maxStretchRatio: Number(e.target.value) / 100 }))
+                                }
+                                className="w-full"
+                              />
+                            </label>
+                          </div>
+                          {selectedConnector.kind === 'spring' && (
+                            <label className="block">
+                              <div className="flex justify-between">
+                                <span>Spring Coils</span>
+                                <span>{selectedConnector.coils}</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={4}
+                                max={16}
+                                value={selectedConnector.coils}
+                                onChange={(e) => updateConn((c) => ({ ...c, coils: Number(e.target.value) }))}
+                                className="w-full"
+                              />
+                            </label>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <label className="block">
+                            Label
+                            <input
+                              value={selectedConnector.label}
+                              onChange={(e) => updateConn((c) => ({ ...c, label: e.target.value }))}
+                              placeholder="T, I, k..."
+                              className="w-full mt-0.5 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-mono bg-transparent"
+                            />
+                          </label>
+                          <div className="flex items-end gap-2">
+                            <label className="block">
+                              Color
+                              <input
+                                type="color"
+                                value={selectedConnector.color}
+                                onChange={(e) => updateConn((c) => ({ ...c, color: e.target.value }))}
+                                className="block mt-0.5 w-8 h-7 rounded border-0 bg-transparent cursor-pointer"
+                              />
+                            </label>
+                            <label className="flex-1 block font-mono">
+                              Wt {selectedConnector.strokeWidth}px
+                              <input
+                                type="range"
+                                min={1}
+                                max={6}
+                                step={0.5}
+                                value={selectedConnector.strokeWidth}
+                                onChange={(e) =>
+                                  updateConn((c) => ({ ...c, strokeWidth: Number(e.target.value) }))
+                                }
+                                className="w-full mt-1"
+                              />
+                            </label>
+                          </div>
+                        </div>
+
                         <button
                           type="button"
                           onClick={() => {
@@ -3785,6 +4860,7 @@ const A4SheetCanvas: React.FC<{
   geometryTools: GeometryToolInstance[];
   geometryLocked: boolean;
   geometryGuides: boolean;
+  geometrySnap: boolean;
   liveMotion: boolean;
   vhStrings: boolean;
   selectedElementId: string | null;
@@ -3816,12 +4892,60 @@ const A4SheetCanvas: React.FC<{
   onCreateTextAt: (x: number, y: number) => void;
   onCursorMove: (x: number, y: number) => void;
 }> = (props) => {
-  const { page, pageIndex, zoom, leftTool, geometryTools, geometryLocked, geometryGuides } = props;
+  const { page, pageIndex, zoom, leftTool, geometryTools, geometryLocked, geometryGuides, geometrySnap } = props;
   const paperCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const [liveStroke, setLiveStroke] = useState<InkPoint[] | null>(null);
   const [compassPickCenterId, setCompassPickCenterId] = useState<string | null>(null);
+  const [compassArcPreview, setCompassArcPreview] = useState<{ toolId: string; pts: InkPoint[] } | null>(null);
+
+  const extraEndpoints = useMemo(() => {
+    const pts: { x: number; y: number }[] = [];
+    for (const st of page.strokes) {
+      if (st.points.length > 0) {
+        pts.push(st.points[0]);
+        if (st.points.length > 1) pts.push(st.points[st.points.length - 1]);
+      }
+    }
+    for (const el of page.elements) {
+      if (!el.visible) continue;
+      if (el.kind === 'curve-path' && el.points.length > 0) {
+        pts.push({ x: el.x + el.points[0].x, y: el.y + el.points[0].y });
+        const last = el.points[el.points.length - 1];
+        pts.push({ x: el.x + last.x, y: el.y + last.y });
+      }
+      for (const p of getElementPortsWorld(el)) {
+        pts.push({ x: p.x, y: p.y });
+      }
+    }
+    return pts;
+  }, [page.strokes, page.elements]);
+
+  const sheetCursorClass = compassPickCenterId
+    ? 'cursor-hc-crosshair'
+    : props.pickLineMode
+      ? 'cursor-hc-crosshair'
+      : leftTool === 'pen' || leftTool === 'connect'
+        ? 'cursor-hc-crosshair'
+        : leftTool === 'laser' || props.penStyle === 'laser'
+          ? 'cursor-hc-laser'
+          : leftTool === 'eraser'
+            ? 'cursor-hc-eraser'
+            : leftTool === 'text'
+              ? 'cursor-hc-text'
+              : leftTool === 'pan'
+                ? 'cursor-hc-grab'
+                : 'cursor-hc-pointer';
+
+  const passThroughElements =
+    leftTool === 'pen' ||
+    leftTool === 'laser' ||
+    leftTool === 'eraser' ||
+    leftTool === 'text' ||
+    leftTool === 'pan' ||
+    props.pickLineMode ||
+    Boolean(compassPickCenterId);
 
   useEffect(() => {
     if (paperCanvasRef.current) drawPaperTemplate(paperCanvasRef.current, page);
@@ -3829,20 +4953,17 @@ const A4SheetCanvas: React.FC<{
 
   useEffect(() => {
     if (!inkCanvasRef.current) return;
-    const strokes = liveStroke
-      ? [
-          ...page.strokes,
-          {
-            id: 'live',
-            style: props.penStyle === 'laser' ? 'ballpoint' : props.penStyle,
-            color: props.penColor,
-            width: props.penWidth,
-            opacity: props.penOpacity,
-            points: liveStroke,
-          } as InkStroke,
-        ]
-      : page.strokes;
-    drawInkCanvas(inkCanvasRef.current, strokes, geometryTools, geometryLocked);
+    const liveSegs: InkStroke[] = liveStroke
+      ? clipStrokeAgainstLockedTools(liveStroke, geometryTools, geometryLocked).map((pts, idx) => ({
+          id: `live-${idx}`,
+          style: props.penStyle === 'laser' ? 'ballpoint' : props.penStyle,
+          color: props.penColor,
+          width: props.penWidth,
+          opacity: props.penOpacity,
+          points: pts,
+        }))
+      : [];
+    drawInkCanvas(inkCanvasRef.current, [...page.strokes, ...liveSegs]);
   }, [page.strokes, liveStroke, geometryTools, geometryLocked, props.penStyle, props.penColor, props.penWidth, props.penOpacity]);
 
   const toPaperCoords = (clientX: number, clientY: number) => {
@@ -3856,11 +4977,19 @@ const A4SheetCanvas: React.FC<{
 
   const handlePointerDown = (e: React.PointerEvent) => {
     props.onFocusPage();
+    if (leftTool === 'pan' || e.button === 1) return;
     if (e.target !== sheetRef.current && e.target !== inkCanvasRef.current) return;
     const raw = toPaperCoords(e.clientX, e.clientY);
 
     if (compassPickCenterId) {
-      props.onUpdateGeometryTool(compassPickCenterId, (g) => ({ ...g, x: raw.x, y: raw.y }));
+      const snappedCenter = geometrySnap
+        ? snapPointToGeometryEdges(raw, geometryTools, false, true, extraEndpoints)
+        : raw;
+      props.onUpdateGeometryTool(compassPickCenterId, (g) => ({
+        ...g,
+        x: snappedCenter.x,
+        y: snappedCenter.y,
+      }));
       setCompassPickCenterId(null);
       return;
     }
@@ -3889,7 +5018,7 @@ const A4SheetCanvas: React.FC<{
     }
     if (leftTool === 'pen') {
       if (isPointInsideAnyLockedTool(raw, geometryTools, geometryLocked)) return;
-      const snapped = snapPointToGeometryEdges(raw, geometryTools, geometryGuides);
+      const snapped = snapPointToGeometryEdges(raw, geometryTools, geometryGuides, geometrySnap, extraEndpoints);
       setLiveStroke([snapped]);
       return;
     }
@@ -3917,7 +5046,7 @@ const A4SheetCanvas: React.FC<{
       return;
     }
     if (leftTool === 'pen' && liveStroke) {
-      const snapped = snapPointToGeometryEdges(raw, geometryTools, geometryGuides);
+      const snapped = snapPointToGeometryEdges(raw, geometryTools, geometryGuides, geometrySnap, extraEndpoints);
       setLiveStroke((prev) => (prev ? [...prev, snapped] : [snapped]));
     }
   };
@@ -3927,13 +5056,17 @@ const A4SheetCanvas: React.FC<{
       props.onLaserPoint(0, 0, true);
     }
     if (liveStroke && liveStroke.length > 0) {
-      props.onAddStroke({
-        id: `stk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        style: props.penStyle === 'laser' ? 'ballpoint' : props.penStyle,
-        color: props.penColor,
-        width: props.penWidth,
-        opacity: props.penOpacity,
-        points: liveStroke,
+      const segments = clipStrokeAgainstLockedTools(liveStroke, geometryTools, geometryLocked);
+      segments.forEach((seg, idx) => {
+        if (seg.length === 0) return;
+        props.onAddStroke({
+          id: `stk-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          style: props.penStyle === 'laser' ? 'ballpoint' : props.penStyle,
+          color: props.penColor,
+          width: props.penWidth,
+          opacity: props.penOpacity,
+          points: seg,
+        });
       });
       setLiveStroke(null);
     }
@@ -3968,29 +5101,30 @@ const A4SheetCanvas: React.FC<{
       >
         <div
           ref={sheetRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          const pt = toPaperCoords(e.clientX, e.clientY);
-          const presetId = e.dataTransfer.getData('application/x-asan-preset');
-          if (presetId) {
-            props.onDropPreset(presetId, pt.x, pt.y);
-            return;
-          }
-          const f = e.dataTransfer.files?.[0];
-          if (f) props.onDropExternalFile(f);
-        }}
-        style={{
-          width: A4_WIDTH,
-          height: A4_HEIGHT,
-          transform: `scale(${zoom})`,
-          transformOrigin: 'top left',
-        }}
-        className="relative overflow-hidden bg-white"
-      >
+          data-asan-sheet-id={page.id}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            const pt = toPaperCoords(e.clientX, e.clientY);
+            const presetId = e.dataTransfer.getData('application/x-asan-preset');
+            if (presetId) {
+              props.onDropPreset(presetId, pt.x, pt.y);
+              return;
+            }
+            const f = e.dataTransfer.files?.[0];
+            if (f) props.onDropExternalFile(f);
+          }}
+          style={{
+            width: A4_WIDTH,
+            height: A4_HEIGHT,
+            transform: `scale(${zoom})`,
+            transformOrigin: 'top left',
+          }}
+          className={`relative overflow-hidden bg-white ${sheetCursorClass}`}
+        >
         {/* Layer 1: Paper Template Canvas */}
         <canvas ref={paperCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
 
@@ -4010,9 +5144,11 @@ const A4SheetCanvas: React.FC<{
                 height: el.height,
                 transform: `rotate(${el.rotation || 0}deg)`,
                 zIndex: z,
+                opacity: el.kind === 'shape' ? el.opacity ?? 1 : 1,
+                pointerEvents: passThroughElements ? 'none' : 'auto',
               }}
               onPointerDown={(e) => {
-                if (leftTool === 'pen' || leftTool === 'laser') return;
+                if (passThroughElements) return;
                 e.stopPropagation();
                 props.onSelectElement(el.id);
                 if (el.locked) return;
@@ -4032,7 +5168,9 @@ const A4SheetCanvas: React.FC<{
                 window.addEventListener('pointermove', onMove);
                 window.addEventListener('pointerup', onUp);
               }}
-              className={`group cursor-move ${selected ? 'ring-2 ring-blue-600 rounded' : ''}`}
+              className={`group ${el.locked ? 'cursor-hc-pointer' : 'cursor-hc-move'} ${
+                selected ? 'ring-2 ring-blue-600 rounded' : ''
+              }`}
             >
               {el.kind === 'shape' && <ShapeSvgRenderer el={el} />}
 
@@ -4092,6 +5230,36 @@ const A4SheetCanvas: React.FC<{
                         </tr>
                       ))}
                     </tbody>
+                    {el.summaryMode !== 'none' && (
+                      <tfoot>
+                        <tr className="bg-blue-50/80 border-t border-slate-300 font-semibold text-blue-900">
+                          {el.headers.map((_, ci) => {
+                            if (ci === 0) {
+                              return (
+                                <td key={ci} className="p-1 border-r border-slate-200 uppercase text-[10px]">
+                                  {el.summaryMode}
+                                </td>
+                              );
+                            }
+                            const nums = el.rows.map((r) => Number(r[ci])).filter((n) => Number.isFinite(n));
+                            if (nums.length === 0) {
+                              return (
+                                <td key={ci} className="p-1 border-r border-slate-200 last:border-r-0">
+                                  —
+                                </td>
+                              );
+                            }
+                            const total = nums.reduce((a, b) => a + b, 0);
+                            const out = el.summaryMode === 'mean' ? total / nums.length : total;
+                            return (
+                              <td key={ci} className="p-1 border-r border-slate-200 last:border-r-0">
+                                {out.toFixed(2)}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               )}
@@ -4230,6 +5398,37 @@ const A4SheetCanvas: React.FC<{
                     </button>
                   </div>
 
+                  {/* On-canvas direct rotation handle */}
+                  {!el.locked && (
+                    <button
+                      type="button"
+                      title="Drag to Rotate Element"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        const rect = sheetRef.current?.getBoundingClientRect();
+                        if (!rect) return;
+                        const cx = rect.left + (el.x + el.width / 2) * zoom;
+                        const cy = rect.top + (el.y + el.height / 2) * zoom;
+                        const base = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+                        const startRot = el.rotation || 0;
+                        const onMv = (mv: PointerEvent) => {
+                          const cur = (Math.atan2(mv.clientY - cy, mv.clientX - cx) * 180) / Math.PI;
+                          const target = Math.round(((startRot + cur - base) % 360 + 360) % 360);
+                          props.onRotateElement(el.id, target - (el.rotation || 0));
+                        };
+                        const onUp = () => {
+                          window.removeEventListener('pointermove', onMv);
+                          window.removeEventListener('pointerup', onUp);
+                        };
+                        window.addEventListener('pointermove', onMv);
+                        window.addEventListener('pointerup', onUp);
+                      }}
+                      className="absolute -bottom-7 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-hc-crosshair"
+                    >
+                      <RotateCw className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+
                   {/* 4 corner circular resize handles */}
                   {!el.locked &&
                     (['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
@@ -4306,22 +5505,38 @@ const A4SheetCanvas: React.FC<{
             const isSlack = c.allowSlack && len < c.restLength - 4;
             const d = buildConnectorSvgPath(c.kind, pa.x, pa.y, pb.x, pb.y, c.coils, isSlack);
             const isSel = props.selectedConnectorId === c.id;
+            const strokeClr = isSel ? '#2563EB' : c.color;
+            const ang = (Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180) / Math.PI;
+            const mx = (pa.x + pb.x) / 2;
+            const my = (pa.y + pb.y) / 2 + (isSlack ? 12 : 0);
             return (
-              <g key={c.id} className="pointer-events-auto cursor-pointer" onClick={() => props.onSelectConnector(c.id)}>
+              <g
+                key={c.id}
+                className={passThroughElements ? 'pointer-events-none' : 'pointer-events-auto cursor-hc-pointer'}
+                onClick={() => props.onSelectConnector(c.id)}
+              >
                 <path d={d} fill="none" stroke="transparent" strokeWidth={12} />
                 <path
                   d={d}
                   fill="none"
-                  stroke={isSel ? '#2563EB' : c.color}
+                  stroke={strokeClr}
                   strokeWidth={c.strokeWidth + (isSel ? 1 : 0)}
                 />
+                {c.showArrow && (
+                  <polygon
+                    points="-6,-4 6,0 -6,4"
+                    fill={strokeClr}
+                    transform={`translate(${mx},${my}) rotate(${ang})`}
+                  />
+                )}
                 {c.label && (
                   <text
-                    x={(pa.x + pb.x) / 2 + 8}
-                    y={(pa.y + pb.y) / 2}
+                    x={mx + 8}
+                    y={my - 4}
                     fontSize={11}
                     fontFamily="monospace"
                     fill="#0F172A"
+                    fontWeight={600}
                   >
                     {c.label}
                   </text>
@@ -4338,6 +5553,15 @@ const A4SheetCanvas: React.FC<{
               stroke="#10B981"
               strokeWidth={2}
               strokeDasharray="5 3"
+            />
+          )}
+          {compassArcPreview && compassArcPreview.pts.length > 1 && (
+            <polyline
+              points={compassArcPreview.pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+              fill="none"
+              stroke="#2563EB"
+              strokeWidth={2}
+              strokeDasharray="3 2"
             />
           )}
         </svg>
@@ -4368,7 +5592,7 @@ const A4SheetCanvas: React.FC<{
                       }
                     }}
                     style={{ left: port.x - 7, top: port.y - 7 }}
-                    className={`pointer-events-auto absolute w-3.5 h-3.5 rounded-full border-2 border-white shadow ${
+                    className={`pointer-events-auto cursor-hc-crosshair absolute w-3.5 h-3.5 rounded-full border-2 border-white shadow ${
                       isStart ? 'bg-emerald-500 scale-125' : 'bg-blue-600 hover:bg-emerald-500 hover:scale-125'
                     }`}
                   />
@@ -4379,18 +5603,58 @@ const A4SheetCanvas: React.FC<{
         )}
 
         {/* Layer 7: Ephemeral Laser Overlay (z: 280) */}
-        {props.laserPts.length > 0 && (
-          <svg width={A4_WIDTH} height={A4_HEIGHT} className="absolute inset-0 pointer-events-none" style={{ zIndex: 280 }}>
-            <polyline
-              points={props.laserPts.map((p) => `${p.x},${p.y}`).join(' ')}
-              fill="none"
-              stroke={props.laserColor}
-              strokeWidth={4}
-              strokeLinecap="round"
-              opacity={props.laserBehavior === 'hold' ? 0.35 : 0.85}
-            />
-          </svg>
-        )}
+        {props.laserPts.length > 0 && (() => {
+          const head = props.laserPts[props.laserPts.length - 1];
+          const now = Date.now();
+          return (
+            <svg width={A4_WIDTH} height={A4_HEIGHT} className="absolute inset-0 pointer-events-none" style={{ zIndex: 280 }}>
+              {props.laserBehavior === 'hold' ? (
+                <polyline
+                  points={props.laserPts.map((p) => `${p.x},${p.y}`).join(' ')}
+                  fill="none"
+                  stroke={props.laserColor}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  opacity={0.35}
+                />
+              ) : (
+                props.laserPts.slice(1).map((pt, i) => {
+                  const prev = props.laserPts[i];
+                  const age = Math.max(0, Math.min(1, (now - pt.ts) / 1200));
+                  return (
+                    <line
+                      key={i}
+                      x1={prev.x}
+                      y1={prev.y}
+                      x2={pt.x}
+                      y2={pt.y}
+                      stroke={props.laserColor}
+                      strokeWidth={4}
+                      strokeLinecap="round"
+                      opacity={0.9 * (1 - age)}
+                    />
+                  );
+                })
+              )}
+              <circle
+                cx={head.x}
+                cy={head.y}
+                r={7}
+                fill={props.laserColor}
+                opacity={props.laserBehavior === 'hold' ? 0.25 : 0.45}
+              />
+              <circle
+                cx={head.x}
+                cy={head.y}
+                r={3.8}
+                fill="#FFFFFF"
+                stroke={props.laserColor}
+                strokeWidth={2}
+                opacity={props.laserBehavior === 'hold' ? 0.5 : 0.95}
+              />
+            </svg>
+          );
+        })()}
 
         {/* Layer 8: Virtual Geometry Box Overlay (z: 290) */}
         <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 290 }}>
@@ -4400,12 +5664,22 @@ const A4SheetCanvas: React.FC<{
               const startDragMove = (e: React.PointerEvent) => {
                 if (geometryLocked) return;
                 e.stopPropagation();
-                let lx = e.clientX;
-                let ly = e.clientY;
+                const sx = e.clientX;
+                const sy = e.clientY;
+                const origX = tool.x;
+                const origY = tool.y;
                 const onMove = (mv: PointerEvent) => {
-                  props.onMoveGeometryTool(tool.id, (mv.clientX - lx) / zoom, (mv.clientY - ly) / zoom);
-                  lx = mv.clientX;
-                  ly = mv.clientY;
+                  const dx = (mv.clientX - sx) / zoom;
+                  const dy = (mv.clientY - sy) / zoom;
+                  const rawX = origX + dx;
+                  const rawY = origY + dy;
+                  const nextX = geometrySnap ? Math.round(rawX / 12) * 12 : rawX;
+                  const nextY = geometrySnap ? Math.round(rawY / 12) * 12 : rawY;
+                  props.onUpdateGeometryTool(tool.id, (g) => ({
+                    ...g,
+                    x: Number(nextX.toFixed(1)),
+                    y: Number(nextY.toFixed(1)),
+                  }));
                 };
                 const onUp = () => {
                   window.removeEventListener('pointermove', onMove);
@@ -4415,22 +5689,39 @@ const A4SheetCanvas: React.FC<{
                 window.addEventListener('pointerup', onUp);
               };
 
-              const startRotateDrag = (e: React.PointerEvent, originX: number, originY: number) => {
+              const startRotateDrag = (e: React.PointerEvent, pivotX: number, pivotY: number) => {
                 if (geometryLocked) return;
                 e.stopPropagation();
                 const rect = sheetRef.current?.getBoundingClientRect();
                 if (!rect) return;
-                const cx = rect.left + originX * zoom;
-                const cy = rect.top + originY * zoom;
-                const baseAngle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
-                const startRot = tool.rotation;
+                const cx = rect.left + pivotX * zoom;
+                const cy = rect.top + pivotY * zoom;
+                const startAngle = Math.atan2(e.clientY - cy, e.clientX - cx);
+                const origRot = tool.rotation || 0;
                 const onMove = (mv: PointerEvent) => {
-                  const curAngle = (Math.atan2(mv.clientY - cy, mv.clientX - cx) * 180) / Math.PI;
-                  const nextRot = Math.round(startRot + curAngle - baseAngle);
-                  props.onUpdateGeometryTool(tool.id, (g) => ({
-                    ...g,
-                    rotation: ((nextRot % 360) + 360) % 360,
-                  }));
+                  const curAngle = Math.atan2(mv.clientY - cy, mv.clientX - cx);
+                  const degDelta = ((curAngle - startAngle) * 180) / Math.PI;
+                  const rawDeg = (origRot + degDelta + 360) % 360;
+                  const snappedDeg = geometrySnap ? Math.round(rawDeg / 5) * 5 : Number(rawDeg.toFixed(1));
+                  props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, rotation: snappedDeg }));
+                };
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+              };
+
+              const startScaleDrag = (e: React.PointerEvent) => {
+                if (geometryLocked) return;
+                e.stopPropagation();
+                const sx = e.clientX;
+                const startScale = tool.scale || 1;
+                const onMove = (mv: PointerEvent) => {
+                  const ds = (mv.clientX - sx) / (220 * zoom);
+                  const nextScale = Math.max(0.65, Math.min(1.75, Number((startScale + ds).toFixed(2))));
+                  props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, scale: nextScale }));
                 };
                 const onUp = () => {
                   window.removeEventListener('pointermove', onMove);
@@ -4451,12 +5742,12 @@ const A4SheetCanvas: React.FC<{
                     top: tool.y,
                     transform:
                       tool.toolKind === 'compass'
-                        ? `scale(${tool.scale})`
+                        ? 'none'
                         : `rotate(${tool.rotation}deg) scale(${tool.scale})`,
                     transformOrigin: 'top left',
                   }}
                   onPointerDown={startDragMove}
-                  className={`pointer-events-auto ${geometryLocked ? 'cursor-not-allowed' : 'cursor-grab'}`}
+                  className={`pointer-events-auto ${geometryLocked ? 'cursor-hc-pointer' : 'cursor-hc-move'}`}
                 >
                   {tool.toolKind === 'ruler-15' && (
                     <div className="relative">
@@ -4524,14 +5815,21 @@ const A4SheetCanvas: React.FC<{
                         </button>
                       </div>
                       {!geometryLocked && (
-                        <button
-                          type="button"
-                          onPointerDown={(e) => startRotateDrag(e, tool.x, tool.y)}
-                          title="Drag to Rotate Scale"
-                          className="absolute -right-2 -top-2 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-crosshair"
-                        >
-                          <RotateCw className="w-2.5 h-2.5" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onPointerDown={(e) => startRotateDrag(e, tool.x, tool.y)}
+                            title="Drag to Rotate Scale"
+                            className="absolute -right-2 -top-2 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-hc-crosshair"
+                          >
+                            <RotateCw className="w-2.5 h-2.5" />
+                          </button>
+                          <div
+                            onPointerDown={startScaleDrag}
+                            title="Drag to Resize Scale"
+                            className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-600 shadow cursor-nwse-resize"
+                          />
+                        </>
                       )}
                     </div>
                   )}
@@ -4598,14 +5896,21 @@ const A4SheetCanvas: React.FC<{
                         </button>
                       </div>
                       {!geometryLocked && (
-                        <button
-                          type="button"
-                          onPointerDown={(e) => startRotateDrag(e, tool.x + 110, tool.y + 110)}
-                          title="Drag to Rotate Protractor"
-                          className="absolute right-0 top-0 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-crosshair"
-                        >
-                          <RotateCw className="w-2.5 h-2.5" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onPointerDown={(e) => startRotateDrag(e, tool.x + 110, tool.y + 110)}
+                            title="Drag to Rotate Protractor"
+                            className="absolute right-0 top-0 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-hc-crosshair"
+                          >
+                            <RotateCw className="w-2.5 h-2.5" />
+                          </button>
+                          <div
+                            onPointerDown={startScaleDrag}
+                            title="Drag to Resize Protractor"
+                            className="absolute -right-1.5 bottom-0 w-3 h-3 rounded-full bg-white border-2 border-blue-600 shadow cursor-nwse-resize"
+                          />
+                        </>
                       )}
                     </div>
                   )}
@@ -4613,25 +5918,50 @@ const A4SheetCanvas: React.FC<{
                   {tool.toolKind === 'set-square-45' && (
                     <div className="relative">
                       <svg width={190} height={190}>
-                        <polygon points="0,0 0,190 190,190" fill="rgba(226,232,240,0.68)" stroke="#334155" strokeWidth={1.5} />
-                        <polygon points="34,66 34,158 126,158" fill="rgba(255,255,255,0.45)" stroke="#64748B" />
+                        <g transform={tool.flipped ? 'translate(190,0) scale(-1,1)' : undefined}>
+                          <polygon points="0,0 0,190 190,190" fill="rgba(226,232,240,0.68)" stroke="#334155" strokeWidth={1.5} />
+                          <polygon points="34,66 34,158 126,158" fill="rgba(255,255,255,0.45)" stroke="#64748B" />
+                        </g>
                       </svg>
-                      <button
-                        type="button"
+                      <div
                         onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, visible: false }))}
-                        className="absolute left-2 bottom-2 p-0.5 rounded bg-white/85 border border-slate-300 text-slate-600 hover:text-rose-600"
+                        className="absolute left-2 bottom-2 flex items-center gap-1"
                       >
-                        <X className="w-3 h-3" />
-                      </button>
-                      {!geometryLocked && (
+                        {!geometryLocked && (
+                          <button
+                            type="button"
+                            onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, flipped: !g.flipped }))}
+                            className="px-1.5 py-0.5 rounded bg-white/90 border border-slate-300 text-[9px] font-semibold text-slate-700 hover:text-blue-600"
+                            title="Flip Set Square"
+                          >
+                            Flip
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onPointerDown={(e) => startRotateDrag(e, tool.x, tool.y + 190)}
-                          className="absolute -right-2 bottom-0 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-crosshair"
+                          onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, visible: false }))}
+                          className="p-0.5 rounded bg-white/85 border border-slate-300 text-slate-600 hover:text-rose-600"
+                          title="Hide Set Square"
                         >
-                          <RotateCw className="w-2.5 h-2.5" />
+                          <X className="w-3 h-3" />
                         </button>
+                      </div>
+                      {!geometryLocked && (
+                        <>
+                          <button
+                            type="button"
+                            onPointerDown={(e) => startRotateDrag(e, tool.x, tool.y + 190)}
+                            title="Drag to Rotate Set Square"
+                            className="absolute -right-2 top-0 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-hc-crosshair"
+                          >
+                            <RotateCw className="w-2.5 h-2.5" />
+                          </button>
+                          <div
+                            onPointerDown={startScaleDrag}
+                            title="Drag to Resize Set Square"
+                            className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-600 shadow cursor-nwse-resize"
+                          />
+                        </>
                       )}
                     </div>
                   )}
@@ -4639,25 +5969,50 @@ const A4SheetCanvas: React.FC<{
                   {tool.toolKind === 'set-square-30' && (
                     <div className="relative">
                       <svg width={130} height={220}>
-                        <polygon points="0,0 0,220 127,220" fill="rgba(226,232,240,0.68)" stroke="#334155" strokeWidth={1.5} />
-                        <polygon points="24,74 24,190 90,190" fill="rgba(255,255,255,0.45)" stroke="#64748B" />
+                        <g transform={tool.flipped ? 'translate(130,0) scale(-1,1)' : undefined}>
+                          <polygon points="0,0 0,220 127,220" fill="rgba(226,232,240,0.68)" stroke="#334155" strokeWidth={1.5} />
+                          <polygon points="24,74 24,190 90,190" fill="rgba(255,255,255,0.45)" stroke="#64748B" />
+                        </g>
                       </svg>
-                      <button
-                        type="button"
+                      <div
                         onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, visible: false }))}
-                        className="absolute left-2 bottom-2 p-0.5 rounded bg-white/85 border border-slate-300 text-slate-600 hover:text-rose-600"
+                        className="absolute left-2 bottom-2 flex items-center gap-1"
                       >
-                        <X className="w-3 h-3" />
-                      </button>
-                      {!geometryLocked && (
+                        {!geometryLocked && (
+                          <button
+                            type="button"
+                            onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, flipped: !g.flipped }))}
+                            className="px-1.5 py-0.5 rounded bg-white/90 border border-slate-300 text-[9px] font-semibold text-slate-700 hover:text-blue-600"
+                            title="Flip Set Square"
+                          >
+                            Flip
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onPointerDown={(e) => startRotateDrag(e, tool.x, tool.y + 220)}
-                          className="absolute -right-2 bottom-0 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-crosshair"
+                          onClick={() => props.onUpdateGeometryTool(tool.id, (g) => ({ ...g, visible: false }))}
+                          className="p-0.5 rounded bg-white/85 border border-slate-300 text-slate-600 hover:text-rose-600"
+                          title="Hide Set Square"
                         >
-                          <RotateCw className="w-2.5 h-2.5" />
+                          <X className="w-3 h-3" />
                         </button>
+                      </div>
+                      {!geometryLocked && (
+                        <>
+                          <button
+                            type="button"
+                            onPointerDown={(e) => startRotateDrag(e, tool.x, tool.y + 220)}
+                            title="Drag to Rotate Set Square"
+                            className="absolute -right-2 top-0 w-4.5 h-4.5 rounded-full bg-blue-600 text-white border-2 border-white shadow flex items-center justify-center cursor-hc-crosshair"
+                          >
+                            <RotateCw className="w-2.5 h-2.5" />
+                          </button>
+                          <div
+                            onPointerDown={startScaleDrag}
+                            title="Drag to Resize Set Square"
+                            className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-600 shadow cursor-nwse-resize"
+                          />
+                        </>
                       )}
                     </div>
                   )}
@@ -4666,22 +6021,126 @@ const A4SheetCanvas: React.FC<{
                     const r = tool.compassRadiusPx || 90;
                     const apexX = r * 0.45;
                     const apexY = -102;
+                    const cutCompassArc = (startDeg: number, sweepDeg: number) => {
+                      const pts: InkPoint[] = [];
+                      const step = sweepDeg >= 120 ? 4 : 2;
+                      for (let d = 0; d <= sweepDeg; d += step) {
+                        const rad = ((startDeg + d) * Math.PI) / 180;
+                        pts.push({
+                          x: tool.x + Math.cos(rad) * r,
+                          y: tool.y + Math.sin(rad) * r,
+                        });
+                      }
+                      const finalRad = ((startDeg + sweepDeg) * Math.PI) / 180;
+                      pts.push({
+                        x: tool.x + Math.cos(finalRad) * r,
+                        y: tool.y + Math.sin(finalRad) * r,
+                      });
+                      const clipped = clipStrokeAgainstLockedTools(
+                        pts,
+                        geometryTools,
+                        geometryLocked,
+                        'compass'
+                      );
+                      clipped.forEach((seg, idx) => {
+                        if (seg.length === 0) return;
+                        props.onAddStroke({
+                          id: `cmp-${Date.now().toString(36)}-${idx}`,
+                          style: 'pencil',
+                          color: props.penColor || '#0F172A',
+                          width: 1.8,
+                          opacity: 1,
+                          points: seg,
+                        });
+                      });
+                    };
+
+                    const startPencilArcSweep = (e: React.PointerEvent) => {
+                      e.stopPropagation();
+                      const rect = sheetRef.current?.getBoundingClientRect();
+                      if (!rect) return;
+                      const cx = rect.left + tool.x * zoom;
+                      const cy = rect.top + tool.y * zoom;
+                      let prevAngle = Math.atan2(e.clientY - cy, e.clientX - cx);
+                      let unwrapped = (tool.rotation * Math.PI) / 180;
+                      const sweepPts: InkPoint[] = [
+                        {
+                          x: tool.x + Math.cos(unwrapped) * r,
+                          y: tool.y + Math.sin(unwrapped) * r,
+                        },
+                      ];
+                      setCompassArcPreview({ toolId: tool.id, pts: [...sweepPts] });
+
+                      const onMove = (mv: PointerEvent) => {
+                        const cur = Math.atan2(mv.clientY - cy, mv.clientX - cx);
+                        let delta = cur - prevAngle;
+                        while (delta > Math.PI) delta -= Math.PI * 2;
+                        while (delta < -Math.PI) delta += Math.PI * 2;
+                        prevAngle = cur;
+                        if (Math.abs(delta) < 0.002) return;
+
+                        const subSteps = Math.max(1, Math.ceil(Math.abs(delta) / 0.035));
+                        for (let s = 1; s <= subSteps; s++) {
+                          const a = unwrapped + (delta * s) / subSteps;
+                          sweepPts.push({
+                            x: tool.x + Math.cos(a) * r,
+                            y: tool.y + Math.sin(a) * r,
+                          });
+                        }
+                        unwrapped += delta;
+                        const rotDeg = ((unwrapped * 180) / Math.PI) % 360;
+                        props.onUpdateGeometryTool(tool.id, (g) => ({
+                          ...g,
+                          rotation: (rotDeg + 360) % 360,
+                        }));
+                        setCompassArcPreview({ toolId: tool.id, pts: [...sweepPts] });
+                      };
+
+                      const onUp = () => {
+                        window.removeEventListener('pointermove', onMove);
+                        window.removeEventListener('pointerup', onUp);
+                        setCompassArcPreview(null);
+                        if (sweepPts.length > 1) {
+                          const clipped = clipStrokeAgainstLockedTools(
+                            sweepPts,
+                            geometryTools,
+                            geometryLocked,
+                            'compass'
+                          );
+                          clipped.forEach((seg, idx) => {
+                            if (seg.length < 2) return;
+                            props.onAddStroke({
+                              id: `cmp-arc-${Date.now().toString(36)}-${idx}`,
+                              style: 'pencil',
+                              color: props.penColor || '#0F172A',
+                              width: 1.8,
+                              opacity: 1,
+                              points: seg,
+                            });
+                          });
+                        }
+                      };
+                      window.addEventListener('pointermove', onMove);
+                      window.addEventListener('pointerup', onUp);
+                    };
+
                     return (
                       <div className="relative">
-                        {/* Floating Compass Control Bar */}
+                        {/* Un-rotated Floating Compass Control Bar */}
                         <div
                           onPointerDown={(e) => e.stopPropagation()}
-                          className="absolute -top-36 -left-12 px-2 py-1 rounded-lg bg-slate-900 text-white shadow-xl flex items-center gap-1.5 text-[11px] whitespace-nowrap z-20"
+                          className="absolute -top-36 -left-14 px-2 py-1 rounded-lg bg-slate-900 text-white shadow-xl flex items-center gap-1 text-[11px] whitespace-nowrap z-20"
                         >
                           <button
                             type="button"
+                            disabled={geometryLocked}
                             onClick={() =>
                               props.onUpdateGeometryTool(tool.id, (g) => ({
                                 ...g,
                                 compassRadiusPx: Math.max(20, (g.compassRadiusPx || 90) - 8),
                               }))
                             }
-                            className="p-0.5 rounded hover:bg-slate-700"
+                            className="p-0.5 rounded hover:bg-slate-700 disabled:opacity-40"
                             title="Decrease Radius"
                           >
                             <Minus className="w-3 h-3" />
@@ -4689,13 +6148,14 @@ const A4SheetCanvas: React.FC<{
                           <span className="font-mono text-[11px]">r={cmRadius}cm</span>
                           <button
                             type="button"
+                            disabled={geometryLocked}
                             onClick={() =>
                               props.onUpdateGeometryTool(tool.id, (g) => ({
                                 ...g,
                                 compassRadiusPx: Math.min(260, (g.compassRadiusPx || 90) + 8),
                               }))
                             }
-                            className="p-0.5 rounded hover:bg-slate-700"
+                            className="p-0.5 rounded hover:bg-slate-700 disabled:opacity-40"
                             title="Increase Radius"
                           >
                             <Plus className="w-3 h-3" />
@@ -4703,8 +6163,9 @@ const A4SheetCanvas: React.FC<{
                           <div className="w-px h-3.5 bg-slate-700" />
                           <button
                             type="button"
+                            disabled={geometryLocked}
                             onClick={() => setCompassPickCenterId((id) => (id === tool.id ? null : tool.id))}
-                            className={`px-2 py-0.5 rounded font-medium ${
+                            className={`px-2 py-0.5 rounded font-medium disabled:opacity-40 ${
                               compassPickCenterId === tool.id ? 'bg-amber-500 text-slate-950' : 'bg-slate-700 hover:bg-slate-600'
                             }`}
                           >
@@ -4712,24 +6173,17 @@ const A4SheetCanvas: React.FC<{
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              const pts: InkPoint[] = [];
-                              for (let a = 0; a <= 360; a += 5) {
-                                pts.push({
-                                  x: tool.x + Math.cos((a * Math.PI) / 180) * r,
-                                  y: tool.y + Math.sin((a * Math.PI) / 180) * r,
-                                });
-                              }
-                              props.onAddStroke({
-                                id: `cmp-${Date.now()}`,
-                                style: 'pencil',
-                                color: '#0F172A',
-                                width: 1.8,
-                                opacity: 1,
-                                points: pts,
-                              });
-                            }}
+                            onClick={() => cutCompassArc(tool.rotation - 15, 30)}
+                            className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                            title="Cut 30° Construction Arc"
+                          >
+                            ◠ Arc
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => cutCompassArc(0, 360)}
                             className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                            title="Draw Full 360° Circle"
                           >
                             360°
                           </button>
@@ -4751,30 +6205,48 @@ const A4SheetCanvas: React.FC<{
                           </button>
                         </div>
 
-                        <svg width={180} height={140} className="overflow-visible">
-                          {/* Dashed preview orbit & red dashed radius line */}
-                          <circle
-                            cx={0}
-                            cy={0}
-                            r={r}
-                            fill="none"
-                            stroke="#3B82F6"
-                            strokeWidth={1.1}
-                            strokeDasharray="4 4"
-                            opacity={0.75}
-                          />
-                          <line x1={0} y1={0} x2={r} y2={0} stroke="#EF4444" strokeWidth={1.2} strokeDasharray="3 3" />
-                          {/* Hinged legs */}
-                          <line x1={apexX} y1={apexY - 14} x2={apexX} y2={apexY} stroke="#1E293B" strokeWidth={4} strokeLinecap="round" />
-                          <line x1={0} y1={0} x2={apexX} y2={apexY} stroke="#334155" strokeWidth={4.5} strokeLinecap="round" />
-                          <line x1={r} y1={0} x2={apexX} y2={apexY} stroke="#2563EB" strokeWidth={4.5} strokeLinecap="round" />
-                          <circle cx={apexX} cy={apexY} r={7} fill="#0F172A" stroke="#94A3B8" strokeWidth={1.5} />
-                          <circle cx={0} cy={0} r={4.5} fill="#DC2626" stroke="#FFFFFF" strokeWidth={1.2} />
-                          <circle cx={r} cy={0} r={4.5} fill="#2563EB" stroke="#FFFFFF" strokeWidth={1.2} />
-                          <text x={r / 2} y={14} fontSize={10} textAnchor="middle" fontFamily="monospace" fill="#DC2626" fontWeight={600}>
-                            r={cmRadius}cm
-                          </text>
-                        </svg>
+                        {/* Rotatable Compass Arms SVG around Needle Pivot (0, 0) */}
+                        <div
+                          style={{
+                            transform: `rotate(${tool.rotation}deg) scale(${tool.scale})`,
+                            transformOrigin: '0 0',
+                          }}
+                        >
+                          <svg width={180} height={140} className="overflow-visible">
+                            {/* Dashed preview orbit & red dashed radius line */}
+                            <circle
+                              cx={0}
+                              cy={0}
+                              r={r}
+                              fill="none"
+                              stroke="#3B82F6"
+                              strokeWidth={1.1}
+                              strokeDasharray="4 4"
+                              opacity={0.75}
+                            />
+                            <line x1={0} y1={0} x2={r} y2={0} stroke="#EF4444" strokeWidth={1.2} strokeDasharray="3 3" />
+                            {/* Hinged legs */}
+                            <line x1={apexX} y1={apexY - 14} x2={apexX} y2={apexY} stroke="#1E293B" strokeWidth={4} strokeLinecap="round" />
+                            <line x1={0} y1={0} x2={apexX} y2={apexY} stroke="#334155" strokeWidth={4.5} strokeLinecap="round" />
+                            <line x1={r} y1={0} x2={apexX} y2={apexY} stroke="#2563EB" strokeWidth={4.5} strokeLinecap="round" />
+                            <circle cx={apexX} cy={apexY} r={7} fill="#0F172A" stroke="#94A3B8" strokeWidth={1.5} />
+                            <circle cx={0} cy={0} r={4.5} fill="#DC2626" stroke="#FFFFFF" strokeWidth={1.2} />
+                            <text x={r / 2} y={14} fontSize={10} textAnchor="middle" fontFamily="monospace" fill="#DC2626" fontWeight={600}>
+                              r={cmRadius}cm
+                            </text>
+                            {/* Interactive Pencil Tip Drag Handle (Sweeps Smooth Small/Full Arcs) */}
+                            <g
+                              onPointerDown={startPencilArcSweep}
+                              className="cursor-hc-crosshair"
+                            >
+                              <circle cx={r} cy={0} r={14} fill="transparent" />
+                              <circle cx={r} cy={0} r={8.5} fill="#2563EB" stroke="#FFFFFF" strokeWidth={1.8} />
+                              <text x={r} y={3.5} fontSize={10} textAnchor="middle" fill="#FFFFFF" fontWeight={700}>
+                                ✎
+                              </text>
+                            </g>
+                          </svg>
+                        </div>
                       </div>
                     );
                   })()}

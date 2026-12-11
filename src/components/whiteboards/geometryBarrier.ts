@@ -5,10 +5,13 @@ function toLocal(pt: { x: number; y: number }, tool: GeometryToolInstance): { x:
   const dx = pt.x - tool.x;
   const dy = pt.y - tool.y;
   const s = tool.scale || 1;
-  return {
-    x: (dx * Math.cos(rad) - dy * Math.sin(rad)) / s,
-    y: (dx * Math.sin(rad) + dy * Math.cos(rad)) / s,
-  };
+  let lx = (dx * Math.cos(rad) - dy * Math.sin(rad)) / s;
+  const ly = (dx * Math.sin(rad) + dy * Math.cos(rad)) / s;
+  if (tool.flipped) {
+    if (tool.toolKind === 'set-square-45') lx = 190 - lx;
+    if (tool.toolKind === 'set-square-30') lx = 130 - lx;
+  }
+  return { x: lx, y: ly };
 }
 
 function pointInTriangle(
@@ -61,12 +64,20 @@ export function isPointInsideLockedTool(
       return !inHole;
     }
     case 'compass': {
-      // Compass head hinge & upper leg polygon around (0, -90) to (r, 0)
+      // Compass head hinge & needle/pencil leg triangle excluding pencil tip edge (lp.x === r, lp.y === 0)
       const r = tool.compassRadiusPx || 90;
-      const inLeftLeg = Math.abs(lp.x - lp.y * 0.05) < 10 && lp.y >= -105 && lp.y <= 0;
-      const inRightLeg =
-        Math.abs(lp.x - (r * (lp.y + 105)) / 105) < 10 && lp.y >= -105 && lp.y <= 0;
-      return inLeftLeg || inRightLeg;
+      const apexX = r * 0.45;
+      const apexY = -102;
+      if (lp.y < apexY - 22 || lp.y > 4) return false;
+      // Needle leg near (0,0) -> (apexX, apexY)
+      const tL = Math.max(0, Math.min(1, lp.y / apexY));
+      const legLx = apexX * tL;
+      const inLeftLeg = Math.abs(lp.x - legLx) < 8 && lp.y >= apexY && lp.y <= 2;
+      // Pencil leg from (r,0) -> (apexX, apexY), exclude very tip r - 6..r so compass can cut arcs cleanly
+      const legRx = r + (apexX - r) * tL;
+      const inRightLeg = Math.abs(lp.x - legRx) < 8 && lp.y >= apexY && lp.y <= -6;
+      const inHead = Math.hypot(lp.x - apexX, lp.y - apexY) < 12;
+      return inLeftLeg || inRightLeg || inHead;
     }
     default:
       return false;
@@ -76,10 +87,11 @@ export function isPointInsideLockedTool(
 export function isPointInsideAnyLockedTool(
   pt: { x: number; y: number },
   tools: GeometryToolInstance[],
-  geometryLocked: boolean
+  geometryLocked: boolean,
+  excludeToolKind?: GeometryToolInstance['toolKind']
 ): boolean {
   if (!geometryLocked) return false;
-  return tools.some((t) => isPointInsideLockedTool(pt, t));
+  return tools.some((t) => (!excludeToolKind || t.toolKind !== excludeToolKind) && isPointInsideLockedTool(pt, t));
 }
 
 function findBoundaryIntersection(
@@ -111,12 +123,15 @@ function findBoundaryIntersection(
 export function clipStrokeAgainstLockedTools(
   points: InkPoint[],
   tools: GeometryToolInstance[],
-  geometryLocked: boolean
+  geometryLocked: boolean,
+  excludeToolKind?: GeometryToolInstance['toolKind']
 ): InkPoint[][] {
-  if (!geometryLocked || tools.every((t) => !t.visible)) {
+  const activeTools = tools.filter(
+    (t) => t.visible && (!excludeToolKind || t.toolKind !== excludeToolKind)
+  );
+  if (!geometryLocked || activeTools.length === 0) {
     return points.length > 0 ? [points] : [];
   }
-  const activeTools = tools.filter((t) => t.visible);
   const segments: InkPoint[][] = [];
   let current: InkPoint[] = [];
 
@@ -145,25 +160,43 @@ export function clipStrokeAgainstLockedTools(
   return segments;
 }
 
-// Straightedge bevel snapping for magnetic geometry guides
+// Straightedge bevel snapping for magnetic geometry guides + optional endpoint snapping
 export function snapPointToGeometryEdges(
   pt: InkPoint,
   tools: GeometryToolInstance[],
-  enableGuides: boolean
+  enableGuides: boolean,
+  snapEndpoints = false,
+  extraEndpoints: { x: number; y: number }[] = []
 ): InkPoint {
-  if (!enableGuides) return pt;
-  const threshold = 11;
   let best = pt;
-  let bestDist = threshold;
+  let bestDist = 11;
 
   const toWorld = (lx: number, ly: number, t: GeometryToolInstance) => {
     const rad = (t.rotation * Math.PI) / 180;
     const s = t.scale || 1;
+    let adjX = lx;
+    if (t.flipped) {
+      if (t.toolKind === 'set-square-45') adjX = 190 - lx;
+      if (t.toolKind === 'set-square-30') adjX = 130 - lx;
+    }
     return {
-      x: t.x + (lx * Math.cos(rad) - ly * Math.sin(rad)) * s,
-      y: t.y + (lx * Math.sin(rad) + ly * Math.cos(rad)) * s,
+      x: t.x + (adjX * Math.cos(rad) - ly * Math.sin(rad)) * s,
+      y: t.y + (adjX * Math.sin(rad) + ly * Math.cos(rad)) * s,
     };
   };
+
+  if (snapEndpoints && extraEndpoints.length > 0) {
+    for (const ep of extraEndpoints) {
+      const d = Math.hypot(pt.x - ep.x, pt.y - ep.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { ...pt, x: ep.x, y: ep.y };
+      }
+    }
+    if (best !== pt) return best;
+  }
+
+  if (!enableGuides) return pt;
 
   for (const t of tools) {
     if (!t.visible) continue;

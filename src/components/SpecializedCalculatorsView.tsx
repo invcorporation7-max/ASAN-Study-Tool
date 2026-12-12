@@ -341,6 +341,18 @@ export function SpecializedCalculatorsView() {
           </span>
         </div>
 
+        <div className="mt-3 rounded-lg border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/50 dark:bg-amber-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+          <div>
+            <span className="font-bold">Under Development:</span>{' '}
+            <span>
+              Specialized Calculators Suite programmable feature &amp; Calculator Feature Extension. Current 5 Lite engines remain fully active.
+            </span>
+          </div>
+          <span className="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap">
+            Status · Under Development
+          </span>
+        </div>
+
         {/* 5 Specialized Calculator Tabs */}
         <div className="mt-4 flex flex-wrap gap-2">
           {SUITE_TABS.map((tab) => {

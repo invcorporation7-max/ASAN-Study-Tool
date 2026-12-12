@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Bug,
   Check,
   CheckCircle2,
   ClipboardPaste,
@@ -58,6 +59,9 @@ import type {
 } from '../types/pdm';
 import { BlockFlowchartStudio } from './pdm/BlockFlowchartStudio';
 import { IdeOutputWindow } from './pdm/IdeOutputWindow';
+import { IpoDebuggerPanel } from './pdm/IpoDebuggerPanel';
+import { SyntaxHighlightedCodeEditor } from './pdm/SyntaxHighlightedCodeEditor';
+import { runIpoDryRunAnalysis } from '../lib/pdm/ipoDryRunTracer';
 import {
   MainMethodGeneratorPanel,
   ProgressTrackerView,
@@ -72,13 +76,14 @@ import {
   type ContributorModulesBundle,
 } from '../lib/contributorModules';
 
-type SectionId = '01' | '02' | '03' | '04' | '05' | '06';
+type SectionId = '01' | '02' | 'debug' | '03' | '04' | '05' | '06';
 type LabSubView = 'progress' | SectionId | 'save' | 'share';
 
 const VALID_SUBVIEWS: LabSubView[] = [
   'progress',
   '01',
   '02',
+  'debug',
   '03',
   '04',
   '05',
@@ -107,6 +112,8 @@ function subViewBreadcrumbLabel(view: LabSubView): string {
       return 'Question';
     case '02':
       return 'Program';
+    case 'debug':
+      return 'IPO Cycle & Dry-Run Debugger';
     case '03':
       return 'Algorithm';
     case '04':
@@ -148,6 +155,10 @@ export const ComputerLabView: React.FC = () => {
   const [showFilesDrawer, setShowFilesDrawer] = useState(false);
   const [showTestCases, setShowTestCases] = useState(false);
   const [showRandomInput, setShowRandomInput] = useState(false);
+  const [showInlineIpo, setShowInlineIpo] = useState(false);
+  const [debugStepIdx, setDebugStepIdx] = useState(0);
+  const [debugRunRev, setDebugRunRev] = useState(0);
+  const [focusEditorLine, setFocusEditorLine] = useState<number | null>(null);
   const [newFileName, setNewFileName] = useState('data.txt');
   const [newWsName, setNewWsName] = useState('');
   const [creatingWs, setCreatingWs] = useState(false);
@@ -417,6 +428,36 @@ export const ComputerLabView: React.FC = () => {
     return analyzeProgramForMain(currentCode, activeItem.language, currentClass.name);
   }, [activeItem, currentClass, currentCode]);
 
+  const ipoReport = useMemo(() => {
+    if (!activeItem) {
+      return runIpoDryRunAnalysis({
+        language: 'java',
+        sources: [{ name: 'Main', code: '' }],
+        entryClassName: 'Main',
+        stdin: '',
+      });
+    }
+    const sources = activeItem.classes.map((cls) => ({
+      name: cls.name,
+      code: activeItem.programsByClass[cls.id] || '',
+    }));
+    const entryCls =
+      activeItem.classes.find((c) =>
+        /\bpublic\s+static\s+void\s+main\b/.test(activeItem.programsByClass[c.id] || '')
+      )?.name ||
+      currentClass?.name ||
+      'Main';
+    return runIpoDryRunAnalysis({
+      language: activeItem.language,
+      sources,
+      entryClassName: entryCls,
+      stdin: skipPrefilledInput ? '' : activeItem.sampleInputText || '',
+      workspaceFiles: activeItem.managedFiles || [],
+    });
+  }, [activeItem, currentClass, skipPrefilledInput, debugRunRev]);
+
+  const activeDebugStep = ipoReport.steps[debugStepIdx] || null;
+
   const handleRunProgram = async (overrideStdin?: string, extraReplCmds?: string[]) => {
     if (!activeItem) return;
     setIsRunning(true);
@@ -655,7 +696,7 @@ export const ComputerLabView: React.FC = () => {
     );
 
   const isSectionView = (
-    ['01', '02', '03', '04', '05', '06'] as LabSubView[]
+    ['01', '02', 'debug', '03', '04', '05', '06'] as LabSubView[]
   ).includes(activeView);
   const activeSecIndex = isSectionView ? (activeView as SectionId) : '01';
 
@@ -943,6 +984,14 @@ export const ComputerLabView: React.FC = () => {
                 <>
                   <button
                     type="button"
+                    onClick={() => navigateTo('debug')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-cyan-300 hover:border-blue-500"
+                  >
+                    <Bug className="h-3.5 w-3.5" />
+                    IPO &amp; Dry-Run Debug
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleRunProgram()}
                     disabled={isRunning}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs"
@@ -958,6 +1007,30 @@ export const ComputerLabView: React.FC = () => {
                     </span>
                   </button>
                   {statusToggleButton('sourceCode', 'Source Code')}
+                </>
+              )}
+
+              {activeSecIndex === 'debug' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('02')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
+                  >
+                    <Code2 className="h-3.5 w-3.5" />
+                    02. Code Editor
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDebugStepIdx(0);
+                      setDebugRunRev((r) => r + 1);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 text-xs font-bold text-white"
+                  >
+                    <Bug className="h-3.5 w-3.5" />
+                    Dry-Run Trace ({ipoReport.steps.length} steps)
+                  </button>
                 </>
               )}
 
@@ -1467,18 +1540,29 @@ export const ComputerLabView: React.FC = () => {
                   </div>
                 )}
 
-                {/* Code Editor Card */}
+                {/* Code Editor Card with Legend-Matched Token Highlighting */}
                 <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3.5 py-2 text-xs">
                     <span className="font-mono font-bold text-slate-100">
                       {currentClass.name}
                       {langExt(activeItem.language)}
                     </span>
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono text-slate-400">
                       <span>{lineCount} lines</span>
                       <span>
                         {inlineCommentCount} comments / {minCommentsRequired} min
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowInlineIpo((v) => !v)}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-sans font-semibold transition ${
+                          showInlineIpo
+                            ? 'border-cyan-400 bg-cyan-950/60 text-cyan-300'
+                            : 'border-slate-700 bg-slate-800 text-slate-200 hover:border-cyan-500'
+                        }`}
+                      >
+                        <Bug className="h-3 w-3" /> {showInlineIpo ? 'Hide IPO Trace' : 'Inspect IPO & Debug'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => void handleRunProgram()}
@@ -1489,30 +1573,53 @@ export const ComputerLabView: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                  <div className="border-b border-slate-800/80 bg-slate-900/60 px-3.5 py-1 text-[10px] font-mono text-slate-400 flex flex-wrap gap-3">
-                    <span>IDE Syntax Ready:</span>
-                    <span className="text-sky-400">Data Types</span>
-                    <span className="text-purple-400">Keywords</span>
-                    <span className="text-amber-300">Methods</span>
-                    <span className="text-emerald-400">Strings &amp; Numbers</span>
-                    <span className="text-slate-400">Comments / Javadoc</span>
+                  <div className="border-b border-slate-800/80 bg-slate-900/60 px-3.5 py-1 text-[10px] font-mono text-slate-400 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap gap-3">
+                      <span>IDE Syntax Ready:</span>
+                      <span className="text-sky-400">Data Types</span>
+                      <span className="text-purple-400">Keywords</span>
+                      <span className="text-amber-300">Methods</span>
+                      <span className="text-emerald-400">Strings &amp; Numbers</span>
+                      <span className="text-slate-400">Comments / Javadoc</span>
+                    </div>
+                    {ipoReport.outputLineNumbers.length > 0 && (
+                      <span className="text-emerald-400 tabular-nums">
+                        Output lines highlighted ({ipoReport.outputLineNumbers.join(', ')})
+                      </span>
+                    )}
                   </div>
-                  <textarea
-                    rows={16}
-                    value={currentCode}
+                  <SyntaxHighlightedCodeEditor
+                    code={currentCode}
+                    language={activeItem.language}
                     onKeyDown={handleEditorKeyDown}
-                    onChange={(e) => {
+                    onChange={(next) => {
                       updateItem(activeItem.id, {
                         programsByClass: {
                           ...activeItem.programsByClass,
-                          [currentClass.id]: e.target.value,
+                          [currentClass.id]: next,
                         },
                       });
                     }}
-                    spellCheck={false}
-                    className="w-full bg-slate-950 p-4 font-mono text-[13px] leading-relaxed text-slate-100 focus:outline-none resize-y"
+                    activeDebugLine={showInlineIpo ? activeDebugStep?.lineNo ?? null : null}
+                    errorLines={ipoReport.errorLineNumbers}
+                    outputLines={ipoReport.outputLineNumbers}
+                    focusLine={focusEditorLine}
+                    rows={16}
                   />
                 </div>
+
+                {showInlineIpo && (
+                  <IpoDebuggerPanel
+                    report={ipoReport}
+                    activeStepIdx={debugStepIdx}
+                    onChangeStepIdx={setDebugStepIdx}
+                    onRerunTrace={() => {
+                      setDebugStepIdx(0);
+                      setDebugRunRev((r) => r + 1);
+                    }}
+                    onFocusLine={(ln) => setFocusEditorLine(ln)}
+                  />
+                )}
               </div>
 
               {/* Stacked Execute Program Console Card directly below Editor (Screenshot 3) */}
@@ -1666,6 +1773,93 @@ export const ComputerLabView: React.FC = () => {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" /> 01. Question
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('debug')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-semibold text-white"
+                >
+                  02b. IPO &amp; Dry-Run Debug <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ============================================================== */}
+          {/* SECTION DEBUG: IPO CYCLE & LOGICAL ERROR DRY-RUN DEBUGGER      */}
+          {/* ============================================================== */}
+          {activeSecIndex === 'debug' && currentClass && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <div className="lg:col-span-5 space-y-2">
+                  <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 shadow-sm">
+                    <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3.5 py-2 text-xs">
+                      <span className="font-mono font-bold text-slate-100">
+                        Live Code Watch — {currentClass.name}
+                        {langExt(activeItem.language)}
+                      </span>
+                      {activeDebugStep && (
+                        <span className="font-mono text-[11px] text-cyan-400 tabular-nums">
+                          Line {activeDebugStep.lineNo}
+                        </span>
+                      )}
+                    </div>
+                    <SyntaxHighlightedCodeEditor
+                      code={currentCode}
+                      language={activeItem.language}
+                      onChange={(next) => {
+                        updateItem(activeItem.id, {
+                          programsByClass: {
+                            ...activeItem.programsByClass,
+                            [currentClass.id]: next,
+                          },
+                        });
+                      }}
+                      activeDebugLine={activeDebugStep?.lineNo ?? null}
+                      errorLines={ipoReport.errorLineNumbers}
+                      outputLines={ipoReport.outputLineNumbers}
+                      focusLine={focusEditorLine}
+                      rows={14}
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-1.5">
+                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
+                      Program Input (stdin — edit to test input mismatches)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={activeItem.sampleInputText}
+                      onChange={(e) =>
+                        updateItem(activeItem.id, { sampleInputText: e.target.value })
+                      }
+                      placeholder="Type console inputs line by line..."
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="lg:col-span-7">
+                  <IpoDebuggerPanel
+                    report={ipoReport}
+                    activeStepIdx={debugStepIdx}
+                    onChangeStepIdx={setDebugStepIdx}
+                    onRerunTrace={() => {
+                      setDebugStepIdx(0);
+                      setDebugRunRev((r) => r + 1);
+                    }}
+                    onFocusLine={(ln) => setFocusEditorLine(ln)}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('02')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" /> 02. Program
                 </button>
                 <button
                   type="button"

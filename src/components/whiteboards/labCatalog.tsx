@@ -669,11 +669,23 @@ export function getElementPortsWorld(
       normX = 0.08 + 0.84 * ((el.params.pivotPct ?? 50) / 100);
     }
     if (el.presetId === 'mech-pulley') {
-      const rNorm = Math.min(0.46, Math.max(0.24, (el.params.radiusPx ?? 38) / Math.max(40, el.width)));
-      if (port.id === 'left') normX = 0.5 - rNorm;
-      if (port.id === 'right') normX = 0.5 + rNorm;
-      if (port.id === 'top') normY = 0.5 - rNorm;
-      if (port.id === 'bottom') normY = 0.5 + rNorm;
+      const mt = el.params.mountType ?? 1;
+      const cyNorm = mt === 1 ? 0.54 : mt === 2 ? 0.46 : 0.5;
+      const rNorm = Math.min(0.42, Math.max(0.22, (el.params.radiusPx ?? 38) / Math.max(40, el.width)));
+      if (port.id === 'left') {
+        normX = 0.5 - rNorm;
+        normY = cyNorm;
+      }
+      if (port.id === 'right') {
+        normX = 0.5 + rNorm;
+        normY = cyNorm;
+      }
+      if (port.id === 'top') {
+        normY = mt === 1 ? 0.05 : cyNorm - rNorm;
+      }
+      if (port.id === 'bottom') {
+        normY = mt === 2 ? 0.95 : cyNorm + rNorm;
+      }
     }
     if (el.presetId === 'mech-wedge') {
       const flip = (el.params.flip ?? 0) === 1;
@@ -925,6 +937,7 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
         : el.fillColor || 'rgba(29,78,216,0.12)';
   const sw = el.strokeWidth || 2;
   const dash = el.lineStyle === 'dashed' ? '6 4' : el.lineStyle === 'dotted' ? '2 3' : undefined;
+  const isMargin = el.renderStyle === 'margin';
   const hiddenDash = el.renderStyle === 'hollow' ? '4 3' : undefined;
   const p = el.params || {};
   const id = el.presetId;
@@ -976,45 +989,55 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
 
   // --- MODULAR MECHANICS ---
   if (id === 'mech-pulley') {
-    const r = Math.min(w, h) * Math.min(0.46, Math.max(0.24, (p.radiusPx ?? 38) / Math.max(40, w)));
-    const cx = w / 2;
-    const cy = h / 2;
-    const rot = el.wheelAngle || 0;
     const mt = p.mountType ?? 1; // 0 movable, 1 ceiling, 2 floor
+    const r = Math.min(w, h) * Math.min(0.42, Math.max(0.22, (p.radiusPx ?? 38) / Math.max(40, w)));
+    const cx = w / 2;
+    const cy = mt === 1 ? h * 0.54 : mt === 2 ? h * 0.46 : h * 0.5;
+    const rot = el.wheelAngle || 0;
+    const innerR = Math.max(8, r * 0.72);
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-        {mt === 1 && (
+        {!isMargin && mt === 1 && (
           <>
-            <line x1={cx - 18} y1={3} x2={cx + 18} y2={3} stroke={stroke} strokeWidth={3} />
-            <line x1={cx} y1={3} x2={cx} y2={cy} stroke={stroke} strokeWidth={sw} />
+            <line x1={cx - 24} y1={5} x2={cx + 24} y2={5} stroke={stroke} strokeWidth={3.2} />
+            {[cx - 18, cx - 9, cx, cx + 9, cx + 18].map((hx) => (
+              <line key={hx} x1={hx} y1={5} x2={hx + 5} y2={0} stroke="#64748B" strokeWidth={1.1} />
+            ))}
+            <line x1={cx} y1={5} x2={cx} y2={cy} stroke={stroke} strokeWidth={sw} />
           </>
         )}
-        {mt === 2 && (
+        {!isMargin && mt === 2 && (
           <>
-            <line x1={cx - 18} y1={h - 3} x2={cx + 18} y2={h - 3} stroke={stroke} strokeWidth={3} />
-            <line x1={cx} y1={h - 3} x2={cx} y2={cy} stroke={stroke} strokeWidth={sw} />
+            <line x1={cx - 24} y1={h - 5} x2={cx + 24} y2={h - 5} stroke={stroke} strokeWidth={3.2} />
+            <line x1={cx} y1={h - 5} x2={cx} y2={cy} stroke={stroke} strokeWidth={sw} />
           </>
         )}
-        {mt === 0 && (
+        {!isMargin && mt === 0 && (
           <path d={`M ${cx} ${h - 6} L ${cx} ${cy}`} stroke={stroke} strokeWidth={sw} strokeDasharray="3 2" />
         )}
-        <g transform={`rotate(${rot} ${cx} ${cy})`}>
-          <circle cx={cx} cy={cy} r={r} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-          <circle cx={cx} cy={cy} r={r * 0.72} fill="none" stroke={stroke} strokeWidth={1} opacity={0.5} />
-          {[0, 60, 120].map((a) => (
-            <line
-              key={a}
-              x1={cx - r * 0.72 * Math.cos((a * Math.PI) / 180)}
-              y1={cy - r * 0.72 * Math.sin((a * Math.PI) / 180)}
-              x2={cx + r * 0.72 * Math.cos((a * Math.PI) / 180)}
-              y2={cy + r * 0.72 * Math.sin((a * Math.PI) / 180)}
-              stroke={stroke}
-              strokeWidth={1.3}
-            />
-          ))}
-        </g>
-        <circle cx={cx} cy={cy} r={4} fill={stroke} />
-        {renderExtraCustomLabels([])}
+        <circle cx={cx} cy={cy} r={r} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        {!isMargin && (
+          <>
+            <g transform={`rotate(${rot} ${cx} ${cy})`}>
+              <circle cx={cx} cy={cy} r={innerR} fill="none" stroke={stroke} strokeWidth={1.1} strokeDasharray="4 3" opacity={0.6} />
+              {[0, 120, 240].map((a) => (
+                <line
+                  key={a}
+                  x1={cx}
+                  y1={cy}
+                  x2={cx + (innerR - 1) * Math.cos((a * Math.PI) / 180)}
+                  y2={cy + (innerR - 1) * Math.sin((a * Math.PI) / 180)}
+                  stroke={stroke}
+                  strokeWidth={1.2}
+                  opacity={0.4}
+                />
+              ))}
+            </g>
+            <circle cx={cx} cy={cy} r={5.5} fill="#FFFFFF" stroke={stroke} strokeWidth={1.8} />
+            <circle cx={cx} cy={cy} r={2.2} fill={stroke} />
+          </>
+        )}
+        {!isMargin && renderExtraCustomLabels([])}
       </svg>
     );
   }
@@ -1025,16 +1048,20 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <line x1={w / 2} y1={4} x2={w / 2} y2={h - 4} stroke={stroke} strokeWidth={gauge} strokeDasharray={dash} />
-        <circle cx={w / 2} cy={5} r={2.5} fill={stroke} />
-        <circle cx={w / 2} cy={h - 5} r={2.5} fill={stroke} />
-        {showTension && (
+        {!isMargin && (
           <>
-            <polygon points={`${w / 2},${h * 0.28} ${w / 2 - 4},${h * 0.36} ${w / 2 + 4},${h * 0.36}`} fill="#DC2626" />
-            <polygon points={`${w / 2},${h * 0.72} ${w / 2 - 4},${h * 0.64} ${w / 2 + 4},${h * 0.64}`} fill="#DC2626" />
-            {txt(w / 2 + 12, h / 2 + 3, el.labels.T || 'T', 10.5, '#DC2626', 'T')}
+            <circle cx={w / 2} cy={5} r={2.5} fill={stroke} />
+            <circle cx={w / 2} cy={h - 5} r={2.5} fill={stroke} />
+            {showTension && (
+              <>
+                <polygon points={`${w / 2},${h * 0.28} ${w / 2 - 4},${h * 0.36} ${w / 2 + 4},${h * 0.36}`} fill="#DC2626" />
+                <polygon points={`${w / 2},${h * 0.72} ${w / 2 - 4},${h * 0.64} ${w / 2 + 4},${h * 0.64}`} fill="#DC2626" />
+                {txt(w / 2 + 12, h / 2 + 3, el.labels.T || 'T', 10.5, '#DC2626', 'T')}
+              </>
+            )}
+            {renderExtraCustomLabels(['T'])}
           </>
         )}
-        {renderExtraCustomLabels(['T'])}
       </svg>
     );
   }
@@ -1150,48 +1177,56 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
 
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-        <line x1={8} y1={cy} x2={w - 8} y2={cy} stroke="#475569" strokeWidth={1.1} />
-        <line x1={cx} y1={10} x2={cx} y2={h - 10} stroke="#64748B" strokeWidth={1} strokeDasharray="3 3" />
-        {isConvex ? (
-          <path d={`M ${cx} 14 Q ${cx + 22} ${cy} ${cx} ${h - 14} Q ${cx - 22} ${cy} ${cx} 14 Z`} fill={lensFill} stroke={stroke} strokeWidth={sw} />
-        ) : (
-          <path d={`M ${cx - 12} 14 Q ${cx - 2} ${cy} ${cx - 12} ${h - 14} L ${cx + 12} ${h - 14} Q ${cx + 2} ${cy} ${cx + 12} 14 Z`} fill={lensFill} stroke={stroke} strokeWidth={sw} />
-        )}
-        <circle cx={cx - f} cy={cy} r={2.8} fill="#DC2626" />
-        <circle cx={cx + f} cy={cy} r={2.8} fill="#DC2626" />
-        <circle cx={cx} cy={cy} r={2.5} fill="#0F172A" />
-        <line x1={objX} y1={cy} x2={objX} y2={cy - oh} stroke="#1D4ED8" strokeWidth={2.4} />
-        <polygon points={`${objX},${cy - oh - 4} ${objX - 4},${cy - oh + 4} ${objX + 4},${cy - oh + 4}`} fill="#1D4ED8" />
-        <line x1={objX} y1={cy - oh} x2={cx} y2={cy - oh} stroke="#EF4444" strokeWidth={1.5} />
-        {isConvex ? (
+        {!isMargin && (
           <>
-            <line x1={cx} y1={cy - oh} x2={v > 0 ? cx + v : rayRightEndX} y2={v > 0 ? cy - ih : cy + ((rayRightEndX - cx) / f) * oh} stroke="#EF4444" strokeWidth={1.5} />
-            {v < 0 && <line x1={cx} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />}
-          </>
-        ) : (
-          <>
-            <line x1={cx} y1={cy - oh} x2={rayRightEndX} y2={parallelRayEndY} stroke="#EF4444" strokeWidth={1.5} />
-            <line x1={cx} y1={cy - oh} x2={cx - f} y2={cy} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />
+            <line x1={8} y1={cy} x2={w - 8} y2={cy} stroke="#475569" strokeWidth={1.1} />
+            <line x1={cx} y1={10} x2={cx} y2={h - 10} stroke="#64748B" strokeWidth={1} strokeDasharray="3 3" />
           </>
         )}
-        <line x1={objX} y1={cy - oh} x2={v > 0 && isConvex ? cx + v : rayRightEndX} y2={v > 0 && isConvex ? cy - ih : centerRayEndY} stroke="#16A34A" strokeWidth={1.4} />
-        {v < 0 && isConvex && <line x1={objX} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#16A34A" strokeWidth={1.3} strokeDasharray="4 3" />}
-        {Math.abs(v) < 550 && (
+        {isConvex ? (
+          <path d={`M ${cx} 14 Q ${cx + 22} ${cy} ${cx} ${h - 14} Q ${cx - 22} ${cy} ${cx} 14 Z`} fill={lensFill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        ) : (
+          <path d={`M ${cx - 12} 14 Q ${cx - 2} ${cy} ${cx - 12} ${h - 14} L ${cx + 12} ${h - 14} Q ${cx + 2} ${cy} ${cx + 12} 14 Z`} fill={lensFill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        )}
+        {!isMargin && (
           <>
-            <line x1={cx + v} y1={cy} x2={cx + v} y2={cy - ih} stroke="#7C3AED" strokeWidth={2.2} strokeDasharray={v < 0 ? '4 2.5' : undefined} />
-            {ih >= 0 ? (
-              <polygon points={`${cx + v},${cy - ih - 4} ${cx + v - 3.5},${cy - ih + 3} ${cx + v + 3.5},${cy - ih + 3}`} fill="#7C3AED" />
+            <circle cx={cx - f} cy={cy} r={2.8} fill="#DC2626" />
+            <circle cx={cx + f} cy={cy} r={2.8} fill="#DC2626" />
+            <circle cx={cx} cy={cy} r={2.5} fill="#0F172A" />
+            <line x1={objX} y1={cy} x2={objX} y2={cy - oh} stroke="#1D4ED8" strokeWidth={2.4} />
+            <polygon points={`${objX},${cy - oh - 4} ${objX - 4},${cy - oh + 4} ${objX + 4},${cy - oh + 4}`} fill="#1D4ED8" />
+            <line x1={objX} y1={cy - oh} x2={cx} y2={cy - oh} stroke="#EF4444" strokeWidth={1.5} />
+            {isConvex ? (
+              <>
+                <line x1={cx} y1={cy - oh} x2={v > 0 ? cx + v : rayRightEndX} y2={v > 0 ? cy - ih : cy + ((rayRightEndX - cx) / f) * oh} stroke="#EF4444" strokeWidth={1.5} />
+                {v < 0 && <line x1={cx} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />}
+              </>
             ) : (
-              <polygon points={`${cx + v},${cy - ih + 4} ${cx + v - 3.5},${cy - ih - 3} ${cx + v + 3.5},${cy - ih - 3}`} fill="#7C3AED" />
+              <>
+                <line x1={cx} y1={cy - oh} x2={rayRightEndX} y2={parallelRayEndY} stroke="#EF4444" strokeWidth={1.5} />
+                <line x1={cx} y1={cy - oh} x2={cx - f} y2={cy} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />
+              </>
             )}
+            <line x1={objX} y1={cy - oh} x2={v > 0 && isConvex ? cx + v : rayRightEndX} y2={v > 0 && isConvex ? cy - ih : centerRayEndY} stroke="#16A34A" strokeWidth={1.4} />
+            {v < 0 && isConvex && <line x1={objX} y1={cy - oh} x2={cx + v} y2={cy - ih} stroke="#16A34A" strokeWidth={1.3} strokeDasharray="4 3" />}
+            {Math.abs(v) < 550 && (
+              <>
+                <line x1={cx + v} y1={cy} x2={cx + v} y2={cy - ih} stroke="#7C3AED" strokeWidth={2.2} strokeDasharray={v < 0 ? '4 2.5' : undefined} />
+                {ih >= 0 ? (
+                  <polygon points={`${cx + v},${cy - ih - 4} ${cx + v - 3.5},${cy - ih + 3} ${cx + v + 3.5},${cy - ih + 3}`} fill="#7C3AED" />
+                ) : (
+                  <polygon points={`${cx + v},${cy - ih + 4} ${cx + v - 3.5},${cy - ih - 3} ${cx + v + 3.5},${cy - ih - 3}`} fill="#7C3AED" />
+                )}
+              </>
+            )}
+            {txt(cx + 8, cy + 13, el.labels.O ?? 'O', 9.5, '#0F172A', 'O')}
+            {txt(cx - f, cy + 14, el.labels.F1 ?? 'F₁', 9.5, '#DC2626', 'F1')}
+            {txt(cx + f, cy + 14, el.labels.F2 ?? 'F₂', 9.5, '#DC2626', 'F2')}
+            {txt(objX - 10, cy - oh / 2, el.labels.obj ?? 'AB', 9.5, '#1D4ED8', 'obj')}
+            {Math.abs(v) < 550 && txt(cx + v, cy + (ih >= 0 ? -ih - 9 : -ih + 14), el.labels.img ?? "A'B'", 9.5, '#7C3AED', 'img')}
+            {renderExtraCustomLabels(['O', 'F1', 'F2', 'obj', 'img'])}
           </>
         )}
-        {txt(cx + 8, cy + 13, el.labels.O ?? 'O', 9.5, '#0F172A', 'O')}
-        {txt(cx - f, cy + 14, el.labels.F1 ?? 'F₁', 9.5, '#DC2626', 'F1')}
-        {txt(cx + f, cy + 14, el.labels.F2 ?? 'F₂', 9.5, '#DC2626', 'F2')}
-        {txt(objX - 10, cy - oh / 2, el.labels.obj ?? 'AB', 9.5, '#1D4ED8', 'obj')}
-        {Math.abs(v) < 550 && txt(cx + v, cy + (ih >= 0 ? -ih - 9 : -ih + 14), el.labels.img ?? "A'B'", 9.5, '#7C3AED', 'img')}
-        {renderExtraCustomLabels(['O', 'F1', 'F2', 'obj', 'img'])}
       </svg>
     );
   }
@@ -1213,85 +1248,210 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
 
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-        <line x1={8} y1={cy} x2={w - 8} y2={cy} stroke="#475569" strokeWidth={1.1} />
-        <path d={`M ${px - curveDir * 0.4} 18 Q ${px + curveDir} ${cy} ${px - curveDir * 0.4} ${h - 18}`} fill="none" stroke={stroke} strokeWidth={3} />
-        {/* Silver hatching behind mirror */}
-        {[26, 44, 62, 80, 98, 116, 134, 152].filter((y) => y < h - 22).map((yy) => (
-          <line key={yy} x1={px + 2} y1={yy} x2={px + 8} y2={yy - 5} stroke="#64748B" strokeWidth={1.2} />
-        ))}
-        <circle cx={px + f} cy={cy} r={2.8} fill="#DC2626" />
-        <circle cx={px + 2 * f} cy={cy} r={2.8} fill="#0F172A" />
-        <circle cx={px} cy={cy} r={2.5} fill="#0F172A" />
-        {/* Object */}
-        <line x1={objX} y1={cy} x2={objX} y2={cy - oh} stroke="#1D4ED8" strokeWidth={2.4} />
-        <polygon points={`${objX},${cy - oh - 4} ${objX - 4},${cy - oh + 4} ${objX + 4},${cy - oh + 4}`} fill="#1D4ED8" />
-        {/* Parallel incident -> reflected through F */}
-        <line x1={objX} y1={cy - oh} x2={px} y2={cy - oh} stroke="#EF4444" strokeWidth={1.5} />
-        {v < 0 ? (
-          <line x1={px} y1={cy - oh} x2={imgX} y2={cy - ih} stroke="#EF4444" strokeWidth={1.5} />
-        ) : (
+        {!isMargin && <line x1={8} y1={cy} x2={w - 8} y2={cy} stroke="#475569" strokeWidth={1.1} />}
+        <path d={`M ${px - curveDir * 0.4} 18 Q ${px + curveDir} ${cy} ${px - curveDir * 0.4} ${h - 18}`} fill="none" stroke={stroke} strokeWidth={3} strokeDasharray={dash} />
+        {!isMargin && (
           <>
-            <line x1={px} y1={cy - oh} x2={px - 90} y2={cy - oh - ((90) / Math.abs(f)) * oh * (isConcave ? -1 : 1)} stroke="#EF4444" strokeWidth={1.5} />
-            <line x1={px} y1={cy - oh} x2={imgX} y2={cy - ih} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />
-          </>
-        )}
-        {/* Pole ray */}
-        <line x1={objX} y1={cy - oh} x2={px} y2={cy} stroke="#16A34A" strokeWidth={1.4} />
-        <line x1={px} y1={cy} x2={v < 0 ? imgX : px - 80} y2={v < 0 ? cy - ih : cy + (80 / Math.abs(u)) * oh} stroke="#16A34A" strokeWidth={1.4} />
-        {v > 0 && <line x1={px} y1={cy} x2={imgX} y2={cy - ih} stroke="#16A34A" strokeWidth={1.3} strokeDasharray="4 3" />}
-        {Math.abs(v) < 400 && (
-          <>
-            <line x1={imgX} y1={cy} x2={imgX} y2={cy - ih} stroke="#7C3AED" strokeWidth={2.2} strokeDasharray={v > 0 ? '4 2.5' : undefined} />
-            {ih >= 0 ? (
-              <polygon points={`${imgX},${cy - ih - 4} ${imgX - 3.5},${cy - ih + 3} ${imgX + 3.5},${cy - ih + 3}`} fill="#7C3AED" />
+            {[26, 44, 62, 80, 98, 116, 134, 152].filter((y) => y < h - 22).map((yy) => (
+              <line key={yy} x1={px + 2} y1={yy} x2={px + 8} y2={yy - 5} stroke="#64748B" strokeWidth={1.2} />
+            ))}
+            <circle cx={px + f} cy={cy} r={2.8} fill="#DC2626" />
+            <circle cx={px + 2 * f} cy={cy} r={2.8} fill="#0F172A" />
+            <circle cx={px} cy={cy} r={2.5} fill="#0F172A" />
+            <line x1={objX} y1={cy} x2={objX} y2={cy - oh} stroke="#1D4ED8" strokeWidth={2.4} />
+            <polygon points={`${objX},${cy - oh - 4} ${objX - 4},${cy - oh + 4} ${objX + 4},${cy - oh + 4}`} fill="#1D4ED8" />
+            <line x1={objX} y1={cy - oh} x2={px} y2={cy - oh} stroke="#EF4444" strokeWidth={1.5} />
+            {v < 0 ? (
+              <line x1={px} y1={cy - oh} x2={imgX} y2={cy - ih} stroke="#EF4444" strokeWidth={1.5} />
             ) : (
-              <polygon points={`${imgX},${cy - ih + 4} ${imgX - 3.5},${cy - ih - 3} ${imgX + 3.5},${cy - ih - 3}`} fill="#7C3AED" />
+              <>
+                <line x1={px} y1={cy - oh} x2={px - 90} y2={cy - oh - ((90) / Math.abs(f)) * oh * (isConcave ? -1 : 1)} stroke="#EF4444" strokeWidth={1.5} />
+                <line x1={px} y1={cy - oh} x2={imgX} y2={cy - ih} stroke="#EF4444" strokeWidth={1.3} strokeDasharray="4 3" />
+              </>
             )}
+            <line x1={objX} y1={cy - oh} x2={px} y2={cy} stroke="#16A34A" strokeWidth={1.4} />
+            <line x1={px} y1={cy} x2={v < 0 ? imgX : px - 80} y2={v < 0 ? cy - ih : cy + (80 / Math.abs(u)) * oh} stroke="#16A34A" strokeWidth={1.4} />
+            {v > 0 && <line x1={px} y1={cy} x2={imgX} y2={cy - ih} stroke="#16A34A" strokeWidth={1.3} strokeDasharray="4 3" />}
+            {Math.abs(v) < 400 && (
+              <>
+                <line x1={imgX} y1={cy} x2={imgX} y2={cy - ih} stroke="#7C3AED" strokeWidth={2.2} strokeDasharray={v > 0 ? '4 2.5' : undefined} />
+                {ih >= 0 ? (
+                  <polygon points={`${imgX},${cy - ih - 4} ${imgX - 3.5},${cy - ih + 3} ${imgX + 3.5},${cy - ih + 3}`} fill="#7C3AED" />
+                ) : (
+                  <polygon points={`${imgX},${cy - ih + 4} ${imgX - 3.5},${cy - ih - 3} ${imgX + 3.5},${cy - ih - 3}`} fill="#7C3AED" />
+                )}
+              </>
+            )}
+            {txt(px + 9, cy + 13, el.labels.P || 'P', 9.5, '#0F172A', 'P')}
+            {txt(px + f, cy + 13, el.labels.F || 'F', 9.5, '#DC2626', 'F')}
+            {txt(px + 2 * f, cy + 13, el.labels.C || 'C', 9.5, '#0F172A', 'C')}
+            {renderExtraCustomLabels(['P', 'F', 'C', 'obj', 'img'])}
           </>
         )}
-        {txt(px + 9, cy + 13, el.labels.P || 'P', 9.5, '#0F172A', 'P')}
-        {txt(px + f, cy + 13, el.labels.F || 'F', 9.5, '#DC2626', 'F')}
-        {txt(px + 2 * f, cy + 13, el.labels.C || 'C', 9.5, '#0F172A', 'C')}
-        {renderExtraCustomLabels(['P', 'F', 'C', 'obj', 'img'])}
       </svg>
     );
   }
 
   if (id === 'phy-prism') {
-    const A = ((p.apexAngle ?? 60) * Math.PI) / 180;
+    const A = p.apexAngle ?? 60;
     const incDeg = p.incidenceDeg ?? 45;
     const mu = (p.muX100 ?? 150) / 100;
-    const apex = { x: w / 2, y: 18 };
-    const halfBase = Math.tan(A / 2) * (h - 40);
-    const bl = { x: w / 2 - halfBase, y: h - 22 };
-    const br = { x: w / 2 + halfBase, y: h - 22 };
-    const p1 = { x: (apex.x + bl.x) / 2, y: (apex.y + bl.y) / 2 };
-    const faceAngleLeft = Math.atan2(bl.y - apex.y, bl.x - apex.x);
-    const normalLeftOut = faceAngleLeft + Math.PI / 2;
-    const incRad = (incDeg * Math.PI) / 180;
-    const rayInStart = { x: p1.x + Math.cos(normalLeftOut - incRad) * 65, y: p1.y + Math.sin(normalLeftOut - incRad) * 65 };
-    const r1 = Math.asin(Math.min(1, Math.sin(incRad) / mu));
-    const internalAngle = normalLeftOut + Math.PI + r1;
-    const rayEndProbe = { x: p1.x + Math.cos(internalAngle) * 300, y: p1.y + Math.sin(internalAngle) * 300 };
-    const denom = (rayEndProbe.x - p1.x) * (br.y - apex.y) - (rayEndProbe.y - p1.y) * (br.x - apex.x) || 1;
-    const tHit = ((apex.x - p1.x) * (br.y - apex.y) - (apex.y - p1.y) * (br.x - apex.x)) / denom;
-    const p2 = { x: p1.x + tHit * (rayEndProbe.x - p1.x), y: p1.y + tHit * (rayEndProbe.y - p1.y) };
-    const r2 = A - r1;
-    const sinE = mu * Math.sin(r2);
-    const tir = sinE > 1;
-    const faceAngleRight = Math.atan2(br.y - apex.y, br.x - apex.x);
-    const normalRightOut = faceAngleRight - Math.PI / 2;
-    const outAngle = tir ? internalAngle - Math.PI / 2 : normalRightOut + Math.asin(sinE);
-    const rayOutEnd = { x: p2.x + Math.cos(outAngle) * 65, y: p2.y + Math.sin(outAngle) * 65 };
+    const halfARad = ((A / 2) * Math.PI) / 180;
+    const tanHalfA = Math.max(0.15, Math.tan(halfARad));
+    const prismHeight = Math.min(h - 34, Math.min(132, (w * 0.34) / tanHalfA));
+    const halfBase = prismHeight * tanHalfA;
+
+    const apexX = w / 2;
+    const baseY = h - 22;
+    const apexY = baseY - prismHeight;
+    const leftX = apexX - halfBase;
+    const rightX = apexX + halfBase;
+
+    const tIn = 0.56;
+    const pInX = apexX + (leftX - apexX) * tIn;
+    const pInY = apexY + (baseY - apexY) * tIn;
+
+    const normalLeftOut = Math.PI + halfARad;
+    const normalLeftIn = halfARad;
+    const normalRightOut = -halfARad;
+    const normalRightIn = Math.PI - halfARad;
+
+    const iRad = (incDeg * Math.PI) / 180;
+    const incOriginAngle = normalLeftOut - iRad;
+    const incForwardAngle = normalLeftIn - iRad;
+    const rayStartX = pInX + Math.cos(incOriginAngle) * 56;
+    const rayStartY = pInY + Math.sin(incOriginAngle) * 56;
+
+    const r1Rad = Math.asin(Math.max(-0.99, Math.min(0.99, Math.sin(iRad) / mu)));
+    const internalAngle = normalLeftIn - r1Rad;
+    const dxR = Math.cos(internalAngle);
+    const dyR = Math.sin(internalAngle);
+
+    const fx = rightX - apexX;
+    const fy = baseY - apexY;
+    const crossRF = dxR * fy - dyR * fx;
+    const tRightFace = Math.abs(crossRF) > 1e-4 ? ((apexX - pInX) * fy - (apexY - pInY) * fx) / crossRF : 1e6;
+    const sRightFace = Math.abs(crossRF) > 1e-4 ? ((apexX - pInX) * dyR - (apexY - pInY) * dxR) / crossRF : -1;
+    const hitsRightFace = tRightFace > 1 && sRightFace >= 0.04 && sRightFace <= 0.99;
+
+    let pOutX = pInX + dxR * 50;
+    let pOutY = pInY + dyR * 50;
+    let rayEndX = pOutX + 50;
+    let rayEndY = pOutY + 20;
+    let isTir = false;
+    let emergentAngle = internalAngle;
+    let showRightNormal = true;
+
+    if (hitsRightFace) {
+      pOutX = pInX + dxR * tRightFace;
+      pOutY = pInY + dyR * tRightFace;
+      const r2Rad = (A * Math.PI) / 180 - r1Rad;
+      const sinE = mu * Math.sin(r2Rad);
+      isTir = Math.abs(sinE) > 1;
+      if (!isTir) {
+        const eRad = Math.asin(sinE);
+        emergentAngle = normalRightOut + eRad;
+        rayEndX = pOutX + Math.cos(emergentAngle) * 56;
+        rayEndY = pOutY + Math.sin(emergentAngle) * 56;
+      } else {
+        const reflectedAngle = normalRightIn - r2Rad;
+        emergentAngle = reflectedAngle;
+        const rdx = Math.cos(reflectedAngle);
+        const rdy = Math.sin(reflectedAngle);
+        const tBase = rdy > 0.05 ? (baseY - pOutY) / rdy : 55;
+        const segLen = Math.max(20, Math.min(72, tBase + 14));
+        rayEndX = pOutX + rdx * segLen;
+        rayEndY = pOutY + rdy * segLen;
+      }
+    } else {
+      showRightNormal = false;
+      const tBase = dyR > 0.05 ? (baseY - pInY) / dyR : 45;
+      pOutX = Math.max(leftX + 4, Math.min(rightX - 4, pInX + dxR * tBase));
+      pOutY = baseY;
+      rayEndX = pOutX + dxR * 28;
+      rayEndY = pOutY + Math.max(12, dyR * 28);
+    }
+
+    let devX = pInX + Math.cos(incForwardAngle) * 60;
+    let devY = pInY + Math.sin(incForwardAngle) * 60;
+    let hasDevIntersection = false;
+    if (hitsRightFace && !isTir) {
+      const d1x = Math.cos(incForwardAngle);
+      const d1y = Math.sin(incForwardAngle);
+      const d2x = Math.cos(emergentAngle);
+      const d2y = Math.sin(emergentAngle);
+      const det = d1x * -d2y - d1y * -d2x;
+      if (Math.abs(det) > 1e-3) {
+        const rhsX = pOutX - pInX;
+        const rhsY = pOutY - pInY;
+        const t1 = (rhsX * -d2y - rhsY * -d2x) / det;
+        if (t1 > 8 && t1 < 130) {
+          devX = pInX + d1x * t1;
+          devY = pInY + d1y * t1;
+          hasDevIntersection = true;
+        }
+      }
+    }
+
+    const rayArrowPoints = (x1: number, y1: number, x2: number, y2: number, frac = 0.52) => {
+      const mx = x1 + (x2 - x1) * frac;
+      const my = y1 + (y2 - y1) * frac;
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      const len = 6.2;
+      const spread = 0.48;
+      const ax = mx - Math.cos(ang - spread) * len;
+      const ay = my - Math.sin(ang - spread) * len;
+      const bx = mx - Math.cos(ang + spread) * len;
+      const by = my - Math.sin(ang + spread) * len;
+      return `${ax.toFixed(1)},${ay.toFixed(1)} ${mx.toFixed(1)},${my.toFixed(1)} ${bx.toFixed(1)},${by.toFixed(1)}`;
+    };
+
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-        <polygon points={`${apex.x},${apex.y} ${bl.x},${bl.y} ${br.x},${br.y}`} fill={fill} stroke={stroke} strokeWidth={sw} />
-        <line x1={p1.x - Math.cos(normalLeftOut) * 28} y1={p1.y - Math.sin(normalLeftOut) * 28} x2={p1.x + Math.cos(normalLeftOut) * 28} y2={p1.y + Math.sin(normalLeftOut) * 28} stroke="#64748B" strokeWidth={1} strokeDasharray="3 3" />
-        <line x1={rayInStart.x} y1={rayInStart.y} x2={p1.x} y2={p1.y} stroke="#DC2626" strokeWidth={2} />
-        <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#2563EB" strokeWidth={2} />
-        <line x1={p2.x} y1={p2.y} x2={rayOutEnd.x} y2={rayOutEnd.y} stroke={tir ? '#D97706' : '#16A34A'} strokeWidth={2} />
-        {txt(apex.x, apex.y - 4, `${el.labels.A || 'A'}=${p.apexAngle ?? 60}°`, 10, stroke, 'A')}
-        {renderExtraCustomLabels(['A'])}
+        <polygon points={`${apexX},${apexY} ${leftX},${baseY} ${rightX},${baseY}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+        {!isMargin && (
+          <>
+            <polyline
+              points={`${rayStartX},${rayStartY} ${pInX},${pInY} ${pOutX},${pOutY} ${rayEndX},${rayEndY}`}
+              fill="none"
+              stroke="#DC2626"
+              strokeWidth={2}
+              strokeLinejoin="round"
+            />
+            <polyline points={rayArrowPoints(rayStartX, rayStartY, pInX, pInY, 0.55)} fill="none" stroke="#DC2626" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points={rayArrowPoints(pInX, pInY, pOutX, pOutY, 0.52)} fill="none" stroke="#DC2626" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points={rayArrowPoints(pOutX, pOutY, rayEndX, rayEndY, 0.56)} fill="none" stroke="#DC2626" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+            <line
+              x1={pInX}
+              y1={pInY}
+              x2={hasDevIntersection ? devX + Math.cos(incForwardAngle) * 24 : pInX + Math.cos(incForwardAngle) * 60}
+              y2={hasDevIntersection ? devY + Math.sin(incForwardAngle) * 24 : pInY + Math.sin(incForwardAngle) * 60}
+              stroke="#DC2626"
+              strokeWidth={1.15}
+              strokeDasharray="4 3"
+              opacity={0.72}
+            />
+            {hitsRightFace && !isTir && (
+              <line
+                x1={pOutX}
+                y1={pOutY}
+                x2={hasDevIntersection ? devX : pOutX - Math.cos(emergentAngle) * 50}
+                y2={hasDevIntersection ? devY : pOutY - Math.sin(emergentAngle) * 50}
+                stroke="#DC2626"
+                strokeWidth={1.15}
+                strokeDasharray="4 3"
+                opacity={0.72}
+              />
+            )}
+            {hasDevIntersection && <circle cx={devX} cy={devY} r={2.3} fill="#DC2626" opacity={0.85} />}
+            <line x1={pInX + Math.cos(normalLeftOut) * 25} y1={pInY + Math.sin(normalLeftOut) * 25} x2={pInX + Math.cos(normalLeftIn) * 27} y2={pInY + Math.sin(normalLeftIn) * 27} stroke="#64748B" strokeWidth={1.1} strokeDasharray="3 3" />
+            {showRightNormal && (
+              <line x1={pOutX + Math.cos(normalRightOut) * 25} y1={pOutY + Math.sin(normalRightOut) * 25} x2={pOutX + Math.cos(normalRightIn) * 27} y2={pOutY + Math.sin(normalRightIn) * 27} stroke="#64748B" strokeWidth={1.1} strokeDasharray="3 3" />
+            )}
+            {txt(apexX, Math.max(11, apexY - 4), `${el.labels.A || 'A'}=${A}°`, 10, stroke, 'A')}
+            {renderExtraCustomLabels(['A'])}
+          </>
+        )}
       </svg>
     );
   }
@@ -1924,23 +2084,37 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
               strokeWidth={sw}
               strokeDasharray={dash}
             />
+            {hiddenDash && (
+              <line x1={w / 2} y1={26} x2={w / 2} y2={h - 24} stroke={stroke} strokeWidth={1.2} strokeDasharray={hiddenDash} opacity={0.65} />
+            )}
           </>
         ) : id === '3d-sphere' || id === '3d-hemisphere' ? (
           id === '3d-sphere' ? (
             <>
               <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.38} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-              <ellipse cx={w / 2} cy={h / 2} rx={Math.min(w, h) * 0.38} ry={14} fill="none" stroke={stroke} strokeWidth={1.2} strokeDasharray={hiddenDash || '4 3'} />
+              {!isMargin && (
+                <ellipse cx={w / 2} cy={h / 2} rx={Math.min(w, h) * 0.38} ry={14} fill="none" stroke={stroke} strokeWidth={1.2} strokeDasharray={hiddenDash || '4 3'} />
+              )}
             </>
           ) : (
             <>
-              <path d={`M ${w * 0.14} ${h * 0.45} A ${w * 0.36} ${h * 0.42} 0 0 0 ${w * 0.86} ${h * 0.45} Z`} fill={fill} stroke={stroke} strokeWidth={sw} />
+              <path d={`M ${w * 0.14} ${h * 0.45} A ${w * 0.36} ${h * 0.42} 0 0 0 ${w * 0.86} ${h * 0.45} Z`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
               <ellipse cx={w / 2} cy={h * 0.45} rx={w * 0.36} ry={12} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={hiddenDash} />
             </>
           )
         ) : id === '3d-tetrahedron' || id === '3d-sq-pyramid' ? (
           <>
-            <polygon points={`${w / 2},16 ${w * 0.14},${h - 28} ${w * 0.86},${h - 28}`} fill={fill} stroke={stroke} strokeWidth={sw} />
-            <line x1={w / 2} y1={16} x2={w * 0.56} y2={h - 14} stroke={stroke} strokeWidth={1.6} strokeDasharray={hiddenDash || '4 3'} />
+            <polygon points={`${w / 2},16 ${w * 0.14},${h - 28} ${w * 0.86},${h - 28}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+            {id === '3d-sq-pyramid' ? (
+              <>
+                <polyline points={`${w * 0.14},${h - 28} ${w * 0.28},${h - 14} ${w * 0.86},${h - 28}`} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+                {!isMargin && (
+                  <line x1={w / 2} y1={16} x2={w * 0.28} y2={h - 14} stroke={stroke} strokeWidth={1.5} strokeDasharray={hiddenDash || '4 3'} />
+                )}
+              </>
+            ) : (
+              !isMargin && <line x1={w / 2} y1={16} x2={w * 0.56} y2={h - 14} stroke={stroke} strokeWidth={1.5} strokeDasharray={hiddenDash || '4 3'} />
+            )}
           </>
         ) : (
           <>
@@ -1950,7 +2124,7 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
             <line x1={w - 38} y1={34} x2={w - 20} y2={18} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
             <line x1={w - 38} y1={h - 22} x2={w - 20} y2={h - 38} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
             <line x1={20} y1={h - 22} x2={38} y2={h - 38} stroke={stroke} strokeWidth={1.5} strokeDasharray={hiddenDash || '4 3'} />
-            {(id === '3d-bcc' || id === '3d-fcc') && (
+            {!isMargin && (id === '3d-bcc' || id === '3d-fcc') && (
               <>
                 {[
                   [20, 34], [w - 38, 34], [20, h - 22], [w - 38, h - 22],
@@ -1970,8 +2144,8 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
             )}
           </>
         )}
-        {txt(w / 2, h - 4, el.title.split('(')[0].trim(), 9.5)}
-        {renderExtraCustomLabels([])}
+        {!isMargin && txt(w / 2, h - 4, el.title.split('(')[0].trim(), 9.5)}
+        {!isMargin && renderExtraCustomLabels([])}
       </svg>
     );
   }
@@ -1982,15 +2156,19 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
       {id === '2d-circle' ? (
         <>
           <ellipse cx={w / 2} cy={h / 2} rx={w * 0.4} ry={h * 0.4} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-          <circle cx={w / 2} cy={h / 2} r={3} fill={stroke} />
-          <line x1={w / 2} y1={h / 2} x2={w * 0.9} y2={h / 2} stroke={stroke} strokeWidth={1.4} strokeDasharray="4 2" />
-          {txt(w / 2 - 10, h / 2 - 4, el.labels.c || 'O', 11, stroke, 'c')}
-          {txt(w * 0.7, h / 2 - 6, el.labels.r || 'r', 11, stroke, 'r')}
+          {!isMargin && (
+            <>
+              <circle cx={w / 2} cy={h / 2} r={3} fill={stroke} />
+              <line x1={w / 2} y1={h / 2} x2={w * 0.9} y2={h / 2} stroke={stroke} strokeWidth={1.4} strokeDasharray="4 2" />
+              {txt(w / 2 - 10, h / 2 - 4, el.labels.c || 'O', 11, stroke, 'c')}
+              {txt(w * 0.7, h / 2 - 6, el.labels.r || 'r', 11, stroke, 'r')}
+            </>
+          )}
         </>
       ) : id === '2d-right-tri' ? (
         <>
           <polygon points={`20,16 20,${h - 18} ${w - 20},${h - 18}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-          <rect x={20} y={h - 32} width={14} height={14} fill="none" stroke="#DC2626" strokeWidth={1.3} />
+          {!isMargin && <rect x={20} y={h - 32} width={14} height={14} fill="none" stroke="#DC2626" strokeWidth={1.3} />}
         </>
       ) : id === '2d-eq-tri' ? (
         <polygon points={`${w / 2},14 ${w - 16},${h - 16} 16,${h - 16}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
@@ -2006,18 +2184,30 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
         <ellipse cx={w / 2} cy={h / 2} rx={w * 0.42} ry={h * 0.42 * ((p.ecc ?? 70) / 100)} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
       ) : id === '2d-parabola' ? (
         <>
-          <line x1={16} y1={h / 2} x2={w - 12} y2={h / 2} stroke="#94A3B8" strokeWidth={1} />
-          <line x1={38} y1={14} x2={38} y2={h - 14} stroke="#94A3B8" strokeWidth={1} />
-          <path d={`M ${w - 22} 20 Q 12 ${h / 2} ${w - 22} ${h - 20}`} fill="none" stroke={stroke} strokeWidth={sw} />
-          <circle cx={68} cy={h / 2} r={3} fill="#DC2626" />
-          {txt(68, h / 2 + 13, el.labels.f || 'S(a,0)', 9.5, '#DC2626', 'f')}
+          {!isMargin && (
+            <>
+              <line x1={16} y1={h / 2} x2={w - 12} y2={h / 2} stroke="#94A3B8" strokeWidth={1} />
+              <line x1={38} y1={14} x2={38} y2={h - 14} stroke="#94A3B8" strokeWidth={1} />
+            </>
+          )}
+          <path d={`M ${w - 22} 20 Q 12 ${h / 2} ${w - 22} ${h - 20}`} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+          {!isMargin && (
+            <>
+              <circle cx={68} cy={h / 2} r={3} fill="#DC2626" />
+              {txt(68, h / 2 + 13, el.labels.f || 'S(a,0)', 9.5, '#DC2626', 'f')}
+            </>
+          )}
         </>
       ) : id === '2d-hyperbola' ? (
         <>
-          <line x1={16} y1={16} x2={w - 16} y2={h - 16} stroke="#94A3B8" strokeWidth={1} strokeDasharray="4 3" />
-          <line x1={16} y1={h - 16} x2={w - 16} y2={16} stroke="#94A3B8" strokeWidth={1} strokeDasharray="4 3" />
-          <path d={`M 22 20 Q ${w * 0.45} ${h / 2} 22 ${h - 20}`} fill="none" stroke={stroke} strokeWidth={sw} />
-          <path d={`M ${w - 22} 20 Q ${w * 0.55} ${h / 2} ${w - 22} ${h - 20}`} fill="none" stroke={stroke} strokeWidth={sw} />
+          {!isMargin && (
+            <>
+              <line x1={16} y1={16} x2={w - 16} y2={h - 16} stroke="#94A3B8" strokeWidth={1} strokeDasharray="4 3" />
+              <line x1={16} y1={h - 16} x2={w - 16} y2={16} stroke="#94A3B8" strokeWidth={1} strokeDasharray="4 3" />
+            </>
+          )}
+          <path d={`M 22 20 Q ${w * 0.45} ${h / 2} 22 ${h - 20}`} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+          <path d={`M ${w - 22} 20 Q ${w * 0.55} ${h / 2} ${w - 22} ${h - 20}`} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
         </>
       ) : id === '2d-argand' ? (
         <>
@@ -2031,13 +2221,13 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
             stroke="#2563EB"
             strokeWidth={2.5}
           />
-          {txt(w * 0.6, 26, el.labels.z || 'z = x+iy', 10, '#2563EB', 'z')}
+          {!isMargin && txt(w * 0.6, 26, el.labels.z || 'z = x+iy', 10, '#2563EB', 'z')}
         </>
       ) : (
         <rect x={14} y={18} width={w - 28} height={h - 36} rx={3} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
       )}
-      {id !== '2d-circle' && id !== '2d-argand' && txt(w / 2, h - 4, el.title.split('(')[0].trim().slice(0, 18), 9.5)}
-      {renderExtraCustomLabels(id === '2d-circle' ? ['c', 'r'] : [])}
+      {!isMargin && id !== '2d-circle' && id !== '2d-argand' && txt(w / 2, h - 4, el.title.split('(')[0].trim().slice(0, 18), 9.5)}
+      {!isMargin && renderExtraCustomLabels(id === '2d-circle' ? ['c', 'r'] : [])}
     </svg>
   );
 };

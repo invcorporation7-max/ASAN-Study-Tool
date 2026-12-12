@@ -86,22 +86,36 @@ export const UNKNOWN_SALTS: SaltItem[] = [
 ];
 
 export const STUDENT_REAGENTS = [
-  { id: 'dil_hcl', name: 'Dilute Hydrochloric Acid', formula: 'Dil. HCl', desc: 'Tests for carbonates, sulfides, group I cations' },
-  { id: 'dil_h2so4', name: 'Dilute Sulfuric Acid', formula: 'Dil. H₂SO₄', desc: 'Acid medium, sulfate group test' },
-  { id: 'acetic_acid', name: 'Acetic Acid', formula: 'CH₃COOH', desc: 'Weak organic acid for buffer reactions' },
-  { id: 'iodine', name: 'Iodine Solution', formula: 'I₂ in KI', desc: 'Forms golden yellow PbI₂ precipitate' },
-  { id: 'lime_water', name: 'Lime Water', formula: 'Ca(OH)₂', desc: 'Turns milky with evolved CO₂ gas' },
-  { id: 'ethanol', name: 'Ethanol', formula: 'C₂H₅OH', desc: 'Organic solvent and esterification agent' },
+  { id: 'dst_h2o', name: 'Distilled Water', formula: 'DST H₂O', kind: 'wash' as const, desc: 'Pure wash bottle solvent for dissolving salts' },
+  { id: 'dil_hcl', name: 'Dilute Hydrochloric Acid', formula: 'DIL. HCl', kind: 'liquid' as const, desc: 'Tests carbonates, sulfides & group I cations' },
+  { id: 'dil_naoh', name: 'Dilute Sodium Hydroxide', formula: 'DIL. NaOH', kind: 'liquid' as const, desc: 'Alkali test for Cu²⁺, Fe²⁺, Zn²⁺ & NH₄⁺' },
+  { id: 'dil_nh4oh', name: 'Dilute Ammonium Hydroxide', formula: 'DIL. NH₄OH', kind: 'liquid' as const, desc: 'Dissolves AgCl & forms [Cu(NH₃)₄]²⁺ complex' },
+  { id: 'agcl_soln', name: 'Silver Chloride Reagent', formula: 'AgCl', kind: 'solid' as const, desc: 'Curdy white chloride reference standard' },
+  { id: 'dil_hno3', name: 'Dilute Nitric Acid', formula: 'DIL. HNO₃', kind: 'liquid' as const, desc: 'Acidifies solution prior to AgNO₃ / halide test' },
+  { id: 'bacl2', name: 'Barium Chloride Solution', formula: 'BaCl₂', kind: 'liquid' as const, desc: 'Forms dense white BaSO₄ precipitate' },
+  { id: 'fecl3', name: 'Iron(III) Chloride Solution', formula: 'FeCl₃', kind: 'liquid' as const, desc: 'Neutral FeCl₃ test for acetate & phenolics' },
+  { id: 'agno3', name: 'Silver Nitrate Solution', formula: 'AgNO₃', kind: 'liquid' as const, desc: 'Halide confirmatory reagent (AgCl / AgI)' },
+  { id: 'dil_h2so4', name: 'Dilute Sulfuric Acid', formula: 'Dil. H₂SO₄', kind: 'liquid' as const, desc: 'Acid medium & sulfate group test' },
+  { id: 'acetic_acid', name: 'Acetic Acid', formula: 'CH₃COOH', kind: 'liquid' as const, desc: 'Weak organic acid for esterification' },
+  { id: 'iodine', name: 'Iodine Solution', formula: 'I₂ in KI', kind: 'liquid' as const, desc: 'Forms golden yellow PbI₂ precipitate' },
+  { id: 'lime_water', name: 'Lime Water', formula: 'Ca(OH)₂', kind: 'liquid' as const, desc: 'Turns milky with evolved CO₂ gas' },
+  { id: 'ethanol', name: 'Ethanol', formula: 'C₂H₅OH', kind: 'liquid' as const, desc: 'Organic solvent & fruity ester reagent' },
 ];
 
 export const STRONG_REAGENTS = [
-  { id: 'conc_h2so4', name: 'Concentrated Sulfuric Acid', formula: 'Conc. H₂SO₄ (98%)', hazard: 'Dehydrating & Corrosive' },
-  { id: 'conc_hcl', name: 'Concentrated Hydrochloric Acid', formula: 'Conc. HCl (37%)', hazard: 'Fuming & Pungent' },
-  { id: 'conc_naoh', name: 'Sodium Hydroxide', formula: 'NaOH (40%)', hazard: 'Strong Alkali / Caustic' },
-  { id: 'nh4oh', name: 'Ammonium Hydroxide', formula: 'NH₄OH (conc)', hazard: 'Strong Ammonia Fumes' },
-  { id: 'bacl2', name: 'Barium Chloride Solution', formula: 'BaCl₂ (5%)', hazard: 'Forms BaSO₄ White Ppt' },
-  { id: 'agno3', name: 'Silver Nitrate Solution', formula: 'AgNO₃ (aq)', hazard: 'Forms AgCl Curdy White Ppt' },
-  { id: 'conc_hno3', name: 'Concentrated Nitric Acid', formula: 'Conc. HNO₃', hazard: 'Strong Oxidizing Acid' },
+  { id: 'nh4cl_reagent', name: 'Ammonium Chloride Crystals', formula: 'NH₄Cl', kind: 'solid' as const, hazard: 'Common-Ion Group III Buffer' },
+  { id: 'nh4_2co3', name: 'Ammonium Carbonate', formula: '(NH₄)₂CO₃', kind: 'solid' as const, hazard: 'Group V Carbonate Precipitant' },
+  { id: 'k2cro4', name: 'Potassium Chromate Solution', formula: 'K₂CrO₄', kind: 'liquid' as const, hazard: 'Yellow PbCrO₄ / BaCrO₄ Test' },
+  { id: 'ki_reagent', name: 'Potassium Iodide Solution', formula: 'KI', kind: 'liquid' as const, hazard: 'Golden Yellow PbI₂ Precipitate' },
+  { id: 'nesslers', name: "Nessler's Reagent", formula: 'K₂HgI₄', kind: 'liquid' as const, hazard: 'Toxic Mercury Reagent · Brown NH₄⁺ Test' },
+  { id: 'conc_hcl', name: 'Concentrated Hydrochloric Acid', formula: 'CONC. HCl', kind: 'liquid' as const, hazard: 'Fuming & Pungent Acid' },
+  { id: 'conc_h2so4', name: 'Concentrated Sulfuric Acid', formula: 'CONC. H₂SO₄', kind: 'liquid' as const, hazard: 'Dehydrating & Corrosive (98%)' },
+  { id: 'conc_hno3', name: 'Concentrated Nitric Acid', formula: 'CONC. HNO₃', kind: 'liquid' as const, hazard: 'Strong Oxidizing Acid' },
+  { id: 'na2co3_reagent', name: 'Sodium Carbonate Salt', formula: 'Na₂CO₃', kind: 'solid' as const, hazard: 'Soda Extract Preparation Base' },
+  { id: 'kmno4', name: 'Potassium Permanganate', formula: 'KMnO₄', kind: 'liquid' as const, hazard: 'Purple Oxidizing Titrant' },
+  { id: 'mno2', name: 'Manganese Dioxide', formula: 'MnO₂', kind: 'solid' as const, hazard: 'Oxidizing Catalyst (Cl₂ w/ HCl)' },
+  { id: 'conc_naoh', name: 'Sodium Hydroxide (40%)', formula: 'Conc. NaOH', kind: 'liquid' as const, hazard: 'Strong Caustic Alkali' },
+  { id: 'nh4oh', name: 'Concentrated Ammonia Solution', formula: 'NH₄OH (conc)', kind: 'liquid' as const, hazard: 'Strong Ammonia Fumes' },
 ];
 
 export const INDICATORS = [
@@ -275,8 +289,23 @@ export function computeReaction(
 
   // Indicator color overrides
   if (tube.indicator) {
+    const isAlkali =
+      tube.reagents.includes('conc_naoh') ||
+      tube.reagents.includes('dil_naoh') ||
+      tube.reagents.includes('nh4oh') ||
+      tube.reagents.includes('dil_nh4oh') ||
+      saltId === 'c15';
+    const isAcid =
+      tube.reagents.includes('dil_hcl') ||
+      tube.reagents.includes('dil_h2so4') ||
+      tube.reagents.includes('dil_hno3') ||
+      tube.reagents.includes('conc_hcl') ||
+      tube.reagents.includes('conc_h2so4') ||
+      tube.reagents.includes('conc_hno3') ||
+      saltId === 'c14';
+
     if (tube.indicator === 'phenolphthalein') {
-      if (tube.reagents.includes('conc_naoh') || tube.reagents.includes('nh4oh') || saltId === 'c15') {
+      if (isAlkali) {
         liquidColor = 'rgba(219, 39, 119, 0.85)';
         observations.push('Phenolphthalein gives intense magenta-pink in alkaline medium.');
       } else {
@@ -284,7 +313,7 @@ export function computeReaction(
         observations.push('Phenolphthalein is colorless in acidic/neutral solution.');
       }
     } else if (tube.indicator === 'methyl_orange') {
-      if (tube.reagents.includes('dil_hcl') || tube.reagents.includes('dil_h2so4') || tube.reagents.includes('conc_h2so4') || saltId === 'c14') {
+      if (isAcid) {
         liquidColor = 'rgba(239, 68, 68, 0.85)';
         observations.push('Methyl orange turns crimson red in acidic solution.');
       } else {
@@ -292,7 +321,7 @@ export function computeReaction(
         observations.push('Methyl orange remains yellow in neutral or alkaline solution.');
       }
     } else if (tube.indicator === 'blue_litmus') {
-      if (tube.reagents.includes('dil_hcl') || tube.reagents.includes('dil_h2so4') || saltId === 'nh4cl' || saltId === 'c14') {
+      if (isAcid || saltId === 'nh4cl') {
         liquidColor = 'rgba(239, 68, 68, 0.85)';
         observations.push('Blue litmus turns red confirming acidic hydronium ions.');
       } else {
@@ -300,7 +329,7 @@ export function computeReaction(
         observations.push('Blue litmus solution remains blue.');
       }
     } else if (tube.indicator === 'red_litmus') {
-      if (tube.reagents.includes('conc_naoh') || tube.reagents.includes('nh4oh') || saltId === 'c15') {
+      if (isAlkali) {
         liquidColor = 'rgba(37, 99, 235, 0.85)';
         observations.push('Red litmus turns blue confirming presence of hydroxide (OH⁻) ions.');
       } else {
@@ -311,10 +340,10 @@ export function computeReaction(
   }
 
   // Specific chemical reactions
-  if ((saltId === 'caco3' || saltId === 'c12') && (tube.reagents.includes('dil_hcl') || tube.reagents.includes('dil_h2so4'))) {
+  if ((saltId === 'caco3' || saltId === 'c12' || tube.reagents.includes('na2co3_reagent') || tube.reagents.includes('nh4_2co3')) && (tube.reagents.includes('dil_hcl') || tube.reagents.includes('dil_h2so4') || tube.reagents.includes('dil_hno3'))) {
     gas = 'CO₂ Gas Effervescence (Brisk Bubbling)';
     sound = 'Brisk effervescence fizz';
-    observations.push('Brisk effervescence of colorless, odorless CO₂ gas: CaCO₃ + 2HCl → CaCl₂ + H₂O + CO₂↑.');
+    observations.push('Brisk effervescence of colorless, odorless CO₂ gas: CO₃²⁻ + 2H⁺ → H₂O + CO₂↑.');
     if (tube.reagents.includes('lime_water')) {
       observations.push('Lime water turns milky due to insoluble calcium carbonate formation.');
     }
@@ -323,27 +352,72 @@ export function computeReaction(
   if ((saltId === 'cuso4' || saltId === 'feso4' || saltId === 'znso4' || saltId === 'c11') && tube.reagents.includes('bacl2')) {
     precipitate = 'Dense White Precipitate (BaSO₄)';
     precipitateColor = 'rgba(255, 255, 255, 0.96)';
-    observations.push('Heavy white precipitate of BaSO₄ formed: SO₄²⁻ + Ba²⁺ → BaSO₄↓ (insoluble in dil. HCl).');
+    observations.push('Heavy white precipitate of BaSO₄ formed: SO₄²⁻ + Ba²⁺ → BaSO₄↓ (insoluble in dil. HCl/HNO₃).');
   }
 
   if ((saltId === 'nacl' || saltId === 'nh4cl' || saltId === 'c10') && tube.reagents.includes('agno3')) {
-    precipitate = 'Curdy White Precipitate (AgCl)';
-    precipitateColor = 'rgba(250, 250, 250, 0.98)';
-    observations.push('Curdy white precipitate of AgCl formed: Cl⁻ + Ag⁺ → AgCl↓ (soluble in NH₄OH).');
+    if (tube.reagents.includes('nh4oh') || tube.reagents.includes('dil_nh4oh')) {
+      precipitate = '';
+      liquidColor = 'rgba(226, 232, 240, 0.38)';
+      observations.push('Curdy white AgCl precipitate completely dissolves in excess NH₄OH forming [Ag(NH₃)₂]⁺.');
+    } else {
+      precipitate = 'Curdy White Precipitate (AgCl)';
+      precipitateColor = 'rgba(250, 250, 250, 0.98)';
+      observations.push('Curdy white precipitate of AgCl formed: Cl⁻ + Ag⁺ → AgCl↓ (soluble in NH₄OH).');
+    }
   }
 
-  if ((saltId === 'pbno32' || saltId === 'c13') && tube.reagents.includes('iodine')) {
+  if ((saltId === 'pbno32' || saltId === 'c13') && (tube.reagents.includes('iodine') || tube.reagents.includes('ki_reagent'))) {
     precipitate = 'Golden Yellow Precipitate (PbI₂)';
     precipitateColor = 'rgba(234, 179, 8, 0.95)';
     observations.push('Golden yellow glistening precipitate of Lead(II) Iodide: Pb²⁺ + 2I⁻ → PbI₂↓.');
   }
 
+  if ((saltId === 'pbno32' || saltId === 'c13') && tube.reagents.includes('k2cro4')) {
+    precipitate = 'Bright Yellow Precipitate (PbCrO₄)';
+    precipitateColor = 'rgba(250, 204, 21, 0.96)';
+    observations.push('Yellow precipitate of Lead(II) Chromate: Pb²⁺ + CrO₄²⁻ → PbCrO₄↓ (soluble in NaOH).');
+  }
+
+  if (tube.reagents.includes('kmno4')) {
+    if (saltId === 'feso4') {
+      liquidColor = 'rgba(254, 243, 199, 0.55)';
+      observations.push('Fe²⁺ decolorizes violet KMnO₄ in acidic medium while oxidizing to pale yellow Fe³⁺.');
+    } else {
+      liquidColor = 'rgba(147, 51, 234, 0.85)';
+      observations.push('Deep permanganate violet solution (MnO₄⁻ oxidizer).');
+    }
+  }
+
+  if (tube.reagents.includes('fecl3')) {
+    if (tube.reagents.includes('acetic_acid')) {
+      liquidColor = 'rgba(185, 28, 28, 0.86)';
+      observations.push('Deep blood-red coloration due to ferric acetate complex.');
+    } else if (tube.reagents.includes('dil_naoh') || tube.reagents.includes('nh4oh') || tube.reagents.includes('dil_nh4oh')) {
+      precipitate = 'Reddish-Brown Hydroxide Precipitate (Fe(OH)₃)';
+      precipitateColor = 'rgba(180, 83, 9, 0.92)';
+      observations.push('Reddish-brown gelatinous precipitate of Fe(OH)₃.');
+    }
+  }
+
+  if ((saltId === 'nh4cl' || tube.reagents.includes('nh4cl_reagent')) && (tube.reagents.includes('conc_naoh') || tube.reagents.includes('dil_naoh')) && tube.reagents.includes('nesslers')) {
+    precipitate = "Reddish-Brown Iodide Complex (Nessler's Test)";
+    precipitateColor = 'rgba(153, 27, 27, 0.95)';
+    observations.push("Confirmed NH₄⁺: reddish-brown precipitate of Millon's base iodide with Nessler's reagent (K₂HgI₄).");
+  }
+
+  if (tube.reagents.includes('mno2') && (tube.reagents.includes('conc_hcl') || tube.reagents.includes('dil_hcl'))) {
+    gas = 'Greenish-Yellow Chlorine Gas (Cl₂)';
+    smell = 'Pungent bleaching Cl₂ odor';
+    observations.push('MnO₂ oxidizes HCl to liberate greenish-yellow Cl₂ gas.');
+  }
+
   if (saltId === 'cuso4' || saltId === 'c11') {
-    if (tube.reagents.includes('nh4oh')) {
+    if (tube.reagents.includes('nh4oh') || tube.reagents.includes('dil_nh4oh')) {
       liquidColor = 'rgba(30, 58, 138, 0.9)';
       smell = 'Ammoniacal complex vapors';
       observations.push('Deep royal azure blue solution formed: [Cu(NH₃)₄]²⁺ complex.');
-    } else if (tube.reagents.includes('conc_naoh')) {
+    } else if (tube.reagents.includes('conc_naoh') || tube.reagents.includes('dil_naoh')) {
       precipitate = 'Light Blue Gelatinous Precipitate (Cu(OH)₂)';
       precipitateColor = 'rgba(56, 189, 248, 0.85)';
       observations.push('Pale blue gelatinous precipitate of Copper(II) hydroxide Cu(OH)₂.');
@@ -559,15 +633,27 @@ interface InventorySlotItem {
 }
 
 const APPARATUS_TOOLKIT_CATALOG: InventorySlotItem[] = [
-  { id: 'pipette', kind: 'apparatus', name: 'Graduated Pipette (25 mL)', shortCode: 'PIP', apparatusType: 'pipette' },
-  { id: 'burette', kind: 'apparatus', name: 'Burette w/ Stopcock (50 mL)', shortCode: 'BUR', apparatusType: 'burette' },
-  { id: 'funnel', kind: 'apparatus', name: 'Glass Filtration Funnel', shortCode: 'FNL', apparatusType: 'funnel' },
-  { id: 'clamp_stand', kind: 'apparatus', name: 'Retort Clamp & Stand', shortCode: 'CLM', apparatusType: 'clamp_stand' },
-  { id: 'beaker', kind: 'apparatus', name: 'Borosilicate Beaker (250 mL)', shortCode: 'BKR', apparatusType: 'beaker' },
-  { id: 'watch_glass', kind: 'apparatus', name: 'Watch Glass Dish', shortCode: 'WGL', apparatusType: 'watch_glass' },
-  { id: 'conical_flask', kind: 'apparatus', name: 'Erlenmeyer Conical Flask', shortCode: 'CFL', apparatusType: 'conical_flask' },
-  { id: 'tube_holder', kind: 'apparatus', name: 'Wooden Test-Tube Holder', shortCode: 'TTH', apparatusType: 'tube_holder' },
+  { id: 'pipette', kind: 'apparatus', name: 'Volumetric Pipette (20 mL)', shortCode: 'Pipette (20 mL)', apparatusType: 'pipette' },
+  { id: 'burette', kind: 'apparatus', name: 'Graduated Burette (100 mL)', shortCode: 'Burette (100 mL)', apparatusType: 'burette' },
+  { id: 'funnel', kind: 'apparatus', name: 'Glass Filtration Funnel', shortCode: 'Filtration Funnel', apparatusType: 'funnel' },
+  { id: 'clamp_stand', kind: 'apparatus', name: 'Retort Clamp & Stand', shortCode: 'Clamp & Stand', apparatusType: 'clamp_stand' },
+  { id: 'beaker', kind: 'apparatus', name: 'Borosilicate Beaker (250 mL)', shortCode: 'Beaker (250 mL)', apparatusType: 'beaker' },
+  { id: 'watch_glass', kind: 'apparatus', name: 'Watch Glass Dish', shortCode: 'Watch Glass', apparatusType: 'watch_glass' },
+  { id: 'conical_flask', kind: 'apparatus', name: 'Erlenmeyer Conical Flask', shortCode: 'Conical Flask', apparatusType: 'conical_flask' },
+  { id: 'tube_holder', kind: 'apparatus', name: 'Wooden Test-Tube Holder', shortCode: 'Tube Holder', apparatusType: 'tube_holder' },
 ];
+
+type PtMode = 'pipette' | 'burette';
+type VesselKind = 'none' | 'beaker' | 'conical_flask';
+
+interface PtVesselState {
+  kind: VesselKind;
+  reagentId: string; // '' | 'water' | reagent id
+  reagentLabel: string;
+  volumeMl: number;
+  indicatorId: string | null;
+  shaken: boolean;
+}
 
 const MAX_INVENTORY_SLOTS = 8;
 
@@ -993,20 +1079,56 @@ export const ChemistryLabView: React.FC = () => {
     initialState.inventory[0]?.id || null
   );
 
-  // Titration / Pipette setup state
+  // Titration / 20 mL Pipette & 100 mL Burette workflow state
+  const [ptTab, setPtTab] = useState<PtMode>('pipette');
   const [buretteVolumeMl, setBuretteVolumeMl] = useState<number>(initialState.buretteVolumeMl);
+  const [buretteValveDeg, setBuretteValveDeg] = useState<number>(0); // 0 = closed, up to 90 deg capped flow
+  const [buretteReagentId, setBuretteReagentId] = useState<string>('dil_naoh');
+  const [buretteVessel, setBuretteVessel] = useState<PtVesselState>({
+    kind: 'conical_flask',
+    reagentId: 'dil_hcl',
+    reagentLabel: 'Dilute HCl (Analyte)',
+    volumeMl: 20.0,
+    indicatorId: 'phenolphthalein',
+    shaken: false,
+  });
+  const [buretteVesselMenuOpen, setBuretteVesselMenuOpen] = useState(false);
+
   const [flaskAcidVolumeMl, setFlaskAcidVolumeMl] = useState<number>(initialState.flaskAcidVolumeMl);
   const [titrationIndicator, setTitrationIndicator] = useState<string>(initialState.titrationIndicator);
   const [buretteStopcockOpen, setBuretteStopcockOpen] = useState<boolean>(false);
   const [pipetteDrawMl, setPipetteDrawMl] = useState<number>(initialState.pipetteDrawMl);
   const [pipetteReagentId, setPipetteReagentId] = useState<string>(initialState.pipetteReagentId);
+  const [pipetteHeld, setPipetteHeld] = useState<boolean>(false);
+  const [pipetteVessel, setPipetteVessel] = useState<PtVesselState>({
+    kind: 'beaker',
+    reagentId: 'dil_hcl',
+    reagentLabel: 'Dilute HCl (0.1 M)',
+    volumeMl: 60.0,
+    indicatorId: null,
+    shaken: false,
+  });
+  const [pipetteVesselMenuOpen, setPipetteVesselMenuOpen] = useState(false);
+  const [ptShakeAnim, setPtShakeAnim] = useState(false);
+
+  // Divided Students' Shelf & Teachers' Shelf selection + refill levels + Drop Wise hold timer
+  const [selectedShelfItem, setSelectedShelfItem] = useState<{
+    source: 'student' | 'teacher' | 'salt';
+    id: string;
+    label: string;
+    kind: 'liquid' | 'solid' | 'wash';
+  }>({ source: 'student', id: 'dil_hcl', label: 'Dilute HCl', kind: 'liquid' });
+  const [shelfFillPct, setShelfFillPct] = useState<Record<string, number>>({});
+  const dropHoldTimerRef = useRef<number | null>(null);
+  const pipettePressTimerRef = useRef<number | null>(null);
+
   const [notebookText, setNotebookText] = useState<string>(initialState.notebookText);
   const [burnerFlameType, setBurnerFlameType] = useState<'blue' | 'yellow'>(
     initialState.burnerFlameType
   );
   const [divideCount, setDivideCount] = useState<number>(initialState.divideCount || 2);
 
-  // Floating popups from TL (Casio fx-82MS + Timer)
+  // Floating popups from Apparatus Toolkit (Casio fx-82MS + Timer)
   const [calcPopupOpen, setCalcPopupOpen] = useState(false);
   const [timerPopupOpen, setTimerPopupOpen] = useState(false);
 
@@ -1020,7 +1142,7 @@ export const ChemistryLabView: React.FC = () => {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [shakingActive, setShakingActive] = useState(false);
   const [benchNotice, setBenchNotice] = useState<string>(
-    'Workspace Ready — Click WS/SS/TS/TL/AP/BN/SK/PT/IN on left rail or use actions on right.'
+    'Workspace Ready — Select any station in the full-form left navigation or right action matrix.'
   );
   const [sourceChoiceForPour, setSourceChoiceForPour] = useState<string>('water');
   const [pourAnim, setPourAnim] = useState<{
@@ -1045,7 +1167,7 @@ export const ChemistryLabView: React.FC = () => {
   const pourTimeoutRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  // Conditional PT visibility: ONLY shown in left rail when pipette OR burette is taken in AP inventory!
+  // Conditional Pipette & Burette visibility: shown when pipette OR burette is in Apparatus Inventory
   const hasPipetteOrBurette = useMemo(
     () =>
       inventory.some(
@@ -1054,22 +1176,43 @@ export const ChemistryLabView: React.FC = () => {
     [inventory]
   );
 
-  // Auto-hide PT station if both pipette and burette are dropped from AP inventory
+  // Auto-hide Pipette & Burette station if both pipette and burette are dropped from Apparatus Inventory
   useEffect(() => {
     if (station === 'PT' && !hasPipetteOrBurette) {
       setStation('WS');
-      setBenchNotice('Pipette / Burette removed from AP inventory — PT station hidden.');
+      setBenchNotice('Pipette & Burette removed from Apparatus Inventory — station hidden.');
     }
   }, [station, hasPipetteOrBurette]);
 
-  // Sync with SuperNav secondary drawer commands cleanly
+  // Sync with SuperNav secondary drawer commands cleanly (both Stations and Workstations)
   const superChemSub = subViewByApp['chemistry-lab'];
   useEffect(() => {
-    if (superChemSub === 'bench') {
+    if (superChemSub === 'station:ws' || superChemSub === 'bench') {
       setStation('WS');
       setModalMode(null);
-    } else if (superChemSub === 'apparatus') {
+    } else if (superChemSub === 'station:ss') {
+      setStation('SS');
+      setModalMode(null);
+    } else if (superChemSub === 'station:ts') {
+      setStation('TS');
+      setModalMode(null);
+    } else if (superChemSub === 'station:tl') {
+      setStation('TL');
+      setModalMode(null);
+    } else if (superChemSub === 'station:ap') {
+      setStation('AP');
+      setModalMode(null);
+    } else if (superChemSub === 'station:bn') {
+      setStation('BN');
+      setModalMode(null);
+    } else if (superChemSub === 'station:sk') {
+      setStation('SK');
+      setModalMode(null);
+    } else if (superChemSub === 'station:pt' || superChemSub === 'apparatus') {
       setStation(hasPipetteOrBurette ? 'PT' : 'TL');
+      setModalMode(null);
+    } else if (superChemSub === 'station:in') {
+      setStation('IN');
       setModalMode(null);
     } else if (superChemSub === 'experiments') {
       setModalMode('question_paper');
@@ -1216,8 +1359,41 @@ export const ChemistryLabView: React.FC = () => {
   useEffect(() => {
     return () => {
       if (pourTimeoutRef.current) window.clearTimeout(pourTimeoutRef.current);
+      if (dropHoldTimerRef.current) window.clearInterval(dropHoldTimerRef.current);
+      if (pipettePressTimerRef.current) window.clearInterval(pipettePressTimerRef.current);
     };
   }, []);
+
+  // Controlled Burette Rotary Stopcock Flow (100 mL max-rate capped trickle)
+  useEffect(() => {
+    if (buretteValveDeg <= 0) return;
+    // Controlled flow: max cap ~0.40 mL/tick even at 90 deg so titrations remain realistic and controllable
+    const intervalMs = buretteValveDeg < 30 ? 360 : buretteValveDeg < 60 ? 220 : 140;
+    const dropMl = buretteValveDeg < 30 ? 0.05 : buretteValveDeg < 60 ? 0.1 : 0.2;
+    const id = window.setInterval(() => {
+      setBuretteVolumeMl((prev) => {
+        if (prev >= 100) {
+          setBuretteValveDeg(0);
+          return 100;
+        }
+        const nextDelivered = Math.min(100, Number((prev + dropMl).toFixed(2)));
+        const actualAdded = Number((nextDelivered - prev).toFixed(2));
+        if (actualAdded > 0) {
+          setBuretteVessel((v) =>
+            v.kind === 'none'
+              ? v
+              : {
+                  ...v,
+                  volumeMl: Number(Math.min(250, v.volumeMl + actualAdded).toFixed(2)),
+                  shaken: false,
+                }
+          );
+        }
+        return nextDelivered;
+      });
+    }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [buretteValveDeg]);
 
   const playSoundTone = useCallback(
     (kind: 'clink' | 'fizz' | 'pour') => {
@@ -1872,17 +2048,145 @@ export const ChemistryLabView: React.FC = () => {
     inventory.length +
     KNOWN_SALTS.length;
 
-  const leftStations: { code: StationCode; label: string; badge?: string }[] = [
-    { code: 'WS', label: 'Workspace (Main Bench)' },
-    { code: 'SS', label: "Students' Reagents Shelf" },
-    { code: 'TS', label: "Teachers' Reagents Shelf" },
-    { code: 'TL', label: 'Toolkit & Popups' },
-    { code: 'AP', label: `Inventory (${inventory.length}/${MAX_INVENTORY_SLOTS})` },
-    { code: 'BN', label: 'Bunsen Burner' },
-    { code: 'SK', label: 'Sink & Rinse' },
-    ...(hasPipetteOrBurette ? [{ code: 'PT' as StationCode, label: 'Pipette / Burette Setup' }] : []),
-    { code: 'IN', label: 'Indicators Shelf' },
+  const leftStations: { code: StationCode; fullLabel: string; badge?: string }[] = [
+    { code: 'WS', fullLabel: 'Workspace*' },
+    { code: 'SS', fullLabel: "Students' Shelf" },
+    { code: 'TS', fullLabel: "Teachers' Shelf" },
+    { code: 'TL', fullLabel: 'Apparatus Toolkit' },
+    { code: 'AP', fullLabel: 'Apparatus Inventory', badge: `${inventory.length}/${MAX_INVENTORY_SLOTS}` },
+    { code: 'BN', fullLabel: 'Bunsen Burner' },
+    { code: 'SK', fullLabel: 'Sink & Rinse' },
+    ...(hasPipetteOrBurette ? [{ code: 'PT' as StationCode, fullLabel: 'Pipette & Burette' }] : []),
+    { code: 'IN', fullLabel: 'Indicators Shelf' },
   ];
+
+  // Helpers for Shelf REFILL / DROP WISE (HOLD) / PINCH
+  const stopDropWiseHold = () => {
+    if (dropHoldTimerRef.current) {
+      window.clearInterval(dropHoldTimerRef.current);
+      dropHoldTimerRef.current = null;
+    }
+  };
+
+  const stopPipettePress = () => {
+    if (pipettePressTimerRef.current) {
+      window.clearInterval(pipettePressTimerRef.current);
+      pipettePressTimerRef.current = null;
+    }
+  };
+
+  const dispenseSelectedShelfSingleStep = (mode: 'drop' | 'pinch') => {
+    const { id, source, label } = selectedShelfItem;
+    const currentLevel = shelfFillPct[id] ?? 100;
+    if (currentLevel <= 0) {
+      stopDropWiseHold();
+      setBenchNotice(`${label} bottle is empty — press REFILL to top it back up.`);
+      return;
+    }
+    setShelfFillPct((prev) => ({
+      ...prev,
+      [id]: Math.max(0, Number(((prev[id] ?? 100) - (mode === 'drop' ? 2.5 : 4)).toFixed(1))),
+    }));
+    if (id === 'dst_h2o') {
+      handleAddWater(0.25);
+      return;
+    }
+    if (source === 'salt') {
+      const saltObj = KNOWN_SALTS.find((s) => s.id === id) || UNKNOWN_SALTS.find((s) => s.id === id);
+      if (saltObj) {
+        if (mode === 'pinch') {
+          updateActiveTube((t) => ({ ...t, salt: saltObj }));
+          triggerPourFx(saltObj.defaultColor, `Pinch: ${saltObj.label}`);
+          setBenchNotice(`Added a pinch of ${saltObj.name} into ${activeHand}.`);
+        } else {
+          handleAddSalt(saltObj);
+        }
+      }
+      return;
+    }
+    if (mode === 'drop') {
+      updateActiveTube((t) => ({
+        ...t,
+        waterMl: Math.min(18, Number((t.waterMl + 0.25).toFixed(2))),
+        reagents: t.reagents.includes(id) ? t.reagents : [...t.reagents, id],
+      }));
+      triggerPourFx('rgba(186,230,253,0.65)', `+0.25 mL ${label}`);
+      setBenchNotice(`Added drop-wise +0.25 mL ${label} into ${activeHand}.`);
+    } else {
+      handleAddReagent(id);
+    }
+  };
+
+  const startDropWiseHold = () => {
+    dispenseSelectedShelfSingleStep('drop');
+    stopDropWiseHold();
+    dropHoldTimerRef.current = window.setInterval(() => {
+      dispenseSelectedShelfSingleStep('drop');
+    }, 220);
+  };
+
+  const startPipetteDrawStep = () => {
+    if (pipetteVessel.kind === 'none' || pipetteVessel.volumeMl <= 0.1) {
+      stopPipettePress();
+      setBenchNotice('Place a beaker or flask with reagent below the 20 mL Pipette before drawing.');
+      return;
+    }
+    setPipetteDrawMl((prev) => {
+      if (prev >= 20) {
+        stopPipettePress();
+        return 20;
+      }
+      const delta = Math.min(0.25, Number((20 - prev).toFixed(2)), pipetteVessel.volumeMl);
+      const next = Number((prev + delta).toFixed(2));
+      setPipetteReagentId(pipetteVessel.reagentId || 'water');
+      setPipetteVessel((v) => ({
+        ...v,
+        volumeMl: Math.max(0, Number((v.volumeMl - delta).toFixed(2))),
+      }));
+      return next;
+    });
+  };
+
+  const startPipettePress = () => {
+    startPipetteDrawStep();
+    stopPipettePress();
+    pipettePressTimerRef.current = window.setInterval(() => {
+      startPipetteDrawStep();
+    }, 110);
+  };
+
+  const togglePipetteHoldOrRelease = () => {
+    if (pipetteHeld) {
+      // Clicking HOLD/Release releases the held liquid into the placed vessel below!
+      if (pipetteDrawMl <= 0) {
+        setPipetteHeld(false);
+        return;
+      }
+      if (pipetteVessel.kind === 'none') {
+        setBenchNotice('Place an Empty Beaker or Conical Flask below the pipette before releasing!');
+        return;
+      }
+      const releasedMl = pipetteDrawMl;
+      setPipetteVessel((v) => ({
+        ...v,
+        reagentId: v.reagentId || pipetteReagentId || 'water',
+        reagentLabel:
+          v.reagentId && v.reagentId !== pipetteReagentId
+            ? `${v.reagentLabel} + ${pipetteReagentId}`
+            : pipetteReagentId === 'water'
+              ? 'Distilled H₂O'
+              : ([...STUDENT_REAGENTS, ...STRONG_REAGENTS].find((r) => r.id === pipetteReagentId)?.formula || pipetteReagentId),
+        volumeMl: Number(Math.min(250, v.volumeMl + releasedMl).toFixed(2)),
+      }));
+      setPipetteDrawMl(0);
+      setPipetteHeld(false);
+      playSoundTone('pour');
+      setBenchNotice(`Released ${releasedMl.toFixed(2)} mL cleanly from Pipette into ${pipetteVessel.kind === 'conical_flask' ? 'Conical Flask' : 'Beaker'} below.`);
+    } else {
+      setPipetteHeld(true);
+      setBenchNotice(`Holding thumb over pipette (${pipetteDrawMl.toFixed(2)} mL locked). Click vessel below to swap beaker/flask.`);
+    }
+  };
 
   // Format Popup Timer readout
   const timerDisplayMs =
@@ -1999,19 +2303,19 @@ export const ChemistryLabView: React.FC = () => {
       {/* Main Workbench Grid Container matching the v1.14 Architectural Wireframe */}
       <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
         <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[680px]">
-          {/* ================= LEFT COLUMN: SN COUNTER + STATION RAIL ================= */}
-          <div className="lg:col-span-2 xl:col-span-1 border-b lg:border-b-0 lg:border-r border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/70 flex flex-col">
-            {/* Top-left SN Box */}
+          {/* ================= LEFT COLUMN: STATION NAVIGATION (FULL FORM) ================= */}
+          <div className="lg:col-span-3 xl:col-span-2 border-b lg:border-b-0 lg:border-r border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/70 flex flex-col">
+            {/* Top-left Station Navigation Box */}
             <div className="border-b border-slate-300 dark:border-slate-700 px-3 py-2 flex items-center justify-between lg:flex-col lg:items-start lg:gap-0.5">
-              <div className="font-mono text-xs font-bold tracking-wider text-slate-800 dark:text-slate-100">
-                SN
+              <div className="font-mono text-[11px] font-bold tracking-wide text-slate-800 dark:text-slate-100">
+                Station Navigation
               </div>
               <div className="font-mono text-xs font-semibold tabular-nums text-blue-700 dark:text-cyan-400">
-                {Math.min(22, totalBenchUnits)}/22
+                {Math.min(22, totalBenchUnits)}/22 Units
               </div>
             </div>
 
-            {/* Station Rail List: WS, SS, TS, TL, AP, BN, SK, (PT conditional), IN */}
+            {/* Full-Form Station Rail List */}
             <nav
               aria-label="Chemistry Lab Stations"
               className="flex lg:flex-col overflow-x-auto lg:overflow-x-visible p-1.5 gap-1 flex-1"
@@ -2024,30 +2328,37 @@ export const ChemistryLabView: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setStation(st.code);
-                      if (st.code === 'WS') setAppSubView('chemistry-lab', 'bench', { triggerAction: false });
-                      else if (st.code === 'PT') setAppSubView('chemistry-lab', 'apparatus', { triggerAction: false });
+                      const mapSub: Record<StationCode, string> = {
+                        WS: 'station:ws',
+                        SS: 'station:ss',
+                        TS: 'station:ts',
+                        TL: 'station:tl',
+                        AP: 'station:ap',
+                        BN: 'station:bn',
+                        SK: 'station:sk',
+                        PT: 'station:pt',
+                        IN: 'station:in',
+                      };
+                      setAppSubView('chemistry-lab', mapSub[st.code], { triggerAction: false });
                     }}
-                    title={st.label}
-                    className={`flex items-center justify-between gap-1.5 rounded-lg px-2.5 py-2 text-left font-mono text-xs font-bold transition-colors shrink-0 ${
+                    title={st.fullLabel}
+                    className={`flex items-center justify-between gap-1.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors shrink-0 whitespace-nowrap ${
                       isActive
                         ? 'bg-slate-900 text-white dark:bg-cyan-500 dark:text-slate-950 shadow-xs'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                     }`}
                   >
-                    <span>
-                      {st.code}
-                      {st.code === 'WS' ? '*' : ''}
-                    </span>
-                    {st.code === 'AP' && (
-                      <span className="text-[10px] opacity-80 tabular-nums">
-                        {inventory.length}/{MAX_INVENTORY_SLOTS}
+                    <span className="truncate">{st.fullLabel}</span>
+                    {st.badge && (
+                      <span className="text-[10px] opacity-85 tabular-nums font-mono">
+                        {st.badge}
                       </span>
                     )}
                     {st.code === 'BN' && activeTube?.isHeating && (
-                      <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+                      <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
                     )}
                     {st.code === 'PT' && (
-                      <span className="h-2 w-2 rounded-full bg-cyan-400" />
+                      <span className="h-2 w-2 rounded-full bg-cyan-400 shrink-0" />
                     )}
                   </button>
                 );
@@ -2065,8 +2376,8 @@ export const ChemistryLabView: React.FC = () => {
                     : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                <span>fx-82MS</span>
-                <Calculator className="h-3 w-3" />
+                <span>Casio fx-82MS</span>
+                <Calculator className="h-3 w-3 shrink-0" />
               </button>
               <button
                 type="button"
@@ -2078,18 +2389,18 @@ export const ChemistryLabView: React.FC = () => {
                 }`}
               >
                 <span className="tabular-nums">{formatClock(timerDisplayMs)}</span>
-                <TimerIcon className="h-3 w-3" />
+                <TimerIcon className="h-3 w-3 shrink-0" />
               </button>
             </div>
           </div>
 
           {/* ================= CENTER COLUMN: HEADER + STATION VIEW + RACK ================= */}
-          <div className="lg:col-span-6 xl:col-span-7 border-b lg:border-b-0 lg:border-r border-slate-300 dark:border-slate-700 flex flex-col min-w-0">
+          <div className="lg:col-span-5 xl:col-span-6 border-b lg:border-b-0 lg:border-r border-slate-300 dark:border-slate-700 flex flex-col min-w-0">
             {/* Top Ribbon: ASAN / WORKSPACE* + Coordinates & Auxiliary Switchers */}
             <div className="border-b border-slate-300 dark:border-slate-700 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-slate-50/40 dark:bg-slate-900">
               <div className="flex items-center gap-3 min-w-0">
                 <h1 className="font-mono text-sm sm:text-base font-bold tracking-wide text-slate-900 dark:text-white truncate">
-                  ASAN / {station === 'WS' ? 'WORKSPACE*' : station === 'SS' ? "STUDENTS' SHELF" : station === 'TS' ? "TEACHERS' SHELF" : station === 'TL' ? 'TOOLKIT & POPUPS' : station === 'AP' ? 'INVENTORY (AP)' : station === 'BN' ? 'BUNSEN BURNER' : station === 'SK' ? 'SINK & RINSE' : station === 'PT' ? 'PIPETTE / BURETTE' : 'INDICATORS'}
+                  ASAN / {station === 'WS' ? 'WORKSPACE*' : station === 'SS' ? "STUDENTS' SHELF" : station === 'TS' ? "TEACHERS' SHELF" : station === 'TL' ? 'APPARATUS TOOLKIT' : station === 'AP' ? 'APPARATUS INVENTORY' : station === 'BN' ? 'BUNSEN BURNER' : station === 'SK' ? 'SINK & RINSE' : station === 'PT' ? 'PIPETTE & BURETTE' : 'INDICATORS SHELF'}
                 </h1>
                 <span className="hidden sm:inline-flex items-center rounded border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-cyan-400">
                   v1.14
@@ -2301,168 +2612,423 @@ export const ChemistryLabView: React.FC = () => {
                 </>
               )}
 
-              {/* -------- STATION SS: STUDENTS' REAGENTS SHELF -------- */}
+              {/* -------- STATION SS: STUDENTS' REAGENTS SHELF (DIVIDED 3-TIER RACK + ACTION RAIL) -------- */}
               {station === 'SS' && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                     <div>
                       <h2 className="font-mono text-sm font-bold text-slate-900 dark:text-white">
-                        SS — Students&apos; Reagents, Known Salts &amp; Unknown Sachets
+                        Students&apos; Shelf — Divided Reagent &amp; Unknown Samples Rack
                       </h2>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Adds directly into your active hand ({activeHand}).
+                        Select any bottle/beaker/salt jar, then dispense into {activeHand} using Drop Wise, Pinch, or Refill.
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStation('TS');
+                        setAppSubView('chemistry-lab', 'station:ts', { triggerAction: false });
+                      }}
+                      className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-1.5 font-mono text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-100"
+                    >
+                      Teachers&apos; Shelf →
+                    </button>
+                  </div>
+
+                  {/* Divided Grid: Left 3-Tier Lab Bench Rack + Right Action Column */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div className="md:col-span-9 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-3">
+                      {/* Top Corner Wash Bottle: DST H2O */}
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedShelfItem({ source: 'student', id: 'dst_h2o', label: 'Distilled H₂O', kind: 'wash' });
+                            handleAddWater(4);
+                          }}
+                          className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs font-bold transition-colors ${
+                            selectedShelfItem.id === 'dst_h2o'
+                              ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200'
+                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900'
+                          }`}
+                        >
+                          <Droplets className="h-4 w-4 text-sky-500" />
+                          <span>DST H₂O</span>
+                          <span className="text-[10px] opacity-75 tabular-nums">({shelfFillPct.dst_h2o ?? 100}%)</span>
+                        </button>
+                        <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                          Selected: <strong className="text-slate-900 dark:text-white">{selectedShelfItem.label}</strong>
+                        </span>
+                      </div>
+
+                      {/* Tier 1: DIL. HCl, DIL. NaOH, DIL. NH4OH, AgCl */}
+                      <div className="border-b-2 border-slate-400 dark:border-slate-600 pb-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {['dil_hcl', 'dil_naoh', 'dil_nh4oh', 'agcl_soln'].map((id) => {
+                            const reg = STUDENT_REAGENTS.find((r) => r.id === id)!;
+                            const isSel = selectedShelfItem.id === reg.id;
+                            const pct = shelfFillPct[reg.id] ?? 100;
+                            return (
+                              <button
+                                key={reg.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedShelfItem({ source: 'student', id: reg.id, label: reg.formula, kind: reg.kind });
+                                  handleAddReagent(reg.id);
+                                }}
+                                className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
+                                  isSel
+                                    ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 ring-1 ring-blue-500/30'
+                                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400'
+                                }`}
+                              >
+                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                  <div style={{ height: `${Math.max(8, pct * 0.85)}%` }} className="absolute bottom-0 inset-x-0 bg-sky-300/45 dark:bg-cyan-500/30" />
+                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                    {reg.formula}
+                                  </span>
+                                </div>
+                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Tier 2: DIL. HNO3, BaCl2, FeCl3, AgNO3 */}
+                      <div className="border-b-2 border-slate-400 dark:border-slate-600 pb-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {['dil_hno3', 'bacl2', 'fecl3', 'agno3'].map((id) => {
+                            const reg = STUDENT_REAGENTS.find((r) => r.id === id)!;
+                            const isSel = selectedShelfItem.id === reg.id;
+                            const pct = shelfFillPct[reg.id] ?? 100;
+                            return (
+                              <button
+                                key={reg.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedShelfItem({ source: 'student', id: reg.id, label: reg.formula, kind: reg.kind });
+                                  handleAddReagent(reg.id);
+                                }}
+                                className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
+                                  isSel
+                                    ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 ring-1 ring-blue-500/30'
+                                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400'
+                                }`}
+                              >
+                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                  <div style={{ height: `${Math.max(8, pct * 0.85)}%` }} className={`absolute bottom-0 inset-x-0 ${id === 'fecl3' ? 'bg-amber-400/55' : 'bg-sky-300/45 dark:bg-cyan-500/30'}`} />
+                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                    {reg.formula}
+                                  </span>
+                                </div>
+                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Tier 3: Unknown Jars & Beakers (C-14, C-15, C-10, C-11) */}
+                      <div className="border-b-2 border-slate-400 dark:border-slate-600 pb-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {['c14', 'c15', 'c10', 'c11'].map((sid) => {
+                            const salt = UNKNOWN_SALTS.find((s) => s.id === sid)!;
+                            const isSel = selectedShelfItem.id === salt.id;
+                            const pct = shelfFillPct[salt.id] ?? 100;
+                            const isBeaker = salt.type === 'acid_beaker' || salt.type === 'base_beaker';
+                            return (
+                              <button
+                                key={salt.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedShelfItem({ source: 'salt', id: salt.id, label: salt.label, kind: isBeaker ? 'liquid' : 'solid' });
+                                  handleAddSalt(salt);
+                                }}
+                                className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
+                                  isSel
+                                    ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 ring-1 ring-blue-500/30'
+                                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400'
+                                }`}
+                              >
+                                <div className={`relative h-12 w-10 border-2 border-slate-600 dark:border-slate-400 overflow-hidden ${isBeaker ? 'rounded-b-md border-t-0' : 'rounded-sm'} bg-slate-100/70 dark:bg-slate-800/60`}>
+                                  <div style={{ height: `${Math.max(12, pct * 0.45)}%`, backgroundColor: salt.defaultColor }} className="absolute bottom-0 inset-x-0 opacity-75" />
+                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[10px] font-extrabold text-slate-900 dark:text-white">
+                                    {salt.label}
+                                  </span>
+                                </div>
+                                <span className="mt-1 font-mono text-[9px] text-slate-500 truncate max-w-full">
+                                  {isBeaker ? 'Beaker' : 'Solid Jar'} · {pct.toFixed(0)}%
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Additional Bench Reagents & Known Salts */}
+                      <details className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
+                        <summary className="cursor-pointer font-mono text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Additional Known Salts &amp; Student Bench Reagents ({KNOWN_SALTS.length + 7})
+                        </summary>
+                        <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                          {STUDENT_REAGENTS.filter((r) => !['dst_h2o', 'dil_hcl', 'dil_naoh', 'dil_nh4oh', 'agcl_soln', 'dil_hno3', 'bacl2', 'fecl3', 'agno3'].includes(r.id)).map((reg) => (
+                            <button
+                              key={reg.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedShelfItem({ source: 'student', id: reg.id, label: reg.formula, kind: reg.kind });
+                                handleAddReagent(reg.id);
+                              }}
+                              className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1.5 text-left font-mono text-[10px] font-bold hover:bg-blue-50 dark:hover:bg-slate-800"
+                            >
+                              {reg.formula}
+                            </button>
+                          ))}
+                          {[...KNOWN_SALTS, ...UNKNOWN_SALTS.filter((s) => s.id === 'c12' || s.id === 'c13')].map((salt) => (
+                            <button
+                              key={salt.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedShelfItem({ source: 'salt', id: salt.id, label: salt.label, kind: 'solid' });
+                                handleAddSalt(salt);
+                              }}
+                              className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1.5 text-left font-mono text-[10px] font-bold hover:bg-blue-50 dark:hover:bg-slate-800 truncate"
+                            >
+                              {salt.label} · {salt.name}
+                            </button>
+                          ))}
+                        </div>
+                      </details>
+                    </div>
+
+                    {/* Right Side Shelf Action Controls matching Sketch: TO WORKSPACE / REFILL / DROP WISE (HOLD) / PINCH */}
+                    <div className="md:col-span-3 flex flex-col gap-2">
                       <button
                         type="button"
-                        onClick={() => handleAddWater(4)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-700"
+                        onClick={() => {
+                          setStation('WS');
+                          setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+                        }}
+                        className="rounded-lg border-2 border-slate-800 dark:border-slate-200 bg-slate-900 dark:bg-cyan-500 px-3 py-2.5 font-mono text-xs font-extrabold text-white dark:text-slate-950 hover:opacity-90"
                       >
-                        <Droplets className="h-3.5 w-3.5" />
-                        +4 mL H₂O
+                        TO WORKSPACE
                       </button>
                       <button
                         type="button"
-                        onClick={() => setStation('WS')}
-                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                        onClick={() => {
+                          setShelfFillPct((prev) => ({ ...prev, [selectedShelfItem.id]: 100 }));
+                          setBenchNotice(`Refilled ${selectedShelfItem.label} to 100%.`);
+                        }}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 font-mono text-xs font-extrabold text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
-                        Back to WS
+                        REFILL
                       </button>
-                    </div>
-                  </div>
-
-                  {/* Bench Reagents */}
-                  <div className="space-y-1.5">
-                    <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Student Side-Shelf Reagents
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {STUDENT_REAGENTS.map((reg) => {
-                        const added = activeTube?.reagents.includes(reg.id);
-                        return (
-                          <button
-                            key={reg.id}
-                            type="button"
-                            onClick={() => handleAddReagent(reg.id)}
-                            className={`flex items-center justify-between rounded-lg border p-2.5 text-left transition-colors ${
-                              added
-                                ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40'
-                                : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
-                            }`}
-                          >
-                            <div className="min-w-0 pr-2">
-                              <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
-                                {reg.formula}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {reg.desc}
-                              </div>
-                            </div>
-                            <span className="shrink-0 rounded bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                              {added ? 'Added' : 'Pour'}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Salts (Known + Unknown Sachets) */}
-                  <div className="space-y-1.5">
-                    <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Known Salts &amp; Unknown Sachets (C-10 to C-15)
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1">
-                      {[...KNOWN_SALTS, ...UNKNOWN_SALTS].map((salt) => {
-                        const selected = activeTube?.salt?.id === salt.id;
-                        return (
-                          <button
-                            key={salt.id}
-                            type="button"
-                            onClick={() => handleAddSalt(salt)}
-                            className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                              selected
-                                ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40'
-                                : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                style={{ backgroundColor: salt.defaultColor }}
-                                className="h-3.5 w-3.5 rounded-full border border-slate-400 shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <div className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate">
-                                  {salt.label} · {salt.name}
-                                </div>
-                                <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                  {salt.category}
-                                </div>
-                              </div>
-                            </div>
-                            <Plus className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-                          </button>
-                        );
-                      })}
+                      <button
+                        type="button"
+                        onPointerDown={startDropWiseHold}
+                        onPointerUp={stopDropWiseHold}
+                        onPointerLeave={stopDropWiseHold}
+                        onPointerCancel={stopDropWiseHold}
+                        className="rounded-lg border border-sky-600 bg-sky-600 px-3 py-3 font-mono text-xs font-extrabold text-white hover:bg-sky-700 select-none active:scale-95 transition-transform"
+                      >
+                        DROP WISE (HOLD)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => dispenseSelectedShelfSingleStep('pinch')}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 font-mono text-xs font-extrabold text-slate-900 dark:text-white hover:bg-amber-50 dark:hover:bg-slate-800"
+                      >
+                        PINCH (SOLID)
+                      </button>
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* -------- STATION TS: TEACHERS' STRONG REAGENTS SHELF -------- */}
+              {/* -------- STATION TS: TEACHERS' SHELF (SEPARATE DIVIDED 3-TIER RACK + ACTION RAIL) -------- */}
               {station === 'TS' && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                     <div>
                       <h2 className="font-mono text-sm font-bold text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
                         <ShieldAlert className="h-4 w-4" />
-                        TS — Teachers&apos; Concentrated &amp; Special Reagents Shelf
+                        Teachers&apos; Shelf — Concentrated &amp; Special Reagents
                       </h2>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Dispenses corrosive/confirmatory reagents directly into active hand ({activeHand}).
+                        Separate upper/fume bench section dispensing directly into {activeHand}.
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => setStation('WS')}
-                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                      onClick={() => {
+                        setStation('SS');
+                        setAppSubView('chemistry-lab', 'station:ss', { triggerAction: false });
+                      }}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 font-mono text-[11px] font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
-                      Back to WS
+                      ← Students&apos; Shelf
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {STRONG_REAGENTS.map((reg) => {
-                      const added = activeTube?.reagents.includes(reg.id);
-                      return (
-                        <button
-                          key={reg.id}
-                          type="button"
-                          onClick={() => handleAddReagent(reg.id)}
-                          className={`flex items-center justify-between rounded-lg border p-3 text-left transition-colors ${
-                            added
-                              ? 'border-rose-600 bg-rose-50 dark:bg-rose-950/40'
-                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
-                          }`}
-                        >
-                          <div className="min-w-0 pr-2">
-                            <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
-                              {reg.formula}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {reg.name}
-                            </div>
-                            <div className="mt-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                              ⚠ {reg.hazard}
-                            </div>
-                          </div>
-                          <span className="shrink-0 rounded bg-rose-600 px-2.5 py-1 text-[10px] font-bold text-white">
-                            {added ? 'Added' : 'Dispense'}
-                          </span>
-                        </button>
-                      );
-                    })}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div className="md:col-span-9 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-3">
+                      {/* Tier 1: NH4Cl, (NH4)2CO3, K2CrO4, KI */}
+                      <div className="border-b-2 border-slate-400 dark:border-slate-600 pb-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {['nh4cl_reagent', 'nh4_2co3', 'k2cro4', 'ki_reagent'].map((id) => {
+                            const reg = STRONG_REAGENTS.find((r) => r.id === id)!;
+                            const isSel = selectedShelfItem.id === reg.id;
+                            const pct = shelfFillPct[reg.id] ?? 100;
+                            return (
+                              <button
+                                key={reg.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
+                                  handleAddReagent(reg.id);
+                                }}
+                                title={`${reg.name} — ${reg.hazard}`}
+                                className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
+                                  isSel
+                                    ? 'border-rose-600 bg-rose-50/80 dark:bg-rose-950/50 ring-1 ring-rose-500/30'
+                                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-rose-400'
+                                }`}
+                              >
+                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                  <div style={{ height: `${Math.max(10, pct * 0.8)}%` }} className={`absolute bottom-0 inset-x-0 ${id === 'k2cro4' ? 'bg-yellow-400/60' : 'bg-rose-300/35'}`} />
+                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                    {reg.formula}
+                                  </span>
+                                </div>
+                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Tier 2: K2HgI4 (Nessler's), CONC. HCl, CONC. H2SO4, CONC. HNO3 */}
+                      <div className="border-b-2 border-slate-400 dark:border-slate-600 pb-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {['nesslers', 'conc_hcl', 'conc_h2so4', 'conc_hno3'].map((id) => {
+                            const reg = STRONG_REAGENTS.find((r) => r.id === id)!;
+                            const isSel = selectedShelfItem.id === reg.id;
+                            const pct = shelfFillPct[reg.id] ?? 100;
+                            return (
+                              <button
+                                key={reg.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
+                                  handleAddReagent(reg.id);
+                                }}
+                                title={`${reg.name} — ${reg.hazard}`}
+                                className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
+                                  isSel
+                                    ? 'border-rose-600 bg-rose-50/80 dark:bg-rose-950/50 ring-1 ring-rose-500/30'
+                                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-rose-400'
+                                }`}
+                              >
+                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                  <div style={{ height: `${Math.max(10, pct * 0.8)}%` }} className="absolute bottom-0 inset-x-0 bg-amber-300/40" />
+                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                    {reg.formula}
+                                  </span>
+                                </div>
+                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Tier 3: Na2CO3, KMnO4, MnO2, Conc. NaOH */}
+                      <div className="border-b-2 border-slate-400 dark:border-slate-600 pb-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {['na2co3_reagent', 'kmno4', 'mno2', 'conc_naoh'].map((id) => {
+                            const reg = STRONG_REAGENTS.find((r) => r.id === id)!;
+                            const isSel = selectedShelfItem.id === reg.id;
+                            const pct = shelfFillPct[reg.id] ?? 100;
+                            return (
+                              <button
+                                key={reg.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
+                                  handleAddReagent(reg.id);
+                                }}
+                                title={`${reg.name} — ${reg.hazard}`}
+                                className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
+                                  isSel
+                                    ? 'border-rose-600 bg-rose-50/80 dark:bg-rose-950/50 ring-1 ring-rose-500/30'
+                                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-rose-400'
+                                }`}
+                              >
+                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                  <div
+                                    style={{ height: `${Math.max(10, pct * 0.8)}%` }}
+                                    className={`absolute bottom-0 inset-x-0 ${
+                                      id === 'kmno4'
+                                        ? 'bg-purple-600/65'
+                                        : id === 'mno2'
+                                          ? 'bg-slate-700/80'
+                                          : 'bg-slate-300/60'
+                                    }`}
+                                  />
+                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                    {reg.formula}
+                                  </span>
+                                </div>
+                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Side Shelf Action Controls: TO WORKSPACE / REFILL / DROP WISE (HOLD) / PINCH */}
+                    <div className="md:col-span-3 flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStation('WS');
+                          setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+                        }}
+                        className="rounded-lg border-2 border-slate-800 dark:border-slate-200 bg-slate-900 dark:bg-cyan-500 px-3 py-2.5 font-mono text-xs font-extrabold text-white dark:text-slate-950 hover:opacity-90"
+                      >
+                        TO WORKSPACE
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShelfFillPct((prev) => ({ ...prev, [selectedShelfItem.id]: 100 }));
+                          setBenchNotice(`Refilled ${selectedShelfItem.label} to 100%.`);
+                        }}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 font-mono text-xs font-extrabold text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        REFILL
+                      </button>
+                      <button
+                        type="button"
+                        onPointerDown={startDropWiseHold}
+                        onPointerUp={stopDropWiseHold}
+                        onPointerLeave={stopDropWiseHold}
+                        onPointerCancel={stopDropWiseHold}
+                        className="rounded-lg border border-rose-600 bg-rose-600 px-3 py-3 font-mono text-xs font-extrabold text-white hover:bg-rose-700 select-none active:scale-95 transition-transform"
+                      >
+                        DROP WISE (HOLD)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => dispenseSelectedShelfSingleStep('pinch')}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 font-mono text-xs font-extrabold text-slate-900 dark:text-white hover:bg-amber-50 dark:hover:bg-slate-800"
+                      >
+                        PINCH (SOLID)
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -2474,10 +3040,10 @@ export const ChemistryLabView: React.FC = () => {
                     <div>
                       <h2 className="font-mono text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                         <Wrench className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-                        TL — Apparatus Toolkit &amp; Precision Popups
+                        Apparatus Toolkit &amp; Precision Popups
                       </h2>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Equip apparatus into AP inventory (max 8 slots) or open resizable Casio fx-82MS &amp; Timer popups.
+                        Equip apparatus into Apparatus Inventory (max 8 slots) or open resizable Casio fx-82MS &amp; Timer popups.
                       </p>
                     </div>
                     <button
@@ -2485,7 +3051,7 @@ export const ChemistryLabView: React.FC = () => {
                       onClick={() => setStation('WS')}
                       className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
-                      Back to WS
+                      Back to Workspace
                     </button>
                   </div>
 
@@ -2599,10 +3165,10 @@ export const ChemistryLabView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                     <div>
                       <h2 className="font-mono text-sm font-bold text-slate-900 dark:text-white">
-                        AP — Inventory Management ({inventory.length}/{MAX_INVENTORY_SLOTS} Max Slots)
+                        Apparatus Inventory ({inventory.length}/{MAX_INVENTORY_SLOTS} Max Slots)
                       </h2>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Equipping Pipette or Burette unlocks PT (Pipette/Burette setup) in the left rail.
+                        Equipping Pipette or Burette unlocks Pipette &amp; Burette setup in the left rail.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -2618,7 +3184,7 @@ export const ChemistryLabView: React.FC = () => {
                         onClick={() => setStation('WS')}
                         className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
-                        Back to WS
+                        Back to Workspace
                       </button>
                     </div>
                   </div>
@@ -2689,14 +3255,14 @@ export const ChemistryLabView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                     <h2 className="font-mono text-sm font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
                       <Flame className="h-4 w-4" />
-                      BN — Bunsen Burner Thermal Station ({activeHand})
+                      Bunsen Burner Thermal Station ({activeHand})
                     </h2>
                     <button
                       type="button"
                       onClick={() => setStation('WS')}
                       className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
-                      Back to WS
+                      Back to Workspace
                     </button>
                   </div>
 
@@ -2786,14 +3352,14 @@ export const ChemistryLabView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                     <h2 className="font-mono text-sm font-bold text-sky-700 dark:text-cyan-400 flex items-center gap-1.5">
                       <Droplets className="h-4 w-4" />
-                      SK — Laboratory Sink &amp; Washing Basin
+                      Laboratory Sink &amp; Washing Basin
                     </h2>
                     <button
                       type="button"
                       onClick={() => setStation('WS')}
                       className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
-                      Back to WS
+                      Back to Workspace
                     </button>
                   </div>
 
@@ -2830,145 +3396,456 @@ export const ChemistryLabView: React.FC = () => {
                 </div>
               )}
 
-              {/* -------- STATION PT: PIPETTE / BURETTE SETUP (CONDITIONAL ON AP) -------- */}
+              {/* -------- STATION PT: PIPETTE (20 mL) & BURETTE (100 mL) WORKFLOWS -------- */}
               {station === 'PT' && hasPipetteOrBurette && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-                    <h2 className="font-mono text-sm font-bold text-blue-700 dark:text-cyan-400 flex items-center gap-1.5">
-                      <Pipette className="h-4 w-4" />
-                      PT — Volumetric Burette &amp; Pipette Titration Setup
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => setStation('WS')}
-                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      Back to WS
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <div>
+                      <h2 className="font-mono text-sm font-bold text-blue-700 dark:text-cyan-400 flex items-center gap-1.5">
+                        <Pipette className="h-4 w-4" />
+                        Pipette &amp; Burette Precision Setup
+                      </h2>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Exact calibrated volumetric scaling: 20.00 mL Pipette &amp; 100.00 mL Burette.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {inventory.some((i) => i.apparatusType === 'pipette') && (
+                        <button
+                          type="button"
+                          onClick={() => setPtTab('pipette')}
+                          className={`rounded-lg px-2.5 py-1 font-mono text-xs font-bold transition-colors ${
+                            ptTab === 'pipette'
+                              ? 'bg-emerald-600 text-white'
+                              : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          Pipette (20 mL)
+                        </button>
+                      )}
+                      {inventory.some((i) => i.apparatusType === 'burette') && (
+                        <button
+                          type="button"
+                          onClick={() => setPtTab('burette')}
+                          className={`rounded-lg px-2.5 py-1 font-mono text-xs font-bold transition-colors ${
+                            ptTab === 'burette'
+                              ? 'bg-blue-600 text-white'
+                              : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          Burette (100 mL)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setStation('WS')}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        Workspace
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Burette Panel */}
-                    {inventory.some((i) => i.apparatusType === 'burette') && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3">
-                        <div className="flex items-center justify-between font-mono text-xs font-bold">
-                          <span className="flex items-center gap-1.5">
-                            <Gauge className="h-4 w-4 text-blue-600" />
-                            50 mL Burette (NaOH 0.1 M)
-                          </span>
-                          <span className="tabular-nums text-blue-700 dark:text-cyan-400">
-                            {buretteVolumeMl.toFixed(1)} mL
-                          </span>
+                  {/* PIPETTE WORKFLOW (20 mL) */}
+                  {ptTab === 'pipette' && inventory.some((i) => i.apparatusType === 'pipette') && (
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4">
+                      {/* Visual Scaled 20 mL Pipette + Dipping Clickable Vessel Below */}
+                      <div className="md:col-span-6 flex flex-col items-center justify-between py-2 relative">
+                        <div className="font-mono text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mb-2">
+                          Pipette Column: {pipetteDrawMl.toFixed(2)} / 20.00 mL {pipetteHeld ? '· HELD' : ''}
                         </div>
-                        <div className="flex items-center justify-between text-xs font-mono bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-800 px-3 py-2">
-                          <span>Flask (20 mL HCl):</span>
-                          <span
-                            className={`font-bold ${
-                              buretteVolumeMl >= 19.5 && buretteVolumeMl <= 21.0 && titrationIndicator === 'phenolphthalein'
-                                ? 'text-pink-600 dark:text-pink-400'
-                                : buretteVolumeMl > 21.0
-                                  ? 'text-fuchsia-600'
-                                  : 'text-slate-600 dark:text-slate-300'
+
+                        {/* Vertical 20 mL Volumetric Pipette */}
+                        <div className="relative flex flex-col items-center z-10">
+                          {pipetteHeld && (
+                            <span className="mb-1 rounded bg-amber-500 px-2 py-0.5 font-mono text-[9px] font-bold text-white">
+                              THUMB HOLD ON TOP
+                            </span>
+                          )}
+                          {/* Upper suction tube */}
+                          <div className="w-2.5 h-8 border-x-2 border-t-2 border-slate-700 dark:border-slate-300 bg-white/70 dark:bg-slate-900" />
+                          {/* 20 mL Bulb body */}
+                          <div className="relative w-12 h-28 rounded-xl border-2 border-slate-800 dark:border-slate-200 bg-slate-900/90 overflow-hidden flex items-center justify-center">
+                            <div
+                              style={{ height: `${Math.min(100, (pipetteDrawMl / 20) * 100)}%` }}
+                              className="absolute bottom-0 inset-x-0 bg-cyan-500/55 transition-all duration-150"
+                            />
+                            {/* Calibration mark */}
+                            <div className="absolute top-2 inset-x-1 border-t border-dashed border-amber-300" />
+                            <span className="relative z-10 font-mono text-xs font-extrabold text-white text-center leading-tight">
+                              20
+                              <br />
+                              mL
+                            </span>
+                          </div>
+                          {/* Lower stem dipping into vessel */}
+                          <div className="w-2 h-16 border-x-2 border-slate-700 dark:border-slate-300 bg-cyan-400/25 -mb-5 z-10" />
+                        </div>
+
+                        {/* Clickable Lower Vessel (Beaker / Conical Flask / Remove) */}
+                        <button
+                          type="button"
+                          onClick={() => setPipetteVesselMenuOpen((v) => !v)}
+                          title="Click vessel below to remove or swap Beaker / Conical Flask"
+                          className="relative flex flex-col items-center justify-end w-36 h-24 rounded-lg border border-dashed border-slate-400 dark:border-slate-600 p-2 hover:border-blue-500 transition-colors"
+                        >
+                          {pipetteVessel.kind === 'none' ? (
+                            <span className="font-mono text-[10px] text-slate-400 text-center">
+                              No Vessel Placed
+                              <br />
+                              (Click to place)
+                            </span>
+                          ) : (
+                            <div
+                              className={`relative w-20 h-16 border-2 border-blue-700 dark:border-cyan-400 overflow-hidden ${
+                                pipetteVessel.kind === 'conical_flask'
+                                  ? 'rounded-b-xl [clip-path:polygon(30%_0%,70%_0%,100%_100%,0%_100%)]'
+                                  : 'rounded-b-md border-t-0'
+                              } bg-white/40 dark:bg-slate-900/60`}
+                            >
+                              <div
+                                style={{ height: `${Math.min(92, (pipetteVessel.volumeMl / 100) * 100)}%` }}
+                                className="absolute bottom-0 inset-x-0 bg-amber-700/45 dark:bg-sky-500/45 transition-all duration-150"
+                              />
+                              <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-bold text-slate-900 dark:text-white px-1 text-center">
+                                {pipetteVessel.volumeMl.toFixed(2)} mL
+                              </span>
+                            </div>
+                          )}
+                        </button>
+                        <div className="mt-1 font-mono text-[10px] text-slate-600 dark:text-slate-300 text-center">
+                          Click vessel: {pipetteVessel.kind === 'none' ? 'Empty Stand' : `${pipetteVessel.kind === 'conical_flask' ? 'Conical Flask' : 'Beaker'} · ${pipetteVessel.reagentLabel || 'Empty'}`}
+                        </div>
+                      </div>
+
+                      {/* Right Controls: Press (Draw) + HOLD (Hold / Release) + Vessel Swap Picker */}
+                      <div className="md:col-span-6 flex flex-col justify-between space-y-3">
+                        <div className="flex flex-wrap items-center gap-3">
+                          {/* Circular Press Button */}
+                          <button
+                            type="button"
+                            onPointerDown={startPipettePress}
+                            onPointerUp={stopPipettePress}
+                            onPointerLeave={stopPipettePress}
+                            onPointerCancel={stopPipettePress}
+                            className="flex h-20 w-20 flex-col items-center justify-center rounded-full bg-slate-900 dark:bg-emerald-600 text-white font-mono text-xs font-extrabold shadow-md hover:opacity-95 active:scale-95 transition-transform select-none"
+                          >
+                            <span>Press</span>
+                            <span className="text-[9px] font-normal opacity-80">Draw ↑</span>
+                          </button>
+
+                          {/* Square HOLD / Release Button */}
+                          <button
+                            type="button"
+                            onClick={togglePipetteHoldOrRelease}
+                            className={`flex h-20 w-24 flex-col items-center justify-center rounded-xl border-2 font-mono text-xs font-extrabold transition-colors ${
+                              pipetteHeld
+                                ? 'border-amber-600 bg-amber-500 text-white'
+                                : 'border-emerald-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white hover:bg-emerald-50 dark:hover:bg-slate-800'
                             }`}
                           >
-                            {buretteVolumeMl < 19.5
-                              ? 'Colorless (Excess Acid)'
-                              : buretteVolumeMl <= 21.0
-                                ? 'Pale Pink ENDPOINT'
-                                : 'Over-titrated Dark Pink'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBuretteVolumeMl((v) => Math.min(50, Number((v + 0.2).toFixed(1))));
-                              playSoundTone('pour');
-                            }}
-                            className="rounded-lg bg-blue-600 px-2 py-1.5 font-mono text-[11px] font-bold text-white hover:bg-blue-700"
-                          >
-                            +0.2 mL Drop
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBuretteVolumeMl((v) => Math.min(50, Number((v + 2.0).toFixed(1))));
-                              playSoundTone('pour');
-                            }}
-                            className="rounded-lg bg-slate-800 dark:bg-slate-700 px-2 py-1.5 font-mono text-[11px] font-bold text-white"
-                          >
-                            +2.0 mL Jet
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBuretteVolumeMl(0);
-                              setBuretteStopcockOpen(false);
-                            }}
-                            className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 font-mono text-[11px] font-bold"
-                          >
-                            Zero (0.0)
+                            <span>{pipetteHeld ? 'RELEASE ↓' : 'HOLD'}</span>
+                            <span className="text-[9px] font-normal opacity-75">
+                              {pipetteHeld ? 'Drain to vessel' : 'Retain level'}
+                            </span>
                           </button>
                         </div>
-                        {buretteStopcockOpen && (
-                          <span className="inline-block text-[10px] font-mono text-amber-600">
-                            Stopcock calibrated
-                          </span>
+
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                          1. Hold <strong>Press</strong> to draw liquid up into the 20.00 mL pipette.<br />
+                          2. Click <strong>HOLD</strong> to retain level, then click the vessel below to swap to an Empty Conical Flask or Beaker.<br />
+                          3. Click <strong>RELEASE ↓</strong> to drain accurately into the vessel below.
+                        </p>
+
+                        {pipetteVesselMenuOpen && (
+                          <div className="rounded-lg border border-blue-200 dark:border-cyan-800 bg-white dark:bg-slate-900 p-2.5 space-y-2">
+                            <div className="font-mono text-[10px] font-bold text-slate-700 dark:text-slate-200">
+                              Select Vessel Below Pipette:
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPipetteVessel({ kind: 'none', reagentId: '', reagentLabel: '', volumeMl: 0, indicatorId: null, shaken: false });
+                                  setPipetteVesselMenuOpen(false);
+                                }}
+                                className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                Remove Vessel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPipetteVessel({ kind: 'beaker', reagentId: '', reagentLabel: 'Empty Beaker', volumeMl: 0, indicatorId: null, shaken: false });
+                                  setPipetteVesselMenuOpen(false);
+                                }}
+                                className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                Empty Beaker
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPipetteVessel({ kind: 'conical_flask', reagentId: '', reagentLabel: 'Empty Conical Flask', volumeMl: 0, indicatorId: 'phenolphthalein', shaken: false });
+                                  setPipetteVesselMenuOpen(false);
+                                }}
+                                className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                Empty Conical Flask
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPipetteVessel({ kind: 'beaker', reagentId: 'dil_hcl', reagentLabel: 'Dilute HCl (60 mL)', volumeMl: 60, indicatorId: null, shaken: false });
+                                  setPipetteVesselMenuOpen(false);
+                                }}
+                                className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                Beaker w/ Dil. HCl
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPipetteVessel({ kind: 'conical_flask', reagentId: 'dil_naoh', reagentLabel: 'Dilute NaOH (25 mL)', volumeMl: 25, indicatorId: 'phenolphthalein', shaken: false });
+                                  setPipetteVesselMenuOpen(false);
+                                }}
+                                className="col-span-2 rounded border border-slate-200 dark:border-slate-700 px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                Conical Flask w/ Reagent + Phenolphthalein
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {inventory.some((i) => i.apparatusType === 'burette') && pipetteVessel.kind !== 'none' && pipetteVessel.volumeMl > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBuretteVessel({ ...pipetteVessel });
+                              setPtTab('burette');
+                              setBenchNotice(`Moved ${pipetteVessel.volumeMl.toFixed(2)} mL vessel under the 100 mL Burette for titration.`);
+                            }}
+                            className="rounded-lg bg-blue-600 px-3 py-1.5 font-mono text-[11px] font-bold text-white hover:bg-blue-700"
+                          >
+                            Move Filled Vessel Under 100 mL Burette →
+                          </button>
                         )}
                       </div>
-                    )}
+                    </div>
+                  )}
 
-                    {/* Pipette Panel */}
-                    {inventory.some((i) => i.apparatusType === 'pipette') && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3">
-                        <div className="flex items-center justify-between font-mono text-xs font-bold">
-                          <span className="flex items-center gap-1.5">
-                            <Pipette className="h-4 w-4 text-emerald-600" />
-                            Graduated Pipette → {activeHand}
-                          </span>
-                          <span className="tabular-nums text-emerald-700 dark:text-emerald-400">
-                            {pipetteDrawMl.toFixed(1)} mL
-                          </span>
+                  {/* BURETTE WORKFLOW (100 mL) */}
+                  {ptTab === 'burette' && inventory.some((i) => i.apparatusType === 'burette') && (
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4">
+                      {/* Left: 100 mL Graduated Burette + Drop Stream + Receiving Vessel */}
+                      <div className="md:col-span-6 flex flex-col items-center justify-between py-1">
+                        <div className="font-mono text-xs font-bold tabular-nums text-blue-700 dark:text-cyan-400 mb-2">
+                          Delivered: {buretteVolumeMl.toFixed(2)} mL · Left: {(100 - buretteVolumeMl).toFixed(2)} mL
                         </div>
-                        <select
-                          value={pipetteReagentId}
-                          onChange={(e) => setPipetteReagentId(e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-xs"
+
+                        {/* 100 mL Vertical Burette */}
+                        <div className="relative flex flex-col items-center">
+                          <div className="relative w-12 h-36 rounded-lg border-2 border-slate-800 dark:border-slate-200 bg-slate-900 overflow-hidden flex items-center justify-center">
+                            <div
+                              style={{ height: `${Math.max(0, 100 - buretteVolumeMl)}%` }}
+                              className="absolute bottom-0 inset-x-0 bg-sky-500/60 transition-all duration-150"
+                            />
+                            {/* Tick marks */}
+                            {[20, 40, 60, 80].map((pct) => (
+                              <div key={pct} style={{ top: `${pct}%` }} className="absolute left-0 w-2.5 border-t border-white/60" />
+                            ))}
+                            <span className="relative z-10 font-mono text-xs font-extrabold text-white text-center leading-tight">
+                              100
+                              <br />
+                              mL
+                            </span>
+                          </div>
+                          {/* Narrow burette nozzle tip */}
+                          <div className="w-1.5 h-5 bg-slate-800 dark:bg-slate-200" />
+                          {/* Animated drop stream when valve rotated open */}
+                          <div className="h-5 flex flex-col items-center justify-center">
+                            {buretteValveDeg > 0 && buretteVolumeMl < 100 && (
+                              <span className="h-2 w-2 rounded-full bg-sky-500 animate-ping" />
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Clickable Collecting Beaker / Conical Flask below Burette */}
+                        <button
+                          type="button"
+                          onClick={() => setBuretteVesselMenuOpen((v) => !v)}
+                          title="Click collecting vessel to remove or place a different Beaker / Conical Flask"
+                          className={`relative flex flex-col items-center justify-end w-36 h-24 rounded-lg border border-dashed border-slate-400 dark:border-slate-600 p-2 hover:border-blue-500 transition-transform ${
+                            ptShakeAnim ? 'animate-bounce' : ''
+                          }`}
                         >
-                          <option value="water">Distilled H₂O</option>
-                          {[...STUDENT_REAGENTS, ...STRONG_REAGENTS].map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.formula} — {r.name}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="range"
-                            min={0.5}
-                            max={10}
-                            step={0.5}
-                            value={pipetteDrawMl}
-                            onChange={(e) => setPipetteDrawMl(Number(e.target.value))}
-                            className="flex-1 accent-emerald-600"
-                          />
+                          {buretteVessel.kind === 'none' ? (
+                            <span className="font-mono text-[10px] text-slate-400 text-center">
+                              No Vessel Placed
+                              <br />
+                              (Click to place)
+                            </span>
+                          ) : (
+                            <div
+                              className={`relative w-24 h-16 border-2 border-blue-700 dark:border-cyan-400 overflow-hidden ${
+                                buretteVessel.kind === 'conical_flask'
+                                  ? 'rounded-b-xl [clip-path:polygon(28%_0%,72%_0%,100%_100%,0%_100%)]'
+                                  : 'rounded-b-md border-t-0'
+                              } bg-white/40 dark:bg-slate-900/60`}
+                            >
+                              <div
+                                style={{
+                                  height: `${Math.min(92, (buretteVessel.volumeMl / 120) * 100)}%`,
+                                  backgroundColor:
+                                    buretteVessel.indicatorId === 'phenolphthalein' && buretteVolumeMl >= 19.8
+                                      ? buretteVolumeMl <= 21.2
+                                        ? 'rgba(244, 114, 182, 0.55)'
+                                        : 'rgba(219, 39, 119, 0.85)'
+                                      : 'rgba(56, 189, 248, 0.4)',
+                                }}
+                                className="absolute bottom-0 inset-x-0 transition-all duration-200"
+                              />
+                              <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-bold text-slate-900 dark:text-white px-1 text-center">
+                                {buretteVessel.volumeMl.toFixed(2)} mL
+                              </span>
+                            </div>
+                          )}
+                        </button>
+                        <div className="mt-1 font-mono text-[10px] text-slate-600 dark:text-slate-300 text-center">
+                          {buretteVessel.kind === 'none'
+                            ? 'Click vessel box above to place flask/beaker'
+                            : `${buretteVessel.kind === 'conical_flask' ? 'Conical Flask' : 'Beaker'} · ${
+                                buretteVessel.indicatorId === 'phenolphthalein' && buretteVolumeMl >= 19.8 && buretteVolumeMl <= 21.2
+                                  ? 'Pale Pink Endpoint!'
+                                  : buretteVessel.reagentLabel
+                              }`}
+                        </div>
+                      </div>
+
+                      {/* Right Controls: Rotate Stopcock Flow Control + Shake + Vessel Chooser */}
+                      <div className="md:col-span-6 flex flex-col justify-between space-y-3">
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2.5">
+                          <div className="flex items-center justify-between font-mono text-xs font-bold">
+                            <span>Rotate to open / close burette mouth</span>
+                            <span className="tabular-nums text-blue-600 dark:text-cyan-400">
+                              {buretteValveDeg === 0 ? 'Closed (0°)' : `Open ${buretteValveDeg}°`}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {/* Visual Rotary Valve Dial */}
+                            <button
+                              type="button"
+                              onClick={() => setBuretteValveDeg((d) => (d === 0 ? 30 : d < 60 ? 60 : d < 90 ? 90 : 0))}
+                              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-slate-950 text-white border-2 border-cyan-500 shadow-sm hover:scale-105 transition-transform"
+                              title="Click to step rotary stopcock angle (0° -> 30° -> 60° -> 90° capped)"
+                            >
+                              <div
+                                style={{ transform: `rotate(${buretteValveDeg}deg)` }}
+                                className="w-10 h-2 rounded-full bg-cyan-400 transition-transform"
+                              />
+                            </button>
+                            <div className="flex-1 space-y-1">
+                              <input
+                                type="range"
+                                min={0}
+                                max={90}
+                                step={15}
+                                value={buretteValveDeg}
+                                onChange={(e) => setBuretteValveDeg(Number(e.target.value))}
+                                className="w-full accent-blue-600"
+                              />
+                              <div className="flex justify-between font-mono text-[9px] text-slate-500">
+                                <span>Closed</span>
+                                <span>Slow Drops</span>
+                                <span>Max (Capped)</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
                             onClick={() => {
-                              if (pipetteReagentId === 'water') {
-                                handleAddWater(pipetteDrawMl);
-                              } else {
-                                handleAddReagent(pipetteReagentId);
-                              }
+                              setPtShakeAnim(true);
+                              setBuretteVessel((v) => ({ ...v, shaken: true }));
+                              playSoundTone('fizz');
+                              window.setTimeout(() => setPtShakeAnim(false), 600);
+                              setBenchNotice('Swirled vessel under burette to mix incoming titrant drops.');
                             }}
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 font-mono text-xs font-bold text-white hover:bg-emerald-700"
+                            className="rounded-xl border border-emerald-600 bg-white dark:bg-slate-900 py-2.5 font-mono text-xs font-extrabold text-slate-900 dark:text-white hover:bg-emerald-50 dark:hover:bg-slate-800"
                           >
-                            Dispense
+                            Shake Vessel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBuretteValveDeg(0);
+                              setBuretteVolumeMl(0);
+                              setBuretteStopcockOpen(false);
+                              setBenchNotice('Refilled 100.00 mL Burette to zero mark (0.00 mL).');
+                            }}
+                            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-2.5 font-mono text-xs font-extrabold hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            Refill / Zero 0.00
                           </button>
                         </div>
+
+                        {buretteVesselMenuOpen && (
+                          <div className="rounded-lg border border-blue-200 dark:border-cyan-800 bg-white dark:bg-slate-900 p-2.5 space-y-2">
+                            <div className="font-mono text-[10px] font-bold">Swap Collecting Vessel:</div>
+                            <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBuretteValveDeg(0);
+                                  setBuretteVessel({ kind: 'none', reagentId: '', reagentLabel: '', volumeMl: 0, indicatorId: null, shaken: false });
+                                  setBuretteVesselMenuOpen(false);
+                                }}
+                                className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1"
+                              >
+                                Remove Vessel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBuretteVessel({ kind: 'conical_flask', reagentId: 'dil_hcl', reagentLabel: '20 mL HCl + Indicator', volumeMl: 20, indicatorId: 'phenolphthalein', shaken: false });
+                                  setBuretteVesselMenuOpen(false);
+                                }}
+                                className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1"
+                              >
+                                Conical Flask (Analyte)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBuretteVessel({ kind: 'beaker', reagentId: '', reagentLabel: 'Empty Beaker', volumeMl: 0, indicatorId: null, shaken: false });
+                                  setBuretteVesselMenuOpen(false);
+                                }}
+                                className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1"
+                              >
+                                Empty Beaker
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBuretteVessel({ kind: 'conical_flask', reagentId: '', reagentLabel: 'Empty Conical Flask', volumeMl: 0, indicatorId: null, shaken: false });
+                                  setBuretteVesselMenuOpen(false);
+                                }}
+                                className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1"
+                              >
+                                Empty Conical Flask
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {buretteStopcockOpen && (
+                          <span className="text-[10px] font-mono text-amber-600">Calibrated {buretteReagentId} titrant ready</span>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2978,14 +3855,14 @@ export const ChemistryLabView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                     <h2 className="font-mono text-sm font-bold text-purple-700 dark:text-purple-400 flex items-center gap-1.5">
                       <FlaskConical className="h-4 w-4" />
-                      IN — Acid-Base Indicators Shelf ({activeHand})
+                      Acid-Base Indicators Shelf ({activeHand})
                     </h2>
                     <button
                       type="button"
                       onClick={() => setStation('WS')}
                       className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
-                      Back to WS
+                      Back to Workspace
                     </button>
                   </div>
 
@@ -3289,15 +4166,12 @@ export const ChemistryLabView: React.FC = () => {
               </div>
             </div>
 
-            {/* Bottom Right AP Visual Apparatus Inventory Panel (Max 8 slots) */}
+            {/* Bottom Right Apparatus Inventory Visual Panel (Max 8 slots, Full Forms) */}
             <div className="flex-1 p-3.5 flex flex-col justify-between space-y-3">
               <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-1.5">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs font-extrabold underline decoration-2 underline-offset-4 text-slate-900 dark:text-white">
-                    AP
-                  </span>
-                  <span className="font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                    Inventory ({inventory.length}/{MAX_INVENTORY_SLOTS})
+                    Apparatus Inventory ({inventory.length}/{MAX_INVENTORY_SLOTS})
                   </span>
                 </div>
                 <button
@@ -3305,12 +4179,12 @@ export const ChemistryLabView: React.FC = () => {
                   onClick={() => setStation('TL')}
                   className="font-mono text-[10px] font-bold text-blue-600 dark:text-cyan-400 hover:underline"
                 >
-                  Edit in TL
+                  Edit in Toolkit
                 </button>
               </div>
 
               {/* 4x2 SVG Grid matching sketch visual apparatus slots */}
-              <div className="grid grid-cols-4 gap-2 flex-1 items-center">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1 items-center">
                 {Array.from({ length: MAX_INVENTORY_SLOTS }, (_, idx) => {
                   const item = inventory[idx];
                   const isSel = item && selectedInventoryId === item.id;
@@ -3323,7 +4197,7 @@ export const ChemistryLabView: React.FC = () => {
                         className="flex h-24 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 hover:border-blue-500"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        <span className="font-mono text-[9px]">#{idx + 1}</span>
+                        <span className="font-mono text-[9px]">Slot #{idx + 1}</span>
                       </button>
                     );
                   }
@@ -3333,16 +4207,23 @@ export const ChemistryLabView: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setSelectedInventoryId(item.id);
-                        if (item.apparatusType === 'pipette' || item.apparatusType === 'burette') {
+                        if (item.apparatusType === 'pipette') {
+                          setPtTab('pipette');
                           setStation('PT');
-                          setBenchNotice(`Opened PT volumetric setup for ${item.name}.`);
+                          setAppSubView('chemistry-lab', 'station:pt', { triggerAction: false });
+                          setBenchNotice(`Opened Pipette (20 mL) volumetric bench.`);
+                        } else if (item.apparatusType === 'burette') {
+                          setPtTab('burette');
+                          setStation('PT');
+                          setAppSubView('chemistry-lab', 'station:pt', { triggerAction: false });
+                          setBenchNotice(`Opened Burette (100 mL) titration bench.`);
                         } else if (item.apparatusType === 'tube_holder') {
                           setStation('BN');
-                          setBenchNotice('Selected Test-Tube Holder — switch to BN for safe heating.');
+                          setBenchNotice('Selected Test-Tube Holder — switch to Bunsen Burner for safe heating.');
                         } else if (item.apparatusType === 'beaker') {
                           handleAddWater(4);
                         } else {
-                          setBenchNotice(`Equipped ${item.name} from AP inventory.`);
+                          setBenchNotice(`Equipped ${item.name} from Apparatus Inventory.`);
                         }
                       }}
                       title={`${item.name} — Click to use`}
@@ -3355,9 +4236,9 @@ export const ChemistryLabView: React.FC = () => {
                       <ApparatusSvg
                         type={item.apparatusType}
                         kind={item.kind}
-                        className="h-14 w-11 text-slate-800 dark:text-slate-100 group-hover:scale-105 transition-transform"
+                        className="h-12 w-10 text-slate-800 dark:text-slate-100 group-hover:scale-105 transition-transform"
                       />
-                      <span className="font-mono text-[9px] font-bold text-slate-600 dark:text-slate-300 truncate max-w-full">
+                      <span className="font-mono text-[9px] font-bold text-slate-700 dark:text-slate-200 text-center leading-tight line-clamp-2">
                         {item.shortCode}
                       </span>
                     </button>
@@ -3368,15 +4249,15 @@ export const ChemistryLabView: React.FC = () => {
               <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800 pt-2">
                 <span>
                   {hasPipetteOrBurette
-                    ? 'PT active: Click Pipette/Burette to titrate'
-                    : 'PT hidden (take Pipette/Burette in TL)'}
+                    ? 'Click Pipette or Burette to open setup'
+                    : 'Take Pipette or Burette in Apparatus Toolkit'}
                 </span>
                 <button
                   type="button"
                   onClick={() => setStation('AP')}
-                  className="font-bold text-slate-700 dark:text-slate-200 hover:underline"
+                  className="font-bold text-slate-700 dark:text-slate-200 hover:underline shrink-0"
                 >
-                  Inspect AP →
+                  Inspect Inventory →
                 </button>
               </div>
             </div>

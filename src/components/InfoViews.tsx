@@ -569,6 +569,30 @@ const APP_DOCS_CATALOG: AppDocGuide[] = [
 export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }) => {
   const upcoming = [
     {
+      title: 'Calculator Feature Extension (Under Development)',
+      tier: 'Under Development · v1.14+ Roadmap',
+      description:
+        'Expanded symbolic & scientific calculator capabilities across study workspaces.',
+    },
+    {
+      title: 'Next-Gen AI Formula Engine (Under Development · Limited Access)',
+      tier: 'Under Development · v1.14+ Roadmap',
+      description:
+        'Completely replacing "Formula Calculator" with a new AI-powered solving engine with structured limited access.',
+    },
+    {
+      title: 'Programmable Specialized Calculators Suite (Under Development)',
+      tier: 'Under Development · v1.14+ Roadmap',
+      description:
+        'Programmable custom formulas, scripted sequences, and multi-step routines inside Specialized Calculators Suite.',
+    },
+    {
+      title: 'Practical Specimen Paper Generation & Practice (Under Development)',
+      tier: 'Under Development · Exam-Like Experience',
+      description:
+        'Exam-like practical specimen paper generation, timed evaluation, and practice runs.',
+    },
+    {
       title: 'Shared Classrooms & Peer Notebooks',
       tier: 'Pro',
       description:
@@ -580,12 +604,6 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }
       description:
         'Automated post-exam timing heatmaps derived from your Test Timer & Microsecond Stopwatch logs.',
     },
-    {
-      title: 'Contributor Curated Study Packs',
-      tier: 'Contributor',
-      description:
-        'Approved contributors upload comprehensive subject notes stored in server storage & ASAN-user-content.',
-    },
   ];
 
   return (
@@ -596,7 +614,7 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }
             More Features &amp; Upcoming Roadmap
           </h1>
           <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700 dark:text-cyan-400">
-            ASAN v1.13 Roadmap
+            ASAN v1.14 Roadmap
           </span>
         </div>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -616,7 +634,7 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }
                 Documentation Relocated
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                Standard v1.13 Architecture
+                Standard v1.14 Architecture
               </span>
             </div>
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -4360,7 +4378,7 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
                   Official Application Documentation ({filteredDocs.length}/{APP_DOCS_CATALOG.length} Apps)
                 </h2>
                 <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 font-mono text-[10px] font-bold text-blue-700 dark:text-cyan-400">
-                  v1.13 Standard
+                  v1.14 Standard
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -4507,39 +4525,42 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         )}
       </section>
 
-      {/* About Site & Release Tag v1.13 */}
+      {/* About Site & Release Tag v1.14 */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 asan-card-hover asan-elite-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.13</span>
+              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.14</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Current production release highlights for ASAN-Study_tool.
+              Current production release highlights and active under-development roadmap for ASAN-Study_tool.
             </p>
           </div>
           <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-400 px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800">
-            ASAN v1.13
+            ASAN v1.14
           </span>
         </div>
 
         <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-5">
           <li>
-            <strong>EXAMLEDGER · Exam Tracker (Basic Plan):</strong> Complete 7-screen offline exam management suite with zero network requirement, IndexedDB vault persistence, deterministic &le;16-char exam code generation, built-in PDF scanner &amp; photo capture, Web Share Level 2, 5-signal priority score (Urgency, Weightage, Syllabus, Confidence, Performance), and multi-format exports (.txt, .xml, .json, .csv) directly to the Master Folder vault or local device.
+            <strong>Computer Lab v1.14 Upgrade · Token Highlighting &amp; IPO Dry-Run Debugger:</strong> Legend-matched syntax highlighting in Section 02 (Data Types, Keywords, Methods, Strings &amp; Numbers, Comments / Javadoc), step-by-step IPO Cycle analyzer (Input variables &amp; mismatch offsets, Process variable deltas &amp; type verification, Error-creating assignments, Output types &amp; emphasized output lines), Method Jumps call-chain recording across methods, and Logical Error Dry-Run diagnostics.
           </li>
           <li>
-            <strong>ASAN PAPER · Scientific Whiteboards Studio (PRO Plan):</strong> 9-layer A4 multi-page whiteboard canvas (794&times;1123px) with 6 SuperNav studio workspaces, 5 specialized pen styles (Gel, Technical Fountain, Brush, Highlighting, Laser Dual Pointer), 5 Virtual Geometry Box tools featuring <em>Locked Geometry Tool Ink Barrier</em> (clipping strokes precisely at physical tool edges), 65 interactive STEM lab presets with live pulley-weight-spring kinematics, zero-eval recursive-descent math parser, direct PDF/TXT/CSV printouts, and one-click &ldquo;Save PDF to Master Drive&rdquo;.
+            <strong>Chemistry Lab v1.14 Renovation · Divided Shelves, Volumetric Titration &amp; Popups:</strong> Full-form station navigation &amp; 8-slot Apparatus Inventory placed ahead of Workstations, divided Students&apos; Shelf &amp; Teachers&apos; Shelf 3-tier racks with Drop Wise (Hold) &amp; Pinch (Solid), calibrated 20 mL Pipette (Press / Hold &amp; vessel swap) and 100 mL Burette (rotary valve, shake, meniscus scaling), and resizable Casio fx-82MS Scientific Calculator &amp; Countdown Timer popups.
           </li>
           <li>
-            <strong>SuperNav Sidenav &amp; Deep Cross-App Synchronization:</strong> Unified dual-pane navigation collapsing primary icons to thumbnail width with smooth animated transitions to app secondary sub-menus, optional hover activation configured in Settings, automatic sync of Exam Tracker deadlines into the Infinite Calendar and Timers Online Exam Queue, and customized dashboard widgets for all modules.
+            <strong>ASAN Paper v1.14 Precision Fixes:</strong> Calibrated cm scale conversion (37.795 px/cm) across inspector &amp; compass readouts, vertical-dominant orthogonal wiring, lead-spaced springs, lateral/vertical string slack droop, exact Snell&apos;s-law &amp; TIR optics inside Physics Prism, mount-aware pulley brackets, clean margin-cut silhouettes, and dashed hidden back-edges on 3D solids.
           </li>
           <li>
-            <strong>Customizable Splash Transition Timing &amp; Welcome Screen:</strong> User-customizable minimum loading screen transition duration (0s to 15s) in Settings, animated study tips &amp; motivational quotes typewriter sequence, dynamic evening/morning welcome screen with typewriter animation on return visits, and updated v1.13 Terms of Service &amp; Privacy Policy.
+            <strong>Smooth Drawer Animations &amp; Loading Screen Hold-to-Read:</strong> Fluid CSS-accelerated SuperNav drawer transitions, persistent ExamLedger Supabase syllabus pack editing &amp; cloud saves, and interactive hold-down pause with constant per-load Words of Wisdom and live percentage readout.
+          </li>
+          <li>
+            <strong>Under Development (Upcoming Extensions):</strong> Calculator Feature Extension, next-generation AI-powered Formula Calculator engine (Limited access), Specialized Calculators Suite programmable feature, and exam-style Practical Specimen Paper Generation &amp; Practice.
           </li>
         </ul>
       </div>
 
-      {/* Previous Releases Accordion (v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 & v1.6) */}
+      {/* Previous Releases Accordion (v1.13, v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 & v1.6) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 asan-card-hover">
         <button
           type="button"
@@ -4549,10 +4570,10 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         >
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 &amp; v1.6</span>
+              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.13, v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 &amp; v1.6</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click to {olderVersionsOpen ? 'collapse' : 'expand'} update headings from earlier releases v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 and v1.6.
+              Click to {olderVersionsOpen ? 'collapse' : 'expand'} update headings from earlier releases v1.13, v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 and v1.6.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -4569,6 +4590,16 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
 
         {olderVersionsOpen && (
           <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-4 text-xs text-slate-700 dark:text-slate-300">
+            <div>
+              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
+                Release v1.13
+              </div>
+              <ul className="space-y-1.5 font-medium list-disc pl-5">
+                <li>EXAMLEDGER · Exam Tracker (Basic Plan): Complete 7-screen offline exam management suite with IndexedDB &amp; Supabase persistence, &le;16-char exam codes, PDF scanner, Web Share Level 2, 5-signal priority score, and multi-format exports.</li>
+                <li>ASAN PAPER · Scientific Whiteboards Studio (PRO Plan): 9-layer A4 canvas (794&times;1123px), Virtual Geometry Box with Locked Geometry Tool Ink Barrier, 65 STEM presets, and Save PDF to Master Drive.</li>
+                <li>SuperNav Dual-Pane Sidenav &amp; Customizable Splash Screen Transition Timing with interactive evening/morning welcome screen.</li>
+              </ul>
+            </div>
             <div>
               <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
                 Release v1.12

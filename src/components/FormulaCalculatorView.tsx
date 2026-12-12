@@ -735,6 +735,22 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
         </div>
       </div>
 
+      {/* Upcoming v1.14+ Roadmap Notice (Under Development) */}
+      <div className="rounded-xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/50 dark:bg-amber-950/20 px-4 py-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs">
+        <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
+          <Clock className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <div>
+            <span className="font-bold">Under Development (Planned Roadmap):</span>{' '}
+            <span>
+              Calculator Feature Extension &amp; completely replacing &ldquo;Formula Calculator&rdquo; with a new AI-powered engine (Limited access). The current Formula Calculator remains fully operational.
+            </span>
+          </div>
+        </div>
+        <span className="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap shrink-0">
+          Status · Under Development
+        </span>
+      </div>
+
       {/* Pro / Elite / Metered Hourly Access Strip (30 pts/hr billed quarterly every 15 min) */}
       <div
         className={`rounded-xl border p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${

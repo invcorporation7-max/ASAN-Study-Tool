@@ -229,7 +229,7 @@ export function buildAllLocalBackupBundle(
     loadWorkspaceLocalState(userKey) || loadWorkspaceSessionState(userKey) || null;
   return {
     app: 'ASAN-Study_tool',
-    release: 'v1.13',
+    release: 'v1.14',
     exportedAt: new Date().toISOString(),
     userKey: safeKeyPart(userKey),
     study,

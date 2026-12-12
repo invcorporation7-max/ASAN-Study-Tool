@@ -375,31 +375,57 @@ function buildConnectorSvgPath(
   isSlack: boolean
 ): string {
   if (kind === 'wire-ortho') {
-    const mx = (ax + bx) / 2;
-    return `M ${ax} ${ay} L ${mx} ${ay} L ${mx} ${by} L ${bx} ${by}`;
+    const dx = Math.abs(bx - ax);
+    const dy = Math.abs(by - ay);
+    if (dx < 8 || dy < 8) {
+      return `M ${ax} ${ay} L ${bx} ${by}`;
+    }
+    if (dx >= dy) {
+      const mx = (ax + bx) / 2;
+      return `M ${ax} ${ay} L ${mx} ${ay} L ${mx} ${by} L ${bx} ${by}`;
+    }
+    const my = (ay + by) / 2;
+    return `M ${ax} ${ay} L ${ax} ${my} L ${bx} ${my} L ${bx} ${by}`;
   }
   if (kind === 'spring') {
     const dx = bx - ax;
     const dy = by - ay;
-    const len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len;
-    const uy = dy / len;
-    const px = -uy * 8;
-    const py = ux * 8;
-    const n = Math.max(4, coils || 7);
-    const pts: string[] = [`M ${ax} ${ay}`];
-    for (let i = 1; i < n; i++) {
-      const f = i / n;
-      const side = i % 2 === 0 ? 1 : -1;
-      pts.push(`L ${(ax + dx * f + px * side).toFixed(1)} ${(ay + dy * f + py * side).toFixed(1)}`);
+    const dist = Math.hypot(dx, dy);
+    if (dist < 18) {
+      return `M ${ax} ${ay} L ${bx} ${by}`;
     }
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const nx = -uy;
+    const ny = ux;
+    const lead = Math.min(16, dist * 0.14);
+    const coilSpan = dist - lead * 2;
+    const count = Math.max(4, Math.min(18, Math.round(coils || 8)));
+    const pitch = coilSpan / count;
+    const amp = Math.min(13, Math.max(4.5, 11.5 - (pitch - 12) * 0.18));
+    const pts: string[] = [
+      `M ${ax} ${ay}`,
+      `L ${(ax + ux * lead).toFixed(1)} ${(ay + uy * lead).toFixed(1)}`,
+    ];
+    for (let i = 0; i < count; i++) {
+      const d1 = lead + ((i + 0.25) / count) * coilSpan;
+      const d2 = lead + ((i + 0.75) / count) * coilSpan;
+      pts.push(`L ${(ax + ux * d1 + nx * amp).toFixed(1)} ${(ay + uy * d1 + ny * amp).toFixed(1)}`);
+      pts.push(`L ${(ax + ux * d2 - nx * amp).toFixed(1)} ${(ay + uy * d2 - ny * amp).toFixed(1)}`);
+    }
+    pts.push(`L ${(bx - ux * lead).toFixed(1)} ${(by - uy * lead).toFixed(1)}`);
     pts.push(`L ${bx} ${by}`);
     return pts.join(' ');
   }
   if (kind === 'string' && isSlack) {
-    const mx = (ax + bx) / 2;
-    const my = (ay + by) / 2 + 24;
-    return `M ${ax} ${ay} Q ${mx} ${my} ${bx} ${by}`;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const sag = Math.min(64, Math.sqrt(Math.max(0, 0.375 * dist * 28)) + 8);
+    const isNearVertical = Math.abs(dx) < Math.abs(dy) * 0.35;
+    const ctrlX = (ax + bx) / 2 + (isNearVertical ? sag : 0);
+    const ctrlY = (ay + by) / 2 + (isNearVertical ? 0 : sag);
+    return `M ${ax} ${ay} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${bx} ${by}`;
   }
   return `M ${ax} ${ay} L ${bx} ${by}`;
 }
@@ -2659,8 +2685,8 @@ export const WhiteboardsView: React.FC<{
                         <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                           <div>
                             <div className="font-semibold text-sm leading-tight">{selectedElement.title}</div>
-                            <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                              {(selectedElement.width / 28).toFixed(1)} × {(selectedElement.height / 28).toFixed(1)} cm
+                            <div className="text-[11px] font-mono text-slate-400 mt-0.5 tabular-nums">
+                              {(selectedElement.width / 37.795).toFixed(1)} × {(selectedElement.height / 37.795).toFixed(1)} cm
                             </div>
                           </div>
                           <div className="flex items-center gap-1">
@@ -5752,7 +5778,7 @@ const A4SheetCanvas: React.FC<{
                 window.addEventListener('pointerup', onUp);
               };
 
-              const cmRadius = ((tool.compassRadiusPx || 90) / 28).toFixed(2);
+              const cmRadius = ((tool.compassRadiusPx || 90) / 37.795).toFixed(2);
 
               return (
                 <div

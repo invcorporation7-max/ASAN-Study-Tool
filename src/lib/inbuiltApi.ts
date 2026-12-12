@@ -319,6 +319,8 @@ interface InbuiltStore {
   coupons?: any[];
   appSubscriptions?: any[];
   planSubscriptions?: any[];
+  workspaceStates?: Record<string, Record<string, { payload: unknown; updatedAt: string }>>;
+  whiteboards?: Record<string, { roomId: string; title: string; state: unknown; updatedAt: string }>;
 }
 
 function emptyStore(): InbuiltStore {
@@ -364,6 +366,8 @@ function emptyStore(): InbuiltStore {
       computerProblems: [],
       questionBank: [],
     },
+    workspaceStates: {},
+    whiteboards: {},
     coupons: [],
     appSubscriptions: [],
     planSubscriptions: [],
@@ -1405,20 +1409,65 @@ export async function handleInbuiltApiRequest<T>(
     if (method === 'GET') return sanitizeUser(user, authMode) as T;
     if (method === 'PATCH') {
       if (typeof body.username === 'string') {
-        const cleanU = body.username
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9_.-]/g, '')
-          .slice(0, 32);
-        if (cleanU.length < 3) {
-          throw new Error('Username must be at least 3 characters.');
+        const stripped = body.username.trim().toLowerCase().replace(/^@+/, '');
+        if (!/^[a-z0-9_.-]{3,32}$/.test(stripped)) {
+          throw new Error('Username must be 3–32 characters (letters, numbers, _, ., -).');
         }
-        if (store.users.some((u) => u.id !== user.id && u.username.toLowerCase() === cleanU)) {
-          throw new Error(`Username "@${cleanU}" is already taken.`);
+        if (stripped === 'public' || stripped === 'self' || stripped === 'everyone' || stripped === 'system') {
+          throw new Error(`Username "@${stripped}" is reserved and cannot be used.`);
         }
-        user.username = cleanU;
+        if (store.users.some((u) => u.id !== user.id && u.username.toLowerCase() === stripped)) {
+          throw new Error(`Username "@${stripped}" is already taken.`);
+        }
+        const oldUsername = (user.username || '').toLowerCase();
+        user.username = stripped;
+        if (oldUsername !== stripped) {
+          for (const m of store.userMessages || []) {
+            if (m.senderId === user.id) m.senderUsername = stripped;
+            if (m.recipientId === user.id) m.recipientUsername = stripped;
+            if (oldUsername && typeof m.recipientSummary === 'string' && m.recipientSummary.includes(`@${oldUsername}`)) {
+              m.recipientSummary = m.recipientSummary.replace(
+                new RegExp(`@${oldUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9_.-])`, 'gi'),
+                `@${stripped}`
+              );
+            }
+          }
+          for (const eq of store.formulaEquations || []) {
+            if (eq.authorId === user.id) eq.authorUsername = stripped;
+          }
+          for (const cf of store.contributorFolders || []) {
+            if (cf.userId === user.id) cf.username = stripped;
+          }
+          for (const cfi of store.contributorFiles || []) {
+            if (cfi.userId === user.id) cfi.username = stripped;
+          }
+          for (const vf of store.userVaultFiles || []) {
+            if (vf.userId === user.id) vf.username = stripped;
+          }
+          for (const rr of store.proRefundRequests || []) {
+            if (rr.userId === user.id) rr.username = stripped;
+          }
+          if (store.contributorModules) {
+            for (const kind of Object.keys(store.contributorModules) as ContributorModuleKind[]) {
+              const list = store.contributorModules[kind] as { authorId?: number; authorUsername?: string }[];
+              if (Array.isArray(list)) {
+                for (const item of list) {
+                  if (item.authorId === user.id) item.authorUsername = stripped;
+                }
+              }
+            }
+          }
+        }
       }
-      if (typeof body.displayName === 'string') user.displayName = body.displayName.slice(0, 120);
+      if (typeof body.displayName === 'string') {
+        user.displayName = body.displayName.slice(0, 120);
+        for (const eq of store.formulaEquations || []) {
+          if (eq.authorId === user.id) eq.authorName = user.displayName;
+        }
+        for (const rr of store.proRefundRequests || []) {
+          if (rr.userId === user.id) rr.displayName = user.displayName;
+        }
+      }
       if (typeof body.spectraUrl === 'string') user.spectraUrl = body.spectraUrl.slice(0, 300);
       if (typeof body.driveFolderId === 'string') user.driveFolderId = body.driveFolderId.slice(0, 160);
       if (typeof body.scheduleSheetId === 'string') user.scheduleSheetId = body.scheduleSheetId.slice(0, 160);
@@ -4925,19 +4974,28 @@ export async function handleInbuiltApiRequest<T>(
     const itemId = String(body.id || `${kind}-${Date.now()}`);
     const list = store.contributorModules[kind] as { id: string; authorId?: number }[];
     const existing = list.find((it) => it.id === itemId);
-    if (existing && existing.authorId !== undefined && existing.authorId !== user.id && !isElevated) {
+    if (
+      kind !== 'syllabusPacks' &&
+      existing &&
+      existing.authorId !== undefined &&
+      existing.authorId !== user.id &&
+      !isElevated
+    ) {
       throw new Error('Only the author or an Admin/Super user can modify this contributed item.');
     }
     const stamped = {
       ...body,
+      ...(kind === 'syllabusPacks'
+        ? { mode: body.mode === 'append' ? 'append' : 'replace' }
+        : {}),
       id: itemId,
       authorId: user.id,
       authorUsername: user.username,
       createdAt: String(body.createdAt || new Date().toISOString()),
     };
     const idx = list.findIndex((it) => it.id === itemId);
-    if (idx >= 0) list[idx] = stamped as never;
-    else list.unshift(stamped as never);
+    if (idx >= 0) list.splice(idx, 1);
+    list.unshift(stamped as never);
     saveStore(store);
     return store.contributorModules as T;
   }
@@ -4964,6 +5022,47 @@ export async function handleInbuiltApiRequest<T>(
       saveStore(store);
     }
     return (store.contributorModules || EMPTY_CONTRIBUTOR_MODULES_BUNDLE) as T;
+  }
+
+  if (path === '/api/workspace-state' && method === 'GET') {
+    const bucket = (store.workspaceStates ||= {})[String(user.id)] || {};
+    return { states: bucket } as T;
+  }
+
+  const wsStateMatch = path.match(/^\/api\/workspace-state\/([a-z0-9_]+)$/);
+  if (wsStateMatch && method === 'PUT') {
+    const key = wsStateMatch[1];
+    const payload =
+      body && typeof body === 'object' && 'payload' in body ? body.payload : body;
+    const updatedAt = new Date().toISOString();
+    const allBuckets = (store.workspaceStates ||= {});
+    const bucket = (allBuckets[String(user.id)] ||= {});
+    bucket[key] = { payload: payload === undefined ? null : payload, updatedAt };
+    saveStore(store);
+    return { ok: true, key, payload: bucket[key].payload, updatedAt } as T;
+  }
+
+  const wbGetMatch = path.match(/^\/api\/whiteboard\/rooms\/([^/]+)$/);
+  if (wbGetMatch && method === 'GET') {
+    const roomId = decodeURIComponent(wbGetMatch[1]).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+    const found = (store.whiteboards ||= {})[roomId];
+    if (!found) return { exists: false, roomId } as T;
+    return { exists: true, ...found } as T;
+  }
+
+  const wbSaveMatch = path.match(/^\/api\/whiteboard\/rooms\/([^/]+)\/snapshot$/);
+  if (wbSaveMatch && method === 'POST') {
+    const roomId = decodeURIComponent(wbSaveMatch[1]).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+    const updatedAt = new Date().toISOString();
+    const record = {
+      roomId,
+      title: String(body.title || 'Untitled Notebook').slice(0, 120),
+      state: body.state,
+      updatedAt,
+    };
+    (store.whiteboards ||= {})[roomId] = record;
+    saveStore(store);
+    return { ok: true, roomId, title: record.title, updatedAt, storage: 'inbuilt' } as T;
   }
 
   throw new Error(`Unsupported inbuilt API endpoint: ${method} ${path}`);

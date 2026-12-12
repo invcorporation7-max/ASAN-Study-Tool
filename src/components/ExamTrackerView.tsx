@@ -43,11 +43,19 @@ import {
 } from 'recharts';
 import { useSuperNav } from '../context/SuperNavContext';
 import {
+  WORKSPACE_STATES_HYDRATED_EVENT,
+  getHydratedWorkspaceState,
+  saveWorkspaceStateToDb,
+} from '../lib/workspaceStateSync';
+import {
   EXAM_LEDGER_UPDATED_EVENT,
   armOnlineExamTimerPreset,
   ddMmYyyyToIso,
+  examLedgerFetch,
   isoToDdMmYyyy,
+  markDeletedExamId,
   markPendingExamSyncId,
+  readDeletedExamIds,
   readPendingExamSyncIds,
   writeCachedExamLedgerRecords,
   type SyncedExamLedgerItem,
@@ -254,18 +262,31 @@ export const ExamTrackerView: React.FC<{
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      const deletedSet = new Set(readDeletedExamIds());
       const rawLocalExams = await idbLoadAllExams();
       const staleSeedExams = rawLocalExams.filter((ex) => String(ex.id || '').startsWith('seed-exam-'));
       for (const stale of staleSeedExams) {
         await idbDeleteExam(stale.id);
-        void fetch(`/api/exam-ledger/exams/${encodeURIComponent(stale.id)}`, { method: 'DELETE' }).catch(() => {});
+        void examLedgerFetch(`/api/exam-ledger/exams/${encodeURIComponent(stale.id)}`, {
+          method: 'DELETE',
+        }).catch(() => {});
       }
-      const localExams = rawLocalExams.filter((ex) => !String(ex.id || '').startsWith('seed-exam-'));
+      const localExams = rawLocalExams.filter(
+        (ex) => !String(ex.id || '').startsWith('seed-exam-') && !deletedSet.has(ex.id)
+      );
 
-      const savedOptions = await idbLoadMeta<CustomOptionsState>(`options_${userKey}`);
-      const savedLogs = await idbLoadMeta<StudyLogEntry[]>(`logs_${userKey}`);
-      const savedSessions = await idbLoadMeta<StudySession[]>(`sessions_${userKey}`);
-      const savedWidgets = await idbLoadMeta<OverviewWidgetConfig[]>(`widgets_${userKey}`);
+      const savedOptions =
+        (await idbLoadMeta<CustomOptionsState>(`options_${userKey}`)) ||
+        (userKey !== 'guest' ? await idbLoadMeta<CustomOptionsState>('options_guest') : null);
+      const savedLogs =
+        (await idbLoadMeta<StudyLogEntry[]>(`logs_${userKey}`)) ||
+        (userKey !== 'guest' ? await idbLoadMeta<StudyLogEntry[]>('logs_guest') : null);
+      const savedSessions =
+        (await idbLoadMeta<StudySession[]>(`sessions_${userKey}`)) ||
+        (userKey !== 'guest' ? await idbLoadMeta<StudySession[]>('sessions_guest') : null);
+      const savedWidgets =
+        (await idbLoadMeta<OverviewWidgetConfig[]>(`widgets_${userKey}`)) ||
+        (userKey !== 'guest' ? await idbLoadMeta<OverviewWidgetConfig[]>('widgets_guest') : null);
 
       const initOptions: CustomOptionsState = savedOptions || {
         customBoards: [],
@@ -295,61 +316,138 @@ export const ExamTrackerView: React.FC<{
 
       try {
         const [cfgRes, examsRes, metaRes, logsRes, sessRes] = await Promise.all([
-          fetch('/api/exam-ledger/config'),
-          fetch('/api/exam-ledger/exams'),
-          fetch('/api/exam-ledger/metadata'),
-          fetch('/api/exam-ledger/study-logs'),
-          fetch('/api/exam-ledger/study-sessions'),
+          examLedgerFetch('/api/exam-ledger/config'),
+          examLedgerFetch('/api/exam-ledger/exams'),
+          examLedgerFetch('/api/exam-ledger/metadata'),
+          examLedgerFetch('/api/exam-ledger/study-logs'),
+          examLedgerFetch('/api/exam-ledger/study-sessions'),
         ]);
-        if (cfgRes.ok) {
+        if (cfgRes && cfgRes.ok) {
           const cfg = (await cfgRes.json()) as { storageMode?: 'supabase' | 'local-json' };
           if (!cancelled && cfg.storageMode) setStorageMode(cfg.storageMode);
         }
-        if (examsRes.ok) {
+        if (examsRes && examsRes.ok) {
           const data = (await examsRes.json()) as { exams?: ExamRecord[] };
           if (!cancelled && Array.isArray(data.exams)) {
-            const cleanRemote = data.exams.filter((ex) => !String(ex.id || '').startsWith('seed-exam-'));
+            const cleanRemote = data.exams.filter(
+              (ex) => !String(ex.id || '').startsWith('seed-exam-') && !deletedSet.has(ex.id)
+            );
             const remoteIds = new Set(cleanRemote.map((ex) => ex.id));
             const pendingSet = new Set(readPendingExamSyncIds());
-            const offlinePending = localExams.filter(
-              (ex) => pendingSet.has(ex.id) && !remoteIds.has(ex.id)
+            // Preserve pending local exams AND preserve all non-deleted local exams if remote returned empty
+            // (prevents app updates or first-time Supabase migration from wiping browser data).
+            const localOnlyToPreserve = localExams.filter(
+              (ex) =>
+                !remoteIds.has(ex.id) &&
+                !deletedSet.has(ex.id) &&
+                (pendingSet.has(ex.id) || cleanRemote.length === 0)
             );
-            const reconciled = [...offlinePending, ...cleanRemote];
+            const reconciled = [...localOnlyToPreserve, ...cleanRemote];
             await idbReplaceAllExams(reconciled);
             if (!cancelled) {
               setExams(reconciled);
               writeCachedExamLedgerRecords(reconciled);
             }
-            for (const ex of offlinePending) {
-              void fetch('/api/exam-ledger/exams', {
+            for (const ex of localOnlyToPreserve) {
+              void examLedgerFetch('/api/exam-ledger/exams', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(ex),
               })
                 .then((r) => {
-                  if (r.ok) markPendingExamSyncId(ex.id, false);
+                  if (r && r.ok) markPendingExamSyncId(ex.id, false);
                 })
                 .catch(() => {});
             }
           }
         }
-        if (metaRes.ok) {
+        if (metaRes && metaRes.ok) {
           const m = (await metaRes.json()) as { metadata?: Partial<CustomOptionsState> };
-          if (!cancelled && m.metadata && m.metadata.syllabusCatalog) {
-            setOptions((prev) => ({ ...prev, ...m.metadata }));
+          const hasRemoteMeta = Boolean(
+            m.metadata &&
+              m.metadata.syllabusCatalog &&
+              Object.keys(m.metadata.syllabusCatalog).length > 0
+          );
+          if (!cancelled && hasRemoteMeta) {
+            const mergedMeta: CustomOptionsState = {
+              ...initOptions,
+              ...m.metadata,
+              customBoards:
+                m.metadata?.customBoards?.length ? m.metadata.customBoards : initOptions.customBoards,
+              customCentres:
+                m.metadata?.customCentres?.length ? m.metadata.customCentres : initOptions.customCentres,
+              customSubjects:
+                m.metadata?.customSubjects?.length ? m.metadata.customSubjects : initOptions.customSubjects,
+              customPresets:
+                m.metadata?.customPresets?.length ? m.metadata.customPresets : initOptions.customPresets,
+              syllabusTargets:
+                m.metadata?.syllabusTargets?.length
+                  ? m.metadata.syllabusTargets
+                  : initOptions.syllabusTargets,
+              syllabusCatalog:
+                m.metadata?.syllabusCatalog && Object.keys(m.metadata.syllabusCatalog).length > 0
+                  ? m.metadata.syllabusCatalog
+                  : initOptions.syllabusCatalog,
+            };
+            setOptions(mergedMeta);
+            await idbSaveMeta(`options_${userKey}`, mergedMeta);
+          } else if (!cancelled && savedOptions) {
+            // Migrate locally saved custom options into Supabase
+            void examLedgerFetch('/api/exam-ledger/metadata', {
+              method: 'PUT',
+              body: JSON.stringify(initOptions),
+            }).catch(() => {});
           }
         }
-        if (logsRes.ok) {
+        if (logsRes && logsRes.ok) {
           const l = (await logsRes.json()) as { logs?: StudyLogEntry[] };
-          if (!cancelled && Array.isArray(l.logs) && l.logs.length > 0) {
-            setStudyLogs(l.logs);
+          const remoteLogs = Array.isArray(l.logs) ? l.logs : [];
+          if (!cancelled) {
+            if (remoteLogs.length === 0 && initLogs.length > 0) {
+              for (const entry of initLogs) {
+                void examLedgerFetch('/api/exam-ledger/study-logs', {
+                  method: 'POST',
+                  body: JSON.stringify(entry),
+                }).catch(() => {});
+              }
+            } else if (remoteLogs.length > 0) {
+              const logMap = new Map<string, StudyLogEntry>();
+              for (const entry of [...initLogs, ...remoteLogs]) {
+                const prev = logMap.get(entry.dateIso);
+                if (!prev) {
+                  logMap.set(entry.dateIso, entry);
+                } else {
+                  logMap.set(entry.dateIso, {
+                    dateIso: entry.dateIso,
+                    minutesStudied: Math.max(prev.minutesStudied, entry.minutesStudied),
+                    sessions: Math.max(prev.sessions, entry.sessions),
+                  });
+                }
+              }
+              const mergedLogs = Array.from(logMap.values()).sort((a, b) =>
+                b.dateIso.localeCompare(a.dateIso)
+              );
+              setStudyLogs(mergedLogs);
+              await idbSaveMeta(`logs_${userKey}`, mergedLogs);
+            }
           }
         }
-        if (sessRes.ok) {
+        if (sessRes && sessRes.ok) {
           const s = (await sessRes.json()) as { sessions?: StudySession[] };
           if (!cancelled && Array.isArray(s.sessions)) {
-            const cleanSessions = s.sessions.filter((item) => !String(item.id || '').startsWith('seed-sess-'));
-            if (cleanSessions.length > 0) setStudySessions(cleanSessions);
+            const cleanSessions = s.sessions.filter(
+              (item) => !String(item.id || '').startsWith('seed-sess-')
+            );
+            if (cleanSessions.length === 0 && cleanedSavedSessions.length > 0) {
+              for (const sess of cleanedSavedSessions) {
+                void examLedgerFetch('/api/exam-ledger/study-sessions', {
+                  method: 'POST',
+                  body: JSON.stringify(sess),
+                }).catch(() => {});
+              }
+            } else if (cleanSessions.length > 0) {
+              setStudySessions(cleanSessions);
+              await idbSaveMeta(`sessions_${userKey}`, cleanSessions);
+            }
           }
         }
       } catch {
@@ -422,13 +520,26 @@ export const ExamTrackerView: React.FC<{
     };
   }, [userKey]);
 
-  // Persist Study Clock in localStorage & tick live
+  // Reload clock when DB workspace states finish hydrating
+  useEffect(() => {
+    const onHydrated = () => {
+      const dbClock = getHydratedWorkspaceState<ActiveClockState>(userKey, 'exam_tracker_clock');
+      if (dbClock && typeof dbClock === 'object') {
+        setClock(dbClock);
+      }
+    };
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
+    return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
+  }, [userKey]);
+
+  // Persist Study Clock in localStorage + DB & tick live
   useEffect(() => {
     try {
       localStorage.setItem(CLOCK_STORAGE_KEY, JSON.stringify(clock));
     } catch {
       // ignore
     }
+    saveWorkspaceStateToDb(userKey, 'exam_tracker_clock', clock, { isGuest: !isSignedIn });
     const computeElapsed = () => {
       if (!clock.running) return 0;
       if (clock.paused || !clock.resumedAtMs) return clock.accumulatedSec;
@@ -438,15 +549,14 @@ export const ExamTrackerView: React.FC<{
     if (!clock.running || clock.paused) return;
     const t = window.setInterval(() => setClockElapsedSec(computeElapsed()), 1000);
     return () => window.clearInterval(t);
-  }, [clock]);
+  }, [clock, userKey, isSignedIn]);
 
   const persistOptions = async (next: CustomOptionsState) => {
     setOptions(next);
     await idbSaveMeta(`options_${userKey}`, next);
     try {
-      await fetch('/api/exam-ledger/metadata', {
+      await examLedgerFetch('/api/exam-ledger/metadata', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(next),
       });
     } catch {
@@ -455,6 +565,7 @@ export const ExamTrackerView: React.FC<{
   };
 
   const handleSaveExam = async (record: ExamRecord) => {
+    markDeletedExamId(record.id, false);
     await idbSaveExam(record);
     setExams((prev) => {
       const idx = prev.findIndex((x) => x.id === record.id);
@@ -469,12 +580,11 @@ export const ExamTrackerView: React.FC<{
     setPrefillChapter(null);
     markPendingExamSyncId(record.id, true);
     try {
-      const res = await fetch('/api/exam-ledger/exams', {
+      const res = await examLedgerFetch('/api/exam-ledger/exams', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(record),
       });
-      if (res.ok) markPendingExamSyncId(record.id, false);
+      if (res && res.ok) markPendingExamSyncId(record.id, false);
     } catch {
       // offline safe
     }
@@ -482,6 +592,7 @@ export const ExamTrackerView: React.FC<{
 
   const handleDeleteExam = async (id: string) => {
     markPendingExamSyncId(id, false);
+    markDeletedExamId(id, true);
     await idbDeleteExam(id);
     setExams((prev) => {
       const next = prev.filter((x) => x.id !== id);
@@ -490,7 +601,7 @@ export const ExamTrackerView: React.FC<{
     });
     setDeleteConfirmId(null);
     try {
-      await fetch(`/api/exam-ledger/exams/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await examLedgerFetch(`/api/exam-ledger/exams/${encodeURIComponent(id)}`, { method: 'DELETE' });
     } catch {
       // offline safe
     }
@@ -591,14 +702,12 @@ export const ExamTrackerView: React.FC<{
 
     try {
       await Promise.all([
-        fetch('/api/exam-ledger/study-sessions', {
+        examLedgerFetch('/api/exam-ledger/study-sessions', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(session),
         }),
-        fetch('/api/exam-ledger/study-logs', {
+        examLedgerFetch('/api/exam-ledger/study-logs', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(updatedLog),
         }),
       ]);
@@ -631,20 +740,45 @@ export const ExamTrackerView: React.FC<{
   const effectiveSyllabusCatalog = useMemo(() => {
     if (contribSyllabusPacks.length === 0) return options.syllabusCatalog;
     const merged: Record<string, string[]> = { ...options.syllabusCatalog };
+    const replacedKeys = new Set<string>();
+
+    // Pass 1: apply newest replace packs (including edits to pre-made Class 11/12/other syllabi)
     for (const pack of contribSyllabusPacks) {
+      if (pack.mode === 'append') continue;
+      const key = `${pack.subject}::${pack.classLevel}`;
+      if (replacedKeys.has(key)) continue;
+      const seen = new Set<string>();
+      const cleanChapters = pack.chapters
+        .map((ch) => ch.trim())
+        .filter((clean) => {
+          if (!clean) return false;
+          const low = clean.toLowerCase();
+          if (seen.has(low)) return false;
+          seen.add(low);
+          return true;
+        });
+      replacedKeys.add(key);
+      merged[key] = cleanChapters;
+    }
+
+    // Pass 2: apply additive append packs on top
+    for (const pack of contribSyllabusPacks) {
+      if (pack.mode !== 'append') continue;
       const key = `${pack.subject}::${pack.classLevel}`;
       const existing = Array.isArray(merged[key]) ? merged[key] : [];
       const seen = new Set(existing.map((c) => c.trim().toLowerCase()));
-      const additions = pack.chapters.filter((ch) => {
-        const clean = ch.trim();
-        if (!clean || seen.has(clean.toLowerCase())) return false;
-        seen.add(clean.toLowerCase());
-        return true;
-      });
+      const additions = pack.chapters
+        .map((ch) => ch.trim())
+        .filter((clean) => {
+          if (!clean || seen.has(clean.toLowerCase())) return false;
+          seen.add(clean.toLowerCase());
+          return true;
+        });
       if (additions.length > 0 || !merged[key]) {
         merged[key] = [...existing, ...additions];
       }
     }
+
     return merged;
   }, [options.syllabusCatalog, contribSyllabusPacks]);
 
@@ -746,8 +880,15 @@ export const ExamTrackerView: React.FC<{
   }, [upcomingExams, dismissedReminders]);
 
   const allSubjectsList = useMemo(
-    () => Array.from(new Set([...BUILTIN_SUBJECTS, ...(options.customSubjects || [])])),
-    [options.customSubjects]
+    () =>
+      Array.from(
+        new Set([
+          ...BUILTIN_SUBJECTS,
+          ...(options.customSubjects || []),
+          ...contribSyllabusPacks.map((p) => p.subject).filter(Boolean),
+        ])
+      ),
+    [options.customSubjects, contribSyllabusPacks]
   );
 
   // Subject analytics
@@ -3018,9 +3159,10 @@ export const ExamTrackerView: React.FC<{
                           setStudySessions(next);
                           await idbSaveMeta(`sessions_${userKey}`, next);
                           try {
-                            await fetch(`/api/exam-ledger/study-sessions/${encodeURIComponent(s.id)}`, {
-                              method: 'DELETE',
-                            });
+                            await examLedgerFetch(
+                              `/api/exam-ledger/study-sessions/${encodeURIComponent(s.id)}`,
+                              { method: 'DELETE' }
+                            );
                           } catch {
                             // offline safe
                           }

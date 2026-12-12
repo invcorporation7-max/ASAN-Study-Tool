@@ -14,7 +14,15 @@ import type {
   ContributorSyllabusPack,
   PhysicsApparatusTarget,
 } from './contributorModules.ts';
+import { ensureDatabaseSchema, getPostgresPool } from '../db/index.ts';
 import { getSupabaseServerClient } from './supabaseServer.ts';
+
+async function getReadyPgPool() {
+  const pool = getPostgresPool();
+  if (!pool) return null;
+  const ok = await ensureDatabaseSchema();
+  return ok ? pool : null;
+}
 
 const DATA_ROOT = path.resolve(process.cwd(), '.examledger-data');
 const MODULES_JSON_PATH = path.resolve(DATA_ROOT, 'contributor-modules.json');
@@ -158,6 +166,8 @@ export function sanitizeContributorModuleItem<K extends ContributorModuleKind>(
     if (!title || !subject || chapters.length === 0) {
       throw new Error('Syllabus pack requires a title, subject, and at least one chapter.');
     }
+    const packMode: 'replace' | 'append' = raw.mode === 'append' ? 'append' : 'replace';
+    const baseCatalogKey = clampStr(raw.baseCatalogKey, 120);
     const pack: ContributorSyllabusPack = {
       id,
       title,
@@ -165,6 +175,8 @@ export function sanitizeContributorModuleItem<K extends ContributorModuleKind>(
       subject,
       classLevel,
       chapters,
+      mode: packMode,
+      ...(baseCatalogKey ? { baseCatalogKey } : {}),
       authorId: actor.id,
       authorUsername: actor.username,
       createdAt: now,
@@ -292,9 +304,43 @@ export async function listAllContributorModules(): Promise<ContributorModulesBun
         return bundle;
       }
     } catch {
+      // fall through to Postgres pool / local json
+    }
+  }
+
+  const pool = await getReadyPgPool();
+  if (pool) {
+    try {
+      const { rows } = await pool.query(
+        `SELECT id, kind, payload, author_id, author_username, updated_at
+         FROM contributor_modules
+         ORDER BY updated_at DESC`
+      );
+      const bundle = emptyBundle();
+      for (const row of rows) {
+        const kind = String(row.kind || '');
+        if (!isContributorModuleKind(kind)) continue;
+        const payload =
+          row.payload && typeof row.payload === 'object'
+            ? { ...(row.payload as Record<string, unknown>) }
+            : null;
+        if (!payload) continue;
+        payload.id = String(row.id || payload.id || '');
+        if (row.author_id !== undefined && row.author_id !== null) {
+          payload.authorId = Number(row.author_id);
+        }
+        if (row.author_username) {
+          payload.authorUsername = String(row.author_username);
+        }
+        (bundle[kind] as unknown as Record<string, unknown>[]).push(payload);
+      }
+      writeLocalBundle(bundle);
+      return bundle;
+    } catch {
       // fall through to local json
     }
   }
+
   return readLocalBundle();
 }
 
@@ -313,6 +359,7 @@ export async function upsertContributorModuleEntry<K extends ContributorModuleKi
     (item) => item.id === sanitized.id
   );
   if (
+    kind !== 'syllabusPacks' &&
     existing &&
     existing.authorId !== undefined &&
     existing.authorId !== actor.id &&
@@ -321,10 +368,11 @@ export async function upsertContributorModuleEntry<K extends ContributorModuleKi
     throw new Error('Only the author or an Admin/Super user can modify this contributed item.');
   }
 
+  let savedRemote = false;
   const sb = getSupabaseServerClient();
   if (sb) {
     try {
-      await sb.from('contributor_modules').upsert(
+      const { error } = await sb.from('contributor_modules').upsert(
         {
           id: sanitized.id,
           kind,
@@ -335,8 +383,30 @@ export async function upsertContributorModuleEntry<K extends ContributorModuleKi
         },
         { onConflict: 'id' }
       );
+      if (!error) savedRemote = true;
     } catch {
-      // keep local json updated below
+      // fall through to Postgres pool
+    }
+  }
+
+  if (!savedRemote) {
+    const pool = await getReadyPgPool();
+    if (pool) {
+      try {
+        await pool.query(
+          `INSERT INTO contributor_modules (id, kind, payload, author_id, author_username, updated_at)
+           VALUES ($1, $2, $3::jsonb, $4, $5, NOW())
+           ON CONFLICT (id) DO UPDATE SET
+             kind = EXCLUDED.kind,
+             payload = EXCLUDED.payload,
+             author_id = EXCLUDED.author_id,
+             author_username = EXCLUDED.author_username,
+             updated_at = NOW()`,
+          [sanitized.id, kind, JSON.stringify(sanitized), actor.id, actor.username]
+        );
+      } catch {
+        // keep local json updated below
+      }
     }
   }
 
@@ -344,10 +414,9 @@ export async function upsertContributorModuleEntry<K extends ContributorModuleKi
   const arr = local[kind] as { id: string }[];
   const idx = arr.findIndex((item) => item.id === sanitized.id);
   if (idx >= 0) {
-    arr[idx] = sanitized;
-  } else {
-    arr.unshift(sanitized);
+    arr.splice(idx, 1);
   }
+  arr.unshift(sanitized);
   writeLocalBundle(local);
   return listAllContributorModules();
 }
@@ -375,12 +444,25 @@ export async function deleteContributorModuleEntry(
     throw new Error('Only the author or an Admin/Super user can delete this contributed item.');
   }
 
+  let deletedRemote = false;
   const sb = getSupabaseServerClient();
   if (sb) {
     try {
-      await sb.from('contributor_modules').delete().eq('id', cleanId).eq('kind', kind);
+      const { error } = await sb.from('contributor_modules').delete().eq('id', cleanId).eq('kind', kind);
+      if (!error) deletedRemote = true;
     } catch {
-      // continue to local json
+      // fall through
+    }
+  }
+
+  if (!deletedRemote) {
+    const pool = await getReadyPgPool();
+    if (pool) {
+      try {
+        await pool.query(`DELETE FROM contributor_modules WHERE id = $1 AND kind = $2`, [cleanId, kind]);
+      } catch {
+        // continue to local json
+      }
     }
   }
 
@@ -391,3 +473,71 @@ export async function deleteContributorModuleEntry(
   writeLocalBundle(local);
   return listAllContributorModules();
 }
+
+export async function propagateContributorUsernameChange(
+  userId: number,
+  newUsername: string
+): Promise<void> {
+  const cleanUsername = clampStr(newUsername, 32).toLowerCase();
+  if (!cleanUsername || !Number.isFinite(userId)) return;
+
+  const sb = getSupabaseServerClient();
+  if (sb) {
+    try {
+      const { data: rows } = await sb
+        .from('contributor_modules')
+        .select('id, payload')
+        .eq('author_id', userId);
+      if (Array.isArray(rows) && rows.length > 0) {
+        for (const r of rows) {
+          const nextPayload =
+            r.payload && typeof r.payload === 'object'
+              ? { ...(r.payload as Record<string, unknown>), authorUsername: cleanUsername }
+              : { authorUsername: cleanUsername };
+          await sb
+            .from('contributor_modules')
+            .update({
+              author_username: cleanUsername,
+              payload: nextPayload,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', String(r.id));
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  const pool = await getReadyPgPool();
+  if (pool) {
+    try {
+      await pool.query(
+        `UPDATE contributor_modules
+         SET author_username = $1,
+             payload = jsonb_set(COALESCE(payload, '{}'::jsonb), '{authorUsername}', to_jsonb($1::text), true),
+             updated_at = NOW()
+         WHERE author_id = $2`,
+        [cleanUsername, userId]
+      );
+    } catch {
+      // keep local synced
+    }
+  }
+
+  const local = readLocalBundle();
+  let changed = false;
+  for (const k of ALLOWED_CONTRIBUTOR_MODULE_KINDS) {
+    const arr = local[k] as unknown as Array<{ authorId?: number; authorUsername?: string }>;
+    for (const item of arr) {
+      if (item.authorId === userId && item.authorUsername !== cleanUsername) {
+        item.authorUsername = cleanUsername;
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    writeLocalBundle(local);
+  }
+}
+

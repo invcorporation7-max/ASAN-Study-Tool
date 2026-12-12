@@ -94,6 +94,11 @@ export const createPool = () => {
 
 const pool = createPool();
 
+export function getPostgresPool(): Pool | null {
+  if (!isPostgresConfigured()) return null;
+  return pool;
+}
+
 export const db = drizzle(pool, { schema });
 
 function classifyDatabaseError(err: unknown): string {
@@ -745,6 +750,126 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           CREATE INDEX IF NOT EXISTS idx_forum_posts_room_created ON forum_posts(room_id, created_at DESC);
           CREATE INDEX IF NOT EXISTS idx_forum_replies_post_created ON forum_replies(post_id, created_at ASC);
           CREATE INDEX IF NOT EXISTS idx_forum_attempts_post_user ON forum_attempts(post_id, user_id);
+
+          CREATE TABLE IF NOT EXISTS exam_records (
+            id TEXT PRIMARY KEY,
+            owner_user_id TEXT NOT NULL DEFAULT '',
+            name TEXT NOT NULL,
+            class_list JSONB NOT NULL DEFAULT '[]'::jsonb,
+            type_board TEXT NOT NULL DEFAULT '',
+            type_scope TEXT NOT NULL DEFAULT '',
+            exam_type TEXT NOT NULL DEFAULT '',
+            code TEXT NOT NULL DEFAULT '',
+            subject_list JSONB NOT NULL DEFAULT '[]'::jsonb,
+            exam_date TEXT NOT NULL DEFAULT '',
+            exam_time TEXT NOT NULL DEFAULT '',
+            reading_time INTEGER NOT NULL DEFAULT 15,
+            writing_time INTEGER NOT NULL DEFAULT 180,
+            status_phase TEXT NOT NULL DEFAULT 'UPCOMING',
+            status_mode TEXT NOT NULL DEFAULT 'ONLINE',
+            status TEXT NOT NULL DEFAULT '',
+            centre TEXT NOT NULL DEFAULT '',
+            full_marks INTEGER,
+            marks_scored DOUBLE PRECISION,
+            syllabus JSONB NOT NULL DEFAULT '[]'::jsonb,
+            qp JSONB,
+            as_file JSONB,
+            cf JSONB,
+            ak JSONB,
+            reminder_minutes_before INTEGER,
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+
+          ALTER TABLE exam_records ADD COLUMN IF NOT EXISTS owner_user_id TEXT NOT NULL DEFAULT '';
+          CREATE INDEX IF NOT EXISTS idx_exam_records_owner ON exam_records (owner_user_id);
+          CREATE INDEX IF NOT EXISTS idx_exam_records_code ON exam_records (code);
+          CREATE INDEX IF NOT EXISTS idx_exam_records_date ON exam_records (exam_date);
+
+          CREATE TABLE IF NOT EXISTS custom_options (
+            id TEXT PRIMARY KEY DEFAULT 'global',
+            custom_boards JSONB NOT NULL DEFAULT '[]'::jsonb,
+            custom_centres JSONB NOT NULL DEFAULT '[]'::jsonb,
+            custom_subjects JSONB NOT NULL DEFAULT '[]'::jsonb,
+            syllabus_catalog JSONB NOT NULL DEFAULT '{}'::jsonb,
+            custom_presets JSONB NOT NULL DEFAULT '[]'::jsonb,
+            syllabus_targets JSONB NOT NULL DEFAULT '[]'::jsonb,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+
+          CREATE TABLE IF NOT EXISTS exam_ledger_study_logs (
+            id TEXT PRIMARY KEY,
+            user_scope TEXT NOT NULL DEFAULT 'global',
+            date_iso TEXT NOT NULL,
+            minutes_studied INTEGER NOT NULL DEFAULT 0,
+            sessions INTEGER NOT NULL DEFAULT 0,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+
+          CREATE INDEX IF NOT EXISTS idx_exam_ledger_study_logs_scope_date
+            ON exam_ledger_study_logs (user_scope, date_iso DESC);
+
+          CREATE TABLE IF NOT EXISTS study_sessions (
+            id TEXT PRIMARY KEY,
+            user_scope TEXT NOT NULL DEFAULT 'global',
+            subject TEXT NOT NULL DEFAULT '',
+            class_level TEXT NOT NULL DEFAULT '',
+            chapter TEXT NOT NULL DEFAULT '',
+            started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            ended_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            duration_seconds INTEGER NOT NULL DEFAULT 0,
+            duration_minutes INTEGER NOT NULL DEFAULT 0,
+            date_iso TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+          );
+
+          ALTER TABLE study_sessions ADD COLUMN IF NOT EXISTS user_scope TEXT NOT NULL DEFAULT 'global';
+          CREATE INDEX IF NOT EXISTS idx_study_sessions_date ON study_sessions (date_iso);
+          CREATE INDEX IF NOT EXISTS idx_study_sessions_scope ON study_sessions (user_scope);
+
+          CREATE TABLE IF NOT EXISTS exam_ledger_files (
+            file_id TEXT PRIMARY KEY,
+            user_scope TEXT NOT NULL DEFAULT 'global',
+            file_name TEXT NOT NULL,
+            mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+            size_bytes BIGINT NOT NULL DEFAULT 0,
+            content_base64 TEXT NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+
+          CREATE TABLE IF NOT EXISTS asan_boards (
+            room_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL DEFAULT 'Untitled Notebook',
+            state JSONB NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+
+          CREATE INDEX IF NOT EXISTS idx_asan_boards_updated ON asan_boards (updated_at DESC);
+
+          CREATE TABLE IF NOT EXISTS contributor_modules (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            payload JSONB NOT NULL,
+            author_id INTEGER,
+            author_username TEXT NOT NULL DEFAULT '',
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+
+          CREATE INDEX IF NOT EXISTS idx_contributor_modules_kind_updated
+            ON contributor_modules (kind, updated_at DESC);
+
+          CREATE TABLE IF NOT EXISTS user_workspace_states (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            state_key TEXT NOT NULL,
+            payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (user_id, state_key)
+          );
+
+          CREATE INDEX IF NOT EXISTS idx_user_workspace_states_user
+            ON user_workspace_states (user_id);
         `);
       } finally {
         client.release();

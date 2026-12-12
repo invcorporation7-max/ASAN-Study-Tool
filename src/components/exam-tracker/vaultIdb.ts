@@ -1,5 +1,6 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import { uploadWorkspaceVaultFile } from '../../lib/api';
+import { examLedgerFetch } from '../../lib/examLedgerSync';
 import {
   type AttachmentSlot,
   type CustomOptionsState,
@@ -125,11 +126,11 @@ export async function saveAndUploadExamMaterial(params: {
     fd.append('fileId', fileId);
     fd.append('desiredFileName', fileName);
     fd.append('file', new File([params.file], fileName, { type: mimeType }));
-    const res = await fetch('/api/exam-ledger/files/upload', {
+    const res = await examLedgerFetch('/api/exam-ledger/files/upload', {
       method: 'POST',
       body: fd,
     });
-    if (res.ok) {
+    if (res && res.ok) {
       const json = (await res.json()) as { url?: string };
       if (json.url) remoteUrl = json.url;
     }
@@ -155,8 +156,8 @@ export async function getFileBlobOfflineFirst(
   if (local) {
     return { blob: local.blob, fileName: ref.fileName || local.fileName, mimeType: ref.mimeType || local.mimeType };
   }
-  const resp = await fetch(ref.url);
-  if (!resp.ok) {
+  const resp = await examLedgerFetch(ref.url);
+  if (!resp || !resp.ok) {
     throw new Error('Unable to load attachment file.');
   }
   const blob = await resp.blob();

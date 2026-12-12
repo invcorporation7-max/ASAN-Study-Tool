@@ -27,6 +27,11 @@ import {
   type MeasurementLeastCounts,
 } from '../lib/workspacePrefs';
 import {
+  WORKSPACE_STATES_HYDRATED_EVENT,
+  getHydratedWorkspaceState,
+  saveWorkspaceStateToDb,
+} from '../lib/workspaceStateSync';
+import {
   INITIAL_PHYSICS_BLOCKS,
   LabBlockNode,
   LabBlockWorkspace,
@@ -613,12 +618,27 @@ export const PhysicsLabView: React.FC = () => {
   const [pendulumAmplitudeDeg, setPendulumAmplitudeDeg] = useState<number>(18);
   const timePeriod = 2 * Math.PI * Math.sqrt(pendulumLength / Math.max(0.1, pendulumGravity));
 
-  // 3-Row Manual Observation Log persisted per user
-  const [obsStore, setObsStore] = useState<ObservationTableStore>(() => loadObsStore(userKey));
+  const dbUserKey = dbUser?.uid || 'guest';
+
+  // 3-Row Manual Observation Log persisted per user (localStorage + DB)
+  const [obsStore, setObsStore] = useState<ObservationTableStore>(() => {
+    const hydrated = getHydratedWorkspaceState<ObservationTableStore>(dbUserKey, 'physics_obs_rows');
+    return hydrated ? { ...createEmptyObsStore(), ...hydrated } : loadObsStore(userKey);
+  });
 
   useEffect(() => {
-    setObsStore(loadObsStore(userKey));
-  }, [userKey]);
+    const refreshFromStore = () => {
+      const hydrated = getHydratedWorkspaceState<ObservationTableStore>(dbUserKey, 'physics_obs_rows');
+      if (hydrated) {
+        setObsStore({ ...createEmptyObsStore(), ...hydrated });
+      } else {
+        setObsStore(loadObsStore(userKey));
+      }
+    };
+    refreshFromStore();
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, refreshFromStore);
+    return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, refreshFromStore);
+  }, [userKey, dbUserKey]);
 
   const handleUpdateObsCell = useCallback(
     (expId: PhysicsExpId, rowIdx: 0 | 1 | 2, key: string, value: string) => {
@@ -635,10 +655,11 @@ export const PhysicsLabView: React.FC = () => {
         } catch {
           // ignore storage quota errors
         }
+        saveWorkspaceStateToDb(dbUserKey, 'physics_obs_rows', next, { isGuest: dbUserKey === 'guest' });
         return next;
       });
     },
-    [userKey]
+    [userKey, dbUserKey]
   );
 
   const handleClearObsRows = useCallback(
@@ -653,10 +674,11 @@ export const PhysicsLabView: React.FC = () => {
         } catch {
           // ignore
         }
+        saveWorkspaceStateToDb(dbUserKey, 'physics_obs_rows', next, { isGuest: dbUserKey === 'guest' });
         return next;
       });
     },
-    [userKey]
+    [userKey, dbUserKey]
   );
 
   // 2. Vernier Callipers State (Randomized Specimen + Partially Closed Reset Near 0 Lock + Random Zero Error + Scrollable Loupe)

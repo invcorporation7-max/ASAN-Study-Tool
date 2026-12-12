@@ -15,6 +15,7 @@ import {
   HelpCircle,
   LayoutDashboard,
   Microscope,
+  Pencil,
   Plus,
   RefreshCw,
   Send,
@@ -60,6 +61,7 @@ import type {
   FormulaSymbolDef,
 } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { INITIAL_SYLLABUS_CATALOG } from './exam-tracker/types';
 
 const SECTION_IDS: readonly ContributorModuleSectionId[] = [
   'hub',
@@ -668,17 +670,122 @@ export const ContributorConsoleView: React.FC = () => {
   };
 
   // --- Module 2: Exam Tracker Syllabus Packs State ---
+  const [editingSylId, setEditingSylId] = useState<string | null>(null);
+  const [sylBaseCatalogKey, setSylBaseCatalogKey] = useState<string | null>(null);
+  const [sylMode, setSylMode] = useState<'replace' | 'append'>('replace');
+  const [sylClassFilter, setSylClassFilter] = useState<'All' | '11' | '12' | 'other'>('All');
   const [sylTitle, setSylTitle] = useState('');
   const [sylBoard, setSylBoard] = useState('CBSE / ISC');
   const [sylSubject, setSylSubject] = useState('Physics');
-  const [sylClass, setSylClass] = useState('12');
+  const [sylClass, setSylClass] = useState('11');
   const [sylChaptersRaw, setSylChaptersRaw] = useState('');
   const [savingSyl, setSavingSyl] = useState(false);
+
+  const startEditSyllabusPack = (pack: ContributorSyllabusPack) => {
+    setEditingSylId(pack.id);
+    setSylBaseCatalogKey(pack.baseCatalogKey || null);
+    setSylMode(pack.mode === 'append' ? 'append' : 'replace');
+    setSylTitle(pack.title);
+    setSylBoard(pack.boardOrExam || 'CBSE / ISC');
+    setSylSubject(pack.subject);
+    setSylClass(pack.classLevel);
+    setSylChaptersRaw(pack.chapters.join('\n'));
+    setError(null);
+    setNotice(`Editing "${pack.title}". Modify chapters below and save changes.`);
+  };
+
+  const startEditBuiltinSyllabus = (catalogKey: string, currentChapters: string[]) => {
+    const [subject = 'Physics', classLevel = '11'] = catalogKey.split('::');
+    const existing = modulesBundle.syllabusPacks.find(
+      (p) =>
+        p.baseCatalogKey === catalogKey ||
+        p.id === `builtin-${catalogKey}` ||
+        (p.subject === subject && p.classLevel === classLevel && p.mode !== 'append')
+    );
+    if (existing) {
+      startEditSyllabusPack(existing);
+      return;
+    }
+    setEditingSylId(`builtin-${catalogKey}`);
+    setSylBaseCatalogKey(catalogKey);
+    setSylMode('replace');
+    setSylTitle(`${subject} Class ${classLevel} Syllabus`);
+    setSylBoard('CBSE / ISC (App Built-in)');
+    setSylSubject(subject);
+    setSylClass(classLevel);
+    setSylChaptersRaw(currentChapters.join('\n'));
+    setError(null);
+    setNotice(`Loaded pre-made Class ${classLevel} ${subject} chapters for editing.`);
+  };
+
+  const cancelEditSyllabus = () => {
+    setEditingSylId(null);
+    setSylBaseCatalogKey(null);
+    setSylMode('replace');
+    setSylTitle('');
+    setSylBoard('CBSE / ISC');
+    setSylSubject('Physics');
+    setSylClass('11');
+    setSylChaptersRaw('');
+    setError(null);
+    setNotice(null);
+  };
+
+  const builtinSyllabiPreview = useMemo(() => {
+    const entries = Object.entries(INITIAL_SYLLABUS_CATALOG).map(([catalogKey, baseChapters]) => {
+      const [subject = '', classLevel = ''] = catalogKey.split('::');
+      const replacePack = modulesBundle.syllabusPacks.find(
+        (p) =>
+          p.mode !== 'append' &&
+          (p.baseCatalogKey === catalogKey ||
+            p.id === `builtin-${catalogKey}` ||
+            (p.subject === subject && p.classLevel === classLevel))
+      );
+      let effective = replacePack ? [...replacePack.chapters] : [...baseChapters];
+      const seen = new Set(effective.map((c) => c.trim().toLowerCase()));
+      const appendPacks = modulesBundle.syllabusPacks.filter(
+        (p) => p.mode === 'append' && p.subject === subject && p.classLevel === classLevel
+      );
+      for (const ap of appendPacks) {
+        for (const ch of ap.chapters) {
+          const clean = ch.trim();
+          if (clean && !seen.has(clean.toLowerCase())) {
+            seen.add(clean.toLowerCase());
+            effective.push(clean);
+          }
+        }
+      }
+      return {
+        catalogKey,
+        subject,
+        classLevel,
+        chapters: effective,
+        isCustomized: Boolean(replacePack || appendPacks.length > 0),
+        overridePack: replacePack || null,
+      };
+    });
+
+    entries.sort((a, b) => {
+      const rank = (cls: string) => (cls === '11' ? 0 : cls === '12' ? 1 : 2);
+      const rDiff = rank(a.classLevel) - rank(b.classLevel);
+      if (rDiff !== 0) return rDiff;
+      const nDiff = Number(b.classLevel) - Number(a.classLevel);
+      if (Number.isFinite(nDiff) && nDiff !== 0) return nDiff;
+      return a.subject.localeCompare(b.subject);
+    });
+
+    return entries.filter((item) => {
+      if (sylClassFilter === '11') return item.classLevel === '11';
+      if (sylClassFilter === '12') return item.classLevel === '12';
+      if (sylClassFilter === 'other') return item.classLevel !== '11' && item.classLevel !== '12';
+      return true;
+    });
+  }, [modulesBundle.syllabusPacks, sylClassFilter]);
 
   const handleSaveSyllabusPack = async (e: React.FormEvent) => {
     e.preventDefault();
     const chapters = sylChaptersRaw
-      .split(/\r?\n|,/)
+      .split(/\r?\n/)
       .map((c) => c.trim())
       .filter(Boolean);
     if (!sylTitle.trim() || !sylSubject.trim() || chapters.length === 0) {
@@ -688,25 +795,35 @@ export const ContributorConsoleView: React.FC = () => {
     setSavingSyl(true);
     setError(null);
     setNotice(null);
+    const wasEditing = Boolean(editingSylId);
     try {
       const pack: ContributorSyllabusPack = {
-        id: `syl-${Date.now()}`,
+        id: editingSylId || `syl-${Date.now()}`,
         title: sylTitle.trim(),
         boardOrExam: sylBoard.trim() || 'General',
         subject: sylSubject.trim(),
-        classLevel: sylClass.trim() || '12',
+        classLevel: sylClass.trim() || '11',
         chapters,
+        mode: sylMode,
+        ...(sylBaseCatalogKey ? { baseCatalogKey: sylBaseCatalogKey } : {}),
         authorId: dbUser?.id,
         authorUsername: dbUser?.username || 'contributor',
         createdAt: new Date().toISOString(),
       };
       const updated = await saveContributorModuleItem('syllabusPacks', pack);
       setModulesBundle(updated);
+      setEditingSylId(null);
+      setSylBaseCatalogKey(null);
+      setSylMode('replace');
       setSylTitle('');
       setSylChaptersRaw('');
-      setNotice(`Syllabus pack "${pack.title}" published to ExamLedger (${chapters.length} chapters).`);
+      setNotice(
+        wasEditing
+          ? `Updated syllabus pack "${pack.title}" (${chapters.length} chapters).`
+          : `Syllabus pack "${pack.title}" published to ExamLedger (${chapters.length} chapters).`
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to publish syllabus pack');
+      setError(err instanceof Error ? err.message : 'Failed to save syllabus pack');
     } finally {
       setSavingSyl(false);
     }
@@ -1450,24 +1567,40 @@ export const ContributorConsoleView: React.FC = () => {
 
       {/* SECTION 2: EXAM TRACKER SYLLABUS PACKS */}
       {activeSection === 'exam-syllabus' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={handleSaveSyllabusPack}
-            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5"
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5 lg:sticky lg:top-4"
           >
-            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-              Publish ExamLedger Syllabus Pack
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                {editingSylId ? 'Edit ExamLedger Syllabus Pack' : 'Publish ExamLedger Syllabus Pack'}
+              </h3>
+              {editingSylId && (
+                <button
+                  type="button"
+                  onClick={cancelEditSyllabus}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Chapters published here automatically appear in ExamLedger&apos;s Study Clock chapter dropdown, Exam Syllabus checklist, and Priority engine.
+              Publish new syllabus packs or click <strong>Edit Chapters</strong> on any published pack or pre-made app syllabus (Class 11, Class 12, etc.) to customize ExamLedger&apos;s chapter dropdowns, checklist, and priority engine.
             </p>
+            {sylBaseCatalogKey && (
+              <div className="rounded-lg border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/70 dark:bg-indigo-950/40 px-3 py-2 text-[11px] text-indigo-800 dark:text-indigo-200">
+                Editing pre-made app syllabus: <strong>{sylBaseCatalogKey.replace('::', ' · Class ')}</strong>
+              </div>
+            )}
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Pack Title</label>
               <input
                 type="text"
                 value={sylTitle}
                 onChange={(e) => setSylTitle(e.target.value)}
-                placeholder="e.g. ISC Class 12 Physics Complete Term Pack"
+                placeholder="e.g. ISC Class 11 Physics Complete Pack"
                 className={inputCls}
                 required
               />
@@ -1499,21 +1632,48 @@ export const ContributorConsoleView: React.FC = () => {
                   type="text"
                   value={sylClass}
                   onChange={(e) => setSylClass(e.target.value)}
-                  placeholder="12"
+                  placeholder="11"
                   className={inputCls}
                   required
                 />
               </div>
             </div>
             <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Update Mode</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSylMode('replace')}
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                    sylMode === 'replace'
+                      ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200'
+                      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  Replace Chapter List
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSylMode('append')}
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                    sylMode === 'append'
+                      ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200'
+                      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  Append to Existing
+                </button>
+              </div>
+            </div>
+            <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Chapters / Units (one per line or comma-separated)
+                Chapters / Units (one per line)
               </label>
               <textarea
-                rows={6}
+                rows={8}
                 value={sylChaptersRaw}
                 onChange={(e) => setSylChaptersRaw(e.target.value)}
-                placeholder={'Electrostatics\nCurrent Electricity\nMoving Charges and Magnetism\nRay Optics'}
+                placeholder={'Units & Dimensions\nKinematics 1D & 2D\nLaws of Motion\nWork, Energy & Power'}
                 className={inputCls}
                 required
               />
@@ -1523,54 +1683,174 @@ export const ContributorConsoleView: React.FC = () => {
               disabled={savingSyl}
               className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white py-2 text-xs font-bold disabled:opacity-60"
             >
-              {savingSyl ? 'Publishing Pack...' : 'Publish Syllabus Pack'}
+              {savingSyl
+                ? editingSylId
+                  ? 'Saving Changes...'
+                  : 'Publishing Pack...'
+                : editingSylId
+                  ? 'Save Syllabus Changes'
+                  : 'Publish Syllabus Pack'}
             </button>
           </form>
 
-          <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-              Published Syllabus Packs ({modulesBundle.syllabusPacks.length})
-            </h3>
-            <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
-              {modulesBundle.syllabusPacks.length === 0 ? (
-                <div className="text-xs text-slate-500 py-8 text-center">No syllabus packs published yet.</div>
-              ) : (
-                modulesBundle.syllabusPacks.map((pack) => (
+          <div className="lg:col-span-7 space-y-5">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Pre-Made App Syllabi (Class 11, Class 12 &amp; Others)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Edit built-in app chapter lists directly. Changes apply immediately in ExamLedger.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'All', label: 'All' },
+                      { id: '11', label: 'Class 11' },
+                      { id: '12', label: 'Class 12' },
+                      { id: 'other', label: 'Classes 3–10' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setSylClassFilter(f.id)}
+                      className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        sylClassFilter === f.id
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                {builtinSyllabiPreview.map((entry) => (
                   <div
-                    key={pack.id}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-2"
+                    key={entry.catalogKey}
+                    className={`rounded-lg border p-3 space-y-2 transition-colors ${
+                      sylBaseCatalogKey === entry.catalogKey ||
+                      (editingSylId && entry.overridePack && editingSylId === entry.overridePack.id)
+                        ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{pack.title}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {pack.boardOrExam} · {pack.subject} · Class {pack.classLevel} · by @{pack.authorUsername}
-                        </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {entry.subject} · Class {entry.classLevel}
+                        </span>
+                        <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                          {entry.chapters.length} chapters
+                        </span>
+                        {entry.isCustomized && (
+                          <span className="rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            Customized
+                          </span>
+                        )}
                       </div>
-                      {canDeleteAuthorEntry(pack.authorId) && (
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteModuleEntry('syllabusPacks', pack.id, pack.title)}
-                          className="rounded p-1 text-slate-400 hover:text-red-600"
-                          title="Delete pack"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => startEditBuiltinSyllabus(entry.catalogKey, entry.chapters)}
+                        className="inline-flex items-center gap-1 rounded-md border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit Chapters
+                      </button>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {pack.chapters.map((ch, idx) => (
+                      {entry.chapters.map((ch, idx) => (
                         <span
-                          key={`${ch}-${idx}`}
-                          className="rounded bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/70 dark:border-indigo-900/60 px-2 py-0.5 text-[11px] text-indigo-800 dark:text-indigo-200"
+                          key={`${entry.catalogKey}-${ch}-${idx}`}
+                          className="rounded bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70 px-2 py-0.5 text-[11px] text-slate-700 dark:text-slate-300"
                         >
                           {ch}
                         </span>
                       ))}
                     </div>
                   </div>
-                ))
-              )}
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                Published Syllabus Packs ({modulesBundle.syllabusPacks.length})
+              </h3>
+              <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                {modulesBundle.syllabusPacks.length === 0 ? (
+                  <div className="text-xs text-slate-500 py-6 text-center">No syllabus packs published yet.</div>
+                ) : (
+                  modulesBundle.syllabusPacks.map((pack) => (
+                    <div
+                      key={pack.id}
+                      className={`rounded-lg border p-3.5 space-y-2 ${
+                        editingSylId === pack.id
+                          ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20'
+                          : 'border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{pack.title}</span>
+                            <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                              {pack.mode === 'append' ? 'Append' : 'Replace'}
+                            </span>
+                            {pack.baseCatalogKey && (
+                              <span className="rounded bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/70 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-200">
+                                Built-in Edit
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {pack.boardOrExam} · {pack.subject} · Class {pack.classLevel} · by @{pack.authorUsername}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEditSyllabusPack(pack)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            title="Edit pack"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+                          {canDeleteAuthorEntry(pack.authorId) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingSylId === pack.id) cancelEditSyllabus();
+                                void handleDeleteModuleEntry('syllabusPacks', pack.id, pack.title);
+                              }}
+                              className="rounded p-1 text-slate-400 hover:text-red-600"
+                              title="Delete pack"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {pack.chapters.map((ch, idx) => (
+                          <span
+                            key={`${ch}-${idx}`}
+                            className="rounded bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/70 dark:border-indigo-900/60 px-2 py-0.5 text-[11px] text-indigo-800 dark:text-indigo-200"
+                          >
+                            {ch}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </div>

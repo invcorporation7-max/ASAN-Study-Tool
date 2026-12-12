@@ -6,6 +6,7 @@ import type {
   ExamCountdownItem,
   NavSection,
 } from '../types';
+import { saveWorkspaceStateToDb } from './workspaceStateSync';
 
 export const DEFAULT_DASHBOARD_WIDGET_ORDER: DashboardWidgetId[] = [
   'metrics',
@@ -240,6 +241,7 @@ export function saveDashboardPrefs(userKey: string, prefs: DashboardPreferences)
   } catch {
     // ignore storage errors
   }
+  saveWorkspaceStateToDb(userKey, 'dashboard_prefs', prefs);
 }
 
 export interface CountdownPinState {
@@ -271,6 +273,7 @@ export function saveCountdownPins(userKey: string, state: CountdownPinState): vo
   } catch {
     // ignore storage errors
   }
+  saveWorkspaceStateToDb(userKey, 'countdown_pins', state);
 }
 
 export function isCountdownPinned(
@@ -591,6 +594,7 @@ export function saveAppShortcuts(userKey: string, map: AppShortcutMap): void {
   } catch {
     // ignore storage errors
   }
+  saveWorkspaceStateToDb(userKey, 'app_shortcuts', map);
 }
 
 // --- GENERAL WORKSPACE ACTION SHORTCUTS ---
@@ -664,6 +668,7 @@ export function saveGeneralActionShortcuts(userKey: string, map: GeneralActionSh
   } catch {
     // ignore storage errors
   }
+  saveWorkspaceStateToDb(userKey, 'general_action_shortcuts', map);
 }
 
 // --- APP-SPECIFIC SHORTCUTS (3D MOTION VISUALIZER CAMERA & STUDIO ACTIONS) ---
@@ -772,6 +777,7 @@ export function saveStudioShortcuts(userKey: string, map: StudioShortcutMap): vo
   } catch {
     // ignore storage errors
   }
+  saveWorkspaceStateToDb(userKey, 'studio_shortcuts', map);
 }
 
 // --- STOPWATCH & MEASUREMENT DEVICE LEAST COUNTS ---
@@ -915,6 +921,7 @@ export function saveStopwatchPrefs(userKey: string, prefs: StopwatchPrefs): void
   } catch {
     // ignore storage errors
   }
+  saveWorkspaceStateToDb(userKey, 'stopwatch_prefs', prefs);
 }
 
 export function remeasureComputerStopwatchLeastCount(userKey: string): StopwatchPrefs {
@@ -1000,6 +1007,7 @@ export function saveMeasurementLeastCounts(
   } catch {
     // ignore storage errors
   }
+  saveWorkspaceStateToDb(userKey, 'measurement_least_counts', next);
   return next;
 }
 
@@ -1071,6 +1079,7 @@ export function saveSuperNavHoverPrefs(
   } catch {
     // ignore storage quota errors
   }
+  saveWorkspaceStateToDb(userKey, 'supernav_hover_prefs', next);
   return next;
 }
 
@@ -1127,5 +1136,6 @@ export function saveMinLoadingMs(userKey: string, ms: number): number {
   } catch {
     // ignore storage quota errors
   }
+  saveWorkspaceStateToDb(userKey, 'min_loading_ms', clamped);
   return clamped;
 }

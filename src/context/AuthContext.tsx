@@ -853,17 +853,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           method: 'PATCH',
           body: JSON.stringify(updates),
         });
+        const enriched: DbUser = {
+          ...updated,
+          authMode: updated.authMode || getPasswordSessionToken() ? 'password' : 'google',
+        };
         setDbUser((prev) => ({
           ...updated,
           authMode: updated.authMode || prev?.authMode || 'google',
         }));
+        recordSavedAccount(
+          enriched,
+          enriched.authMode === 'password' ? 'password' : 'google',
+          getPasswordSessionToken()
+        );
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('asan:profile-updated', { detail: enriched }));
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to save profile changes';
         setError(msg);
         throw err;
       }
     },
-    []
+    [recordSavedAccount]
   );
 
   const acceptDriveFolderPermissionStep = useCallback(async () => {

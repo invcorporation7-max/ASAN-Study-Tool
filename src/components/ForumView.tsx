@@ -356,6 +356,14 @@ export const ForumView: React.FC = () => {
     void loadInitial();
   }, [loadInitial]);
 
+  useEffect(() => {
+    const onProfileUpdated = () => {
+      void loadInitial();
+    };
+    window.addEventListener('asan:profile-updated', onProfileUpdated);
+    return () => window.removeEventListener('asan:profile-updated', onProfileUpdated);
+  }, [loadInitial]);
+
   const loadRoomPosts = useCallback(
     async (roomId: number) => {
       setLoadingPosts(true);

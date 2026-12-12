@@ -10,6 +10,12 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import {
+  WORKSPACE_STATES_HYDRATED_EVENT,
+  getHydratedWorkspaceState,
+  saveWorkspaceStateToDb,
+} from '../lib/workspaceStateSync';
 
 type CalcMode = 'COMP' | 'SD' | 'REG';
 type AngleUnit = 'DEG' | 'RAD' | 'GRA';
@@ -823,7 +829,15 @@ function evaluateExpression(expr: string, ctx: EvalContext): number {
   return res;
 }
 
-export const CasioFx82MsView: React.FC = () => {
+export interface CasioFx82MsViewProps {
+  compactPopup?: boolean;
+}
+
+export const CasioFx82MsView: React.FC<CasioFx82MsViewProps> = ({ compactPopup = false }) => {
+  const { dbUser, isGuest } = useAuth();
+  const userKey = isGuest ? 'guest' : dbUser?.uid || 'user';
+  const historyStorageKey = `asan_fx82ms_history_v1_${userKey}`;
+
   const initialSettings = useMemo(() => loadPersistedSettings(), []);
   const [isOn, setIsOn] = useState(true);
   const [shift, setShift] = useState(false);
@@ -854,7 +868,15 @@ export const CasioFx82MsView: React.FC = () => {
     customText?: string;
   }>({ main: '0.', exp: null, rawNum: 0 });
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(historyStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.slice(-MAX_REPLAY_HISTORY) : [];
+    } catch {
+      return [];
+    }
+  });
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
   const [justEvaluated, setJustEvaluated] = useState(false);
   const [engShift, setEngShift] = useState(0);
@@ -865,21 +887,89 @@ export const CasioFx82MsView: React.FC = () => {
   const [showManual, setShowManual] = useState(false);
 
   const exprInputRef = useRef<HTMLDivElement>(null);
+  const skipInitialSyncRef = useRef(true);
+
+  useEffect(() => {
+    const applyHydrated = () => {
+      const dbVars = getHydratedWorkspaceState<Partial<Record<VarName, unknown>>>(userKey, 'casio_vars');
+      if (dbVars && typeof dbVars === 'object') {
+        const next = { ...DEFAULT_VARS };
+        (Object.keys(DEFAULT_VARS) as VarName[]).forEach((k) => {
+          if (typeof dbVars[k] === 'number' && Number.isFinite(dbVars[k])) {
+            next[k] = dbVars[k] as number;
+          }
+        });
+        setVars(next);
+      }
+      const dbSettings = getHydratedWorkspaceState<{
+        calcMode?: CalcMode;
+        angleUnit?: AngleUnit;
+        numFormat?: NumberFormat;
+        formatDigits?: number;
+        fractionDisplay?: FractionDisplay;
+      }>(userKey, 'casio_settings');
+      if (dbSettings && typeof dbSettings === 'object') {
+        if (dbSettings.calcMode === 'COMP' || dbSettings.calcMode === 'SD' || dbSettings.calcMode === 'REG') {
+          setCalcMode(dbSettings.calcMode);
+        }
+        if (dbSettings.angleUnit === 'DEG' || dbSettings.angleUnit === 'RAD' || dbSettings.angleUnit === 'GRA') {
+          setAngleUnit(dbSettings.angleUnit);
+        }
+        if (
+          dbSettings.numFormat === 'NORM1' ||
+          dbSettings.numFormat === 'NORM2' ||
+          dbSettings.numFormat === 'FIX' ||
+          dbSettings.numFormat === 'SCI'
+        ) {
+          setNumFormat(dbSettings.numFormat);
+        }
+        if (typeof dbSettings.formatDigits === 'number' && dbSettings.formatDigits >= 0 && dbSettings.formatDigits <= 9) {
+          setFormatDigits(Math.floor(dbSettings.formatDigits));
+        }
+        if (dbSettings.fractionDisplay === 'MIXED' || dbSettings.fractionDisplay === 'IMPROPER') {
+          setFractionDisplay(dbSettings.fractionDisplay);
+        }
+      }
+      const dbHistory = getHydratedWorkspaceState<HistoryEntry[]>(userKey, 'casio_history');
+      if (Array.isArray(dbHistory)) {
+        setHistory(dbHistory.slice(-MAX_REPLAY_HISTORY));
+      }
+    };
+    applyHydrated();
+    skipInitialSyncRef.current = false;
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, applyHydrated);
+    return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, applyHydrated);
+  }, [userKey]);
 
   useEffect(() => {
     savePersistedVars(vars);
-  }, [vars]);
+    if (!skipInitialSyncRef.current) {
+      saveWorkspaceStateToDb(userKey, 'casio_vars', vars, { isGuest });
+    }
+  }, [vars, userKey, isGuest]);
 
   useEffect(() => {
+    const payload = { calcMode, angleUnit, numFormat, formatDigits, fractionDisplay };
     try {
-      localStorage.setItem(
-        SETTINGS_STORAGE_KEY,
-        JSON.stringify({ calcMode, angleUnit, numFormat, formatDigits, fractionDisplay })
-      );
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore
     }
-  }, [calcMode, angleUnit, numFormat, formatDigits, fractionDisplay]);
+    if (!skipInitialSyncRef.current) {
+      saveWorkspaceStateToDb(userKey, 'casio_settings', payload, { isGuest });
+    }
+  }, [calcMode, angleUnit, numFormat, formatDigits, fractionDisplay, userKey, isGuest]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(historyStorageKey, JSON.stringify(history));
+    } catch {
+      // ignore
+    }
+    if (!skipInitialSyncRef.current) {
+      saveWorkspaceStateToDb(userKey, 'casio_history', history, { isGuest });
+    }
+  }, [history, historyStorageKey, userKey, isGuest]);
 
   const clearModifiers = () => {
     setShift(false);
@@ -1740,33 +1830,35 @@ export const CasioFx82MsView: React.FC = () => {
   const rclActive = rclPending;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Casio fx-82MS Scientific Calculator Simulator
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Non-programmable 2-line S-V.P.A.M. 2nd Edition · SHIFT &amp; ALPHA keys · MODE/CLR · Persistent A–F, X, Y, M variables · Session replay history (erased on OFF).
-          </p>
-        </div>
+    <div className={compactPopup ? 'space-y-2' : 'space-y-6'}>
+      {!compactPopup && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+              Casio fx-82MS Scientific Calculator Simulator
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Non-programmable 2-line S-V.P.A.M. 2nd Edition · SHIFT &amp; ALPHA keys · MODE/CLR · Persistent A–F, X, Y, M variables · Session replay history (erased on OFF).
+            </p>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => setShowManual((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 self-start sm:self-auto"
-        >
-          <Info className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-          {showManual ? 'Hide Key Guide' : 'Key & Mode Guide'}
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => setShowManual((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 self-start sm:self-auto"
+          >
+            <Info className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+            {showManual ? 'Hide Key Guide' : 'Key & Mode Guide'}
+          </button>
+        </div>
+      )}
 
       {/* Main 2-Zone Layout: Hardware Chassis + Live Memory/Replay Inspector */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+      <div className={compactPopup ? 'flex justify-center' : 'grid grid-cols-1 gap-6 lg:grid-cols-12 items-start'}>
         {/* LEFT / CENTER: Authentic Casio fx-82MS Hardware Body */}
-        <div className="lg:col-span-6 xl:col-span-5 flex justify-center">
+        <div className={compactPopup ? 'w-full flex justify-center' : 'lg:col-span-6 xl:col-span-5 flex justify-center'}>
           <div
-            className="w-full max-w-[390px] rounded-[26px] border-2 border-[#1b1c20] bg-gradient-to-b from-[#3b3c41] via-[#2e2f34] to-[#232428] p-4 sm:p-5 shadow-2xl select-none text-white asan-card-hover"
+            className={`w-full ${compactPopup ? 'max-w-full rounded-[20px] p-3' : 'max-w-[390px] rounded-[26px] p-4 sm:p-5'} border-2 border-[#1b1c20] bg-gradient-to-b from-[#3b3c41] via-[#2e2f34] to-[#232428] shadow-2xl select-none text-white asan-card-hover`}
             aria-label="Casio fx-82MS Calculator"
           >
             {/* Top Branding Bar */}
@@ -2328,6 +2420,7 @@ export const CasioFx82MsView: React.FC = () => {
         </div>
 
         {/* RIGHT: Variables Persistence, Mode Quick Controls & Replay History */}
+        {!compactPopup && (
         <div className="lg:col-span-6 xl:col-span-7 space-y-4">
           {/* Power & Quick State Strip */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 asan-card-hover">
@@ -2512,6 +2605,7 @@ export const CasioFx82MsView: React.FC = () => {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

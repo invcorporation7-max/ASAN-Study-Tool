@@ -167,6 +167,11 @@ import {
   updateUserVaultFileDrive,
 } from './src/db/study.ts';
 import {
+  getUserWorkspaceStates,
+  isValidWorkspaceStateKey,
+  upsertUserWorkspaceState,
+} from './src/db/workspaceState.ts';
+import {
   addMembersToForumGroup,
   createForumAttachmentRecord,
   createForumGroupRoom,
@@ -4442,7 +4447,7 @@ except Exception:
 
   app.delete('/api/exam-ledger/exams/:id', optionalAuth, async (req: AuthRequest, res) => {
     try {
-      await deleteLedgerExam(String(req.params.id || ''));
+      await deleteLedgerExam(String(req.params.id || ''), req.dbUser?.id ?? null);
       res.json({ deleted: true });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to delete exam.' });
@@ -4467,45 +4472,45 @@ except Exception:
     }
   });
 
-  app.get('/api/exam-ledger/study-logs', optionalAuth, async (_req, res) => {
+  app.get('/api/exam-ledger/study-logs', optionalAuth, async (req: AuthRequest, res) => {
     try {
-      const logs = await listLedgerStudyLogs();
+      const logs = await listLedgerStudyLogs(req.dbUser?.id ?? null);
       res.json({ logs });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load study logs.' });
     }
   });
 
-  app.post('/api/exam-ledger/study-logs', optionalAuth, async (req, res) => {
+  app.post('/api/exam-ledger/study-logs', optionalAuth, async (req: AuthRequest, res) => {
     try {
-      const entry = await upsertLedgerStudyLog(req.body || {});
+      const entry = await upsertLedgerStudyLog(req.body || {}, req.dbUser?.id ?? null);
       res.json({ entry });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save study log.' });
     }
   });
 
-  app.get('/api/exam-ledger/study-sessions', optionalAuth, async (_req, res) => {
+  app.get('/api/exam-ledger/study-sessions', optionalAuth, async (req: AuthRequest, res) => {
     try {
-      const sessions = await listLedgerStudySessions();
+      const sessions = await listLedgerStudySessions(req.dbUser?.id ?? null);
       res.json({ sessions });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load study sessions.' });
     }
   });
 
-  app.post('/api/exam-ledger/study-sessions', optionalAuth, async (req, res) => {
+  app.post('/api/exam-ledger/study-sessions', optionalAuth, async (req: AuthRequest, res) => {
     try {
-      const session = await createLedgerStudySession(req.body || {});
+      const session = await createLedgerStudySession(req.body || {}, req.dbUser?.id ?? null);
       res.json({ session });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save study session.' });
     }
   });
 
-  app.delete('/api/exam-ledger/study-sessions/:id', optionalAuth, async (req, res) => {
+  app.delete('/api/exam-ledger/study-sessions/:id', optionalAuth, async (req: AuthRequest, res) => {
     try {
-      await deleteLedgerStudySession(String(req.params.id || ''));
+      await deleteLedgerStudySession(String(req.params.id || ''), req.dbUser?.id ?? null);
       res.json({ deleted: true });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to delete session.' });
@@ -4516,7 +4521,7 @@ except Exception:
     '/api/exam-ledger/files/upload',
     optionalAuth,
     examLedgerUpload.single('file'),
-    async (req, res) => {
+    async (req: AuthRequest, res) => {
       try {
         const file = req.file;
         if (!file) {
@@ -4534,6 +4539,7 @@ except Exception:
               : file.originalname,
           mimeType: mime,
           buffer: file.buffer,
+          userId: req.dbUser?.id ?? null,
         });
         res.json({
           ...saved,
@@ -4594,6 +4600,36 @@ except Exception:
       return res.json({ ok: true, ...saved });
     } catch (error) {
       return res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save whiteboard.' });
+    }
+  });
+
+  // --- USER WORKSPACE STATE PERSISTENCE (ALL TOOLS / LABS / PREFS) ---
+  app.get('/api/workspace-state', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const states = await getUserWorkspaceStates(req.dbUser!.id);
+      return res.json({ states });
+    } catch (error) {
+      return res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load workspace state.',
+      });
+    }
+  });
+
+  app.put('/api/workspace-state/:key', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const key = String(req.params.key || '').trim();
+      if (!isValidWorkspaceStateKey(key)) {
+        return res.status(400).json({ error: 'Unsupported workspace state key.' });
+      }
+      const rawBody = req.body && typeof req.body === 'object' ? req.body : {};
+      const payload = 'payload' in rawBody ? (rawBody as { payload: unknown }).payload : req.body;
+      const saved = await upsertUserWorkspaceState(req.dbUser!.id, key, payload);
+      return res.json({ ok: true, ...saved });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to save workspace state.';
+      return res
+        .status(msg.includes('Unsupported') || msg.includes('exceeds') ? 400 : 500)
+        .json({ error: msg });
     }
   });
 

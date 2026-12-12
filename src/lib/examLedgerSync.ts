@@ -1,3 +1,5 @@
+import { apiUrl, getActiveAuthToken, isExpressBackendAvailable } from './api';
+
 export interface SyncedExamLedgerItem {
   id: string;
   name: string;
@@ -43,9 +45,39 @@ export interface ArmedOnlineExamTimerPreset {
 
 export const EXAM_LEDGER_CACHE_KEY = 'asan_exam_ledger_sync_cache_v1';
 export const EXAM_LEDGER_PENDING_KEY = 'asan_exam_ledger_pending_sync_v1';
+export const EXAM_LEDGER_DELETED_KEY = 'asan_exam_ledger_deleted_ids_v1';
 export const EXAM_LEDGER_UPDATED_EVENT = 'asan-exam-ledger-updated';
 export const ARMED_EXAM_TIMER_KEY = 'asan_exam_ledger_armed_timer_v1';
 export const EXAM_LEDGER_TIMER_ARMED_EVENT = 'asan-exam-ledger-timer-armed';
+
+export async function examLedgerFetch(
+  path: string,
+  init: RequestInit = {}
+): Promise<Response | null> {
+  const expressUp = await isExpressBackendAvailable();
+  if (!expressUp) return null;
+
+  const sendWithToken = async (forceRefresh: boolean) => {
+    const token = await getActiveAuthToken(forceRefresh);
+    const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
+    const headers: Record<string, string> = {
+      ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
+      ...((init.headers as Record<string, string> | undefined) || {}),
+      ...(token && !token.startsWith('inbuilt.') ? { Authorization: `Bearer ${token}` } : {}),
+    };
+    return fetch(apiUrl(path), {
+      credentials: 'include',
+      ...init,
+      headers,
+    });
+  };
+
+  let res = await sendWithToken(false);
+  if (res.status === 401) {
+    res = await sendWithToken(true);
+  }
+  return res;
+}
 
 export function ddMmYyyyToIso(ddMmYyyy: string): string {
   const parts = String(ddMmYyyy || '').trim().split('-');
@@ -136,6 +168,33 @@ export function markPendingExamSyncId(id: string, pending: boolean): void {
   }
 }
 
+export function readDeletedExamIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(EXAM_LEDGER_DELETED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markDeletedExamId(id: string, deleted: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const set = new Set(readDeletedExamIds());
+    if (deleted) set.add(id);
+    else set.delete(id);
+    window.localStorage.setItem(
+      EXAM_LEDGER_DELETED_KEY,
+      JSON.stringify(Array.from(set).slice(-300))
+    );
+  } catch {
+    // ignore
+  }
+}
+
 export function readCachedExamLedgerRecords(): SyncedExamLedgerItem[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -169,8 +228,10 @@ export function writeCachedExamLedgerRecords(records: SyncedExamLedgerItem[]): v
 
 export async function fetchCanonicalLedgerExams(): Promise<SyncedExamLedgerItem[] | null> {
   try {
-    const res = await fetch('/api/exam-ledger/exams');
-    if (!res.ok) return null;
+    const res = await examLedgerFetch('/api/exam-ledger/exams');
+    if (!res || !res.ok) return null;
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
     const data = (await res.json()) as {
       exams?: SyncedExamLedgerItem[];
       records?: SyncedExamLedgerItem[];
@@ -181,11 +242,36 @@ export async function fetchCanonicalLedgerExams(): Promise<SyncedExamLedgerItem[
         ? data.records
         : null;
     if (!rawList) return null;
+    const deletedSet = new Set(readDeletedExamIds());
+    const pendingSet = new Set(readPendingExamSyncIds());
     const clean = rawList
-      .filter((item) => item && !String(item.id || '').startsWith('seed-exam-'))
+      .filter((item) => item && !String(item.id || '').startsWith('seed-exam-') && !deletedSet.has(item.id))
       .map((item) => normalizeSyncedExamItem(item));
-    writeCachedExamLedgerRecords(clean);
-    return clean;
+
+    const remoteIds = new Set(clean.map((item) => item.id));
+    const localCached = readCachedExamLedgerRecords();
+    const toPreserve = localCached.filter(
+      (item) =>
+        !remoteIds.has(item.id) &&
+        !deletedSet.has(item.id) &&
+        (pendingSet.has(item.id) || clean.length === 0)
+    );
+
+    const reconciled = [...toPreserve, ...clean];
+    writeCachedExamLedgerRecords(reconciled);
+
+    for (const ex of toPreserve) {
+      void examLedgerFetch('/api/exam-ledger/exams', {
+        method: 'POST',
+        body: JSON.stringify(ex),
+      })
+        .then((r) => {
+          if (r && r.ok) markPendingExamSyncId(ex.id, false);
+        })
+        .catch(() => {});
+    }
+
+    return reconciled;
   } catch {
     return null;
   }
@@ -194,6 +280,7 @@ export async function fetchCanonicalLedgerExams(): Promise<SyncedExamLedgerItem[
 export async function upsertSyncedExamRecord(
   input: Partial<SyncedExamLedgerItem> & { id: string }
 ): Promise<SyncedExamLedgerItem> {
+  markDeletedExamId(input.id, false);
   const existing = readCachedExamLedgerRecords().find((r) => r.id === input.id);
   const merged = normalizeSyncedExamItem({
     ...(existing || {}),
@@ -207,12 +294,11 @@ export async function upsertSyncedExamRecord(
 
   markPendingExamSyncId(merged.id, true);
   try {
-    const res = await fetch('/api/exam-ledger/exams', {
+    const res = await examLedgerFetch('/api/exam-ledger/exams', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(merged),
     });
-    if (res.ok) {
+    if (res && res.ok) {
       markPendingExamSyncId(merged.id, false);
     }
   } catch {
@@ -223,10 +309,11 @@ export async function upsertSyncedExamRecord(
 
 export async function deleteSyncedExamRecord(id: string): Promise<void> {
   markPendingExamSyncId(id, false);
+  markDeletedExamId(id, true);
   const current = readCachedExamLedgerRecords();
   writeCachedExamLedgerRecords(current.filter((x) => x.id !== id));
   try {
-    await fetch(`/api/exam-ledger/exams/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await examLedgerFetch(`/api/exam-ledger/exams/${encodeURIComponent(id)}`, { method: 'DELETE' });
   } catch {
     // offline safe
   }

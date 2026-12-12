@@ -104,6 +104,7 @@ import { loadGuestWorkspace } from './lib/guestStore';
 import {
   getTimeOfDayGreeting,
   markVisitGreetingSeen,
+  pickLoadingInsight,
   shouldShowReturnGreeting,
 } from './lib/loadingInsights';
 import {
@@ -126,6 +127,12 @@ import {
   loadGeneralActionShortcuts,
   loadSuperNavHoverPrefs,
 } from './lib/workspacePrefs';
+import {
+  WORKSPACE_STATES_HYDRATED_EVENT,
+  getHydratedWorkspaceState,
+  hydrateWorkspaceStatesFromDb,
+  saveWorkspaceStateToDb,
+} from './lib/workspaceStateSync';
 import type {
   AppShortcutMap,
   CalendarEventItem,
@@ -542,6 +549,11 @@ const MainShell: React.FC = () => {
   const mainScrollRef = useRef<HTMLElement>(null);
   const hoverIntentTimerRef = useRef<number | null>(null);
   const [bootMinElapsed, setBootMinElapsed] = useState(false);
+  const bootInsight = useMemo(() => pickLoadingInsight(), []);
+  const [insightTypingFraction, setInsightTypingFraction] = useState(0);
+  const [insightTextComplete, setInsightTextComplete] = useState(false);
+  const [postTextElapsedMs, setPostTextElapsedMs] = useState(0);
+  const [isHoldingToRead, setIsHoldingToRead] = useState(false);
   const [greetingCheckedKey, setGreetingCheckedKey] = useState<string | null>(null);
   const [activeGreeting, setActiveGreeting] = useState<{
     userKey: string;
@@ -549,14 +561,62 @@ const MainShell: React.FC = () => {
     username: string;
   } | null>(null);
 
-  useEffect(() => {
+  const bootMinMs = useMemo(() => {
     const prefs = loadBootVisualPrefs();
-    const minMs = typeof prefs.minLoadingMs === 'number' ? prefs.minLoadingMs : 5000;
-    const timer = window.setTimeout(() => setBootMinElapsed(true), minMs);
-    return () => window.clearTimeout(timer);
+    return typeof prefs.minLoadingMs === 'number' ? Math.max(0, prefs.minLoadingMs) : 3500;
   }, []);
 
-  const readyForWorkspace = !loading && bootMinElapsed && (isGuest || (hasSessionToken && Boolean(dbUser)));
+  const handleInsightComplete = useCallback(() => {
+    setInsightTypingFraction(1);
+    setInsightTextComplete(true);
+  }, []);
+
+  // Delay countdown runs strictly AFTER insight text finishes typing and pauses while user presses & holds
+  useEffect(() => {
+    if (!insightTextComplete) return;
+    if (bootMinMs <= 0) {
+      if (!isHoldingToRead) {
+        setBootMinElapsed(true);
+      }
+      return;
+    }
+    if (isHoldingToRead) return;
+    if (postTextElapsedMs >= bootMinMs) {
+      setBootMinElapsed(true);
+      return;
+    }
+
+    let lastTick = Date.now();
+    const interval = window.setInterval(() => {
+      const now = Date.now();
+      const delta = Math.max(0, now - lastTick);
+      lastTick = now;
+      setPostTextElapsedMs((prev) => {
+        const next = Math.min(bootMinMs, prev + delta);
+        if (next >= bootMinMs) {
+          setBootMinElapsed(true);
+        }
+        return next;
+      });
+    }, 50);
+    return () => window.clearInterval(interval);
+  }, [insightTextComplete, isHoldingToRead, postTextElapsedMs, bootMinMs]);
+
+  const bootProgressPercent = useMemo(() => {
+    const authPart = !loading ? 25 : 10;
+    const userPart = isGuest || !hasSessionToken || Boolean(dbUser) ? 15 : 0;
+    const textPart = Math.round(insightTypingFraction * 35);
+    const waitPart =
+      bootMinMs <= 0
+        ? insightTextComplete
+          ? 25
+          : 0
+        : Math.round((Math.min(postTextElapsedMs, bootMinMs) / bootMinMs) * 25);
+    return Math.min(100, authPart + userPart + textPart + waitPart);
+  }, [loading, isGuest, hasSessionToken, dbUser, insightTypingFraction, insightTextComplete, postTextElapsedMs, bootMinMs]);
+
+  const readyForWorkspace =
+    !loading && bootMinElapsed && !isHoldingToRead && (isGuest || (hasSessionToken && Boolean(dbUser)));
 
   const resolvedGreetingName = useMemo(() => {
     if (isGuest) return 'Guest';
@@ -629,11 +689,16 @@ const MainShell: React.FC = () => {
       return;
     }
     try {
+      const dbAck = getHydratedWorkspaceState<string>(userKey, 'enc_notice_ack');
+      if (dbAck === '1') {
+        setEncNoticeAck(true);
+        return;
+      }
       setEncNoticeAck(localStorage.getItem(`asan_enc_notice_ack_${dbUser.uid}`) === '1');
     } catch {
       setEncNoticeAck(false);
     }
-  }, [isGuest, dbUser?.uid]);
+  }, [isGuest, dbUser?.uid, userKey]);
 
   const dismissEncryptionNotice = () => {
     setEncNoticeAck(true);
@@ -643,6 +708,7 @@ const MainShell: React.FC = () => {
       } catch {
         // ignore storage errors
       }
+      saveWorkspaceStateToDb(userKey, 'enc_notice_ack', '1', { isGuest: false });
     }
   };
 
@@ -706,13 +772,19 @@ const MainShell: React.FC = () => {
     window.addEventListener('pointercancel', onUp);
   };
 
+  const skipPinnedInitialSaveRef = useRef(true);
   useEffect(() => {
+    if (skipPinnedInitialSaveRef.current) {
+      skipPinnedInitialSaveRef.current = false;
+      return;
+    }
     try {
       localStorage.setItem(PINNED_APPS_STORAGE_KEY, JSON.stringify(pinnedAppIds));
     } catch {
       // ignore storage quota errors
     }
-  }, [pinnedAppIds]);
+    saveWorkspaceStateToDb(userKey, 'pinned_apps', pinnedAppIds, { isGuest });
+  }, [pinnedAppIds, userKey, isGuest]);
 
   useEffect(() => {
     setAppShortcuts(loadAppShortcuts(userKey));
@@ -721,22 +793,38 @@ const MainShell: React.FC = () => {
   }, [userKey]);
 
   useEffect(() => {
+    if (!isGuest && dbUser?.uid) {
+      void hydrateWorkspaceStatesFromDb(userKey, false);
+    }
+  }, [isGuest, dbUser?.uid, userKey]);
+
+  useEffect(() => {
     const onShortcutUpdate = () => {
       setAppShortcuts(loadAppShortcuts(userKey));
       setGeneralActionShortcuts(loadGeneralActionShortcuts(userKey));
       setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
     };
+    const onWorkspaceStatesHydrated = () => {
+      onShortcutUpdate();
+      setPinnedAppIds(loadPinnedApps());
+      if (!isGuest && dbUser?.uid) {
+        const dbAck = getHydratedWorkspaceState<string>(userKey, 'enc_notice_ack');
+        if (dbAck === '1') setEncNoticeAck(true);
+      }
+    };
     window.addEventListener(SHORTCUT_UPDATED_EVENT, onShortcutUpdate);
     window.addEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
     window.addEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onWorkspaceStatesHydrated);
     window.addEventListener('storage', onShortcutUpdate);
     return () => {
       window.removeEventListener(SHORTCUT_UPDATED_EVENT, onShortcutUpdate);
       window.removeEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
       window.removeEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
+      window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onWorkspaceStatesHydrated);
       window.removeEventListener('storage', onShortcutUpdate);
     };
-  }, [userKey]);
+  }, [userKey, isGuest, dbUser?.uid]);
 
   // Study Workspace State
   const [tasks, setTasks] = useState<StudyTask[]>([]);
@@ -1163,7 +1251,11 @@ const MainShell: React.FC = () => {
       void loadAllStudyData();
     };
     window.addEventListener('asan:refresh-study-data', handleRefreshStudyData);
-    return () => window.removeEventListener('asan:refresh-study-data', handleRefreshStudyData);
+    window.addEventListener('asan:profile-updated', handleRefreshStudyData);
+    return () => {
+      window.removeEventListener('asan:refresh-study-data', handleRefreshStudyData);
+      window.removeEventListener('asan:profile-updated', handleRefreshStudyData);
+    };
   }, [loadAllStudyData]);
 
   useForumSocket({
@@ -1431,12 +1523,19 @@ const MainShell: React.FC = () => {
     return base.slice(0, 18);
   }, [searchResults, searchCategory]);
 
-  if (loading || !bootMinElapsed) {
+  if (loading || !bootMinElapsed || isHoldingToRead) {
     return (
       <TechnicalLoadingScreen
         styleVariant={dbUser?.loadingScreenStyle}
         primaryColor={activeLoadingPrimaryColor}
         secondaryColor={activeLoadingSecondaryColor}
+        insightOverride={bootInsight}
+        skipInsightTypewriter={insightTextComplete}
+        progressPercent={bootProgressPercent}
+        onInsightProgress={setInsightTypingFraction}
+        onInsightComplete={handleInsightComplete}
+        isHoldingToRead={isHoldingToRead}
+        onHoldChange={setIsHoldingToRead}
       >
         {bootMinElapsed && loading ? (
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-center space-y-3">
@@ -1465,7 +1564,15 @@ const MainShell: React.FC = () => {
     const isDelayedWake =
       dbStatus === 'connecting' || dbStatus === 'offline' || dbWaitSeconds >= 2;
     return (
-      <TechnicalLoadingScreen>
+      <TechnicalLoadingScreen
+        insightOverride={bootInsight}
+        skipInsightTypewriter={insightTextComplete}
+        progressPercent={bootProgressPercent}
+        onInsightProgress={setInsightTypingFraction}
+        onInsightComplete={handleInsightComplete}
+        isHoldingToRead={isHoldingToRead}
+        onHoldChange={setIsHoldingToRead}
+      >
         {isDelayedWake ? (
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4 text-slate-900 dark:text-slate-100">
             <div className="flex items-center gap-3">
@@ -1569,6 +1676,13 @@ const MainShell: React.FC = () => {
         styleVariant={dbUser?.loadingScreenStyle}
         primaryColor={activeLoadingPrimaryColor}
         secondaryColor={activeLoadingSecondaryColor}
+        insightOverride={bootInsight}
+        skipInsightTypewriter={insightTextComplete}
+        progressPercent={100}
+        onInsightProgress={setInsightTypingFraction}
+        onInsightComplete={handleInsightComplete}
+        isHoldingToRead={isHoldingToRead}
+        onHoldChange={setIsHoldingToRead}
       />
     );
   }
@@ -1668,7 +1782,7 @@ const MainShell: React.FC = () => {
           }
         }}
         onMouseLeave={clearHoverIntentTimer}
-        className={`flex h-full flex-col overflow-hidden transition-[width] duration-200 ease-out ${
+        className={`flex h-full flex-col overflow-hidden asan-drawer-ease ${
           compactAppsRail
             ? 'w-[66px] shrink-0 items-center bg-slate-50/75 dark:bg-slate-950/65'
             : isSuperNavSplit
@@ -2258,6 +2372,7 @@ const MainShell: React.FC = () => {
       {/* Right Pane: Contextual Active App Side Menu (or docked strip when Primary Rail is expanded) */}
       {activeSuperMenu && (
         <div
+          key={activeSuperMenu.appId}
           onMouseEnter={() => {
             clearHoverIntentTimer();
             if (isSuperNavSplit && forceExpandAppsRail && superNavHoverPrefs.hoverToOpenSecondary) {
@@ -2267,7 +2382,7 @@ const MainShell: React.FC = () => {
             }
           }}
           onMouseLeave={clearHoverIntentTimer}
-          className={`flex h-full flex-col overflow-hidden bg-white dark:bg-slate-900 transition-[width] duration-200 ease-out ${
+          className={`flex h-full flex-col overflow-hidden bg-white dark:bg-slate-900 asan-drawer-ease asan-drawer-panel-in ${
             forceExpandAppsRail ? 'w-[54px] shrink-0 items-center bg-slate-50/75 dark:bg-slate-950/65' : 'flex-1 min-w-0'
           }`}
         >
@@ -2498,7 +2613,7 @@ const MainShell: React.FC = () => {
           : ''
       } ${cardAnimClasses} ${densityClass} ${fontStyleClass} ${radiusClass}`}
     >
-      {/* Smooth Collapsible & Resizable Desktop SuperNav */}
+      {/* Smooth Collapsible & Resizable Desktop SuperNav Drawer */}
       <aside
         style={{ '--app-sidebar-w': `${effectiveDesktopSidebarWidth}px` } as React.CSSProperties}
         onMouseLeave={() => {
@@ -2512,11 +2627,24 @@ const MainShell: React.FC = () => {
         className={`relative no-print hidden lg:block shrink-0 h-full overflow-hidden ${
           isResizingSidebar
             ? 'transition-none select-none'
-            : 'transition-[width,opacity] duration-300 ease-in-out'
-        } ${desktopSidebarOpen ? 'lg:w-[var(--app-sidebar-w)] opacity-100' : 'lg:w-0 opacity-0'}`}
+            : 'asan-drawer-ease will-change-[width,opacity]'
+        } ${
+          desktopSidebarOpen
+            ? 'lg:w-[var(--app-sidebar-w)] opacity-100 pointer-events-auto'
+            : 'lg:w-0 opacity-0 pointer-events-none'
+        }`}
         aria-hidden={!desktopSidebarOpen}
       >
-        {renderSidebarContent()}
+        <div
+          style={{ width: 'var(--app-sidebar-w)' }}
+          className={`h-full shrink-0 ${
+            isResizingSidebar
+              ? 'transition-none'
+              : 'asan-drawer-ease will-change-transform'
+          } ${desktopSidebarOpen ? 'translate-x-0 opacity-100' : '-translate-x-8 opacity-0'}`}
+        >
+          {renderSidebarContent()}
+        </div>
         {desktopSidebarOpen && (
           <div
             role="separator"
@@ -2532,21 +2660,27 @@ const MainShell: React.FC = () => {
         )}
       </aside>
 
-      {/* Smooth Slide-In Mobile SuperNav Drawer (mounted for transitions) */}
+      {/* Smooth Slide-In Mobile SuperNav Drawer */}
       <div
-        className={`no-print fixed inset-0 z-50 flex lg:hidden transition-opacity duration-300 ease-out ${
+        className={`no-print fixed inset-0 z-50 flex lg:hidden transition-opacity duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
         aria-hidden={!mobileMenuOpen}
       >
         <div
-          className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px] transition-opacity duration-300"
+          className={`fixed inset-0 bg-slate-900/45 transition-[opacity,backdrop-filter] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            mobileMenuOpen ? 'opacity-100 backdrop-blur-[2px]' : 'opacity-0 backdrop-blur-0'
+          }`}
           onClick={() => setMobileMenuOpen(false)}
         />
         <div
-          className={`relative z-10 h-full transition-transform duration-300 ease-out ${
+          className={`relative z-10 h-full asan-drawer-ease will-change-transform ${
             isSuperNavSplit ? 'w-[88vw] max-w-[340px]' : 'w-64'
-          } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
+          } ${
+            mobileMenuOpen
+              ? 'translate-x-0 opacity-100 shadow-2xl'
+              : '-translate-x-full opacity-90 shadow-none'
+          }`}
         >
           {renderSidebarContent()}
         </div>

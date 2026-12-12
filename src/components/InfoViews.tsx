@@ -765,6 +765,25 @@ export const PlansView: React.FC<PlansViewProps> = ({
   const [editCardRadius, setEditCardRadius] = useState<CardRadiusOption>(
     ((dbUser?.cardRadius || 'rounded') as CardRadiusOption)
   );
+  useEffect(() => {
+    setEditDisplayName(dbUser?.displayName || '');
+    setEditUsername(dbUser?.username || '');
+    setEditBio(dbUser?.bio || '');
+    setEditStudyGoal(dbUser?.studyGoal || '');
+    setEditProfileStatus(((dbUser?.profileStatus || 'studying') as ProfileStatusOption));
+    setEditUiDensity(((dbUser?.uiDensity || 'comfortable') as UiDensityOption));
+    setEditFontStyle(((dbUser?.fontStyle || 'sans') as FontStyleOption));
+    setEditCardRadius(((dbUser?.cardRadius || 'rounded') as CardRadiusOption));
+  }, [
+    dbUser?.displayName,
+    dbUser?.username,
+    dbUser?.bio,
+    dbUser?.studyGoal,
+    dbUser?.profileStatus,
+    dbUser?.uiDensity,
+    dbUser?.fontStyle,
+    dbUser?.cardRadius,
+  ]);
   const [extrasSaving, setExtrasSaving] = useState(false);
   const [extrasNotice, setExtrasNotice] = useState<string | null>(null);
   const [extrasError, setExtrasError] = useState<string | null>(null);
@@ -1288,19 +1307,29 @@ export const PlansView: React.FC<PlansViewProps> = ({
     setProfileNotice(null);
     setProfileError(null);
     const cleanName = editDisplayName.trim();
-    const cleanUser = editUsername.trim().toLowerCase().replace(/^@/, '');
+    const cleanUser = editUsername.trim().toLowerCase().replace(/^@+/, '');
     if (!cleanName) {
       setProfileError('Display name cannot be empty.');
       return;
     }
-    if (!cleanUser || cleanUser.length < 3) {
-      setProfileError('Username must be at least 3 characters (letters, numbers, _, ., -).');
+    if (!/^[a-z0-9_.-]{3,32}$/.test(cleanUser)) {
+      setProfileError('Username must be 3–32 characters (letters, numbers, _, ., -).');
+      return;
+    }
+    if (
+      cleanUser === 'public' ||
+      cleanUser === 'self' ||
+      cleanUser === 'everyone' ||
+      cleanUser === 'system'
+    ) {
+      setProfileError(`Username "@${cleanUser}" is reserved and cannot be used.`);
       return;
     }
     setProfileSaving(true);
     try {
       await updateProfile({ displayName: cleanName, username: cleanUser });
-      setProfileNotice('Account name and @username updated successfully.');
+      setEditUsername(cleanUser);
+      setProfileNotice(`Account name and @${cleanUser} updated across workspace.`);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Failed to update account details.');
     } finally {

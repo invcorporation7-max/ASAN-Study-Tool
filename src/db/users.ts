@@ -14,7 +14,10 @@ import {
 import {
   appSettings,
   appSubscriptions,
+  contributorFiles,
+  contributorFolders,
   coupons,
+  formulaEquations,
   licenseKeys,
   notebooks,
   notePages,
@@ -24,7 +27,9 @@ import {
   proRefundRequests,
   userMessages,
   users,
+  userVaultFiles,
 } from './schema.ts';
+import { propagateContributorUsernameChange } from '../lib/contributorModulesStore.ts';
 import {
   BASIC_THEME_COLOR_COST,
   calculateCancellationRefund,
@@ -1595,13 +1600,17 @@ export async function updateUserProfile(
 ) {
   let cleanUsername: string | undefined;
   if (updates.username !== undefined) {
-    cleanUsername = updates.username
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_.-]/g, '')
-      .slice(0, 32);
-    if (!cleanUsername || cleanUsername.length < 3) {
-      throw new Error('Username must be at least 3 characters (letters, numbers, _, ., -).');
+    cleanUsername = updates.username.trim().toLowerCase().replace(/^@+/, '');
+    if (!/^[a-z0-9_.-]{3,32}$/.test(cleanUsername)) {
+      throw new Error('Username must be 3–32 characters (letters, numbers, _, ., -).');
+    }
+    if (
+      cleanUsername === 'public' ||
+      cleanUsername === 'self' ||
+      cleanUsername === 'everyone' ||
+      cleanUsername === 'system'
+    ) {
+      throw new Error(`Username "@${cleanUsername}" is reserved and cannot be used.`);
     }
   }
 
@@ -1719,7 +1728,7 @@ export async function updateUserProfile(
       const existing = await db
         .select({ id: users.id })
         .from(users)
-        .where(eq(users.username, cleanUsername));
+        .where(sql`LOWER(${users.username}) = ${cleanUsername}`);
       if (existing.some((r) => r.id !== userId)) {
         throw new Error(`Username "@${cleanUsername}" is already taken.`);
       }
@@ -1727,6 +1736,8 @@ export async function updateUserProfile(
     const [currentUserRow] = await db
       .select({
         uid: users.uid,
+        username: users.username,
+        displayName: users.displayName,
         role: users.role,
         plan: users.plan,
         points: users.points,
@@ -1999,6 +2010,81 @@ export async function updateUserProfile(
     if (appliedThirdCouponId && appliedThirdCouponId !== appliedLoadingCouponId) {
       await incrementCouponUsage(appliedThirdCouponId);
     }
+
+    const oldUsernameLower = (currentUserRow?.username || '').trim().toLowerCase();
+    const usernameChanged = Boolean(cleanUsername && cleanUsername !== oldUsernameLower);
+    const displayNameChanged = updates.displayName !== undefined;
+
+    if (usernameChanged && cleanUsername) {
+      await db
+        .update(userMessages)
+        .set({ senderUsername: cleanUsername })
+        .where(eq(userMessages.senderId, userId));
+      await db
+        .update(userMessages)
+        .set({ recipientUsername: cleanUsername })
+        .where(eq(userMessages.recipientId, userId));
+
+      if (oldUsernameLower) {
+        const mentionPattern = new RegExp(
+          `@${oldUsernameLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9_.-])`,
+          'gi'
+        );
+        const affectedMsgs = await db
+          .select({ id: userMessages.id, recipientSummary: userMessages.recipientSummary })
+          .from(userMessages)
+          .where(sql`LOWER(${userMessages.recipientSummary}) LIKE ${`%@${oldUsernameLower}%`}`);
+        for (const msgRow of affectedMsgs) {
+          if (msgRow.recipientSummary) {
+            const nextSummary = msgRow.recipientSummary.replace(mentionPattern, `@${cleanUsername}`);
+            if (nextSummary !== msgRow.recipientSummary) {
+              await db
+                .update(userMessages)
+                .set({ recipientSummary: nextSummary })
+                .where(eq(userMessages.id, msgRow.id));
+            }
+          }
+        }
+      }
+
+      await db
+        .update(formulaEquations)
+        .set({
+          authorUsername: cleanUsername,
+          ...(displayNameChanged && updates.displayName ? { authorName: updates.displayName } : {}),
+        })
+        .where(eq(formulaEquations.authorId, userId));
+      await db
+        .update(contributorFolders)
+        .set({ username: cleanUsername })
+        .where(eq(contributorFolders.userId, userId));
+      await db
+        .update(contributorFiles)
+        .set({ username: cleanUsername })
+        .where(eq(contributorFiles.userId, userId));
+      await db
+        .update(userVaultFiles)
+        .set({ username: cleanUsername })
+        .where(eq(userVaultFiles.userId, userId));
+      await db
+        .update(proRefundRequests)
+        .set({
+          username: cleanUsername,
+          ...(displayNameChanged && updates.displayName ? { displayName: updates.displayName } : {}),
+        })
+        .where(eq(proRefundRequests.userId, userId));
+      await propagateContributorUsernameChange(userId, cleanUsername).catch(() => {});
+    } else if (displayNameChanged && updates.displayName !== undefined) {
+      await db
+        .update(formulaEquations)
+        .set({ authorName: updates.displayName })
+        .where(eq(formulaEquations.authorId, userId));
+      await db
+        .update(proRefundRequests)
+        .set({ displayName: updates.displayName })
+        .where(eq(proRefundRequests.userId, userId));
+    }
+
     return decryptUserRow(updated);
   } catch (error) {
     if (!isDbUnavailableError(error)) {
@@ -2169,9 +2255,49 @@ export async function updateUserProfile(
         (u) => u.id !== userId && u.username.toLowerCase() === cleanUsername
       );
       if (clash) throw new Error(`Username "@${cleanUsername}" is already taken.`);
+      const oldUsernameLower = (user.username || '').trim().toLowerCase();
       user.username = cleanUsername;
+      if (oldUsernameLower !== cleanUsername) {
+        const mentionPattern = oldUsernameLower
+          ? new RegExp(
+              `@${oldUsernameLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9_.-])`,
+              'gi'
+            )
+          : null;
+        for (const m of store.userMessages || []) {
+          if (m.senderId === userId) m.senderUsername = cleanUsername;
+          if (m.recipientId === userId) m.recipientUsername = cleanUsername;
+          if (mentionPattern && typeof m.recipientSummary === 'string') {
+            m.recipientSummary = m.recipientSummary.replace(mentionPattern, `@${cleanUsername}`);
+          }
+        }
+        for (const eqItem of store.formulaEquations || []) {
+          if (eqItem.authorId === userId) eqItem.authorUsername = cleanUsername;
+        }
+        for (const cf of store.contributorFolders || []) {
+          if (cf.userId === userId) cf.username = cleanUsername;
+        }
+        for (const cfi of store.contributorFiles || []) {
+          if (cfi.userId === userId) cfi.username = cleanUsername;
+        }
+        for (const vf of store.userVaultFiles || []) {
+          if (vf.userId === userId) vf.username = cleanUsername;
+        }
+        for (const rr of store.proRefundRequests || []) {
+          if (rr.userId === userId) rr.username = cleanUsername;
+        }
+        await propagateContributorUsernameChange(userId, cleanUsername).catch(() => {});
+      }
     }
-    if (updates.displayName !== undefined) user.displayName = updates.displayName;
+    if (updates.displayName !== undefined) {
+      user.displayName = updates.displayName;
+      for (const eqItem of store.formulaEquations || []) {
+        if (eqItem.authorId === userId) eqItem.authorName = updates.displayName;
+      }
+      for (const rr of store.proRefundRequests || []) {
+        if (rr.userId === userId) rr.displayName = updates.displayName;
+      }
+    }
     if (updates.spectraUrl !== undefined) user.spectraUrl = updates.spectraUrl;
     if (updates.driveFolderId !== undefined) user.driveFolderId = updates.driveFolderId;
     if (updates.scheduleSheetId !== undefined) user.scheduleSheetId = updates.scheduleSheetId;

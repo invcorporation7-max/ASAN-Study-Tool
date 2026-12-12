@@ -143,6 +143,14 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const onProfileUpdated = () => {
+      void loadData();
+    };
+    window.addEventListener('asan:profile-updated', onProfileUpdated);
+    return () => window.removeEventListener('asan:profile-updated', onProfileUpdated);
+  }, [loadData]);
+
   useForumSocket({
     enabled: !isGuest && Boolean(dbUser),
     activeRoomId: null,
@@ -312,10 +320,27 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     setSavingUsername(true);
     setErrorMsg(null);
     setStatusMsg(null);
+    const cleanUser = usernameDraft.trim().toLowerCase().replace(/^@+/, '');
+    if (!/^[a-z0-9_.-]{3,32}$/.test(cleanUser)) {
+      setSavingUsername(false);
+      setErrorMsg('Username must be 3–32 characters (letters, numbers, _, ., -).');
+      return;
+    }
+    if (
+      cleanUser === 'public' ||
+      cleanUser === 'self' ||
+      cleanUser === 'everyone' ||
+      cleanUser === 'system'
+    ) {
+      setSavingUsername(false);
+      setErrorMsg(`Username "@${cleanUser}" is reserved and cannot be used.`);
+      return;
+    }
     try {
-      await updateProfile({ username: usernameDraft });
+      await updateProfile({ username: cleanUser });
+      setUsernameDraft(cleanUser);
       setEditingUsername(false);
-      setStatusMsg(`Username updated to @${usernameDraft.trim().toLowerCase()}.`);
+      setStatusMsg(`Username updated to @${cleanUser}.`);
       await loadData();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update username');

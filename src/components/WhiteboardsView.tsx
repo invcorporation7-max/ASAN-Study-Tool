@@ -43,7 +43,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useSuperNav } from '../context/SuperNavContext';
-import { uploadWorkspaceVaultFile } from '../lib/api';
+import { apiOptionalAuthFetch, uploadWorkspaceVaultFile } from '../lib/api';
+import { saveWorkspaceStateToDb } from '../lib/workspaceStateSync';
 import type { NavSection } from '../types';
 import {
   clipStrokeAgainstLockedTools,
@@ -408,7 +409,7 @@ export const WhiteboardsView: React.FC<{
   displayName?: string;
   isSignedIn?: boolean;
   onNavigate?: (section: NavSection) => void;
-}> = ({ displayName: propDisplayName, isSignedIn = false }) => {
+}> = ({ userKey = 'guest', displayName: propDisplayName, isSignedIn = false }) => {
   const { getActiveSubView, setAppSubView } = useSuperNav();
   const modeRaw = getActiveSubView('whiteboards') as StudioModeTab;
   const activeMode: StudioModeTab = ['ink', 'geometry', 'shapes', 'tables', 'insert', 'paper'].includes(
@@ -566,12 +567,31 @@ export const WhiteboardsView: React.FC<{
         return;
       }
       try {
-        await fetch(`/api/whiteboard/rooms/${encodeURIComponent(state.roomId)}/snapshot`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: state.title, state, senderId: clientIdRef.current }),
-        });
+        await apiOptionalAuthFetch(
+          `/api/whiteboard/rooms/${encodeURIComponent(state.roomId)}/snapshot`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ title: state.title, state, senderId: clientIdRef.current }),
+          }
+        );
         window.localStorage.removeItem(`asan_paper_offline_queue_v1_${state.roomId}`);
+        if (isSignedIn && userKey && userKey !== 'guest') {
+          try {
+            const listKey = `asan_whiteboard_rooms_v1_${userKey}`;
+            const prevRaw = window.localStorage.getItem(listKey);
+            const prevList: { roomId: string; title: string; updatedAt: string }[] = prevRaw
+              ? JSON.parse(prevRaw)
+              : [];
+            const nextList = [
+              { roomId: state.roomId, title: state.title || 'Untitled Notebook', updatedAt: new Date().toISOString() },
+              ...prevList.filter((r) => r.roomId !== state.roomId),
+            ].slice(0, 25);
+            window.localStorage.setItem(listKey, JSON.stringify(nextList));
+            saveWorkspaceStateToDb(userKey, 'whiteboard_rooms', nextList, { isGuest: !isSignedIn });
+          } catch {
+            // ignore room list error
+          }
+        }
       } catch {
         try {
           window.localStorage.setItem(
@@ -585,20 +605,19 @@ export const WhiteboardsView: React.FC<{
     }, 650);
 
     return () => window.clearTimeout(timer);
-  }, [state]);
+  }, [state, isSignedIn, userKey]);
 
   // Flush offline queue on reconnect & load initial room snapshot
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(`/api/whiteboard/rooms/${encodeURIComponent(state.roomId)}`);
-        if (res.ok) {
-          const data = (await res.json()) as { exists?: boolean; state?: WhiteboardState };
-          if (!cancelled && data.exists && data.state && Array.isArray(data.state.pages)) {
-            isRemoteUpdateRef.current = true;
-            setState(data.state);
-          }
+        const data = await apiOptionalAuthFetch<{ exists?: boolean; state?: WhiteboardState }>(
+          `/api/whiteboard/rooms/${encodeURIComponent(state.roomId)}`
+        );
+        if (!cancelled && data?.exists && data.state && Array.isArray(data.state.pages)) {
+          isRemoteUpdateRef.current = true;
+          setState(data.state);
         }
       } catch {
         // stay local
@@ -612,15 +631,17 @@ export const WhiteboardsView: React.FC<{
       try {
         const parsed = JSON.parse(raw) as { title?: string; state?: WhiteboardState };
         if (parsed.state) {
-          await fetch(`/api/whiteboard/rooms/${encodeURIComponent(state.roomId)}/snapshot`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              title: parsed.title || 'Untitled Notebook',
-              state: parsed.state,
-              senderId: clientIdRef.current,
-            }),
-          });
+          await apiOptionalAuthFetch(
+            `/api/whiteboard/rooms/${encodeURIComponent(state.roomId)}/snapshot`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                title: parsed.title || 'Untitled Notebook',
+                state: parsed.state,
+                senderId: clientIdRef.current,
+              }),
+            }
+          );
           window.localStorage.removeItem(qKey);
         }
       } catch {

@@ -63,6 +63,8 @@ export interface ContributorSyllabusPack {
   subject: string;
   classLevel: string;
   chapters: string[];
+  mode?: 'replace' | 'append';
+  baseCatalogKey?: string;
   authorId?: number;
   authorUsername: string;
   createdAt: string;

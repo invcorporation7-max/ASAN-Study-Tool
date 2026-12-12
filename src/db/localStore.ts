@@ -533,6 +533,15 @@ interface LocalStoreData {
   appSubscriptions?: StoreAppSubscription[];
   planSubscriptions?: StorePlanSubscription[];
   userVaultFiles?: StoreUserVaultFile[];
+  workspaceStates?: StoreWorkspaceState[];
+}
+
+export interface StoreWorkspaceState {
+  id: number;
+  userId: number;
+  stateKey: string;
+  payload: unknown;
+  updatedAt: Date;
 }
 
 export interface StoreUserVaultFile {
@@ -732,6 +741,10 @@ function reviveDates(data: LocalStoreData): LocalStoreData {
     ...vf,
     createdAt: toDate(vf.createdAt),
   }));
+  data.workspaceStates = (data.workspaceStates || []).map((ws) => ({
+    ...ws,
+    updatedAt: toDate(ws.updatedAt),
+  }));
   if (!data.settings || typeof data.settings.contributorWeeklyPoints !== 'number') {
     data.settings = { contributorWeeklyPoints: 120 };
   }
@@ -781,6 +794,7 @@ export function getLocalStore(): LocalStoreData {
         appSubscriptions: parsed.appSubscriptions || [],
         planSubscriptions: parsed.planSubscriptions || [],
         userVaultFiles: parsed.userVaultFiles || [],
+        workspaceStates: parsed.workspaceStates || [],
       });
       return cachedStore;
     } catch {
@@ -822,6 +836,7 @@ export function getLocalStore(): LocalStoreData {
     appSubscriptions: [],
     planSubscriptions: [],
     userVaultFiles: [],
+    workspaceStates: [],
   };
   persistLocalStore();
   return cachedStore;

@@ -8,6 +8,7 @@ import type {
   StatusFieldKey,
   TaskStatus,
 } from '../../types/pdm';
+import { getHydratedWorkspaceState, saveWorkspaceStateToDb } from '../workspaceStateSync';
 
 const WORKSPACE_KEY_PREFIX = 'asan_pdm_workspaces_v1_';
 const AUTODETECT_KEY_PREFIX = 'asan_pdm_autodetect_v1_';
@@ -252,11 +253,22 @@ export function createDefaultWorkspaces(): PDMWorkspace[] {
 }
 
 export function loadWorkspaces(userKey: string): PDMWorkspace[] {
+  const hydrated = getHydratedWorkspaceState<PDMWorkspace[]>(userKey, 'pdm_workspaces');
+  if (Array.isArray(hydrated) && hydrated.length > 0) {
+    return hydrated;
+  }
   try {
     const raw = localStorage.getItem(`${WORKSPACE_KEY_PREFIX}${userKey || 'guest'}`);
     if (!raw) {
       const defaults = createDefaultWorkspaces();
-      saveWorkspaces(userKey, defaults);
+      try {
+        localStorage.setItem(
+          `${WORKSPACE_KEY_PREFIX}${userKey || 'guest'}`,
+          JSON.stringify(defaults)
+        );
+      } catch {
+        // ignore storage quota overflow
+      }
       return defaults;
     }
     const parsed = JSON.parse(raw) as PDMWorkspace[];
@@ -276,6 +288,7 @@ export function saveWorkspaces(userKey: string, workspaces: PDMWorkspace[]): voi
   } catch {
     // ignore storage quota overflow
   }
+  saveWorkspaceStateToDb(userKey, 'pdm_workspaces', workspaces);
 }
 
 export function saveWorkspace(userKey: string, workspace: PDMWorkspace): PDMWorkspace[] {
@@ -318,6 +331,7 @@ export function saveAutoDetectPrefs(userKey: string, prefs: AutoDetectCompletion
   } catch {
     // ignore
   }
+  saveWorkspaceStateToDb(userKey, 'pdm_autodetect_prefs', prefs);
 }
 
 export function loadPrintSpecs(userKey: string): PrintExportSpecs {
@@ -341,6 +355,7 @@ export function savePrintSpecs(userKey: string, specs: PrintExportSpecs): void {
   } catch {
     // ignore
   }
+  saveWorkspaceStateToDb(userKey, 'pdm_print_specs', specs);
 }
 
 function escapeXml(value: string): string {

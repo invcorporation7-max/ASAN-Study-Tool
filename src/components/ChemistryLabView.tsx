@@ -1,34 +1,38 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
-  ArrowRightLeft,
-  Beaker,
+  BookOpen,
+  Calculator,
+  Check,
   Code,
   Droplet,
   Droplets,
-  Eye,
+  FileText,
   Flame,
   FlaskConical,
   Gauge,
+  GripHorizontal,
+  Hand,
+  Maximize2,
+  Minimize2,
+  Pause,
   Pipette,
   Play,
   Plus,
+  RotateCcw,
   ShieldAlert,
   Sparkles,
   Split,
   TestTube,
+  Timer as TimerIcon,
   Trash2,
+  Volume2,
+  VolumeX,
   Wind,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
-import {
-  INITIAL_CHEMISTRY_BLOCKS,
-  LabBlockNode,
-  LabBlockWorkspace,
-  LabExecutionResult,
-  nextLabBlockId,
-} from './studio/LabBlockWorkspace';
 import {
   CONTRIBUTOR_MODULES_UPDATED_EVENT,
   evaluateChemObservationRules,
@@ -37,6 +41,19 @@ import {
   type ChemObservationRule,
   type ContributorModulesBundle,
 } from '../lib/contributorModules';
+import {
+  WORKSPACE_STATES_HYDRATED_EVENT,
+  getHydratedWorkspaceState,
+  saveWorkspaceStateToDb,
+} from '../lib/workspaceStateSync';
+import { CasioFx82MsView } from './CasioFx82MsView';
+import {
+  INITIAL_CHEMISTRY_BLOCKS,
+  LabBlockNode,
+  LabBlockWorkspace,
+  LabExecutionResult,
+  nextLabBlockId,
+} from './studio/LabBlockWorkspace';
 
 export interface SaltItem {
   id: string;
@@ -44,19 +61,19 @@ export interface SaltItem {
   formula: string;
   category: string;
   type: 'salt_sachet' | 'salt_bottle' | 'acid_beaker' | 'base_beaker';
-  label: string; // e.g. "C-10", "C-14", "NaCl"
+  label: string;
   defaultColor: string;
   solubility: 'soluble' | 'sparingly' | 'insoluble';
 }
 
 export const KNOWN_SALTS: SaltItem[] = [
-  { id: 'nacl', name: 'Sodium Chloride (Common Salt)', formula: 'NaCl', category: 'Neutral Salt', type: 'salt_bottle', label: 'NaCl', defaultColor: 'rgba(255, 255, 255, 0.9)', solubility: 'soluble' },
+  { id: 'nacl', name: 'Sodium Chloride (Common Salt)', formula: 'NaCl', category: 'Neutral Salt', type: 'salt_bottle', label: 'NaCl', defaultColor: 'rgba(241, 245, 249, 0.85)', solubility: 'soluble' },
   { id: 'cuso4', name: 'Copper Sulfate Pentahydrate', formula: 'CuSO₄·5H₂O', category: 'Transition Metal Salt', type: 'salt_bottle', label: 'CuSO₄', defaultColor: 'rgba(37, 99, 235, 0.85)', solubility: 'soluble' },
   { id: 'feso4', name: 'Iron(II) Sulfate Heptahydrate', formula: 'FeSO₄·7H₂O', category: 'Transition Metal Salt', type: 'salt_bottle', label: 'FeSO₄', defaultColor: 'rgba(52, 211, 153, 0.75)', solubility: 'soluble' },
-  { id: 'pbno32', name: 'Lead(II) Nitrate', formula: 'Pb(NO₃)₂', category: 'Heavy Metal Salt', type: 'salt_bottle', label: 'Pb(NO₃)₂', defaultColor: 'rgba(241, 245, 249, 0.95)', solubility: 'soluble' },
-  { id: 'caco3', name: 'Calcium Carbonate', formula: 'CaCO₃', category: 'Insoluble Salt', type: 'salt_bottle', label: 'CaCO₃', defaultColor: 'rgba(248, 250, 252, 0.98)', solubility: 'insoluble' },
-  { id: 'nh4cl', name: 'Ammonium Chloride', formula: 'NH₄Cl', category: 'Acidic Salt', type: 'salt_bottle', label: 'NH₄Cl', defaultColor: 'rgba(226, 232, 240, 0.9)', solubility: 'soluble' },
-  { id: 'znso4', name: 'Zinc Sulfate', formula: 'ZnSO₄', category: 'Transition Metal Salt', type: 'salt_bottle', label: 'ZnSO₄', defaultColor: 'rgba(240, 249, 255, 0.85)', solubility: 'soluble' },
+  { id: 'pbno32', name: 'Lead(II) Nitrate', formula: 'Pb(NO₃)₂', category: 'Heavy Metal Salt', type: 'salt_bottle', label: 'Pb(NO₃)₂', defaultColor: 'rgba(241, 245, 249, 0.92)', solubility: 'soluble' },
+  { id: 'caco3', name: 'Calcium Carbonate', formula: 'CaCO₃', category: 'Insoluble Salt', type: 'salt_bottle', label: 'CaCO₃', defaultColor: 'rgba(248, 250, 252, 0.96)', solubility: 'insoluble' },
+  { id: 'nh4cl', name: 'Ammonium Chloride', formula: 'NH₄Cl', category: 'Acidic Salt', type: 'salt_bottle', label: 'NH₄Cl', defaultColor: 'rgba(226, 232, 240, 0.88)', solubility: 'soluble' },
+  { id: 'znso4', name: 'Zinc Sulfate', formula: 'ZnSO₄', category: 'Transition Metal Salt', type: 'salt_bottle', label: 'ZnSO₄', defaultColor: 'rgba(224, 242, 254, 0.85)', solubility: 'soluble' },
 ];
 
 export const UNKNOWN_SALTS: SaltItem[] = [
@@ -64,8 +81,8 @@ export const UNKNOWN_SALTS: SaltItem[] = [
   { id: 'c11', name: 'Unknown Salt C-11 (Blue Crystals)', formula: 'C-11 (Salt Sachet)', category: 'Unknown Sachet', type: 'salt_sachet', label: 'C-11', defaultColor: 'rgba(59, 130, 246, 0.8)', solubility: 'soluble' },
   { id: 'c12', name: 'Unknown Salt C-12 (Chalky Powder)', formula: 'C-12 (Salt Sachet)', category: 'Unknown Sachet', type: 'salt_sachet', label: 'C-12', defaultColor: 'rgba(248, 250, 252, 0.95)', solubility: 'insoluble' },
   { id: 'c13', name: 'Unknown Salt C-13 (Heavy Crystals)', formula: 'C-13 (Salt Sachet)', category: 'Unknown Sachet', type: 'salt_sachet', label: 'C-13', defaultColor: 'rgba(226, 232, 240, 0.9)', solubility: 'soluble' },
-  { id: 'c14', name: 'Unknown Acid C-14 (Liquid in Beaker)', formula: 'C-14 (Acid in Beaker)', category: 'Unknown Acid', type: 'acid_beaker', label: 'C-14', defaultColor: 'rgba(255, 255, 255, 0.25)', solubility: 'soluble' },
-  { id: 'c15', name: 'Unknown Base C-15 (Liquid in Beaker)', formula: 'C-15 (Base in Beaker)', category: 'Unknown Base', type: 'base_beaker', label: 'C-15', defaultColor: 'rgba(255, 255, 255, 0.25)', solubility: 'soluble' },
+  { id: 'c14', name: 'Unknown Acid C-14 (Liquid in Beaker)', formula: 'C-14 (Acid in Beaker)', category: 'Unknown Acid', type: 'acid_beaker', label: 'C-14', defaultColor: 'rgba(224, 242, 254, 0.5)', solubility: 'soluble' },
+  { id: 'c15', name: 'Unknown Base C-15 (Liquid in Beaker)', formula: 'C-15 (Base in Beaker)', category: 'Unknown Base', type: 'base_beaker', label: 'C-15', defaultColor: 'rgba(224, 242, 254, 0.5)', solubility: 'soluble' },
 ];
 
 export const STUDENT_REAGENTS = [
@@ -183,13 +200,15 @@ export const PREDEFINED_EXPERIMENTS: DefinedExperiment[] = [
 ];
 
 export interface TubeSlot {
-  id: number; // 1 to 10
+  id: number;
   salt: SaltItem | null;
-  waterMl: number; // 0 to 20
+  waterMl: number; // 0 to 18
   reagents: string[];
   indicator: string | null;
   isHeating: boolean;
   burnerFlameType: 'blue' | 'yellow';
+  sealed?: boolean;
+  shaken?: boolean;
   customColor?: string;
   notes: string;
 }
@@ -203,13 +222,17 @@ export function computeReaction(
   precipitate: string;
   precipitateColor: string;
   gas: string;
+  smell: string;
+  sound: string;
   observations: string[];
 } {
-  let liquidColor = 'rgba(255, 255, 255, 0.06)';
+  let liquidColor = 'rgba(186, 230, 253, 0.14)';
   let liquidVolumeMl = tube.waterMl + tube.reagents.length * 2.5;
   let precipitate = '';
   let precipitateColor = 'rgba(255, 255, 255, 0.9)';
   let gas = '';
+  let smell = 'Odorless';
+  let sound = 'Quiet';
   const observations: string[] = [];
 
   const hasSalt = tube.salt !== null;
@@ -218,18 +241,36 @@ export function computeReaction(
 
   if (hasSalt) {
     if (!hasWater && tube.reagents.length === 0) {
-      observations.push(`Dry solid crystals of ${tube.salt?.name} in test tube.`);
-      liquidColor = 'rgba(255, 255, 255, 0.05)';
+      observations.push(`Dry solid crystals of ${tube.salt?.name} inside test tube.`);
+      liquidColor = 'rgba(255, 255, 255, 0.06)';
+    } else if (tube.salt?.solubility === 'insoluble') {
+      observations.push(
+        tube.shaken
+          ? `${tube.salt?.name} uniformly dispersed in suspension after shaking.`
+          : `${tube.salt?.name} is insoluble; forms milky suspension.`
+      );
+      liquidColor = 'rgba(241, 245, 249, 0.72)';
+      precipitate = `${tube.salt.formula} powder settles at bottom`;
     } else {
-      if (tube.salt?.solubility === 'insoluble') {
-        observations.push(`${tube.salt?.name} is insoluble; forms milky suspension.`);
-        liquidColor = 'rgba(248, 250, 252, 0.7)';
-        precipitate = `${tube.salt.formula} powder settles at bottom`;
-      } else {
-        liquidColor = tube.salt?.defaultColor || 'rgba(56, 189, 248, 0.35)';
-        observations.push(`Dissolved ${tube.salt?.name} in water to form clear aqueous solution.`);
-      }
+      liquidColor = tube.salt?.defaultColor || 'rgba(56, 189, 248, 0.35)';
+      observations.push(
+        `Dissolved ${tube.salt?.name} in aqueous medium${tube.shaken ? ' (thoroughly mixed)' : ''}.`
+      );
     }
+  } else if (hasWater && tube.reagents.length === 0 && !tube.indicator) {
+    liquidColor = 'rgba(125, 211, 252, 0.42)';
+    observations.push(`${tube.waterMl.toFixed(1)} mL clear distilled water (H₂O).`);
+  }
+
+  // Olfactory detection from volatile reagents
+  if (tube.reagents.includes('acetic_acid')) {
+    smell = 'Vinegar odor (CH₃COOH)';
+  } else if (tube.reagents.includes('ethanol')) {
+    smell = 'Sweet spirituous (Ethanol)';
+  } else if (tube.reagents.includes('conc_hcl') || tube.reagents.includes('conc_hno3')) {
+    smell = 'Pungent acidic fumes';
+  } else if (tube.reagents.includes('nh4oh')) {
+    smell = 'Sharp ammoniacal (NH₃)';
   }
 
   // Indicator color overrides
@@ -270,40 +311,37 @@ export function computeReaction(
   }
 
   // Specific chemical reactions
-  // 1. Carbonate effervescence with acid
   if ((saltId === 'caco3' || saltId === 'c12') && (tube.reagents.includes('dil_hcl') || tube.reagents.includes('dil_h2so4'))) {
     gas = 'CO₂ Gas Effervescence (Brisk Bubbling)';
+    sound = 'Brisk effervescence fizz';
     observations.push('Brisk effervescence of colorless, odorless CO₂ gas: CaCO₃ + 2HCl → CaCl₂ + H₂O + CO₂↑.');
     if (tube.reagents.includes('lime_water')) {
       observations.push('Lime water turns milky due to insoluble calcium carbonate formation.');
     }
   }
 
-  // 2. Sulfate + BaCl2
   if ((saltId === 'cuso4' || saltId === 'feso4' || saltId === 'znso4' || saltId === 'c11') && tube.reagents.includes('bacl2')) {
     precipitate = 'Dense White Precipitate (BaSO₄)';
     precipitateColor = 'rgba(255, 255, 255, 0.96)';
     observations.push('Heavy white precipitate of BaSO₄ formed: SO₄²⁻ + Ba²⁺ → BaSO₄↓ (insoluble in dil. HCl).');
   }
 
-  // 3. Chloride + AgNO3
   if ((saltId === 'nacl' || saltId === 'nh4cl' || saltId === 'c10') && tube.reagents.includes('agno3')) {
     precipitate = 'Curdy White Precipitate (AgCl)';
     precipitateColor = 'rgba(250, 250, 250, 0.98)';
     observations.push('Curdy white precipitate of AgCl formed: Cl⁻ + Ag⁺ → AgCl↓ (soluble in NH₄OH).');
   }
 
-  // 4. Lead + Iodine
   if ((saltId === 'pbno32' || saltId === 'c13') && tube.reagents.includes('iodine')) {
     precipitate = 'Golden Yellow Precipitate (PbI₂)';
     precipitateColor = 'rgba(234, 179, 8, 0.95)';
     observations.push('Golden yellow glistening precipitate of Lead(II) Iodide: Pb²⁺ + 2I⁻ → PbI₂↓.');
   }
 
-  // 5. Copper + NH4OH or NaOH
   if (saltId === 'cuso4' || saltId === 'c11') {
     if (tube.reagents.includes('nh4oh')) {
       liquidColor = 'rgba(30, 58, 138, 0.9)';
+      smell = 'Ammoniacal complex vapors';
       observations.push('Deep royal azure blue solution formed: [Cu(NH₃)₄]²⁺ complex.');
     } else if (tube.reagents.includes('conc_naoh')) {
       precipitate = 'Light Blue Gelatinous Precipitate (Cu(OH)₂)';
@@ -312,16 +350,31 @@ export function computeReaction(
     }
   }
 
-  // 6. Heating with Bunsen Burner
   if (tube.isHeating) {
-    observations.push('Bunsen burner heating applied. Convective thermal currents and boiling active.');
+    sound = gas ? 'Brisk boil & fizz' : 'Gentle thermal simmer';
+    observations.push(
+      `Bunsen burner heating active (${tube.burnerFlameType === 'blue' ? 'Non-luminous Oxidizing' : 'Luminous'} flame).`
+    );
     if (saltId === 'nh4cl') {
       gas = 'NH₃ + HCl Sublimation Vapor';
+      smell = 'Sharp choking NH₃ / HCl';
       observations.push('Ammonium chloride decomposes and sublimes into white smoke: NH₄Cl(s) ⇌ NH₃(g) + HCl(g).');
     }
     if (tube.reagents.includes('conc_h2so4')) {
       gas = 'Choking Acidic SO₂/SO₃ Fumes';
+      smell = 'Suffocating burnt sulfur';
       observations.push('Dense pungent acid fumes evolved upon strong boiling with conc. H₂SO₄.');
+    }
+    if (tube.reagents.includes('acetic_acid') && tube.reagents.includes('ethanol')) {
+      smell = 'Fruity ethyl acetate aroma';
+      observations.push('Warm esterification yields pleasant fruity smell of ethyl acetate.');
+    }
+  }
+
+  if (tube.sealed && (gas || tube.isHeating)) {
+    observations.push('Stopper seal active: evolved vapor pressure contained inside tube.');
+    if (tube.isHeating) {
+      sound = 'Pressurized rumble (unseal!)';
     }
   }
 
@@ -329,7 +382,6 @@ export function computeReaction(
     liquidColor = tube.customColor;
   }
 
-  // Evaluate contributed Chemistry observation rules (Input A + Input B + Operation -> Output Effect)
   if (contribRules.length > 0 && !tube.customColor) {
     const evalRes = evaluateChemObservationRules(contribRules, {
       saltId,
@@ -352,7 +404,7 @@ export function computeReaction(
     }
   }
 
-  return { liquidColor, liquidVolumeMl, precipitate, precipitateColor, gas, observations };
+  return { liquidColor, liquidVolumeMl, precipitate, precipitateColor, gas, smell, sound, observations };
 }
 
 export const CHEMISTRY_APPARATUS_PRESETS = [
@@ -482,76 +534,551 @@ export const CHEMISTRY_APPARATUS_PRESETS = [
   },
 ];
 
-export const ChemistryLabView: React.FC = () => {
-  const { dbUser } = useAuth();
-  const visualEffectsOn = dbUser?.eliteVisualEffects !== false;
+// ============================================================================
+// Renovated v1.14 Types, Apparatus Catalog, Stations & Helpers
+// ============================================================================
 
-  const { subViewByApp, setAppSubView } = useSuperNav();
-  // Active workspace mode: 'bench' (clamped test tube), 'titration' (burette & conical flask), 'experiments' (predefined & contributor lab), 'codeblocks' (apparatus programmable block)
-  const [activeTab, setActiveTab] = useState<'bench' | 'apparatus' | 'experiments' | 'codeblocks'>(() => {
-    const sv = subViewByApp['chemistry-lab'];
-    return sv === 'apparatus' || sv === 'experiments' || sv === 'codeblocks' ? sv : 'bench';
-  });
-  const superChemSub = subViewByApp['chemistry-lab'];
-  useEffect(() => {
-    if (
-      superChemSub === 'bench' ||
-      superChemSub === 'apparatus' ||
-      superChemSub === 'experiments' ||
-      superChemSub === 'codeblocks'
-    ) {
-      setActiveTab(superChemSub);
+type StationCode = 'WS' | 'SS' | 'TS' | 'TL' | 'AP' | 'BN' | 'SK' | 'PT' | 'IN';
+type HandSide = 'LHS' | 'RHS';
+type PegDryness = 'DRY' | 'WET';
+
+interface InventorySlotItem {
+  id: string;
+  kind: 'apparatus' | 'reagent';
+  name: string;
+  shortCode: string;
+  apparatusType?:
+    | 'pipette'
+    | 'burette'
+    | 'funnel'
+    | 'clamp_stand'
+    | 'beaker'
+    | 'watch_glass'
+    | 'conical_flask'
+    | 'tube_holder';
+}
+
+const APPARATUS_TOOLKIT_CATALOG: InventorySlotItem[] = [
+  { id: 'pipette', kind: 'apparatus', name: 'Graduated Pipette (25 mL)', shortCode: 'PIP', apparatusType: 'pipette' },
+  { id: 'burette', kind: 'apparatus', name: 'Burette w/ Stopcock (50 mL)', shortCode: 'BUR', apparatusType: 'burette' },
+  { id: 'funnel', kind: 'apparatus', name: 'Glass Filtration Funnel', shortCode: 'FNL', apparatusType: 'funnel' },
+  { id: 'clamp_stand', kind: 'apparatus', name: 'Retort Clamp & Stand', shortCode: 'CLM', apparatusType: 'clamp_stand' },
+  { id: 'beaker', kind: 'apparatus', name: 'Borosilicate Beaker (250 mL)', shortCode: 'BKR', apparatusType: 'beaker' },
+  { id: 'watch_glass', kind: 'apparatus', name: 'Watch Glass Dish', shortCode: 'WGL', apparatusType: 'watch_glass' },
+  { id: 'conical_flask', kind: 'apparatus', name: 'Erlenmeyer Conical Flask', shortCode: 'CFL', apparatusType: 'conical_flask' },
+  { id: 'tube_holder', kind: 'apparatus', name: 'Wooden Test-Tube Holder', shortCode: 'TTH', apparatusType: 'tube_holder' },
+];
+
+const MAX_INVENTORY_SLOTS = 8;
+
+interface UprightSlot {
+  slotNo: number; // 1..5
+  tube: TubeSlot | null;
+}
+
+interface InvertedPegSlot {
+  pegNo: number; // 1..5
+  hasTube: boolean;
+  dryness: PegDryness;
+}
+
+interface PersistedChemLabState {
+  uprightSlots: UprightSlot[];
+  invertedPegs: InvertedPegSlot[];
+  lhsTube: TubeSlot | null;
+  rhsTube: TubeSlot | null;
+  activeHand: HandSide;
+  lhsSourceSlot: number | null;
+  rhsSourceSlot: number | null;
+  inventory: InventorySlotItem[];
+  buretteVolumeMl: number;
+  flaskAcidVolumeMl: number;
+  titrationIndicator: string;
+  pipetteDrawMl: number;
+  pipetteReagentId: string;
+  notebookText: string;
+  burnerFlameType: 'blue' | 'yellow';
+  divideCount: number;
+}
+
+const DEFAULT_UPRIGHT_SLOTS = (): UprightSlot[] => [
+  {
+    slotNo: 1,
+    tube: {
+      id: 1,
+      salt: KNOWN_SALTS[1],
+      waterMl: 6,
+      reagents: ['nh4oh'],
+      indicator: null,
+      isHeating: false,
+      burnerFlameType: 'blue',
+      notes: 'CuSO4 + excess NH4OH complex',
+    },
+  },
+  {
+    slotNo: 2,
+    tube: {
+      id: 2,
+      salt: UNKNOWN_SALTS[0],
+      waterMl: 5,
+      reagents: [],
+      indicator: null,
+      isHeating: false,
+      burnerFlameType: 'blue',
+      notes: 'Unknown sachet C-10 aqueous',
+    },
+  },
+  {
+    slotNo: 3,
+    tube: {
+      id: 3,
+      salt: KNOWN_SALTS[4],
+      waterMl: 5,
+      reagents: ['dil_hcl'],
+      indicator: null,
+      isHeating: false,
+      burnerFlameType: 'blue',
+      notes: 'CaCO3 + dil. HCl effervescence',
+    },
+  },
+  { slotNo: 4, tube: null },
+  { slotNo: 5, tube: null },
+];
+
+const DEFAULT_INVERTED_PEGS = (): InvertedPegSlot[] => [
+  { pegNo: 1, hasTube: true, dryness: 'DRY' },
+  { pegNo: 2, hasTube: true, dryness: 'WET' },
+  { pegNo: 3, hasTube: true, dryness: 'WET' },
+  { pegNo: 4, hasTube: true, dryness: 'DRY' },
+  { pegNo: 5, hasTube: true, dryness: 'WET' },
+];
+
+const DEFAULT_INVENTORY = (): InventorySlotItem[] => [
+  APPARATUS_TOOLKIT_CATALOG[0], // Pipette
+  APPARATUS_TOOLKIT_CATALOG[1], // Burette
+  APPARATUS_TOOLKIT_CATALOG[2], // Funnel
+  APPARATUS_TOOLKIT_CATALOG[3], // Clamp Stand
+  APPARATUS_TOOLKIT_CATALOG[4], // Beaker
+  APPARATUS_TOOLKIT_CATALOG[5], // Watch Glass
+  APPARATUS_TOOLKIT_CATALOG[6], // Conical Flask
+  APPARATUS_TOOLKIT_CATALOG[7], // Test-Tube Holder
+];
+
+function createFreshEmptyTube(): TubeSlot {
+  return {
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    salt: null,
+    waterMl: 0,
+    reagents: [],
+    indicator: null,
+    isHeating: false,
+    burnerFlameType: 'blue',
+    sealed: false,
+    shaken: false,
+    notes: '',
+  };
+}
+
+function defaultPersistedChemState(): PersistedChemLabState {
+  return {
+    uprightSlots: DEFAULT_UPRIGHT_SLOTS(),
+    invertedPegs: DEFAULT_INVERTED_PEGS(),
+    lhsTube: {
+      id: 101,
+      salt: KNOWN_SALTS[3],
+      waterMl: 6,
+      reagents: ['iodine'],
+      indicator: null,
+      isHeating: false,
+      burnerFlameType: 'blue',
+      sealed: false,
+      shaken: false,
+      notes: 'Golden Rain sample in LHS',
+    },
+    rhsTube: null,
+    activeHand: 'LHS',
+    lhsSourceSlot: null,
+    rhsSourceSlot: null,
+    inventory: DEFAULT_INVENTORY(),
+    buretteVolumeMl: 22.4,
+    flaskAcidVolumeMl: 20.0,
+    titrationIndicator: 'phenolphthalein',
+    pipetteDrawMl: 2.0,
+    pipetteReagentId: 'dil_hcl',
+    notebookText:
+      'v1.14 Practical Observation Log\n- Tube #1: Deep royal azure blue [Cu(NH3)4]2+ complex.\n- LHS Clamp: Pb(NO3)2 + I2 -> Golden Yellow PbI2 crystals.\n',
+    burnerFlameType: 'blue',
+    divideCount: 2,
+  };
+}
+
+function readLocalChemState(storageKey: string): PersistedChemLabState | null {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedChemLabState>;
+    if (!Array.isArray(parsed.uprightSlots) || !Array.isArray(parsed.invertedPegs)) {
+      return null;
     }
-  }, [superChemSub]);
+    const base = defaultPersistedChemState();
+    return {
+      ...base,
+      ...parsed,
+      uprightSlots: parsed.uprightSlots.slice(0, 5),
+      invertedPegs: parsed.invertedPegs.slice(0, 5),
+      inventory: Array.isArray(parsed.inventory)
+        ? parsed.inventory.slice(0, MAX_INVENTORY_SLOTS)
+        : base.inventory,
+    };
+  } catch {
+    return null;
+  }
+}
 
-  // Chemistry Code Blocks State
+// ============================================================================
+// Crisp SVG Illustrations matching Sketch AP Visual Grid
+// ============================================================================
+const ApparatusSvg: React.FC<{
+  type?: InventorySlotItem['apparatusType'];
+  kind: InventorySlotItem['kind'];
+  className?: string;
+}> = ({ type, kind, className = 'h-12 w-10' }) => {
+  if (kind === 'reagent') {
+    return (
+      <svg viewBox="0 0 48 64" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="17" y="6" width="14" height="7" rx="1.5" />
+        <path d="M18 13V19L12 25V54A3 3 0 0 0 15 57H33A3 3 0 0 0 36 54V25L30 19V13" />
+        <rect x="16" y="31" width="16" height="14" rx="1" strokeDasharray="3 2" />
+      </svg>
+    );
+  }
+  switch (type) {
+    case 'pipette':
+      return (
+        <svg viewBox="0 0 48 64" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M24 4V11" />
+          <path d="M19 11H29V15H19Z" />
+          <path d="M21 15V22C17 25 17 37 21 40V52L24 61L27 52V40C31 37 31 25 27 22V15" />
+          <line x1="20" y1="31" x2="28" y2="31" strokeOpacity="0.6" />
+        </svg>
+      );
+    case 'burette':
+      return (
+        <svg viewBox="0 0 48 64" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M18 7H30" />
+          <path d="M19 7V46L24 59L29 46V7" />
+          <line x1="19" y1="15" x2="24" y2="15" />
+          <line x1="19" y1="22" x2="23" y2="22" />
+          <line x1="19" y1="29" x2="24" y2="29" />
+          <line x1="19" y1="36" x2="23" y2="36" />
+          <rect x="26" y="42" width="8" height="4" rx="1" />
+          <line x1="30" y1="39" x2="30" y2="49" />
+        </svg>
+      );
+    case 'funnel':
+      return (
+        <svg viewBox="0 0 48 64" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10 12H38L27 33V56L21 53V33L10 12Z" />
+          <ellipse cx="24" cy="12" rx="14" ry="2.2" />
+        </svg>
+      );
+    case 'clamp_stand':
+      return (
+        <svg viewBox="0 0 48 64" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <line x1="12" y1="56" x2="24" y2="56" />
+          <path d="M15 56V14H34V22" />
+          <path d="M29 22H39L36 33H32L29 22Z" />
+        </svg>
+      );
+    case 'beaker':
+      return (
+        <svg viewBox="0 0 48 64" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M11 13L13 18V51C13 54 35 54 35 51V18L37 13" />
+          <ellipse cx="24" cy="15" rx="11" ry="2.5" />
+          <line x1="29" y1="24" x2="35" y2="24" />
+          <line x1="31" y1="31" x2="35" y2="31" />
+          <line x1="29" y1="38" x2="35" y2="38" />
+          <line x1="31" y1="45" x2="35" y2="45" />
+        </svg>
+      );
+    case 'watch_glass':
+      return (
+        <svg viewBox="0 0 48 64" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="24" cy="34" r="14" />
+          <path d="M24 34L35 26" strokeOpacity="0.65" />
+        </svg>
+      );
+    case 'conical_flask':
+      return (
+        <svg viewBox="0 0 48 64" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M19 10H29" />
+          <path d="M20 10V23L10 49C9.5 52 12 54 15 54H33C36 54 38.5 52 38 49L28 23V10" />
+          <line x1="15" y1="42" x2="33" y2="42" strokeOpacity="0.45" />
+        </svg>
+      );
+    case 'tube_holder':
+    default:
+      return (
+        <svg viewBox="0 0 64 40" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="6" y="16" width="28" height="8" rx="4" />
+          <line x1="34" y1="19" x2="50" y2="19" />
+          <line x1="34" y1="21" x2="50" y2="21" />
+          <path d="M56 14C51 14 50 18 50 20C50 22 51 26 56 26" />
+        </svg>
+      );
+  }
+};
+
+// ============================================================================
+// Reusable Resizable & Draggable Floating Tool Window (Calculator / Timer)
+// ============================================================================
+interface FloatingToolWindowProps {
+  title: string;
+  icon: React.ReactNode;
+  initialPos: { x: number; y: number };
+  initialSize: { w: number; h: number };
+  minSize: { w: number; h: number };
+  maxSize: { w: number; h: number };
+  onClose: () => void;
+  children: React.ReactNode;
+}
+
+const FloatingToolWindow: React.FC<FloatingToolWindowProps> = ({
+  title,
+  icon,
+  initialPos,
+  initialSize,
+  minSize,
+  maxSize,
+  onClose,
+  children,
+}) => {
+  const [pos, setPos] = useState(initialPos);
+  const [size, setSize] = useState(initialSize);
+  const [minimized, setMinimized] = useState(false);
+
+  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button')) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const orig = { ...pos };
+
+    const onMove = (ev: PointerEvent) => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setPos({
+        x: Math.max(8, Math.min(vw - 180, orig.x + (ev.clientX - startX))),
+        y: Math.max(8, Math.min(vh - 64, orig.y + (ev.clientY - startY))),
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const orig = { ...size };
+
+    const onMove = (ev: PointerEvent) => {
+      setSize({
+        w: Math.max(minSize.w, Math.min(maxSize.w, orig.w + (ev.clientX - startX))),
+        h: Math.max(minSize.h, Math.min(maxSize.h, orig.h + (ev.clientY - startY))),
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  return (
+    <div
+      style={{
+        left: `${pos.x}px`,
+        top: `${pos.y}px`,
+        width: `${size.w}px`,
+        height: minimized ? 'auto' : `${size.h}px`,
+      }}
+      className="fixed z-[65] flex flex-col rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+    >
+      <div
+        onPointerDown={startDrag}
+        className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 cursor-move select-none"
+      >
+        <div className="flex items-center gap-2 min-w-0 text-xs font-semibold text-slate-800 dark:text-slate-100">
+          {icon}
+          <span className="truncate font-mono">{title}</span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMinimized((m) => !m)}
+            title={minimized ? 'Restore window' : 'Minimize window'}
+            className="rounded p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
+          >
+            {minimized ? <Maximize2 className="h-3.5 w-3.5" /> : <Minimize2 className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close popup"
+            className="rounded p-1 text-slate-500 hover:bg-rose-100 dark:hover:bg-rose-950/60 hover:text-rose-600"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {!minimized && (
+        <div className="relative flex-1 min-h-0 overflow-auto p-2.5 bg-slate-50 dark:bg-slate-950/70">
+          {children}
+          <div
+            onPointerDown={startResize}
+            title="Drag corner to resize popup"
+            className="sticky bottom-0 left-full ml-auto -mr-1 -mb-1 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-0.5 text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400"
+          >
+            <GripHorizontal className="h-3.5 w-3.5 -rotate-45" />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================================================
+// Main Chemistry Lab Workbench v1.14
+// ============================================================================
+export const ChemistryLabView: React.FC = () => {
+  const { dbUser, isGuest } = useAuth();
+  const userKey = isGuest ? 'guest' : dbUser?.uid || 'guest';
+  const storageKey = `asan_chem_lab_v1_${userKey}`;
+  const { subViewByApp, setAppSubView } = useSuperNav();
+
+  // Left-Rail Station Navigation (WS, SS, TS, TL, AP, BN, SK, PT, IN)
+  const [station, setStation] = useState<StationCode>('WS');
+  // Aux secondary modal/drawer views (Question Paper / Experiments / Code Blocks / Notebook / Customizer)
+  const [modalMode, setModalMode] = useState<
+    null | 'notebook' | 'question_paper' | 'codeblocks' | 'contributor_fx'
+  >(null);
+
+  const initialState = useMemo(
+    () => readLocalChemState(storageKey) || defaultPersistedChemState(),
+    [storageKey]
+  );
+
+  const [uprightSlots, setUprightSlots] = useState<UprightSlot[]>(initialState.uprightSlots);
+  const [invertedPegs, setInvertedPegs] = useState<InvertedPegSlot[]>(initialState.invertedPegs);
+  const [lhsTube, setLhsTube] = useState<TubeSlot | null>(initialState.lhsTube);
+  const [rhsTube, setRhsTube] = useState<TubeSlot | null>(initialState.rhsTube);
+  const [activeHand, setActiveHand] = useState<HandSide>(initialState.activeHand);
+  const [lhsSourceSlot, setLhsSourceSlot] = useState<number | null>(initialState.lhsSourceSlot);
+  const [rhsSourceSlot, setRhsSourceSlot] = useState<number | null>(initialState.rhsSourceSlot);
+  const [inventory, setInventory] = useState<InventorySlotItem[]>(initialState.inventory);
+  const [selectedInventoryId, setSelectedInventoryId] = useState<string | null>(
+    initialState.inventory[0]?.id || null
+  );
+
+  // Titration / Pipette setup state
+  const [buretteVolumeMl, setBuretteVolumeMl] = useState<number>(initialState.buretteVolumeMl);
+  const [flaskAcidVolumeMl, setFlaskAcidVolumeMl] = useState<number>(initialState.flaskAcidVolumeMl);
+  const [titrationIndicator, setTitrationIndicator] = useState<string>(initialState.titrationIndicator);
+  const [buretteStopcockOpen, setBuretteStopcockOpen] = useState<boolean>(false);
+  const [pipetteDrawMl, setPipetteDrawMl] = useState<number>(initialState.pipetteDrawMl);
+  const [pipetteReagentId, setPipetteReagentId] = useState<string>(initialState.pipetteReagentId);
+  const [notebookText, setNotebookText] = useState<string>(initialState.notebookText);
+  const [burnerFlameType, setBurnerFlameType] = useState<'blue' | 'yellow'>(
+    initialState.burnerFlameType
+  );
+  const [divideCount, setDivideCount] = useState<number>(initialState.divideCount || 2);
+
+  // Floating popups from TL (Casio fx-82MS + Timer)
+  const [calcPopupOpen, setCalcPopupOpen] = useState(false);
+  const [timerPopupOpen, setTimerPopupOpen] = useState(false);
+
+  // Lab Timer Popup State
+  const [timerMode, setTimerMode] = useState<'stopwatch' | 'countdown'>('stopwatch');
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [timerElapsedMs, setTimerElapsedMs] = useState(0);
+  const [countdownTargetMs, setCountdownTargetMs] = useState(120_000);
+
+  // Sound & Animation Feedback
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [shakingActive, setShakingActive] = useState(false);
+  const [benchNotice, setBenchNotice] = useState<string>(
+    'Workspace Ready — Click WS/SS/TS/TL/AP/BN/SK/PT/IN on left rail or use actions on right.'
+  );
+  const [sourceChoiceForPour, setSourceChoiceForPour] = useState<string>('water');
+  const [pourAnim, setPourAnim] = useState<{
+    active: boolean;
+    color: string;
+    label: string;
+  }>({ active: false, color: 'rgba(125,211,252,0.6)', label: '' });
+
+  // Contributor Rules + Code Blocks
+  const [contribChemRules, setContribChemRules] = useState<ChemObservationRule[]>([]);
   const [chemistryBlocks, setChemistryBlocks] = useState<LabBlockNode[]>(INITIAL_CHEMISTRY_BLOCKS);
   const [chemistryCodeScript, setChemistryCodeScript] = useState<string>(() =>
     JSON.stringify(CHEMISTRY_APPARATUS_PRESETS[0].payload, null, 2)
   );
   const [chemistryCodeStatus, setChemistryCodeStatus] = useState<string | null>(null);
+  const [contributorCustomColor, setContributorCustomColor] = useState<string>('#38bdf8');
+  const [contributorPptName, setContributorPptName] = useState<string>('Dense White Precipitate');
+  const [contributorPptColor, setContributorPptColor] = useState<string>('#ffffff');
+  const [contributorGasType, setContributorGasType] = useState<string>('Brisk Effervescence');
 
-  // Stand holds 10 test tubes (Slots 1 to 10)
-  const [standTubes, setStandTubes] = useState<TubeSlot[]>(() =>
-    Array.from({ length: 10 }, (_, i) => ({
-      id: i + 1,
-      salt: i === 0 ? KNOWN_SALTS[1] : i === 1 ? UNKNOWN_SALTS[0] : null,
-      waterMl: i === 0 ? 6 : i === 1 ? 4 : 0,
-      reagents: i === 0 ? ['nh4oh'] : [],
-      indicator: null,
-      isHeating: false,
-      burnerFlameType: 'blue',
-      notes: '',
-    }))
+  const hydratingRef = useRef(false);
+  const pourTimeoutRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  // Conditional PT visibility: ONLY shown in left rail when pipette OR burette is taken in AP inventory!
+  const hasPipetteOrBurette = useMemo(
+    () =>
+      inventory.some(
+        (item) => item.apparatusType === 'pipette' || item.apparatusType === 'burette'
+      ),
+    [inventory]
   );
 
-  // The active clamped test tube currently being held in the user's hand / clamp
-  const [heldTube, setHeldTube] = useState<TubeSlot>({
-    id: 1, // linked to slot 1 initially
-    salt: KNOWN_SALTS[1],
-    waterMl: 6,
-    reagents: [],
-    indicator: null,
-    isHeating: false,
-    burnerFlameType: 'blue',
-    notes: '',
-  });
+  // Auto-hide PT station if both pipette and burette are dropped from AP inventory
+  useEffect(() => {
+    if (station === 'PT' && !hasPipetteOrBurette) {
+      setStation('WS');
+      setBenchNotice('Pipette / Burette removed from AP inventory — PT station hidden.');
+    }
+  }, [station, hasPipetteOrBurette]);
 
-  // Source slot in the rack from which the held tube was picked, or null if it's an unslotted fresh tube
-  const [mountedSlotId, setMountedSlotId] = useState<number | null>(1);
+  // Sync with SuperNav secondary drawer commands cleanly
+  const superChemSub = subViewByApp['chemistry-lab'];
+  useEffect(() => {
+    if (superChemSub === 'bench') {
+      setStation('WS');
+      setModalMode(null);
+    } else if (superChemSub === 'apparatus') {
+      setStation(hasPipetteOrBurette ? 'PT' : 'TL');
+      setModalMode(null);
+    } else if (superChemSub === 'experiments') {
+      setModalMode('question_paper');
+    } else if (superChemSub === 'codeblocks') {
+      setModalMode('codeblocks');
+    }
+  }, [superChemSub, hasPipetteOrBurette]);
 
-  // Salt selector state
-  const [saltMode, setSaltMode] = useState<'known' | 'unknown'>('known');
-
-  // Titration simulation state
-  const [buretteVolumeMl, setBuretteVolumeMl] = useState<number>(24.5);
-  const [flaskAcidVolumeMl, setFlaskAcidVolumeMl] = useState<number>(20.0);
-  const [titrationIndicator, setTitrationIndicator] = useState<string>('phenolphthalein');
-  const [buretteStopcockOpen, setBuretteStopcockOpen] = useState<boolean>(false);
-
-  // Contributed observation table rules synced from Contributors' Console
-  const [contribChemRules, setContribChemRules] = useState<ChemObservationRule[]>([]);
-
+  // Contributed observation table rules listener
   useEffect(() => {
     let active = true;
     void fetchPublicContributorModules().then((bundle) => {
@@ -570,433 +1097,667 @@ export const ChemistryLabView: React.FC = () => {
     };
   }, []);
 
-  // Contributor customizer state
-  const [contributorCustomColor, setContributorCustomColor] = useState<string>('#38bdf8');
-  const [contributorPptName, setContributorPptName] = useState<string>('Dense White Precipitate');
-  const [contributorPptColor, setContributorPptColor] = useState<string>('#ffffff');
-  const [contributorGasType, setContributorGasType] = useState<string>('Brisk Effervescence');
+  // Apply hydrated workspace state from Supabase / Postgres when user logs in
+  const applyHydratedChemState = useCallback(
+    (st: PersistedChemLabState) => {
+      hydratingRef.current = true;
+      setUprightSlots((st.uprightSlots || DEFAULT_UPRIGHT_SLOTS()).slice(0, 5));
+      setInvertedPegs((st.invertedPegs || DEFAULT_INVERTED_PEGS()).slice(0, 5));
+      setLhsTube(st.lhsTube ?? null);
+      setRhsTube(st.rhsTube ?? null);
+      setActiveHand(st.activeHand === 'RHS' ? 'RHS' : 'LHS');
+      setLhsSourceSlot(st.lhsSourceSlot ?? null);
+      setRhsSourceSlot(st.rhsSourceSlot ?? null);
+      setInventory((st.inventory || DEFAULT_INVENTORY()).slice(0, MAX_INVENTORY_SLOTS));
+      if (typeof st.buretteVolumeMl === 'number') setBuretteVolumeMl(st.buretteVolumeMl);
+      if (typeof st.flaskAcidVolumeMl === 'number') setFlaskAcidVolumeMl(st.flaskAcidVolumeMl);
+      if (st.titrationIndicator) setTitrationIndicator(st.titrationIndicator);
+      if (typeof st.pipetteDrawMl === 'number') setPipetteDrawMl(st.pipetteDrawMl);
+      if (st.pipetteReagentId) setPipetteReagentId(st.pipetteReagentId);
+      if (typeof st.notebookText === 'string') setNotebookText(st.notebookText);
+      if (st.burnerFlameType === 'yellow' || st.burnerFlameType === 'blue') {
+        setBurnerFlameType(st.burnerFlameType);
+      }
+      if (typeof st.divideCount === 'number') setDivideCount(st.divideCount);
+      window.setTimeout(() => {
+        hydratingRef.current = false;
+      }, 60);
+    },
+    []
+  );
 
-  // Secondary Source Pouring Vessel & Divide-into-n-Parts State
-  const [sourceVesselChoice, setSourceVesselChoice] = useState<string>('beaker_water');
-  const [divideCount, setDivideCount] = useState<number>(3);
-  const [benchNotice, setBenchNotice] = useState<string | null>(null);
-  const [pourState, setPourState] = useState<{
-    active: boolean;
-    pourKey: number;
-    sourceKind: 'beaker' | 'test_tube';
-    sourceLabel: string;
-    liquidColor: string;
-    actionText: string;
-    isPowder?: boolean;
-  }>({
-    active: false,
-    pourKey: 0,
-    sourceKind: 'beaker',
-    sourceLabel: 'Wash Beaker (H₂O)',
-    liquidColor: 'rgba(125, 211, 252, 0.55)',
-    actionText: 'Ready beside clamp',
-  });
-  const pourTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    const hydrated = getHydratedWorkspaceState<PersistedChemLabState>(userKey, 'chem_lab_state');
+    if (hydrated && Array.isArray(hydrated.uprightSlots)) {
+      applyHydratedChemState(hydrated);
+    } else {
+      const local = readLocalChemState(storageKey);
+      if (local) applyHydratedChemState(local);
+    }
+    const onHydrated = () => {
+      const remote = getHydratedWorkspaceState<PersistedChemLabState>(userKey, 'chem_lab_state');
+      if (remote && Array.isArray(remote.uprightSlots)) {
+        applyHydratedChemState(remote);
+      }
+    };
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
+    return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
+  }, [userKey, storageKey, applyHydratedChemState]);
+
+  // Persist Chemistry Lab state to localStorage + DB
+  useEffect(() => {
+    if (hydratingRef.current) return;
+    const snapshot: PersistedChemLabState = {
+      uprightSlots,
+      invertedPegs,
+      lhsTube,
+      rhsTube,
+      activeHand,
+      lhsSourceSlot,
+      rhsSourceSlot,
+      inventory,
+      buretteVolumeMl,
+      flaskAcidVolumeMl,
+      titrationIndicator,
+      pipetteDrawMl,
+      pipetteReagentId,
+      notebookText,
+      burnerFlameType,
+      divideCount,
+    };
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(snapshot));
+    } catch {
+      // ignore quota errors
+    }
+    saveWorkspaceStateToDb(userKey, 'chem_lab_state', snapshot, { isGuest });
+  }, [
+    uprightSlots,
+    invertedPegs,
+    lhsTube,
+    rhsTube,
+    activeHand,
+    lhsSourceSlot,
+    rhsSourceSlot,
+    inventory,
+    buretteVolumeMl,
+    flaskAcidVolumeMl,
+    titrationIndicator,
+    pipetteDrawMl,
+    pipetteReagentId,
+    notebookText,
+    burnerFlameType,
+    divideCount,
+    storageKey,
+    userKey,
+    isGuest,
+  ]);
+
+  // Popup Timer ticker
+  useEffect(() => {
+    if (!timerRunning) return;
+    let last = Date.now();
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      const dt = Math.max(0, now - last);
+      last = now;
+      setTimerElapsedMs((prev) => {
+        const next = prev + dt;
+        if (timerMode === 'countdown' && next >= countdownTargetMs) {
+          setTimerRunning(false);
+          return countdownTargetMs;
+        }
+        return next;
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [timerRunning, timerMode, countdownTargetMs]);
 
   useEffect(() => {
     return () => {
-      if (pourTimerRef.current) {
-        window.clearTimeout(pourTimerRef.current);
-      }
+      if (pourTimeoutRef.current) window.clearTimeout(pourTimeoutRef.current);
     };
   }, []);
 
-  const heldReaction = computeReaction(heldTube, contribChemRules);
-
-  const triggerPourAnimation = (
-    sourceKind: 'beaker' | 'test_tube',
-    sourceLabel: string,
-    liquidColor: string,
-    actionText: string,
-    isPowder = false
-  ) => {
-    if (pourTimerRef.current) {
-      window.clearTimeout(pourTimerRef.current);
-    }
-    setPourState((prev) => ({
-      active: true,
-      pourKey: prev.pourKey + 1,
-      sourceKind,
-      sourceLabel,
-      liquidColor,
-      actionText,
-      isPowder,
-    }));
-    pourTimerRef.current = window.setTimeout(() => {
-      setPourState((prev) => ({ ...prev, active: false }));
-    }, 1880);
-  };
-
-  // Actions on the held tube
-  const updateHeldTube = (updater: (prev: TubeSlot) => TubeSlot) => {
-    setHeldTube((prev) => {
-      const next = updater(prev);
-      // Sync back to stand if mounted to a slot
-      if (mountedSlotId !== null) {
-        setStandTubes((stand) => stand.map((slot) => (slot.id === mountedSlotId ? { ...next, id: slot.id } : slot)));
+  const playSoundTone = useCallback(
+    (kind: 'clink' | 'fizz' | 'pour') => {
+      if (!soundEnabled || typeof window === 'undefined') return;
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = audioCtxRef.current || new AudioCtx();
+        audioCtxRef.current = ctx;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = kind === 'fizz' ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(kind === 'clink' ? 1180 : kind === 'pour' ? 520 : 340, ctx.currentTime);
+        gain.gain.setValueAtTime(0.035, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0008, ctx.currentTime + 0.14);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.15);
+      } catch {
+        // audio blocked before gesture
       }
-      return next;
-    });
+    },
+    [soundEnabled]
+  );
+
+  // Active Hand helpers
+  const activeTube = activeHand === 'LHS' ? lhsTube : rhsTube;
+  const activeSourceSlot = activeHand === 'LHS' ? lhsSourceSlot : rhsSourceSlot;
+  const setActiveTubeState = useCallback(
+    (updater: TubeSlot | null | ((prev: TubeSlot | null) => TubeSlot | null)) => {
+      if (activeHand === 'LHS') {
+        setLhsTube((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+      } else {
+        setRhsTube((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+      }
+    },
+    [activeHand]
+  );
+  const setActiveSourceSlot = useCallback(
+    (slotNo: number | null) => {
+      if (activeHand === 'LHS') setLhsSourceSlot(slotNo);
+      else setRhsSourceSlot(slotNo);
+    },
+    [activeHand]
+  );
+
+  const activeReaction = useMemo(
+    () => (activeTube ? computeReaction(activeTube, contribChemRules) : null),
+    [activeTube, contribChemRules]
+  );
+  const lhsReaction = useMemo(
+    () => (lhsTube ? computeReaction(lhsTube, contribChemRules) : null),
+    [lhsTube, contribChemRules]
+  );
+  const rhsReaction = useMemo(
+    () => (rhsTube ? computeReaction(rhsTube, contribChemRules) : null),
+    [rhsTube, contribChemRules]
+  );
+
+  const triggerPourFx = (color: string, label: string) => {
+    if (pourTimeoutRef.current) window.clearTimeout(pourTimeoutRef.current);
+    setPourAnim({ active: true, color, label });
+    playSoundTone('pour');
+    pourTimeoutRef.current = window.setTimeout(() => {
+      setPourAnim((p) => ({ ...p, active: false }));
+    }, 1350);
   };
 
-  const handlePickTubeFromStand = (slotId: number) => {
-    const slot = standTubes.find((s) => s.id === slotId);
+  // Ensure an active hand holds a tube (takes a DRY inverted tube if empty)
+  const ensureActiveTubeOrTakeDry = (): TubeSlot | null => {
+    if (activeTube) return activeTube;
+    const dryIdx = invertedPegs.findIndex((p) => p.hasTube && p.dryness === 'DRY');
+    if (dryIdx >= 0) {
+      const peg = invertedPegs[dryIdx];
+      const fresh = createFreshEmptyTube();
+      setInvertedPegs((prev) =>
+        prev.map((p) => (p.pegNo === peg.pegNo ? { ...p, hasTube: false } : p))
+      );
+      setActiveTubeState(fresh);
+      setActiveSourceSlot(null);
+      setBenchNotice(`Picked DRY test tube from Drying Peg #${peg.pegNo} into ${activeHand}.`);
+      return fresh;
+    }
+    const freshFallback = createFreshEmptyTube();
+    setActiveTubeState(freshFallback);
+    setActiveSourceSlot(null);
+    setBenchNotice(`Prepared a clean empty test tube in ${activeHand}.`);
+    return freshFallback;
+  };
+
+  const updateActiveTube = (updater: (prev: TubeSlot) => TubeSlot) => {
+    const current = activeTube || ensureActiveTubeOrTakeDry();
+    if (!current) return;
+    const next = updater(current);
+    setActiveTubeState(next);
+  };
+
+  // Take dry tube explicitly into active hand
+  const handleTakeDryTubeIntoActiveHand = (preferredPegNo?: number) => {
+    if (activeTube) {
+      setBenchNotice(
+        `${activeHand} already holds a test tube. Press KEEP to rack it, CLEAN to rinse it, or switch to ${activeHand === 'LHS' ? 'RHS' : 'LHS'}.`
+      );
+      return;
+    }
+    const peg =
+      preferredPegNo !== undefined
+        ? invertedPegs.find((p) => p.pegNo === preferredPegNo && p.hasTube)
+        : invertedPegs.find((p) => p.hasTube && p.dryness === 'DRY');
+    if (!peg) {
+      const anyWet = invertedPegs.find((p) => p.hasTube && p.dryness === 'WET');
+      if (anyWet) {
+        setBenchNotice('Remaining inverted tubes are WET — press DRY button first to dry pegs before using.');
+      } else {
+        setBenchNotice('All 5 drying pegs are empty (all tubes are mounted upright or in hands).');
+      }
+      return;
+    }
+    if (peg.dryness === 'WET') {
+      setBenchNotice(`Peg #${peg.pegNo} is currently WET! Press DRY first to heat-dry it cleanly.`);
+      return;
+    }
+    setInvertedPegs((prev) =>
+      prev.map((p) => (p.pegNo === peg.pegNo ? { ...p, hasTube: false } : p))
+    );
+    setActiveTubeState(createFreshEmptyTube());
+    setActiveSourceSlot(null);
+    playSoundTone('clink');
+    setBenchNotice(`Mounted DRY empty tube from Peg #${peg.pegNo} into ${activeHand}.`);
+  };
+
+  // Pick up an upright rack tube into active hand
+  const handlePickUprightSlot = (slotNo: number) => {
+    const slot = uprightSlots.find((s) => s.slotNo === slotNo);
     if (!slot) return;
-    setHeldTube({ ...slot });
-    setMountedSlotId(slotId);
-    setBenchNotice(`Mounted Rack Tube #${slotId} into the clamp.`);
+    if (!slot.tube) {
+      if (activeTube) {
+        handleKeepActiveTubeToSlot(slotNo);
+      } else {
+        setBenchNotice(`Upright Slot #${slotNo} is empty. Pick a DRY inverted tube first.`);
+      }
+      return;
+    }
+    if (activeTube) {
+      // Swap active tube into slot if it came empty, or ask to switch/keep
+      const otherHand: HandSide = activeHand === 'LHS' ? 'RHS' : 'LHS';
+      const otherTube = otherHand === 'LHS' ? lhsTube : rhsTube;
+      if (!otherTube) {
+        setActiveHand(otherHand);
+        if (otherHand === 'LHS') {
+          setLhsTube({ ...slot.tube });
+          setLhsSourceSlot(slotNo);
+        } else {
+          setRhsTube({ ...slot.tube });
+          setRhsSourceSlot(slotNo);
+        }
+        setUprightSlots((prev) =>
+          prev.map((s) => (s.slotNo === slotNo ? { ...s, tube: null } : s))
+        );
+        playSoundTone('clink');
+        setBenchNotice(`Picked Upright Tube #${slotNo} into ${otherHand} (since ${activeHand} was occupied).`);
+        return;
+      }
+      setBenchNotice('Both LHS and RHS hands hold tubes! Press KEEP or CLEAN to free a hand.');
+      return;
+    }
+    setActiveTubeState({ ...slot.tube });
+    setActiveSourceSlot(slotNo);
+    setUprightSlots((prev) =>
+      prev.map((s) => (s.slotNo === slotNo ? { ...s, tube: null } : s))
+    );
+    playSoundTone('clink');
+    setBenchNotice(`Picked Upright Tube #${slotNo} into ${activeHand}.`);
   };
 
-  const handleTakeEmptyTube = () => {
-    const fresh: TubeSlot = {
-      id: Date.now(),
-      salt: null,
-      waterMl: 0,
-      reagents: [],
-      indicator: null,
+  // Action: KEEP — places active hand's tube back onto an upright rack slot
+  const handleKeepActiveTubeToSlot = (preferredSlotNo?: number) => {
+    if (!activeTube) {
+      setBenchNotice(`${activeHand} is empty — nothing to place in rack.`);
+      return;
+    }
+    const target =
+      (preferredSlotNo !== undefined
+        ? uprightSlots.find((s) => s.slotNo === preferredSlotNo && !s.tube)
+        : activeSourceSlot !== null
+          ? uprightSlots.find((s) => s.slotNo === activeSourceSlot && !s.tube)
+          : undefined) || uprightSlots.find((s) => !s.tube);
+    if (!target) {
+      setBenchNotice('All 5 upright rack slots are occupied! Clean or pick up one upright tube first.');
+      return;
+    }
+    const racked: TubeSlot = { ...activeTube, id: target.slotNo, isHeating: false };
+    setUprightSlots((prev) =>
+      prev.map((s) => (s.slotNo === target.slotNo ? { ...s, tube: racked } : s))
+    );
+    setActiveTubeState(null);
+    setActiveSourceSlot(null);
+    playSoundTone('clink');
+    setBenchNotice(`Placed ${activeHand} tube neatly into Upright Rack Slot #${target.slotNo}.`);
+  };
+
+  // Action: CLEAN (or SK Sink) — rinses active hand's tube & places inverted on drying peg marked WET
+  const handleCleanTube = (targetHand?: HandSide) => {
+    const hand = targetHand || activeHand;
+    const tubeToClean = hand === 'LHS' ? lhsTube : rhsTube;
+    if (!tubeToClean) {
+      setBenchNotice(`${hand} holds no tube to wash at sink.`);
+      return;
+    }
+    const emptyPeg = invertedPegs.find((p) => !p.hasTube);
+    if (emptyPeg) {
+      setInvertedPegs((prev) =>
+        prev.map((p) =>
+          p.pegNo === emptyPeg.pegNo ? { ...p, hasTube: true, dryness: 'WET' } : p
+        )
+      );
+      if (hand === 'LHS') {
+        setLhsTube(null);
+        setLhsSourceSlot(null);
+      } else {
+        setRhsTube(null);
+        setRhsSourceSlot(null);
+      }
+      playSoundTone('pour');
+      setBenchNotice(
+        `Rinsed ${hand} tube in Sink (SK) & hung inverted on Drying Peg #${emptyPeg.pegNo} marked WET.`
+      );
+    } else {
+      // Keep rinsed empty tube in hand if all 5 pegs already have tubes
+      const cleaned = createFreshEmptyTube();
+      if (hand === 'LHS') setLhsTube(cleaned);
+      else setRhsTube(cleaned);
+      playSoundTone('pour');
+      setBenchNotice(`Rinsed ${hand} tube clean at Sink (SK) (all 5 drying pegs already full).`);
+    }
+  };
+
+  // Action: DRY — heat-dries WET inverted pegs into DRY state (or dries peg specifically clicked)
+  const handleDryPegs = (pegNo?: number) => {
+    const hasWet = invertedPegs.some((p) => p.hasTube && p.dryness === 'WET');
+    if (!hasWet) {
+      setBenchNotice('All inverted drying-peg tubes are already DRY!');
+      return;
+    }
+    setInvertedPegs((prev) =>
+      prev.map((p) => {
+        if (!p.hasTube) return p;
+        if (pegNo !== undefined && p.pegNo !== pegNo) return p;
+        return { ...p, dryness: 'DRY' };
+      })
+    );
+    playSoundTone('clink');
+    setBenchNotice(
+      pegNo !== undefined
+        ? `Dried Peg #${pegNo} — now marked DRY & ready to pick up.`
+        : 'Hot-air dried all WET inverted pegs — ready for reaction use (DRY).'
+    );
+  };
+
+  // Action: SHAKE — agitates active hand's tube
+  const handleShakeActiveTube = () => {
+    if (!activeTube) {
+      setBenchNotice(`Hold a test tube in ${activeHand} to shake.`);
+      return;
+    }
+    setShakingActive(true);
+    updateActiveTube((t) => ({ ...t, shaken: true }));
+    playSoundTone('fizz');
+    window.setTimeout(() => setShakingActive(false), 650);
+    setBenchNotice(`Agitated ${activeHand} test tube — reactants thoroughly mixed.`);
+  };
+
+  // Action: SEAL — toggle rubber stopper cork
+  const handleToggleSealActiveTube = () => {
+    if (!activeTube) {
+      setBenchNotice(`Hold a test tube in ${activeHand} to seal/unseal.`);
+      return;
+    }
+    updateActiveTube((t) => ({ ...t, sealed: !t.sealed }));
+    playSoundTone('clink');
+    setBenchNotice(
+      !activeTube.sealed
+        ? `Sealed ${activeHand} test tube with rubber stopper.`
+        : `Removed rubber stopper from ${activeHand} test tube.`
+    );
+  };
+
+  // Action: POUR — transfer between LHS <-> RHS, or pour selected water/source into active tube
+  const handlePourAction = () => {
+    const receiver = activeTube || ensureActiveTubeOrTakeDry();
+    if (!receiver) return;
+    if (receiver.sealed) {
+      setBenchNotice(`Unseal ${activeHand} tube first before pouring liquid into it!`);
+      return;
+    }
+    const otherHand: HandSide = activeHand === 'LHS' ? 'RHS' : 'LHS';
+    const otherTube = otherHand === 'LHS' ? lhsTube : rhsTube;
+
+    // If user explicitly picked both hands occupied & sourceChoiceForPour is 'other_hand' or auto when both held:
+    if (sourceChoiceForPour === 'other_hand' && otherTube) {
+      if (otherTube.sealed) {
+        setBenchNotice(`${otherHand} source tube is sealed — unseal ${otherHand} before pouring.`);
+        return;
+      }
+      const otherRx = computeReaction(otherTube, contribChemRules);
+      const transferMl = Math.min(5, Math.max(1, Number((otherTube.waterMl / 2 || 2.5).toFixed(1))));
+      const nextOther: TubeSlot = {
+        ...otherTube,
+        waterMl: Math.max(0, Number((otherTube.waterMl - transferMl).toFixed(1))),
+      };
+      if (otherHand === 'LHS') setLhsTube(nextOther);
+      else setRhsTube(nextOther);
+
+      updateActiveTube((t) => ({
+        ...t,
+        salt: t.salt || otherTube.salt,
+        waterMl: Math.min(18, Number((t.waterMl + transferMl).toFixed(1))),
+        reagents: Array.from(new Set([...t.reagents, ...otherTube.reagents])),
+        indicator: t.indicator || otherTube.indicator,
+      }));
+      triggerPourFx(otherRx.liquidColor, `${otherHand} → ${activeHand}`);
+      setBenchNotice(`Poured ${transferMl.toFixed(1)} mL from ${otherHand} into ${activeHand}.`);
+      return;
+    }
+
+    if (sourceChoiceForPour.startsWith('slot_')) {
+      const slotNo = Number(sourceChoiceForPour.slice(5));
+      const src = uprightSlots.find((s) => s.slotNo === slotNo)?.tube;
+      if (!src) {
+        setBenchNotice(`Upright Slot #${slotNo} is empty.`);
+        return;
+      }
+      const srcRx = computeReaction(src, contribChemRules);
+      const transferMl = Math.min(4, Math.max(1, Number((src.waterMl / 2 || 2).toFixed(1))));
+      setUprightSlots((prev) =>
+        prev.map((s) =>
+          s.slotNo === slotNo && s.tube
+            ? {
+                ...s,
+                tube: {
+                  ...s.tube,
+                  waterMl: Math.max(0, Number((s.tube.waterMl - transferMl).toFixed(1))),
+                },
+              }
+            : s
+        )
+      );
+      updateActiveTube((t) => ({
+        ...t,
+        salt: t.salt || src.salt,
+        waterMl: Math.min(18, Number((t.waterMl + transferMl).toFixed(1))),
+        reagents: Array.from(new Set([...t.reagents, ...src.reagents])),
+        indicator: t.indicator || src.indicator,
+      }));
+      triggerPourFx(srcRx.liquidColor, `Rack #${slotNo} → ${activeHand}`);
+      setBenchNotice(`Poured ${transferMl.toFixed(1)} mL from Upright Slot #${slotNo} into ${activeHand}.`);
+      return;
+    }
+
+    // Default: pour Distilled Water (4 mL) or both-hands transfer if receiver empty and otherTube has liquid
+    if (sourceChoiceForPour === 'water') {
+      handleAddWater(4);
+    }
+  };
+
+  // Action: DIVIDE — split solution inside active tube across upright rack slots
+  const handleDivideSolution = (partsInput?: number) => {
+    if (!activeTube) {
+      setBenchNotice(`Hold a test tube with solution in ${activeHand} before dividing.`);
+      return;
+    }
+    const n = Math.max(2, Math.min(5, Math.round(partsInput ?? divideCount)));
+    const hasContent =
+      activeTube.waterMl > 0 || activeTube.salt !== null || activeTube.reagents.length > 0;
+    if (!hasContent) {
+      setBenchNotice(`${activeHand} tube is empty — add water, salt, or reagents before dividing.`);
+      return;
+    }
+    const openUpright = uprightSlots.filter((s) => !s.tube);
+    const neededRack = n - 1;
+    if (openUpright.length < neededRack) {
+      setBenchNotice(
+        `Need ${neededRack} empty upright rack slots to divide into ${n} parts (${openUpright.length} free).`
+      );
+      return;
+    }
+    const perMl = Number((activeTube.waterMl / n).toFixed(2));
+    const template: Omit<TubeSlot, 'id'> = {
+      salt: activeTube.salt,
+      waterMl: perMl,
+      reagents: [...activeTube.reagents],
+      indicator: activeTube.indicator,
       isHeating: false,
-      burnerFlameType: 'blue',
+      burnerFlameType: activeTube.burnerFlameType,
+      customColor: activeTube.customColor,
       notes: '',
     };
-    setHeldTube(fresh);
-    setMountedSlotId(null);
-    setBenchNotice('Picked an empty Pyrex test tube into the clamp.');
-  };
-
-  const handleStoreHeldTubeToSlot = (targetSlotId: number) => {
-    setStandTubes((prev) =>
-      prev.map((slot) => (slot.id === targetSlotId ? { ...heldTube, id: targetSlotId } : slot))
+    const targets = openUpright.slice(0, neededRack).map((s) => s.slotNo);
+    setUprightSlots((prev) =>
+      prev.map((s) => {
+        const idx = targets.indexOf(s.slotNo);
+        if (idx < 0) return s;
+        return {
+          ...s,
+          tube: { ...template, id: s.slotNo, notes: `Divided part ${idx + 2}/${n}` },
+        };
+      })
     );
-    setMountedSlotId(targetSlotId);
-    setBenchNotice(`Stored clamped test tube into Rack Slot #${targetSlotId}.`);
+    updateActiveTube((t) => ({
+      ...t,
+      waterMl: perMl,
+      isHeating: false,
+      notes: `Divided part 1/${n}`,
+    }));
+    triggerPourFx(activeReaction?.liquidColor || 'rgba(125,211,252,0.5)', `Dividing ÷${n}`);
+    setBenchNotice(`Divided ${activeHand} solution evenly into ${n} tubes (${perMl.toFixed(2)} mL each).`);
   };
 
+  // Reagent / Salt / Water / Indicator operations on active hand
   const handleAddSalt = (salt: SaltItem) => {
-    const isLiquidBeaker = salt.type === 'acid_beaker' || salt.type === 'base_beaker';
-    updateHeldTube((t) => ({
+    const isLiquid = salt.type === 'acid_beaker' || salt.type === 'base_beaker';
+    updateActiveTube((t) => ({
       ...t,
       salt,
-      waterMl: isLiquidBeaker ? Math.min(18, t.waterMl + 4) : t.waterMl,
+      waterMl: isLiquid ? Math.min(18, t.waterMl + 4) : t.waterMl,
     }));
-    triggerPourAnimation(
-      'beaker',
-      isLiquidBeaker ? `Beaker ${salt.label}` : `Sachet / Dish ${salt.label}`,
-      salt.defaultColor || 'rgba(226, 232, 240, 0.85)',
-      isLiquidBeaker ? `Pouring 4 mL ${salt.name} from Beaker` : `Adding ${salt.name} crystals`,
-      !isLiquidBeaker
-    );
+    triggerPourFx(salt.defaultColor, `${salt.label} → ${activeHand}`);
+    setBenchNotice(`Added ${salt.name} to ${activeHand} test tube.`);
   };
 
   const handleAddWater = (ml: number) => {
-    updateHeldTube((t) => ({ ...t, waterMl: Math.min(18, t.waterMl + ml) }));
-    triggerPourAnimation(
-      'beaker',
-      'Distilled H₂O Beaker',
-      'rgba(125, 211, 252, 0.55)',
-      `Pouring ${ml} mL distilled H₂O from Wash Beaker`
-    );
+    updateActiveTube((t) => ({ ...t, waterMl: Math.min(18, Number((t.waterMl + ml).toFixed(1))) }));
+    triggerPourFx('rgba(125,211,252,0.6)', `+${ml} mL H₂O`);
+    setBenchNotice(`Added ${ml} mL distilled H₂O to ${activeHand} tube.`);
   };
 
   const handleAddReagent = (reagentId: string) => {
-    const regInfo =
+    const info =
       STUDENT_REAGENTS.find((r) => r.id === reagentId) ||
       STRONG_REAGENTS.find((r) => r.id === reagentId);
-    updateHeldTube((t) => {
-      if (t.reagents.includes(reagentId)) return t;
-      return { ...t, reagents: [...t.reagents, reagentId] };
-    });
-    const regColor =
-      reagentId === 'iodine'
-        ? 'rgba(217, 119, 6, 0.78)'
-        : 'rgba(186, 230, 253, 0.6)';
-    triggerPourAnimation(
-      'beaker',
-      `Reagent Beaker (${regInfo?.formula || reagentId})`,
-      regColor,
-      `Pouring ${regInfo?.name || reagentId} from Reagent Beaker`
+    updateActiveTube((t) => ({
+      ...t,
+      reagents: t.reagents.includes(reagentId) ? t.reagents : [...t.reagents, reagentId],
+    }));
+    triggerPourFx(
+      reagentId === 'iodine' ? 'rgba(217,119,6,0.78)' : 'rgba(186,230,253,0.65)',
+      `${info?.formula || reagentId} → ${activeHand}`
     );
+    setBenchNotice(`Dispensed ${info?.name || reagentId} into ${activeHand}.`);
   };
 
   const handleSetIndicator = (indicatorId: string) => {
     const indInfo = INDICATORS.find((i) => i.id === indicatorId);
-    const removing = heldTube.indicator === indicatorId;
-    updateHeldTube((t) => ({ ...t, indicator: t.indicator === indicatorId ? null : indicatorId }));
-    if (!removing && indInfo) {
-      triggerPourAnimation(
-        'beaker',
-        `Dropper (${indInfo.name})`,
-        indInfo.color,
-        `Adding ${indInfo.name} indicator`
-      );
-    }
-  };
-
-  const handlePourFromSelectedSource = () => {
-    if (sourceVesselChoice === 'beaker_water') {
-      handleAddWater(4);
-      setBenchNotice('Poured 4.0 mL distilled water from Source Wash Beaker into clamped tube.');
-      return;
-    }
-    if (sourceVesselChoice === 'beaker_c14') {
-      const acid = UNKNOWN_SALTS.find((s) => s.id === 'c14')!;
-      handleAddSalt(acid);
-      setBenchNotice('Poured 4.0 mL Unknown Acid (C-14) from Source Beaker into clamped tube.');
-      return;
-    }
-    if (sourceVesselChoice === 'beaker_c15') {
-      const base = UNKNOWN_SALTS.find((s) => s.id === 'c15')!;
-      handleAddSalt(base);
-      setBenchNotice('Poured 4.0 mL Unknown Base (C-15) from Source Beaker into clamped tube.');
-      return;
-    }
-    if (sourceVesselChoice.startsWith('slot_')) {
-      const srcId = Number(sourceVesselChoice.slice(5));
-      if (srcId === mountedSlotId) {
-        setBenchNotice('Cannot pour a test tube into itself. Pick another stand tube or beaker.');
-        return;
-      }
-      const srcSlot = standTubes.find((s) => s.id === srcId);
-      if (!srcSlot || (srcSlot.waterMl <= 0 && !srcSlot.salt && srcSlot.reagents.length === 0)) {
-        setBenchNotice(`Source Test Tube #${srcId} is empty.`);
-        return;
-      }
-      const srcRx = computeReaction(srcSlot, contribChemRules);
-      const transferMl = Math.min(4, Number((srcSlot.waterMl / 2 || srcSlot.waterMl).toFixed(2)));
-      setStandTubes((prev) =>
-        prev.map((slot) =>
-          slot.id === srcId
-            ? {
-                ...slot,
-                waterMl: Math.max(0, Number((slot.waterMl - transferMl).toFixed(2))),
-              }
-            : slot
-        )
-      );
-      updateHeldTube((t) => ({
-        ...t,
-        salt: t.salt || srcSlot.salt,
-        waterMl: Math.min(18, Number((t.waterMl + Math.max(transferMl, 1)).toFixed(2))),
-        reagents: Array.from(new Set([...t.reagents, ...srcSlot.reagents])),
-        indicator: t.indicator || srcSlot.indicator,
-      }));
-      triggerPourAnimation(
-        'test_tube',
-        `Test Tube #${srcId}`,
-        srcRx.liquidColor,
-        `Pouring ${transferMl.toFixed(1)} mL from Test Tube #${srcId} → Held Tube`
-      );
-      setBenchNotice(`Transferred portion from Test Tube #${srcId} into Clamped Tube.`);
-    }
-  };
-
-  const handleDivideIntoParts = (partsInput?: number) => {
-    const n = Math.max(2, Math.min(10, Math.round(partsInput ?? divideCount)));
-    const hasContent =
-      heldTube.waterMl > 0 || heldTube.salt !== null || heldTube.reagents.length > 0;
-    if (!hasContent) {
-      setBenchNotice('Clamped tube is empty. Add salt, water, or reagent before dividing.');
-      return;
-    }
-
-    const emptySlots = standTubes.filter(
-      (s) =>
-        s.id !== mountedSlotId &&
-        s.waterMl === 0 &&
-        s.salt === null &&
-        s.reagents.length === 0
-    );
-
-    const neededOtherSlots = mountedSlotId !== null ? n - 1 : n;
-    let targetIds: number[] = [];
-
-    if (emptySlots.length >= neededOtherSlots) {
-      targetIds =
-        mountedSlotId !== null
-          ? [mountedSlotId, ...emptySlots.slice(0, neededOtherSlots).map((s) => s.id)]
-          : emptySlots.slice(0, n).map((s) => s.id);
-    } else {
-      setBenchNotice(
-        `Need ${neededOtherSlots} empty rack slots for ${n} parts (currently ${emptySlots.length} empty). Wash unused tubes first.`
-      );
-      return;
-    }
-
-    const totalWater = heldTube.waterMl;
-    const perPartWater = Number((totalWater / n).toFixed(2));
-    const perPartTemplate: Omit<TubeSlot, 'id'> = {
-      salt: heldTube.salt,
-      waterMl: perPartWater,
-      reagents: [...heldTube.reagents],
-      indicator: heldTube.indicator,
-      isHeating: false,
-      burnerFlameType: heldTube.burnerFlameType,
-      customColor: heldTube.customColor,
-      notes: '',
-    };
-
-    const targetSet = new Set(targetIds);
-    setStandTubes((prev) =>
-      prev.map((slot) => {
-        if (!targetSet.has(slot.id)) return slot;
-        const partIdx = targetIds.indexOf(slot.id) + 1;
-        return {
-          ...perPartTemplate,
-          id: slot.id,
-          notes: `Part ${partIdx}/${n}`,
-        };
-      })
-    );
-
-    setHeldTube((prev) => ({
-      ...prev,
-      waterMl: perPartWater,
-      isHeating: false,
-      notes: `Part 1/${n}`,
-    }));
-    if (mountedSlotId === null && targetIds.length > 0) {
-      setMountedSlotId(targetIds[0]);
-    }
-
-    triggerPourAnimation(
-      'test_tube',
-      mountedSlotId !== null ? `Tube #${mountedSlotId}` : 'Held Tube',
-      heldReaction.liquidColor,
-      `Dividing into ${n} equal parts (${perPartWater.toFixed(2)} mL each)`
-    );
-    setBenchNotice(
-      `Divided ${totalWater.toFixed(1)} mL solution into ${n} equal parts (${perPartWater.toFixed(2)} mL each) across Slots ${targetIds.map((id) => `#${id}`).join(', ')}.`
-    );
-  };
-
-  const handleToggleHeating = () => {
-    updateHeldTube((t) => ({ ...t, isHeating: !t.isHeating }));
-  };
-
-  const handleToggleFlameType = () => {
-    updateHeldTube((t) => ({
+    updateActiveTube((t) => ({
       ...t,
-      burnerFlameType: t.burnerFlameType === 'blue' ? 'yellow' : 'blue',
+      indicator: t.indicator === indicatorId ? null : indicatorId,
     }));
+    if (indInfo) {
+      triggerPourFx(indInfo.color, `${indInfo.name}`);
+      setBenchNotice(`Applied ${indInfo.name} indicator to ${activeHand}.`);
+    }
   };
 
-  const handleWashHeldTube = () => {
-    updateHeldTube((t) => ({
-      ...t,
-      salt: null,
-      waterMl: 0,
-      reagents: [],
-      indicator: null,
-      isHeating: false,
-      customColor: undefined,
-      notes: '',
-    }));
-    setBenchNotice('Washed clamped test tube clean with distilled water.');
+  // Inventory AP (Max 8 slots) management
+  const handleToggleInventoryItem = (item: InventorySlotItem) => {
+    const exists = inventory.some((i) => i.id === item.id);
+    if (exists) {
+      setInventory((prev) => prev.filter((i) => i.id !== item.id));
+      if (selectedInventoryId === item.id) setSelectedInventoryId(null);
+      setBenchNotice(`Returned ${item.name} from AP inventory.`);
+      return;
+    }
+    if (inventory.length >= MAX_INVENTORY_SLOTS) {
+      setBenchNotice(`AP inventory full (${MAX_INVENTORY_SLOTS}/${MAX_INVENTORY_SLOTS} slots). Remove one item first.`);
+      return;
+    }
+    setInventory((prev) => [...prev, item]);
+    setSelectedInventoryId(item.id);
+    playSoundTone('clink');
+    setBenchNotice(`Added ${item.name} to AP inventory (${inventory.length + 1}/${MAX_INVENTORY_SLOTS}).`);
   };
 
   const handleLoadDefinedExperiment = (exp: DefinedExperiment) => {
-    const saltObj = KNOWN_SALTS.find((s) => s.id === exp.suggestedSalt) || UNKNOWN_SALTS.find((s) => s.id === exp.suggestedSalt);
+    const saltObj =
+      KNOWN_SALTS.find((s) => s.id === exp.suggestedSalt) ||
+      UNKNOWN_SALTS.find((s) => s.id === exp.suggestedSalt);
     const fresh: TubeSlot = {
-      id: Date.now(),
+      ...createFreshEmptyTube(),
       salt: saltObj || null,
       waterMl: 6,
       reagents: exp.suggestedReagent ? [exp.suggestedReagent] : [],
-      indicator: null,
       isHeating: exp.id.includes('heat') || exp.id.includes('iodide'),
-      burnerFlameType: 'blue',
       notes: exp.title,
     };
-    setHeldTube(fresh);
-    setMountedSlotId(null);
-    setActiveTab('bench');
+    setActiveTubeState(fresh);
+    setActiveSourceSlot(null);
+    setModalMode(null);
+    setStation('WS');
+    setBenchNotice(`Loaded Experiment: ${exp.title} into ${activeHand}.`);
   };
 
-  const handleApplyContributorSpec = () => {
-    updateHeldTube((t) => ({
-      ...t,
-      customColor: contributorCustomColor,
-      notes: `Contributor Spec: ${contributorPptName} | Gas: ${contributorGasType}`,
-    }));
-  };
-
+  // Code Blocks / JSON integration handlers
   const handleRunChemistryCode = (overrideJson?: string) => {
     try {
       const parsed = JSON.parse(overrideJson ?? chemistryCodeScript);
-
-      // Handle mounting or creating tube
       if (parsed.action === 'take_empty') {
-        const fresh: TubeSlot = {
-          id: Date.now(),
-          salt: null,
-          waterMl: 0,
-          reagents: [],
-          indicator: null,
-          isHeating: false,
-          burnerFlameType: 'blue',
-          notes: '',
-        };
-        setHeldTube(fresh);
-        setMountedSlotId(null);
+        setActiveTubeState(createFreshEmptyTube());
+        setActiveSourceSlot(null);
       } else if (parsed.action === 'mount_tube' && typeof parsed.slotId === 'number') {
-        const slot = standTubes.find((s) => s.id === parsed.slotId);
-        if (slot) {
-          setHeldTube({ ...slot });
-          setMountedSlotId(parsed.slotId);
-        }
+        handlePickUprightSlot(parsed.slotId);
       }
-
-      // Handle salt addition
       if (parsed.addSalt) {
-        const saltObj =
+        const sObj =
           KNOWN_SALTS.find((s) => s.id === parsed.addSalt) ||
           UNKNOWN_SALTS.find((s) => s.id === parsed.addSalt);
-        if (saltObj) {
-          updateHeldTube((t) => ({ ...t, salt: saltObj }));
-        }
+        if (sObj) updateActiveTube((t) => ({ ...t, salt: sObj }));
       }
-
-      // Handle water
       if (typeof parsed.waterMl === 'number') {
-        updateHeldTube((t) => ({ ...t, waterMl: Math.max(0, Math.min(18, parsed.waterMl)) }));
+        updateActiveTube((t) => ({ ...t, waterMl: Math.max(0, Math.min(18, parsed.waterMl)) }));
       }
-
-      // Handle reagents
       if (Array.isArray(parsed.addReagents)) {
-        updateHeldTube((t) => ({
+        updateActiveTube((t) => ({
           ...t,
           reagents: Array.from(new Set([...t.reagents, ...parsed.addReagents])),
         }));
-        if (parsed.addReagents.length > 0) {
-          const lastReg = String(parsed.addReagents[parsed.addReagents.length - 1]);
-          triggerPourAnimation(
-            'beaker',
-            `Reagent Beaker (${lastReg})`,
-            lastReg === 'iodine' ? 'rgba(217, 119, 6, 0.78)' : 'rgba(186, 230, 253, 0.65)',
-            `Pouring ${lastReg} from Reagent Beaker`
-          );
-        }
       }
-
-      // Handle indicator
       if (parsed.addIndicator !== undefined) {
-        updateHeldTube((t) => ({ ...t, indicator: parsed.addIndicator || null }));
+        updateActiveTube((t) => ({ ...t, indicator: parsed.addIndicator || null }));
       }
-
-      // Handle burner
       if (parsed.burner) {
-        if (typeof parsed.burner.heating === 'boolean') {
-          updateHeldTube((t) => ({ ...t, isHeating: parsed.burner.heating }));
-        }
-        if (parsed.burner.flame === 'blue' || parsed.burner.flame === 'yellow') {
-          updateHeldTube((t) => ({ ...t, burnerFlameType: parsed.burner.flame }));
-        }
+        updateActiveTube((t) => ({
+          ...t,
+          isHeating: typeof parsed.burner.heating === 'boolean' ? parsed.burner.heating : t.isHeating,
+          burnerFlameType:
+            parsed.burner.flame === 'yellow' || parsed.burner.flame === 'blue'
+              ? parsed.burner.flame
+              : t.burnerFlameType,
+        }));
       }
-
-      // Handle titration
       if (parsed.titration) {
         if (typeof parsed.titration.buretteVolumeMl === 'number') {
           setBuretteVolumeMl(parsed.titration.buretteVolumeMl);
@@ -1008,25 +1769,11 @@ export const ChemistryLabView: React.FC = () => {
           setTitrationIndicator(parsed.titration.indicator);
         }
       }
-
-      // Handle custom appearance
-      if (parsed.customAppearance) {
-        if (parsed.customAppearance.customColor) {
-          updateHeldTube((t) => ({ ...t, customColor: parsed.customAppearance.customColor }));
-          setContributorCustomColor(parsed.customAppearance.customColor);
-        }
-        if (parsed.customAppearance.precipitate) {
-          setContributorPptName(parsed.customAppearance.precipitate);
-        }
-        if (parsed.customAppearance.pptColor) {
-          setContributorPptColor(parsed.customAppearance.pptColor);
-        }
-        if (parsed.customAppearance.gas) {
-          setContributorGasType(parsed.customAppearance.gas);
-        }
+      if (parsed.customAppearance?.customColor) {
+        updateActiveTube((t) => ({ ...t, customColor: parsed.customAppearance.customColor }));
+        setContributorCustomColor(parsed.customAppearance.customColor);
       }
-
-      setChemistryCodeStatus('Apparatus JSON executed successfully! Test tube reaction live updated.');
+      setChemistryCodeStatus('Apparatus JSON executed successfully! Workbench updated.');
       setTimeout(() => setChemistryCodeStatus(null), 4000);
     } catch (err) {
       setChemistryCodeStatus(`Script Execution Error: ${(err as Error).message}`);
@@ -1036,12 +1783,13 @@ export const ChemistryLabView: React.FC = () => {
   const handleExecuteChemistryBlocks = (res: LabExecutionResult) => {
     const c = res.chemistryPatch;
     if (c.tubeAction === 'take_empty') {
-      handleTakeEmptyTube();
+      setActiveTubeState(createFreshEmptyTube());
+      setActiveSourceSlot(null);
     } else if (c.tubeAction === 'mount_tube' && c.slotId !== undefined) {
-      handlePickTubeFromStand(c.slotId);
+      handlePickUprightSlot(c.slotId);
     }
     if (c.addSalt) {
-      const saltMap: Record<string, string> = {
+      const sMap: Record<string, string> = {
         cu: 'cuso4',
         fe2: 'feso4',
         pb: 'pbno32',
@@ -1050,26 +1798,24 @@ export const ChemistryLabView: React.FC = () => {
         c11: 'c11',
         c12: 'c12',
       };
-      const lookup = saltMap[c.addSalt] || c.addSalt;
-      const saltObj =
-        KNOWN_SALTS.find((s) => s.id === lookup) ||
-        UNKNOWN_SALTS.find((s) => s.id === lookup);
-      if (saltObj) updateHeldTube((t) => ({ ...t, salt: saltObj }));
+      const lookup = sMap[c.addSalt] || c.addSalt;
+      const sObj = KNOWN_SALTS.find((s) => s.id === lookup) || UNKNOWN_SALTS.find((s) => s.id === lookup);
+      if (sObj) updateActiveTube((t) => ({ ...t, salt: sObj }));
     }
     if (c.waterMl !== undefined) {
-      updateHeldTube((t) => ({ ...t, waterMl: Math.max(0, Math.min(18, c.waterMl || 0)) }));
+      updateActiveTube((t) => ({ ...t, waterMl: Math.max(0, Math.min(18, c.waterMl || 0)) }));
     }
     if (c.addReagents && c.addReagents.length > 0) {
-      updateHeldTube((t) => ({
+      updateActiveTube((t) => ({
         ...t,
         reagents: Array.from(new Set([...t.reagents, ...(c.addReagents || [])])),
       }));
     }
     if (c.addIndicator !== undefined) {
-      updateHeldTube((t) => ({ ...t, indicator: c.addIndicator || null }));
+      updateActiveTube((t) => ({ ...t, indicator: c.addIndicator || null }));
     }
     if (c.burner) {
-      updateHeldTube((t) => ({
+      updateActiveTube((t) => ({
         ...t,
         isHeating: c.burner?.heating ?? t.isHeating,
         burnerFlameType: c.burner?.flame ?? t.burnerFlameType,
@@ -1080,18 +1826,14 @@ export const ChemistryLabView: React.FC = () => {
       if (c.titration.stopcockOpen !== undefined) setBuretteStopcockOpen(c.titration.stopcockOpen);
       if (c.titration.indicator) setTitrationIndicator(c.titration.indicator);
     }
-    if (c.customAppearance) {
-      if (c.customAppearance.customColor) {
-        updateHeldTube((t) => ({ ...t, customColor: c.customAppearance?.customColor }));
-        setContributorCustomColor(c.customAppearance.customColor);
-      }
-      if (c.customAppearance.precipitate) setContributorPptName(c.customAppearance.precipitate);
+    if (c.customAppearance?.customColor) {
+      updateActiveTube((t) => ({ ...t, customColor: c.customAppearance?.customColor }));
     }
     if (c.divideIntoParts && c.divideIntoParts >= 2) {
       setDivideCount(c.divideIntoParts);
-      setTimeout(() => handleDivideIntoParts(c.divideIntoParts), 60);
+      window.setTimeout(() => handleDivideSolution(c.divideIntoParts), 60);
     }
-    setChemistryCodeStatus(`Executed ${res.logs.length} chemistry step(s)! Clamped tube & bench synchronized.`);
+    setChemistryCodeStatus(`Executed ${res.logs.length} chemistry step(s)!`);
     setTimeout(() => setChemistryCodeStatus(null), 4000);
   };
 
@@ -1110,1280 +1852,1882 @@ export const ChemistryLabView: React.FC = () => {
     if (pl.action === 'take_empty' || pl.action === 'mount_tube') {
       out.push({ id: nextLabBlockId('c'), type: 'chem_tube_action', enabled: true, param1: pl.action, param2: String(pl.slotId || 1) });
     }
-    if (pl.addSalt) {
-      out.push({ id: nextLabBlockId('c'), type: 'chem_add_salt', enabled: true, param1: pl.addSalt });
-    }
-    if (pl.waterMl !== undefined) {
-      out.push({ id: nextLabBlockId('c'), type: 'chem_add_water', enabled: true, param1: String(pl.waterMl) });
-    }
-    (pl.addReagents || []).forEach((reg) => {
-      out.push({ id: nextLabBlockId('c'), type: 'chem_add_reagent', enabled: true, param1: reg });
-    });
-    if (pl.addIndicator) {
-      out.push({ id: nextLabBlockId('c'), type: 'chem_indicator', enabled: true, param1: pl.addIndicator });
-    }
-    if (pl.burner) {
-      out.push({ id: nextLabBlockId('c'), type: 'chem_burner', enabled: true, boolFlag: Boolean(pl.burner.heating), param1: pl.burner.flame || 'blue' });
-    }
-    if (pl.titration) {
-      out.push({ id: nextLabBlockId('c'), type: 'chem_titration', enabled: true, param1: String(pl.titration.buretteVolumeMl || 22.4), param2: pl.titration.indicator || 'phenolphthalein', boolFlag: pl.titration.stopcockOpen !== false });
-    }
+    if (pl.addSalt) out.push({ id: nextLabBlockId('c'), type: 'chem_add_salt', enabled: true, param1: pl.addSalt });
+    if (pl.waterMl !== undefined) out.push({ id: nextLabBlockId('c'), type: 'chem_add_water', enabled: true, param1: String(pl.waterMl) });
+    (pl.addReagents || []).forEach((reg) => out.push({ id: nextLabBlockId('c'), type: 'chem_add_reagent', enabled: true, param1: reg }));
+    if (pl.addIndicator) out.push({ id: nextLabBlockId('c'), type: 'chem_indicator', enabled: true, param1: pl.addIndicator });
+    if (pl.burner) out.push({ id: nextLabBlockId('c'), type: 'chem_burner', enabled: true, boolFlag: Boolean(pl.burner.heating), param1: pl.burner.flame || 'blue' });
+    if (pl.titration) out.push({ id: nextLabBlockId('c'), type: 'chem_titration', enabled: true, param1: String(pl.titration.buretteVolumeMl || 22.4), param2: pl.titration.indicator || 'phenolphthalein', boolFlag: pl.titration.stopcockOpen !== false });
     return out;
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white dark:bg-slate-900">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="asan-elite-badge rounded px-2 py-0.5 text-[10px] font-bold">CHEMISTRY LABORATORY</span>
-            <span className="text-xs text-blue-700 dark:text-cyan-400 font-semibold">10-Slot Rack · Clamped Test Tube · Reagents &amp; Experiments</span>
+  // Counters matching sketch SN 22/22 telemetry
+  const uprightCount = uprightSlots.filter((s) => s.tube !== null).length;
+  const dryPegCount = invertedPegs.filter((p) => p.hasTube && p.dryness === 'DRY').length;
+  const totalBenchUnits =
+    uprightCount +
+    invertedPegs.filter((p) => p.hasTube).length +
+    (lhsTube ? 1 : 0) +
+    (rhsTube ? 1 : 0) +
+    inventory.length +
+    KNOWN_SALTS.length;
+
+  const leftStations: { code: StationCode; label: string; badge?: string }[] = [
+    { code: 'WS', label: 'Workspace (Main Bench)' },
+    { code: 'SS', label: "Students' Reagents Shelf" },
+    { code: 'TS', label: "Teachers' Reagents Shelf" },
+    { code: 'TL', label: 'Toolkit & Popups' },
+    { code: 'AP', label: `Inventory (${inventory.length}/${MAX_INVENTORY_SLOTS})` },
+    { code: 'BN', label: 'Bunsen Burner' },
+    { code: 'SK', label: 'Sink & Rinse' },
+    ...(hasPipetteOrBurette ? [{ code: 'PT' as StationCode, label: 'Pipette / Burette Setup' }] : []),
+    { code: 'IN', label: 'Indicators Shelf' },
+  ];
+
+  // Format Popup Timer readout
+  const timerDisplayMs =
+    timerMode === 'countdown'
+      ? Math.max(0, countdownTargetMs - timerElapsedMs)
+      : timerElapsedMs;
+  const formatClock = (ms: number) => {
+    const totalSec = Math.floor(ms / 1000);
+    const min = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    const tenths = Math.floor((ms % 1000) / 100);
+    return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${tenths}`;
+  };
+
+  // Helper to render detailed test tube graphic
+  const renderTestTubeVisual = (
+    tube: TubeSlot | null,
+    rx: ReturnType<typeof computeReaction> | null,
+    size: 'stage' | 'rack' | 'mini',
+    isActiveFocus = false
+  ) => {
+    const w = size === 'stage' ? 58 : size === 'rack' ? 38 : 30;
+    const h = size === 'stage' ? 148 : size === 'rack' ? 98 : 76;
+    const fillPct = tube && rx ? Math.min(86, Math.max(tube.salt ? 14 : 0, (rx.liquidVolumeMl / 18) * 85)) : 0;
+
+    return (
+      <div
+        className={`relative flex flex-col items-center select-none ${
+          isActiveFocus ? 'drop-shadow-[0_0_8px_rgba(37,99,235,0.28)]' : ''
+        } ${shakingActive && isActiveFocus ? 'animate-bounce' : ''}`}
+      >
+        {/* Evolved Gas / Fumes above lip */}
+        {tube && rx?.gas && (
+          <div className="mb-1 flex items-center gap-0.5 text-[10px] font-mono text-amber-600 dark:text-amber-300 animate-pulse">
+            <Wind className="h-3 w-3" />
+            {size === 'stage' && <span className="max-w-[120px] truncate">{rx.gas}</span>}
           </div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-            Virtual Chemistry Lab Workbench
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Work with 10 test tubes in the stand. Hold one empty tube in the clamp, add salt crystals (known or unknown sachets C-10... or acid/base beakers), dispense water, add reagents, indicators &amp; Bunsen burner heat.
-          </p>
-        </div>
+        )}
 
-        {/* View mode switcher */}
-        <div className="flex flex-wrap rounded-xl border border-slate-200 dark:border-slate-800 p-1 bg-slate-50 dark:bg-slate-950 text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('bench');
-              setAppSubView('chemistry-lab', 'bench', { triggerAction: false });
-            }}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
-              activeTab === 'bench' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-            }`}
-          >
-            🧪 Test Tube Bench
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('apparatus');
-              setAppSubView('chemistry-lab', 'apparatus', { triggerAction: false });
-            }}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
-              activeTab === 'apparatus' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-            }`}
-          >
-            🔬 Apparatus Locker
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('experiments');
-              setAppSubView('chemistry-lab', 'experiments', { triggerAction: false });
-            }}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
-              activeTab === 'experiments' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-            }`}
-          >
-            📜 Experiments &amp; Specs
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('codeblocks');
-              setAppSubView('chemistry-lab', 'codeblocks', { triggerAction: false });
-            }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
-              activeTab === 'codeblocks' ? 'bg-cyan-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-            }`}
-          >
-            <Code className="h-3.5 w-3.5" />
-            Apparatus Code Blocks
-          </button>
-        </div>
-      </div>
+        {/* Rubber Stopper when sealed */}
+        {tube?.sealed && (
+          <div
+            style={{ width: `${Math.round(w * 0.72)}px` }}
+            className="h-2.5 -mb-1 rounded-t-sm border border-slate-700 bg-slate-600 dark:bg-slate-500 z-10"
+            title="Rubber Stopper Seal Active"
+          />
+        )}
 
-      {activeTab === 'bench' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left Column: Reagent & Salt Shelves */}
-          <div className="lg:col-span-4 space-y-4">
-            {/* Salt Shelf */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-                  Salt &amp; Unknown Shelf
-                </span>
-                <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setSaltMode('known')}
-                    className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                      saltMode === 'known' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    Known Salts
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSaltMode('unknown')}
-                    className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                      saltMode === 'unknown' ? 'bg-amber-600 text-white' : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    Unknown Sachets
-                  </button>
-                </div>
-              </div>
+        {/* Tube Glass Body */}
+        <div
+          style={{ width: `${w}px`, height: `${h}px` }}
+          className={`relative rounded-b-full border-2 overflow-hidden transition-colors ${
+            isActiveFocus
+              ? 'border-blue-600 dark:border-cyan-400 bg-white/80 dark:bg-slate-900/80'
+              : 'border-slate-500 dark:border-slate-500 bg-white/60 dark:bg-slate-900/60'
+          }`}
+        >
+          {/* Top Rim highlight */}
+          <div className="absolute top-0 inset-x-0 h-1 bg-slate-300/70 dark:bg-slate-600/70" />
 
-              <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
-                {(saltMode === 'known' ? KNOWN_SALTS : UNKNOWN_SALTS).map((salt) => {
-                  const isCurrent = heldTube.salt?.id === salt.id;
-                  return (
-                    <div
-                      key={salt.id}
-                      className={`flex items-center justify-between rounded-xl border p-2 text-left transition-all ${
-                        isCurrent
-                          ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/40 text-blue-950 dark:text-blue-100 font-bold'
-                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0 pr-2">
-                        {salt.type === 'salt_sachet' ? (
-                          <span className="shrink-0 flex items-center justify-center h-7 w-7 rounded-md bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-800 text-[10px] font-mono font-bold text-amber-900 dark:text-amber-200" title="Salt in Sachet">
-                            📦
-                          </span>
-                        ) : salt.type === 'acid_beaker' || salt.type === 'base_beaker' ? (
-                          <span className="shrink-0 flex items-center justify-center h-7 w-7 rounded-md bg-cyan-100 dark:bg-cyan-950/80 border border-cyan-300 dark:border-cyan-800 text-[10px] font-mono font-bold text-cyan-900 dark:text-cyan-200" title="Acid/Base in Beaker">
-                            🧪
-                          </span>
-                        ) : (
-                          <span className="shrink-0 flex items-center justify-center h-7 w-7 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300">
-                            🧂
-                          </span>
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-xs truncate">{salt.name}</div>
-                          <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{salt.formula}</div>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleAddSalt(salt)}
-                        className="shrink-0 rounded-lg bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 text-xs font-semibold shadow-xs"
-                      >
-                        {isCurrent ? 'Added' : '+ Add'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Student Shelf Reagents */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-xs">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <Pipette className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                Student Reagents Shelf
-              </h3>
-              <div className="grid grid-cols-2 gap-2">
-                {STUDENT_REAGENTS.map((reg) => {
-                  const added = heldTube.reagents.includes(reg.id);
-                  return (
-                    <button
-                      key={reg.id}
-                      type="button"
-                      onClick={() => handleAddReagent(reg.id)}
-                      className={`rounded-xl border p-2 text-left text-xs transition-all ${
-                        added
-                          ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 font-bold'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <div className="truncate font-semibold">{reg.name}</div>
-                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">{reg.formula}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Strong Reagents Shelf */}
-            <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 p-4 space-y-3 shadow-xs">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
-                Strong Reagents Shelf (Caution)
-              </div>
-              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                {STRONG_REAGENTS.map((sr) => {
-                  const added = heldTube.reagents.includes(sr.id);
-                  return (
-                    <button
-                      key={sr.id}
-                      type="button"
-                      onClick={() => handleAddReagent(sr.id)}
-                      className={`w-full flex items-center justify-between rounded-xl border p-2 text-left text-xs transition-all ${
-                        added
-                          ? 'border-amber-600 bg-amber-100 dark:bg-amber-900/40 text-amber-950 dark:text-amber-100 font-bold'
-                          : 'border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 hover:bg-amber-100/40 text-slate-800 dark:text-slate-200'
-                      }`}
-                    >
-                      <div className="min-w-0 pr-2">
-                        <div className="truncate font-semibold">{sr.name}</div>
-                        <div className="text-[10px] text-amber-600 dark:text-amber-400 font-mono">{sr.hazard}</div>
-                      </div>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 shrink-0">
-                        {added ? 'Added' : '+ Add'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Center & Right Column: Clamped Held Tube + 10-Slot Rack */}
-          <div className="lg:col-span-8 space-y-5">
-            {/* Clamped Test Tube Control Bar */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-center gap-3">
-                <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-mono font-bold flex items-center justify-center text-sm shadow-md">
-                  {mountedSlotId !== null ? `#${mountedSlotId}` : '★'}
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                    {mountedSlotId !== null ? `Clamped Tube (Mounted from Rack Slot #${mountedSlotId})` : 'Clamped Tube (Unslotted / In Hand)'}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {heldTube.salt ? `Salt: ${heldTube.salt.name}` : 'Empty Glass Tube'} · {heldTube.waterMl} mL Water
-                  </div>
-                </div>
-              </div>
-
-              {/* Action buttons */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleTakeEmptyTube}
-                  className="inline-flex items-center gap-1 rounded-lg border border-blue-600 bg-blue-50 dark:bg-blue-950/60 px-3 py-1.5 text-xs font-bold text-blue-700 dark:text-cyan-300 hover:bg-blue-100 transition-colors"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Take Empty Tube
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAddWater(3)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
-                  title="Dispense distilled water from wash bottle"
-                >
-                  <Droplets className="h-3.5 w-3.5 text-blue-500" />
-                  + Water (3 mL)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleHeating}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    heldTube.isHeating
-                      ? 'border-orange-500 bg-orange-500 text-white animate-pulse'
-                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <Flame className={`h-3.5 w-3.5 ${heldTube.isHeating ? 'text-white' : 'text-orange-500'}`} />
-                  {heldTube.isHeating ? 'Heating Active' : 'Heat with Burner'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleWashHeldTube}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 transition-colors"
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                  Wash Clean
-                </button>
-              </div>
-            </div>
-
-            {/* Indicators Bar */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <FlaskConical className="h-4 w-4 text-pink-500" />
-                Chemical Indicators:
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                {INDICATORS.map((ind) => {
-                  const isSelected = heldTube.indicator === ind.id;
-                  return (
-                    <button
-                      key={ind.id}
-                      type="button"
-                      onClick={() => handleSetIndicator(ind.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all ${
-                        isSelected
-                          ? 'border-pink-600 bg-pink-50 dark:bg-pink-950/50 text-pink-700 dark:text-pink-300 shadow-xs ring-1 ring-pink-500'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: ind.color }} />
-                      <span>{ind.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Pour from Another Beaker / Tube + Divide into n Parts Control Strip */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-3 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                {/* Pour from Secondary Vessel */}
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                    <ArrowRightLeft className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
-                    Source Vessel:
-                  </span>
-                  <select
-                    value={sourceVesselChoice}
-                    onChange={(e) => setSourceVesselChoice(e.target.value)}
-                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-800 dark:text-slate-100"
-                  >
-                    <option value="beaker_water">Beaker · Distilled H₂O</option>
-                    <option value="beaker_c14">Beaker C-14 (Unknown Acid)</option>
-                    <option value="beaker_c15">Beaker C-15 (Unknown Base)</option>
-                    {standTubes
-                      .filter((s) => s.id !== mountedSlotId && (s.waterMl > 0 || s.salt !== null))
-                      .map((s) => (
-                        <option key={s.id} value={`slot_${s.id}`}>
-                          Stand Test Tube #{s.id} ({s.salt ? s.salt.label : 'Water'} · {s.waterMl}mL)
-                        </option>
-                      ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={handlePourFromSelectedSource}
-                    className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white px-3 py-1.5 text-xs font-bold shadow-xs"
-                  >
-                    <Beaker className="h-3.5 w-3.5" />
-                    Pour into Held Tube
-                  </button>
-                </div>
-
-                {/* Divide into n Parts */}
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                    <Split className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    Divide into n Parts:
-                  </span>
-                  <select
-                    value={divideCount}
-                    onChange={(e) => setDivideCount(Number(e.target.value))}
-                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs font-mono font-bold text-slate-800 dark:text-slate-100"
-                    title="Number of equal portions"
-                  >
-                    {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-                      <option key={n} value={n}>
-                        n = {n} parts
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => handleDivideIntoParts(divideCount)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 text-xs font-bold shadow-xs"
-                  >
-                    <Split className="h-3.5 w-3.5" />
-                    Divide Equally
-                  </button>
-                </div>
-              </div>
-
-              {benchNotice && (
-                <div className="rounded-lg border border-cyan-200 dark:border-cyan-800/70 bg-cyan-50/70 dark:bg-cyan-950/40 px-3 py-1.5 text-[11px] font-medium text-cyan-900 dark:text-cyan-200">
-                  {benchNotice}
+          {/* Liquid Volume */}
+          {tube && rx && fillPct > 0 && (
+            <div
+              style={{
+                height: `${fillPct}%`,
+                backgroundColor: rx.liquidColor,
+              }}
+              className="absolute bottom-0 inset-x-0 border-t border-white/60 dark:border-slate-300/40 transition-all duration-500"
+            >
+              {/* Effervescent bubbles */}
+              {(rx.gas.includes('CO₂') || rx.gas.includes('Effervescent') || tube.isHeating) && (
+                <div className="absolute inset-0 overflow-hidden">
+                  <span className="absolute left-2 bottom-2 h-1.5 w-1.5 rounded-full bg-white/85 animate-ping" />
+                  <span className="absolute right-2.5 bottom-5 h-1 w-1 rounded-full bg-white/90 animate-bounce" />
+                  <span className="absolute left-1/2 bottom-8 h-1 w-1 rounded-full bg-white/80 animate-pulse" />
                 </div>
               )}
             </div>
+          )}
 
-            {/* Visual Laboratory Bench Stage */}
-            <div className="rounded-2xl border border-slate-800 bg-[#09101f] p-6 relative overflow-hidden min-h-[430px] flex flex-col items-center justify-center shadow-2xl">
-              {/* Bench Grid Matrix */}
-              <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
+          {/* Precipitate / Salt Solid Layer at bottom */}
+          {tube && rx && (rx.precipitate || (tube.salt && tube.waterMl === 0)) && (
+            <div
+              style={{
+                backgroundColor: rx.precipitate
+                  ? rx.precipitateColor
+                  : tube.salt?.defaultColor || 'rgba(241,245,249,0.9)',
+              }}
+              className="absolute bottom-0 inset-x-0 h-3.5 rounded-b-full border-t border-slate-400/50 opacity-95"
+              title={rx.precipitate || tube.salt?.name}
+            />
+          )}
+        </div>
 
-              {/* Pouring Status Callout */}
-              <div className="relative z-10 mb-3 flex items-center gap-2 text-[11px] font-mono">
-                <span className="text-slate-400">
-                  Source Vessel: <strong className="text-cyan-300">{pourState.sourceLabel}</strong>
-                </span>
-                <span className="text-slate-600">·</span>
-                <span className={pourState.active ? 'text-emerald-300 font-bold' : 'text-slate-400'}>
-                  {pourState.actionText}
+        {/* Bunsen Flame under Stage Tube */}
+        {size === 'stage' && tube?.isHeating && (
+          <div className="mt-1 flex flex-col items-center">
+            <div
+              className={`h-6 w-4 rounded-t-full animate-pulse blur-[0.4px] ${
+                tube.burnerFlameType === 'blue'
+                  ? 'bg-gradient-to-t from-blue-600 via-cyan-400 to-sky-100'
+                  : 'bg-gradient-to-t from-orange-600 via-amber-400 to-yellow-100'
+              }`}
+            />
+            <div className="h-2.5 w-2.5 bg-slate-500 rounded-t-xs" />
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* Main Workbench Grid Container matching the v1.14 Architectural Wireframe */}
+      <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+        <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[680px]">
+          {/* ================= LEFT COLUMN: SN COUNTER + STATION RAIL ================= */}
+          <div className="lg:col-span-2 xl:col-span-1 border-b lg:border-b-0 lg:border-r border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/70 flex flex-col">
+            {/* Top-left SN Box */}
+            <div className="border-b border-slate-300 dark:border-slate-700 px-3 py-2 flex items-center justify-between lg:flex-col lg:items-start lg:gap-0.5">
+              <div className="font-mono text-xs font-bold tracking-wider text-slate-800 dark:text-slate-100">
+                SN
+              </div>
+              <div className="font-mono text-xs font-semibold tabular-nums text-blue-700 dark:text-cyan-400">
+                {Math.min(22, totalBenchUnits)}/22
+              </div>
+            </div>
+
+            {/* Station Rail List: WS, SS, TS, TL, AP, BN, SK, (PT conditional), IN */}
+            <nav
+              aria-label="Chemistry Lab Stations"
+              className="flex lg:flex-col overflow-x-auto lg:overflow-x-visible p-1.5 gap-1 flex-1"
+            >
+              {leftStations.map((st) => {
+                const isActive = station === st.code;
+                return (
+                  <button
+                    key={st.code}
+                    type="button"
+                    onClick={() => {
+                      setStation(st.code);
+                      if (st.code === 'WS') setAppSubView('chemistry-lab', 'bench', { triggerAction: false });
+                      else if (st.code === 'PT') setAppSubView('chemistry-lab', 'apparatus', { triggerAction: false });
+                    }}
+                    title={st.label}
+                    className={`flex items-center justify-between gap-1.5 rounded-lg px-2.5 py-2 text-left font-mono text-xs font-bold transition-colors shrink-0 ${
+                      isActive
+                        ? 'bg-slate-900 text-white dark:bg-cyan-500 dark:text-slate-950 shadow-xs'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>
+                      {st.code}
+                      {st.code === 'WS' ? '*' : ''}
+                    </span>
+                    {st.code === 'AP' && (
+                      <span className="text-[10px] opacity-80 tabular-nums">
+                        {inventory.length}/{MAX_INVENTORY_SLOTS}
+                      </span>
+                    )}
+                    {st.code === 'BN' && activeTube?.isHeating && (
+                      <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+                    )}
+                    {st.code === 'PT' && (
+                      <span className="h-2 w-2 rounded-full bg-cyan-400" />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Quick Popups indicators at bottom of rail */}
+            <div className="hidden lg:flex flex-col gap-1 border-t border-slate-200 dark:border-slate-800 p-1.5">
+              <button
+                type="button"
+                onClick={() => setCalcPopupOpen((v) => !v)}
+                className={`flex items-center justify-between rounded-md px-2 py-1.5 font-mono text-[10px] font-bold border transition-colors ${
+                  calcPopupOpen
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-cyan-300'
+                    : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span>fx-82MS</span>
+                <Calculator className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimerPopupOpen((v) => !v)}
+                className={`flex items-center justify-between rounded-md px-2 py-1.5 font-mono text-[10px] font-bold border transition-colors ${
+                  timerPopupOpen
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-cyan-300'
+                    : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className="tabular-nums">{formatClock(timerDisplayMs)}</span>
+                <TimerIcon className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+
+          {/* ================= CENTER COLUMN: HEADER + STATION VIEW + RACK ================= */}
+          <div className="lg:col-span-6 xl:col-span-7 border-b lg:border-b-0 lg:border-r border-slate-300 dark:border-slate-700 flex flex-col min-w-0">
+            {/* Top Ribbon: ASAN / WORKSPACE* + Coordinates & Auxiliary Switchers */}
+            <div className="border-b border-slate-300 dark:border-slate-700 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-slate-50/40 dark:bg-slate-900">
+              <div className="flex items-center gap-3 min-w-0">
+                <h1 className="font-mono text-sm sm:text-base font-bold tracking-wide text-slate-900 dark:text-white truncate">
+                  ASAN / {station === 'WS' ? 'WORKSPACE*' : station === 'SS' ? "STUDENTS' SHELF" : station === 'TS' ? "TEACHERS' SHELF" : station === 'TL' ? 'TOOLKIT & POPUPS' : station === 'AP' ? 'INVENTORY (AP)' : station === 'BN' ? 'BUNSEN BURNER' : station === 'SK' ? 'SINK & RINSE' : station === 'PT' ? 'PIPETTE / BURETTE' : 'INDICATORS'}
+                </h1>
+                <span className="hidden sm:inline-flex items-center rounded border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-cyan-400">
+                  v1.14
                 </span>
               </div>
 
-              {/* Dual-Vessel Bench: Clamped Receiving Test Tube + Source Pouring Beaker / Test Tube */}
-              <div className="relative z-10 flex flex-col items-center w-full">
-                {/* Vapors / Gas effervescence rising */}
-                {(heldReaction.gas || heldTube.isHeating) && (
-                  <div className="flex flex-col items-center mb-1 animate-bounce">
-                    <div className="text-[11px] font-mono font-bold text-cyan-300 bg-slate-900/90 border border-cyan-500/40 px-2.5 py-0.5 rounded-md shadow-lg">
-                      {heldReaction.gas || 'Steam & Thermal Vapors'}
+              <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {uprightCount}/5 UP · {dryPegCount}/5 DRY
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setModalMode((m) => (m === 'codeblocks' ? null : 'codeblocks'))}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    modalMode === 'codeblocks'
+                      ? 'border-cyan-600 bg-cyan-600 text-white'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Code className="h-3 w-3" />
+                  Blocks
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalMode((m) => (m === 'contributor_fx' ? null : 'contributor_fx'))}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    modalMode === 'contributor_fx'
+                      ? 'border-indigo-600 bg-indigo-600 text-white'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Custom Spec
+                </button>
+              </div>
+            </div>
+
+            {/* Active Station Content */}
+            <div className="flex-1 flex flex-col justify-between p-4 space-y-4 min-h-0">
+              {/* -------- STATION WS: WORKSPACE (MAIN BENCH) -------- */}
+              {station === 'WS' && (
+                <>
+                  {/* Top Bar of Main Stage: To REAGENT SHELF ⊕ | SMELL & SOUND telemetry */}
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setStation('SS')}
+                        className="inline-flex items-center gap-2 rounded-lg border-2 border-slate-800 dark:border-slate-200 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono text-xs font-bold text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                      >
+                        <span>To REAGENT SHELF</span>
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-800 dark:border-slate-200 text-[11px]">
+                          +
+                        </span>
+                      </button>
+
+                      {/* Hand Indicator & quick Pour Source selector */}
+                      <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1 font-mono text-[11px]">
+                        <Hand className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+                        <span className="font-bold text-slate-800 dark:text-slate-100">
+                          ACTIVE: {activeHand}
+                        </span>
+                      </div>
                     </div>
-                    <div className="h-5 w-12 bg-gradient-to-t from-cyan-400/20 to-transparent blur-xs rounded-full" />
-                  </div>
-                )}
 
-                {(() => {
-                  const isSourceTestTube =
-                    pourState.sourceKind === 'test_tube' || sourceVesselChoice.startsWith('slot_');
-                  const isDropper = pourState.sourceLabel.startsWith('Dropper');
-                  const liquidPct =
-                    heldReaction.liquidVolumeMl > 0
-                      ? Math.min(92, Math.max(16, heldReaction.liquidVolumeMl * 4.6))
-                      : 0;
-                  // Receiving tube box: left=60, top=68, width=56, height=214 (center x=88, bottom y=282)
-                  const meniscusY = Math.round(282 - (214 * liquidPct) / 100);
-                  const streamTargetY = liquidPct > 0 ? Math.min(272, Math.max(82, meniscusY + 4)) : 268;
-                  const spoutX = isSourceTestTube ? 124 : 133;
-                  const spoutY = isSourceTestTube ? 22 : 55;
-                  const ctrlX = Math.round((spoutX + 88) * 0.5 - 12);
-                  const ctrlY = spoutY + 4;
-                  const pourPath = `M ${spoutX} ${spoutY} Q ${ctrlX} ${ctrlY} 88 ${streamTargetY}`;
-                  const approxStreamLen = Math.round(
-                    Math.hypot(88 - spoutX, streamTargetY - spoutY) + 36
-                  );
-
-                  return (
-                    <div className="relative w-[340px] max-w-full h-[300px] mx-auto select-none">
-                      {/* Animated Pour Stream SVG aligned 1:1 with the 340x300 Dual-Vessel Stage */}
-                      {pourState.active && (
-                        <svg
-                          key={pourState.pourKey}
-                          viewBox="0 0 340 300"
-                          className="pointer-events-none absolute inset-0 w-full h-full z-30 overflow-visible"
-                        >
-                          {pourState.isPowder ? (
-                            <g fill={pourState.liquidColor}>
-                              {[0, 0.14, 0.28, 0.42, 0.56, 0.7].map((delaySec, idx) => (
-                                <g
-                                  key={idx}
-                                  className="asan-chem-drop-particle"
-                                  style={{ animationDelay: `${delaySec}s` }}
-                                >
-                                  <rect
-                                    x={spoutX - 2 + ((idx % 3) - 1) * 4}
-                                    y={spoutY + 4}
-                                    width={idx % 2 === 0 ? 4.5 : 3.5}
-                                    height={idx % 2 === 0 ? 4.5 : 3.5}
-                                    rx="1"
-                                    transform={`rotate(${idx * 25} ${spoutX} ${spoutY + 6})`}
-                                  />
-                                </g>
-                              ))}
-                            </g>
+                    {/* SMELL and SOUND Cards matching sketch top-right of center */}
+                    <div className="flex flex-col gap-1.5 items-end">
+                      <div className="flex items-center gap-2 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 font-mono text-[11px] min-w-[190px] justify-between">
+                        <span className="font-bold text-slate-500 dark:text-slate-400">SMELL</span>
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[140px]">
+                          {activeReaction?.smell || 'None'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSoundEnabled((s) => !s)}
+                        title="Click to toggle lab acoustic sound effects"
+                        className="flex items-center gap-2 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 font-mono text-[11px] min-w-[190px] justify-between hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <span className="font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                          SOUND
+                          {soundEnabled ? (
+                            <Volume2 className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
                           ) : (
-                            <>
-                              {!isDropper && (
-                                <>
-                                  <path
-                                    d={pourPath}
-                                    fill="none"
-                                    stroke={pourState.liquidColor}
-                                    strokeWidth="6"
-                                    strokeLinecap="round"
-                                    className="asan-chem-stream-arc"
-                                    style={
-                                      {
-                                        strokeDasharray: approxStreamLen,
-                                        '--pour-len': approxStreamLen,
-                                      } as React.CSSProperties
-                                    }
-                                  />
-                                  <path
-                                    d={pourPath}
-                                    fill="none"
-                                    stroke="#ffffff"
-                                    strokeWidth="1.6"
-                                    strokeDasharray="10 14"
-                                    strokeLinecap="round"
-                                    className="asan-chem-stream-glint"
-                                  />
-                                </>
-                              )}
-                              {/* Staggered Falling Droplets (prominent for indicators / trailing drops) */}
-                              {[0, 0.22, 0.45].map((delaySec, idx) => (
-                                <path
-                                  key={idx}
-                                  d={`M ${spoutX} ${spoutY} c 2.6 4.2 3.2 7.2 0 9.4 c -3.2 -2.2 -2.6 -5.2 0 -9.4 z`}
-                                  fill={pourState.liquidColor}
-                                  stroke="rgba(255,255,255,0.45)"
-                                  strokeWidth="0.6"
-                                  className="asan-chem-drop-particle"
-                                  style={{
-                                    animationDelay: `${delaySec}s`,
-                                    animationDuration: isDropper ? '0.72s' : '0.92s',
-                                  }}
-                                />
-                              ))}
-                              {/* Meniscus Ripple / Splash where stream impacts test tube liquid */}
-                              <ellipse
-                                cx="88"
-                                cy={streamTargetY}
-                                rx="17"
-                                ry="3.5"
-                                fill="none"
-                                stroke={pourState.liquidColor}
-                                strokeWidth="2.2"
-                                className="asan-chem-meniscus-splash"
-                              />
-                              <ellipse
-                                cx="88"
-                                cy={streamTargetY}
-                                rx="10"
-                                ry="2"
-                                fill="rgba(255,255,255,0.48)"
-                                className="asan-chem-meniscus-splash"
-                                style={{ animationDelay: '0.18s' }}
-                              />
-                            </>
+                            <VolumeX className="h-3 w-3 text-slate-400" />
                           )}
-                        </svg>
-                      )}
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[130px]">
+                          {activeReaction?.sound || 'Quiet'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
 
-                      {/* Left: Wooden Clamp + Clamped Receiving Pyrex Test Tube (x: 60..116, center=88) */}
-                      <div className="hidden sm:flex absolute left-[-56px] top-[116px] w-[116px] h-4 bg-gradient-to-r from-amber-900 via-amber-800 to-amber-700 rounded-l-md shadow-lg items-center justify-end pr-2 border-r-2 border-amber-500 z-10">
-                        <span className="text-[9px] font-mono text-amber-200 font-bold">CLAMP</span>
+                  {/* Center Active Clamped Tube(s) Stage on Datum Line */}
+                  <div className="relative flex flex-col items-center justify-center py-2">
+                    {/* Pour Animation Overlay */}
+                    {pourAnim.active && (
+                      <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-blue-300 dark:border-cyan-700 bg-blue-50 dark:bg-cyan-950/60 px-2.5 py-0.5 font-mono text-[10px] font-bold text-blue-700 dark:text-cyan-300 animate-pulse">
+                        <Droplets className="h-3 w-3" />
+                        <span>{pourAnim.label}</span>
                       </div>
+                    )}
 
-                      <div className="absolute left-[60px] top-[68px] w-[56px] h-[214px] rounded-b-full border-2 border-slate-200/90 bg-slate-900/40 backdrop-blur-xs overflow-hidden shadow-2xl flex flex-col justify-end z-10">
-                        {/* Flared rim */}
-                        <div className="absolute top-0 inset-x-0 h-1.5 bg-white/20" />
-                        {/* Glass highlights */}
-                        <div className="absolute top-0 right-1.5 w-1 h-full bg-white/20 rounded-full pointer-events-none" />
-                        <div className="absolute top-2 left-1.5 w-0.5 h-3/4 bg-white/25 rounded-full pointer-events-none" />
-
-                        {/* Liquid Reaction Column */}
-                        {heldReaction.liquidVolumeMl > 0 ? (
-                          <div
-                            className="w-full transition-all duration-700 relative overflow-hidden flex flex-col justify-end"
-                            style={{
-                              height: `${liquidPct}%`,
-                              backgroundColor: heldReaction.liquidColor,
-                            }}
-                          >
-                            <div
-                              className={`w-full h-1.5 bg-white/25 rounded-t-full transition-transform duration-300 ${
-                                pourState.active ? 'scale-y-125' : ''
-                              }`}
-                            />
-                            {(heldTube.isHeating || heldReaction.gas) && (
-                              <div className="absolute inset-0 flex flex-wrap gap-1 items-end justify-center p-1 pointer-events-none">
-                                <span className="h-2 w-2 rounded-full bg-white/70 animate-ping" />
-                                <span className="h-1.5 w-1.5 rounded-full bg-white/80 animate-bounce" />
-                                <span className="h-2.5 w-2.5 rounded-full bg-white/60 animate-pulse" />
-                              </div>
-                            )}
-                            {heldReaction.precipitate && (
-                              <div
-                                className="w-full h-6 rounded-b-full shadow-inner animate-pulse flex items-center justify-center text-[8px] font-bold text-slate-900"
-                                style={{ backgroundColor: heldReaction.precipitateColor }}
-                                title={heldReaction.precipitate}
-                              >
-                                Ppt
-                              </div>
-                            )}
-                          </div>
-                        ) : heldTube.salt ? (
-                          <div className="w-full h-8 rounded-b-full bg-amber-100/95 border-t border-amber-300 flex items-center justify-center text-[9px] font-bold text-amber-950 shadow-inner">
-                            Dry Salt
-                          </div>
-                        ) : (
-                          <div className="p-2 text-[10px] text-slate-500 text-center font-mono">
-                            Empty Tube
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="absolute left-[28px] top-[286px] w-[120px] text-center text-[10px] font-mono text-slate-300">
-                        Receiving: {mountedSlotId ? `Tube #${mountedSlotId}` : 'Held Tube'}
-                      </div>
-
-                      {/* Right: Secondary Source Vessel (Resting at x:200..296, y:94..264 -> lifts & pours into tube mouth) */}
+                    {/* Clamped Hands Display */}
+                    <div className="flex items-end justify-center gap-10 min-h-[168px]">
+                      {/* LHS Holder */}
                       <div
-                        key={pourState.active ? `vessel-${pourState.pourKey}` : 'vessel-idle'}
-                        style={{ transformOrigin: '48px 110px' }}
-                        className={`absolute left-[200px] top-[94px] w-[96px] h-[170px] flex items-end justify-center z-20 ${
-                          pourState.active
-                            ? pourState.isPowder
-                              ? 'asan-chem-vessel-powder'
-                              : 'asan-chem-vessel-pour'
-                            : ''
+                        onClick={() => setActiveHand('LHS')}
+                        className={`flex flex-col items-center cursor-pointer rounded-xl px-4 py-2 transition-all ${
+                          activeHand === 'LHS'
+                            ? 'ring-2 ring-blue-500/50 bg-blue-50/40 dark:bg-cyan-950/20'
+                            : 'opacity-80 hover:opacity-100'
                         }`}
                       >
-                        {isSourceTestTube ? (
-                          /* Secondary Source Test Tube (w-12 h-[142px]) */
-                          <div className="relative w-12 h-[142px] rounded-b-full border-2 border-cyan-200/80 bg-slate-900/50 overflow-hidden shadow-xl flex flex-col justify-end">
-                            <div className="absolute top-0 inset-x-0 h-1 bg-white/25" />
-                            <div className="absolute top-2 left-1.5 w-0.5 h-3/4 bg-white/20 rounded-full pointer-events-none" />
-                            <div
-                              className={`w-[150%] -ml-[25%] transition-all duration-500 ${
-                                pourState.active ? 'asan-chem-liquid-counter-tilt' : ''
-                              }`}
-                              style={{
-                                height: pourState.active ? '56%' : '68%',
-                                backgroundColor: pourState.liquidColor,
-                              }}
-                            >
-                              <div className="w-full h-1.5 bg-white/25" />
-                            </div>
-                          </div>
+                        <div className="mb-1 font-mono text-[10px] font-bold tracking-wider text-slate-500 dark:text-slate-400">
+                          LHS {activeHand === 'LHS' ? '★' : ''}
+                        </div>
+                        {lhsTube ? (
+                          renderTestTubeVisual(lhsTube, lhsReaction, 'stage', activeHand === 'LHS')
                         ) : (
-                          /* Secondary Source Borosil Beaker with Left Pour Lip Spout & Graduation Ticks */
-                          <div className="relative w-24 h-[114px] rounded-b-xl border-2 border-cyan-200/80 bg-slate-900/50 overflow-hidden shadow-xl flex flex-col justify-end">
-                            {/* Molded pour spout lip on left rim */}
-                            <div className="absolute top-0 left-0 w-3.5 h-2.5 border-b border-r border-cyan-200/70 bg-white/15 rounded-br-sm" />
-                            {/* Volume graduations */}
-                            <div className="absolute right-1.5 top-4 bottom-3 flex flex-col justify-between text-[8px] font-mono text-slate-400 pointer-events-none z-10">
-                              <span>100</span>
-                              <span>50</span>
-                              <span>25</span>
-                            </div>
-                            {/* Liquid inside Source Beaker (counter-tilts horizontally during pour) */}
-                            <div
-                              className={`w-[150%] -ml-[25%] transition-all duration-500 ${
-                                pourState.active && !pourState.isPowder
-                                  ? 'asan-chem-liquid-counter-tilt'
-                                  : ''
-                              }`}
-                              style={{
-                                height: pourState.isPowder ? '28%' : pourState.active ? '52%' : '68%',
-                                backgroundColor: pourState.liquidColor,
-                              }}
-                            >
-                              <div className="w-full h-1.5 bg-white/25" />
-                            </div>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveHand('LHS');
+                              handleTakeDryTubeIntoActiveHand();
+                            }}
+                            className="flex h-[148px] w-[58px] flex-col items-center justify-center rounded-b-full border-2 border-dashed border-slate-300 dark:border-slate-700 text-slate-400 hover:border-blue-500 hover:text-blue-600 transition-colors"
+                          >
+                            <Plus className="h-4 w-4" />
+                            <span className="mt-1 font-mono text-[9px] font-bold text-center px-1">
+                              TAKE DRY
+                            </span>
+                          </button>
                         )}
                       </div>
 
-                      {/* Resting Ceramic Pad under Source Vessel */}
-                      <div className="absolute left-[200px] top-[266px] w-[96px] h-2 rounded-full bg-slate-700/80 border border-slate-600/60" />
-                      <div className="absolute left-[178px] top-[279px] w-[140px] text-[10px] font-mono text-cyan-300 text-center truncate">
-                        {pourState.sourceLabel}
+                      {/* RHS Holder */}
+                      <div
+                        onClick={() => setActiveHand('RHS')}
+                        className={`flex flex-col items-center cursor-pointer rounded-xl px-4 py-2 transition-all ${
+                          activeHand === 'RHS'
+                            ? 'ring-2 ring-blue-500/50 bg-blue-50/40 dark:bg-cyan-950/20'
+                            : 'opacity-80 hover:opacity-100'
+                        }`}
+                      >
+                        <div className="mb-1 font-mono text-[10px] font-bold tracking-wider text-slate-500 dark:text-slate-400">
+                          RHS {activeHand === 'RHS' ? '★' : ''}
+                        </div>
+                        {rhsTube ? (
+                          renderTestTubeVisual(rhsTube, rhsReaction, 'stage', activeHand === 'RHS')
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveHand('RHS');
+                              handleTakeDryTubeIntoActiveHand();
+                            }}
+                            className="flex h-[148px] w-[58px] flex-col items-center justify-center rounded-b-full border-2 border-dashed border-slate-300 dark:border-slate-700 text-slate-400 hover:border-blue-500 hover:text-blue-600 transition-colors"
+                          >
+                            <Plus className="h-4 w-4" />
+                            <span className="mt-1 font-mono text-[9px] font-bold text-center px-1">
+                              TAKE DRY
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </div>
-                  );
-                })()}
 
-                {/* Bunsen Burner aligned directly beneath Receiving Test Tube (x=88 inside 340px canvas) */}
-                <div className="w-[340px] max-w-full relative h-24">
-                  {heldTube.isHeating ? (
-                    <div
-                      className="absolute left-[88px] -translate-x-1/2 top-1 flex flex-col items-center cursor-pointer"
-                      onClick={handleToggleFlameType}
-                      title="Click to toggle non-luminous blue vs luminous yellow flame"
-                    >
-                      {heldTube.burnerFlameType === 'blue' ? (
-                        <div className="h-12 w-6 bg-gradient-to-t from-blue-700 via-cyan-400 to-amber-200 rounded-full blur-[1px] shadow-[0_0_15px_rgba(56,189,248,0.8)] animate-pulse" />
+                    {/* Horizontal Workbench Datum Line (matching sketch under clamped test tube) */}
+                    <div className="w-64 sm:w-80 border-b-2 border-slate-700 dark:border-slate-400 mt-0.5" />
+
+                    {/* Active Tube Live Composition & Reaction Readout */}
+                    <div className="mt-2.5 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/70 px-3 py-2 text-xs">
+                      {activeTube ? (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {activeHand}: {activeTube.salt ? `${activeTube.salt.label} (${activeTube.salt.name})` : 'No Salt'}{' '}
+                              · {(activeReaction?.liquidVolumeMl || 0).toFixed(1)} mL
+                            </span>
+                            <span className="text-[11px] text-blue-700 dark:text-cyan-400">
+                              {activeTube.reagents.length > 0
+                                ? activeTube.reagents.join(', ')
+                                : 'No extra reagent'}
+                              {activeTube.indicator ? ` · ${activeTube.indicator}` : ''}
+                            </span>
+                          </div>
+                          {activeReaction && activeReaction.observations.length > 0 && (
+                            <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
+                              {activeReaction.observations[activeReaction.observations.length - 1]}
+                            </p>
+                          )}
+                          {activeReaction?.precipitate && (
+                            <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              Precipitate: {activeReaction.precipitate}
+                            </div>
+                          )}
+                        </div>
                       ) : (
-                        <div className="h-12 w-7 bg-gradient-to-t from-orange-600 via-amber-400 to-yellow-200 rounded-full blur-[1px] shadow-[0_0_15px_rgba(245,158,11,0.8)] animate-pulse" />
+                        <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                          {activeHand} is currently empty. Click TAKE DRY above, pick a DRY inverted peg below, or pick an upright rack tube.
+                        </div>
                       )}
-                      <div className="h-8 w-4 bg-slate-600 rounded-t-sm" />
-                      <div className="h-3 w-16 bg-slate-700 rounded-full" />
-                      <span className="text-[9px] font-mono text-cyan-300 mt-1 font-bold whitespace-nowrap">
-                        {heldTube.burnerFlameType === 'blue' ? 'Blue Roaring Flame' : 'Yellow Sooty Flame'}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* -------- STATION SS: STUDENTS' REAGENTS SHELF -------- */}
+              {station === 'SS' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <div>
+                      <h2 className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+                        SS — Students&apos; Reagents, Known Salts &amp; Unknown Sachets
+                      </h2>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Adds directly into your active hand ({activeHand}).
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleAddWater(4)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-700"
+                      >
+                        <Droplets className="h-3.5 w-3.5" />
+                        +4 mL H₂O
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStation('WS')}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        Back to WS
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Bench Reagents */}
+                  <div className="space-y-1.5">
+                    <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Student Side-Shelf Reagents
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {STUDENT_REAGENTS.map((reg) => {
+                        const added = activeTube?.reagents.includes(reg.id);
+                        return (
+                          <button
+                            key={reg.id}
+                            type="button"
+                            onClick={() => handleAddReagent(reg.id)}
+                            className={`flex items-center justify-between rounded-lg border p-2.5 text-left transition-colors ${
+                              added
+                                ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40'
+                                : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                            }`}
+                          >
+                            <div className="min-w-0 pr-2">
+                              <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                                {reg.formula}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {reg.desc}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                              {added ? 'Added' : 'Pour'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Salts (Known + Unknown Sachets) */}
+                  <div className="space-y-1.5">
+                    <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Known Salts &amp; Unknown Sachets (C-10 to C-15)
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1">
+                      {[...KNOWN_SALTS, ...UNKNOWN_SALTS].map((salt) => {
+                        const selected = activeTube?.salt?.id === salt.id;
+                        return (
+                          <button
+                            key={salt.id}
+                            type="button"
+                            onClick={() => handleAddSalt(salt)}
+                            className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                              selected
+                                ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40'
+                                : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                style={{ backgroundColor: salt.defaultColor }}
+                                className="h-3.5 w-3.5 rounded-full border border-slate-400 shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {salt.label} · {salt.name}
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  {salt.category}
+                                </div>
+                              </div>
+                            </div>
+                            <Plus className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* -------- STATION TS: TEACHERS' STRONG REAGENTS SHELF -------- */}
+              {station === 'TS' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <div>
+                      <h2 className="font-mono text-sm font-bold text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
+                        <ShieldAlert className="h-4 w-4" />
+                        TS — Teachers&apos; Concentrated &amp; Special Reagents Shelf
+                      </h2>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Dispenses corrosive/confirmatory reagents directly into active hand ({activeHand}).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setStation('WS')}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Back to WS
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {STRONG_REAGENTS.map((reg) => {
+                      const added = activeTube?.reagents.includes(reg.id);
+                      return (
+                        <button
+                          key={reg.id}
+                          type="button"
+                          onClick={() => handleAddReagent(reg.id)}
+                          className={`flex items-center justify-between rounded-lg border p-3 text-left transition-colors ${
+                            added
+                              ? 'border-rose-600 bg-rose-50 dark:bg-rose-950/40'
+                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                          }`}
+                        >
+                          <div className="min-w-0 pr-2">
+                            <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                              {reg.formula}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {reg.name}
+                            </div>
+                            <div className="mt-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                              ⚠ {reg.hazard}
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded bg-rose-600 px-2.5 py-1 text-[10px] font-bold text-white">
+                            {added ? 'Added' : 'Dispense'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* -------- STATION TL: TOOLKIT (APPARATUS + RESIZABLE CASIO FX-82MS + TIMER POPUPS) -------- */}
+              {station === 'TL' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <div>
+                      <h2 className="font-mono text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <Wrench className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                        TL — Apparatus Toolkit &amp; Precision Popups
+                      </h2>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Equip apparatus into AP inventory (max 8 slots) or open resizable Casio fx-82MS &amp; Timer popups.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setStation('WS')}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Back to WS
+                    </button>
+                  </div>
+
+                  {/* Popup Launchers: Calculator & Timer */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setCalcPopupOpen((v) => !v)}
+                      className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition-all ${
+                        calcPopupOpen
+                          ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-900 text-white">
+                          <Calculator className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                            Casio fx-82MS Calculator Popup
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Full fx-82MS engine · Drag &amp; resize corner
+                          </div>
+                        </div>
+                      </div>
+                      <span className="rounded bg-blue-600 px-2.5 py-1 font-mono text-[10px] font-bold text-white">
+                        {calcPopupOpen ? 'CLOSE' : 'OPEN'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTimerPopupOpen((v) => !v)}
+                      className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition-all ${
+                        timerPopupOpen
+                          ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-600 text-white">
+                          <TimerIcon className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                            Lab Reaction Timer Popup
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Stopwatch &amp; reaction countdown · Resizable
+                          </div>
+                        </div>
+                      </div>
+                      <span className="rounded bg-amber-600 px-2.5 py-1 font-mono text-[10px] font-bold text-white">
+                        {timerPopupOpen ? 'CLOSE' : 'OPEN'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Take Apparatus Catalog (adds to AP max 8 slots) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <span>Take / Return Laboratory Apparatus</span>
+                      <span>
+                        AP Used: {inventory.length}/{MAX_INVENTORY_SLOTS}
                       </span>
                     </div>
-                  ) : (
-                    <div className="absolute left-[88px] -translate-x-1/2 top-4 flex flex-col items-center opacity-60">
-                      <div className="h-9 w-4 bg-slate-700 rounded-t-sm" />
-                      <div className="h-3 w-16 bg-slate-800 rounded-full" />
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {APPARATUS_TOOLKIT_CATALOG.map((item) => {
+                        const taken = inventory.some((i) => i.id === item.id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleToggleInventoryItem(item)}
+                            className={`flex flex-col items-center justify-between rounded-lg border p-2.5 text-center transition-colors ${
+                              taken
+                                ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
+                                : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                            }`}
+                          >
+                            <ApparatusSvg
+                              type={item.apparatusType}
+                              kind={item.kind}
+                              className="h-10 w-9 text-slate-800 dark:text-slate-200"
+                            />
+                            <div className="mt-1 font-mono text-[10px] font-bold leading-tight">
+                              {item.name}
+                            </div>
+                            <span
+                              className={`mt-1.5 rounded px-2 py-0.5 font-mono text-[9px] font-bold ${
+                                taken
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              {taken ? 'IN AP ✓' : '+ TAKE'}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
+                  </div>
+                </div>
+              )}
+
+              {/* -------- STATION AP: INVENTORY FULL INSPECTOR (MAX 8 SLOTS) -------- */}
+              {station === 'AP' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <div>
+                      <h2 className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+                        AP — Inventory Management ({inventory.length}/{MAX_INVENTORY_SLOTS} Max Slots)
+                      </h2>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Equipping Pipette or Burette unlocks PT (Pipette/Burette setup) in the left rail.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setStation('TL')}
+                        className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                      >
+                        + Add from Toolkit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStation('WS')}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        Back to WS
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {Array.from({ length: MAX_INVENTORY_SLOTS }, (_, idx) => {
+                      const item = inventory[idx];
+                      const isSel = item && selectedInventoryId === item.id;
+                      if (!item) {
+                        return (
+                          <button
+                            key={`empty-ap-${idx}`}
+                            type="button"
+                            onClick={() => setStation('TL')}
+                            className="flex h-28 flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-700 text-slate-400 hover:border-blue-500 hover:text-blue-600 transition-colors"
+                          >
+                            <Plus className="h-4 w-4" />
+                            <span className="mt-1 font-mono text-[10px] font-bold">
+                              Slot {idx + 1} Empty
+                            </span>
+                          </button>
+                        );
+                      }
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => {
+                            setSelectedInventoryId(item.id);
+                            if (item.apparatusType === 'pipette' || item.apparatusType === 'burette') {
+                              setStation('PT');
+                            }
+                          }}
+                          className={`relative flex h-28 flex-col items-center justify-between rounded-lg border p-2 cursor-pointer transition-colors ${
+                            isSel
+                              ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
+                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleInventoryItem(item);
+                            }}
+                            title="Remove from inventory"
+                            className="absolute right-1 top-1 rounded p-0.5 text-slate-400 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                          <ApparatusSvg
+                            type={item.apparatusType}
+                            kind={item.kind}
+                            className="h-12 w-10 text-slate-800 dark:text-slate-100"
+                          />
+                          <div className="font-mono text-[10px] font-bold text-center text-slate-800 dark:text-slate-200 leading-tight">
+                            {item.name}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* -------- STATION BN: BUNSEN BURNER -------- */}
+              {station === 'BN' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <h2 className="font-mono text-sm font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                      <Flame className="h-4 w-4" />
+                      BN — Bunsen Burner Thermal Station ({activeHand})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setStation('WS')}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Back to WS
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4">
+                    <div className="flex flex-col items-center justify-center py-2">
+                      {activeTube ? (
+                        renderTestTubeVisual(activeTube, activeReaction, 'stage', true)
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleTakeDryTubeIntoActiveHand()}
+                          className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white"
+                        >
+                          Mount DRY Tube into {activeHand}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="font-mono text-xs font-bold text-slate-800 dark:text-slate-100">
+                        Active Hand Tube: {activeHand} ({activeTube?.salt?.name || 'Empty / Water'})
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateActiveTube((t) => ({
+                            ...t,
+                            isHeating: !t.isHeating,
+                            burnerFlameType,
+                          }))
+                        }
+                        className={`w-full flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-mono text-xs font-bold text-white transition-colors ${
+                          activeTube?.isHeating
+                            ? 'bg-rose-600 hover:bg-rose-700'
+                            : 'bg-amber-600 hover:bg-amber-700'
+                        }`}
+                      >
+                        <Flame className="h-4 w-4" />
+                        {activeTube?.isHeating ? 'EXTINGUISH BURNER' : 'IGNITE BUNSEN BURNER'}
+                      </button>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBurnerFlameType('blue');
+                            if (activeTube) {
+                              updateActiveTube((t) => ({ ...t, burnerFlameType: 'blue' }));
+                            }
+                          }}
+                          className={`rounded-lg border px-3 py-2 font-mono text-[11px] font-bold ${
+                            burnerFlameType === 'blue'
+                              ? 'border-cyan-500 bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          Air Hole Open (Blue)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBurnerFlameType('yellow');
+                            if (activeTube) {
+                              updateActiveTube((t) => ({ ...t, burnerFlameType: 'yellow' }));
+                            }
+                          }}
+                          className={`rounded-lg border px-3 py-2 font-mono text-[11px] font-bold ${
+                            burnerFlameType === 'yellow'
+                              ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          Safety Luminous (Yellow)
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Use blue oxidizing flame for NH₄Cl sublimation ring, PbI₂ recrystallization, and boiling H₂SO₄ vapor tests.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* -------- STATION SK: SINK (CLEAN LHS OR RHS TUBE -> HANGS INVERTED WET) -------- */}
+              {station === 'SK' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <h2 className="font-mono text-sm font-bold text-sky-700 dark:text-cyan-400 flex items-center gap-1.5">
+                      <Droplets className="h-4 w-4" />
+                      SK — Laboratory Sink &amp; Washing Basin
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setStation('WS')}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Back to WS
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {(['LHS', 'RHS'] as HandSide[]).map((hand) => {
+                      const tube = hand === 'LHS' ? lhsTube : rhsTube;
+                      return (
+                        <div
+                          key={hand}
+                          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3"
+                        >
+                          <div className="flex items-center justify-between font-mono text-xs font-bold">
+                            <span>{hand} Hand Test Tube</span>
+                            <span className={tube ? 'text-blue-600' : 'text-slate-400'}>
+                              {tube ? (tube.salt?.label || 'Liquid/Empty') : 'Empty Hand'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!tube}
+                            onClick={() => handleCleanTube(hand)}
+                            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-40"
+                          >
+                            <Droplet className="h-4 w-4" />
+                            Wash {hand} Tube → Rack Peg (WET)
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Washing flushes waste solutions cleanly and places the emptied tube inverted onto an available drying peg labeled WET. Press DRY in the action panel to dry WET tubes before reuse.
+                  </p>
+                </div>
+              )}
+
+              {/* -------- STATION PT: PIPETTE / BURETTE SETUP (CONDITIONAL ON AP) -------- */}
+              {station === 'PT' && hasPipetteOrBurette && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <h2 className="font-mono text-sm font-bold text-blue-700 dark:text-cyan-400 flex items-center gap-1.5">
+                      <Pipette className="h-4 w-4" />
+                      PT — Volumetric Burette &amp; Pipette Titration Setup
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setStation('WS')}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Back to WS
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Burette Panel */}
+                    {inventory.some((i) => i.apparatusType === 'burette') && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3">
+                        <div className="flex items-center justify-between font-mono text-xs font-bold">
+                          <span className="flex items-center gap-1.5">
+                            <Gauge className="h-4 w-4 text-blue-600" />
+                            50 mL Burette (NaOH 0.1 M)
+                          </span>
+                          <span className="tabular-nums text-blue-700 dark:text-cyan-400">
+                            {buretteVolumeMl.toFixed(1)} mL
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-xs font-mono bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-800 px-3 py-2">
+                          <span>Flask (20 mL HCl):</span>
+                          <span
+                            className={`font-bold ${
+                              buretteVolumeMl >= 19.5 && buretteVolumeMl <= 21.0 && titrationIndicator === 'phenolphthalein'
+                                ? 'text-pink-600 dark:text-pink-400'
+                                : buretteVolumeMl > 21.0
+                                  ? 'text-fuchsia-600'
+                                  : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {buretteVolumeMl < 19.5
+                              ? 'Colorless (Excess Acid)'
+                              : buretteVolumeMl <= 21.0
+                                ? 'Pale Pink ENDPOINT'
+                                : 'Over-titrated Dark Pink'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBuretteVolumeMl((v) => Math.min(50, Number((v + 0.2).toFixed(1))));
+                              playSoundTone('pour');
+                            }}
+                            className="rounded-lg bg-blue-600 px-2 py-1.5 font-mono text-[11px] font-bold text-white hover:bg-blue-700"
+                          >
+                            +0.2 mL Drop
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBuretteVolumeMl((v) => Math.min(50, Number((v + 2.0).toFixed(1))));
+                              playSoundTone('pour');
+                            }}
+                            className="rounded-lg bg-slate-800 dark:bg-slate-700 px-2 py-1.5 font-mono text-[11px] font-bold text-white"
+                          >
+                            +2.0 mL Jet
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBuretteVolumeMl(0);
+                              setBuretteStopcockOpen(false);
+                            }}
+                            className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 font-mono text-[11px] font-bold"
+                          >
+                            Zero (0.0)
+                          </button>
+                        </div>
+                        {buretteStopcockOpen && (
+                          <span className="inline-block text-[10px] font-mono text-amber-600">
+                            Stopcock calibrated
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Pipette Panel */}
+                    {inventory.some((i) => i.apparatusType === 'pipette') && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3">
+                        <div className="flex items-center justify-between font-mono text-xs font-bold">
+                          <span className="flex items-center gap-1.5">
+                            <Pipette className="h-4 w-4 text-emerald-600" />
+                            Graduated Pipette → {activeHand}
+                          </span>
+                          <span className="tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {pipetteDrawMl.toFixed(1)} mL
+                          </span>
+                        </div>
+                        <select
+                          value={pipetteReagentId}
+                          onChange={(e) => setPipetteReagentId(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-xs"
+                        >
+                          <option value="water">Distilled H₂O</option>
+                          {[...STUDENT_REAGENTS, ...STRONG_REAGENTS].map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.formula} — {r.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="range"
+                            min={0.5}
+                            max={10}
+                            step={0.5}
+                            value={pipetteDrawMl}
+                            onChange={(e) => setPipetteDrawMl(Number(e.target.value))}
+                            className="flex-1 accent-emerald-600"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (pipetteReagentId === 'water') {
+                                handleAddWater(pipetteDrawMl);
+                              } else {
+                                handleAddReagent(pipetteReagentId);
+                              }
+                            }}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 font-mono text-xs font-bold text-white hover:bg-emerald-700"
+                          >
+                            Dispense
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* -------- STATION IN: INDICATORS SHELF -------- */}
+              {station === 'IN' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <h2 className="font-mono text-sm font-bold text-purple-700 dark:text-purple-400 flex items-center gap-1.5">
+                      <FlaskConical className="h-4 w-4" />
+                      IN — Acid-Base Indicators Shelf ({activeHand})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setStation('WS')}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Back to WS
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {INDICATORS.map((ind) => {
+                      const active = activeTube?.indicator === ind.id;
+                      return (
+                        <button
+                          key={ind.id}
+                          type="button"
+                          onClick={() => handleSetIndicator(ind.id)}
+                          className={`flex items-center justify-between rounded-xl border p-3 text-left transition-colors ${
+                            active
+                              ? 'border-purple-600 bg-purple-50 dark:bg-purple-950/40'
+                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              style={{ backgroundColor: ind.color }}
+                              className="h-4 w-4 rounded-full border border-slate-400 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                                {ind.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {ind.hint}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded bg-purple-600 px-2.5 py-1 text-[10px] font-bold text-white">
+                            {active ? 'Remove' : '1 Drop'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* ================= LOWER SECTION (ALWAYS VISIBLE IN WS): 2-TIER 5-SLOT TEST TUBE RACK ================= */}
+              <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-3">
+                {/* Status Banner */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="text-slate-700 dark:text-slate-300 truncate">{benchNotice}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="text-slate-500 dark:text-slate-400">Pour src:</label>
+                    <select
+                      value={sourceChoiceForPour}
+                      onChange={(e) => setSourceChoiceForPour(e.target.value)}
+                      className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[11px] font-semibold"
+                    >
+                      <option value="water">Wash Beaker H₂O</option>
+                      {lhsTube && rhsTube && (
+                        <option value="other_hand">
+                          {activeHand === 'LHS' ? 'RHS' : 'LHS'} → {activeHand}
+                        </option>
+                      )}
+                      {uprightSlots
+                        .filter((s) => s.tube)
+                        .map((s) => (
+                          <option key={s.slotNo} value={`slot_${s.slotNo}`}>
+                            Upright #{s.slotNo} ({s.tube?.salt?.label || 'Soln'})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* TIER 1: 5 UPRIGHT SLOTS HOLDING REAGENTS / REACTIONS */}
+                <div className="relative pt-2">
+                  <div className="absolute left-2 right-2 top-8 h-1.5 rounded-full border border-slate-500 dark:border-slate-500 bg-slate-300 dark:bg-slate-700 pointer-events-none" />
+                  <div className="relative z-10 grid grid-cols-5 gap-2 items-end">
+                    {uprightSlots.map((slot) => {
+                      const rx = slot.tube ? computeReaction(slot.tube, contribChemRules) : null;
+                      return (
+                        <button
+                          key={slot.slotNo}
+                          type="button"
+                          onClick={() => handlePickUprightSlot(slot.slotNo)}
+                          title={
+                            slot.tube
+                              ? `Slot #${slot.slotNo}: ${slot.tube.salt?.name || 'Solution'} — Click to pick into ${activeHand}`
+                              : `Empty upright slot #${slot.slotNo} — Click to rack ${activeHand} tube here`
+                          }
+                          className="group flex flex-col items-center justify-end min-h-[118px] pb-1 rounded-lg hover:bg-white/80 dark:hover:bg-slate-900/80 transition-colors"
+                        >
+                          {slot.tube ? (
+                            <>
+                              {renderTestTubeVisual(slot.tube, rx, 'rack', false)}
+                              <span className="mt-1 font-mono text-[9px] font-bold text-slate-700 dark:text-slate-300 truncate max-w-full px-1">
+                                #{slot.slotNo} {slot.tube.salt?.label || 'SOLN'}
+                              </span>
+                            </>
+                          ) : (
+                            <div className="flex flex-col items-center justify-center h-[98px] w-[38px] rounded-b-full border border-dashed border-slate-300 dark:border-slate-700 text-slate-400">
+                              <TestTube className="h-3.5 w-3.5 opacity-40" />
+                              <span className="font-mono text-[9px]">#{slot.slotNo}</span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* HORIZONTAL SHELF DIVIDER LINE */}
+                <div className="border-t-2 border-slate-600 dark:border-slate-500" />
+
+                {/* TIER 2: 5 INVERTED EMPTY TUBES ON DRYING PEGS (EXPLICIT DRY / WET LABELS) */}
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-5 gap-2 items-end">
+                    {invertedPegs.map((peg) => (
+                      <div key={peg.pegNo} className="flex flex-col items-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!peg.hasTube) return;
+                            if (peg.dryness === 'WET') {
+                              handleDryPegs(peg.pegNo);
+                            } else {
+                              handleTakeDryTubeIntoActiveHand(peg.pegNo);
+                            }
+                          }}
+                          title={
+                            !peg.hasTube
+                              ? `Peg #${peg.pegNo}: Empty Peg`
+                              : peg.dryness === 'DRY'
+                                ? `Peg #${peg.pegNo}: DRY empty tube — Click to take into ${activeHand}`
+                                : `Peg #${peg.pegNo}: WET washed tube — Click to dry cleanly`
+                          }
+                          className={`group flex flex-col items-center justify-end h-[88px] w-full rounded-lg transition-colors ${
+                            peg.hasTube
+                              ? 'hover:bg-white/80 dark:hover:bg-slate-900/80'
+                              : 'opacity-45 cursor-default'
+                          }`}
+                        >
+                          {peg.hasTube ? (
+                            /* Inverted test tube dome facing UP, mouth facing DOWN on peg */
+                            <div
+                              className={`relative h-[74px] w-[34px] rounded-t-full border-2 overflow-hidden transition-colors ${
+                                peg.dryness === 'DRY'
+                                  ? 'border-slate-600 dark:border-slate-300 bg-white/85 dark:bg-slate-900/85'
+                                  : 'border-sky-600 dark:border-cyan-400 bg-sky-50/75 dark:bg-cyan-950/35'
+                              }`}
+                            >
+                              {peg.dryness === 'WET' && (
+                                <div className="absolute inset-0 pointer-events-none">
+                                  <span className="absolute left-1.5 top-3 h-1.5 w-1.5 rounded-full bg-sky-500/80" />
+                                  <span className="absolute right-2 top-6 h-1.5 w-1.5 rounded-full bg-sky-400/80" />
+                                  <span className="absolute left-2.5 bottom-4 h-1 w-1 rounded-full bg-sky-500/80" />
+                                </div>
+                              )}
+                              {/* Inner peg rod */}
+                              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-1.5 h-6 bg-slate-400/70 rounded-t-full" />
+                            </div>
+                          ) : (
+                            /* Bare drying peg rod */
+                            <div className="flex flex-col items-center justify-end h-[74px]">
+                              <div className="w-1.5 h-10 bg-slate-400 dark:bg-slate-600 rounded-t-full" />
+                            </div>
+                          )}
+                        </button>
+
+                        {/* Explicit DRY / WET Baseplate Label matching sketch */}
+                        <div className="w-full border-t-2 border-slate-500 dark:border-slate-500 pt-1 text-center">
+                          <span
+                            className={`inline-block font-mono text-[10px] font-extrabold tracking-widest ${
+                              !peg.hasTube
+                                ? 'text-slate-400'
+                                : peg.dryness === 'DRY'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-sky-700 dark:text-cyan-400'
+                            }`}
+                          >
+                            {peg.hasTube ? peg.dryness : 'EMPTY'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
+            </div>
+          </div>
 
-              {/* Observation Dashboard Card */}
-              <div className="w-full mt-6 rounded-xl border border-slate-800 bg-slate-900/95 p-4 text-xs space-y-2 z-10 shadow-lg">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <span className="font-bold text-cyan-300 flex items-center gap-1.5">
-                    <AlertCircle className="h-4 w-4 text-cyan-400" />
-                    Clamped Test Tube Observations
-                  </span>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    Vol: {heldReaction.liquidVolumeMl.toFixed(1)} mL · Temp: {heldTube.isHeating ? '88°C (Boiling)' : '25°C (Ambient)'}
-                  </span>
-                </div>
+          {/* ================= RIGHT COLUMN: 10-BUTTON ACTION MATRIX + AP VISUAL INVENTORY ================= */}
+          <div className="lg:col-span-4 xl:col-span-4 flex flex-col bg-slate-50/40 dark:bg-slate-950/40">
+            {/* Top Action Matrix matching exact 10 commands in sketch */}
+            <div className="border-b border-slate-300 dark:border-slate-700 p-3.5 space-y-2.5">
+              <div className="grid grid-cols-4 gap-1.5 font-mono">
+                <button
+                  type="button"
+                  onClick={() => handleCleanTube()}
+                  className="rounded border border-slate-800 dark:border-slate-300 bg-white dark:bg-slate-900 py-2 text-[11px] font-extrabold text-slate-900 dark:text-white hover:bg-sky-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  CLEAN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleKeepActiveTubeToSlot()}
+                  className="rounded border border-slate-800 dark:border-slate-300 bg-white dark:bg-slate-900 py-2 text-[11px] font-extrabold text-slate-900 dark:text-white hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  KEEP
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePourAction}
+                  className="rounded border border-slate-800 dark:border-slate-300 bg-white dark:bg-slate-900 py-2 text-[11px] font-extrabold text-slate-900 dark:text-white hover:bg-cyan-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  POUR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalMode((m) => (m === 'notebook' ? null : 'notebook'))}
+                  className={`rounded border py-2 text-[10px] font-extrabold transition-colors ${
+                    modalMode === 'notebook'
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : 'border-slate-800 dark:border-slate-300 bg-white dark:bg-slate-900 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  NOTEBOOK
+                </button>
 
-                <div className="space-y-1">
-                  {heldReaction.observations.length === 0 ? (
-                    <p className="text-slate-400">Empty test tube. Select a salt sample or dispense water to start experimenting.</p>
-                  ) : (
-                    heldReaction.observations.map((obs, idx) => (
-                      <div key={idx} className="text-slate-300 flex items-start gap-1.5">
-                        <span className="text-cyan-400 font-bold">•</span>
-                        <span>{obs}</span>
-                      </div>
-                    ))
-                  )}
-                  {heldReaction.precipitate && (
-                    <div className="text-amber-300 font-semibold pt-1 flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: heldReaction.precipitateColor }} />
-                      <span>⚡ Precipitate: {heldReaction.precipitate}</span>
-                    </div>
-                  )}
-                  {heldReaction.gas && (
-                    <div className="text-emerald-300 font-semibold">
-                      💨 Gas Evolved: {heldReaction.gas}
-                    </div>
-                  )}
+                <button
+                  type="button"
+                  onClick={() => handleDryPegs()}
+                  className="rounded border border-slate-800 dark:border-slate-300 bg-white dark:bg-slate-900 py-2 text-[11px] font-extrabold text-slate-900 dark:text-white hover:bg-amber-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  DRY
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShakeActiveTube}
+                  className="rounded border border-slate-800 dark:border-slate-300 bg-white dark:bg-slate-900 py-2 text-[11px] font-extrabold text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  SHAKE
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleSealActiveTube}
+                  className={`rounded border py-2 text-[11px] font-extrabold transition-colors ${
+                    activeTube?.sealed
+                      ? 'border-amber-600 bg-amber-500 text-white'
+                      : 'border-slate-800 dark:border-slate-300 bg-white dark:bg-slate-900 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {activeTube?.sealed ? 'SEALED' : 'SEAL'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveHand((h) => (h === 'LHS' ? 'RHS' : 'LHS'))}
+                  className="rounded border border-slate-800 dark:border-slate-300 bg-slate-900 dark:bg-cyan-500 py-2 text-[10px] font-extrabold text-white dark:text-slate-950 hover:opacity-90 transition-opacity"
+                >
+                  LHS / RHS
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setModalMode((m) => (m === 'question_paper' ? null : 'question_paper'))
+                  }
+                  className={`col-span-2 rounded border py-2 text-[10px] font-extrabold leading-tight transition-colors ${
+                    modalMode === 'question_paper'
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : 'border-slate-800 dark:border-slate-300 bg-white dark:bg-slate-900 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  QUESTION PAPER
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDivideSolution()}
+                  className="col-span-2 flex items-center justify-center gap-1 rounded border border-slate-800 dark:border-slate-300 bg-white dark:bg-slate-900 py-2 text-[11px] font-extrabold text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Split className="h-3 w-3" />
+                  <span>DIVIDE ÷{divideCount}</span>
+                </button>
+              </div>
+
+              {/* Compact Divider Factor selector */}
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                <span>Split aliquots into empty upright slots:</span>
+                <div className="flex items-center gap-1">
+                  {[2, 3, 4].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setDivideCount(n)}
+                      className={`rounded px-1.5 py-0.5 font-bold ${
+                        divideCount === n
+                          ? 'bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950'
+                          : 'border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {n}x
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
 
-            {/* 10-SLOT TEST TUBE STAND (RACK) */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                    <TestTube className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-                    10-Slot Laboratory Test Tube Stand (Rack)
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Click any slot to hold that test tube in the clamp, or store the currently held tube into an empty slot.
-                  </p>
-                </div>
-
-                {mountedSlotId !== null ? (
-                  <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300 border border-blue-200 dark:border-blue-800 self-start">
-                    Holding Slot #{mountedSlotId}
+            {/* Bottom Right AP Visual Apparatus Inventory Panel (Max 8 slots) */}
+            <div className="flex-1 p-3.5 flex flex-col justify-between space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-extrabold underline decoration-2 underline-offset-4 text-slate-900 dark:text-white">
+                    AP
                   </span>
-                ) : (
-                  <div className="flex items-center gap-1 text-xs">
-                    <span className="text-slate-500">Store into:</span>
-                    <select
-                      onChange={(e) => handleStoreHeldTubeToSlot(Number(e.target.value))}
-                      defaultValue=""
-                      className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs font-bold"
-                    >
-                      <option value="" disabled>Select Slot (1-10)</option>
-                      {standTubes.map((s) => (
-                        <option key={s.id} value={s.id}>Slot #{s.id} {s.salt ? `(${s.salt.label})` : '(Empty)'}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                  <span className="font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                    Inventory ({inventory.length}/{MAX_INVENTORY_SLOTS})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStation('TL')}
+                  className="font-mono text-[10px] font-bold text-blue-600 dark:text-cyan-400 hover:underline"
+                >
+                  Edit in TL
+                </button>
               </div>
 
-              {/* Wooden 10-Hole Stand Visual Grid */}
-              <div className="grid grid-cols-5 sm:grid-cols-10 gap-2.5 p-4 rounded-xl border border-amber-800/40 bg-gradient-to-b from-amber-100/60 via-amber-50/30 to-amber-200/50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 shadow-inner">
-                {standTubes.map((slot) => {
-                  const isMounted = mountedSlotId === slot.id;
-                  const rx = computeReaction(slot, contribChemRules);
-                  const hasLiquid = rx.liquidVolumeMl > 0;
+              {/* 4x2 SVG Grid matching sketch visual apparatus slots */}
+              <div className="grid grid-cols-4 gap-2 flex-1 items-center">
+                {Array.from({ length: MAX_INVENTORY_SLOTS }, (_, idx) => {
+                  const item = inventory[idx];
+                  const isSel = item && selectedInventoryId === item.id;
+                  if (!item) {
+                    return (
+                      <button
+                        key={`ap-mini-empty-${idx}`}
+                        type="button"
+                        onClick={() => setStation('TL')}
+                        className="flex h-24 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 hover:border-blue-500"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span className="font-mono text-[9px]">#{idx + 1}</span>
+                      </button>
+                    );
+                  }
                   return (
                     <button
-                      key={slot.id}
+                      key={item.id}
                       type="button"
-                      onClick={() => handlePickTubeFromStand(slot.id)}
-                      className={`flex flex-col items-center p-2 rounded-xl border transition-all ${
-                        isMounted
-                          ? 'border-blue-600 dark:border-cyan-400 bg-white dark:bg-slate-800 shadow-md scale-105 ring-2 ring-blue-500/40'
-                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 bg-white/80 dark:bg-slate-900/80'
+                      onClick={() => {
+                        setSelectedInventoryId(item.id);
+                        if (item.apparatusType === 'pipette' || item.apparatusType === 'burette') {
+                          setStation('PT');
+                          setBenchNotice(`Opened PT volumetric setup for ${item.name}.`);
+                        } else if (item.apparatusType === 'tube_holder') {
+                          setStation('BN');
+                          setBenchNotice('Selected Test-Tube Holder — switch to BN for safe heating.');
+                        } else if (item.apparatusType === 'beaker') {
+                          handleAddWater(4);
+                        } else {
+                          setBenchNotice(`Equipped ${item.name} from AP inventory.`);
+                        }
+                      }}
+                      title={`${item.name} — Click to use`}
+                      className={`group flex h-24 flex-col items-center justify-between rounded-lg border p-1.5 transition-all ${
+                        isSel
+                          ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 ring-1 ring-blue-500/30'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400'
                       }`}
-                      title={`Slot #${slot.id}: ${slot.salt ? slot.salt.name : 'Empty'}`}
                     >
-                      <span className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 mb-1">
-                        #{slot.id}
-                      </span>
-
-                      {/* Mini Tube in Rack */}
-                      <div className="w-5 h-20 rounded-b-full border border-slate-400 dark:border-slate-600 bg-slate-100 dark:bg-slate-950/70 overflow-hidden relative flex flex-col justify-end shadow-xs">
-                        {hasLiquid ? (
-                          <div
-                            className="w-full transition-all duration-300"
-                            style={{
-                              height: `${Math.min(90, Math.max(20, rx.liquidVolumeMl * 4.4))}%`,
-                              backgroundColor: rx.liquidColor,
-                            }}
-                          />
-                        ) : slot.salt ? (
-                          <div className="w-full h-3 rounded-b-full bg-amber-300" />
-                        ) : null}
-                      </div>
-
-                      <span className="text-[9px] font-semibold text-slate-700 dark:text-slate-300 mt-1.5 truncate max-w-[50px]">
-                        {slot.salt ? slot.salt.label : 'Empty'}
+                      <ApparatusSvg
+                        type={item.apparatusType}
+                        kind={item.kind}
+                        className="h-14 w-11 text-slate-800 dark:text-slate-100 group-hover:scale-105 transition-transform"
+                      />
+                      <span className="font-mono text-[9px] font-bold text-slate-600 dark:text-slate-300 truncate max-w-full">
+                        {item.shortCode}
                       </span>
                     </button>
                   );
                 })}
               </div>
+
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800 pt-2">
+                <span>
+                  {hasPipetteOrBurette
+                    ? 'PT active: Click Pipette/Burette to titrate'
+                    : 'PT hidden (take Pipette/Burette in TL)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setStation('AP')}
+                  className="font-bold text-slate-700 dark:text-slate-200 hover:underline"
+                >
+                  Inspect AP →
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      )}
+      </div>
 
-      {/* APPARATUS LOCKER TAB */}
-      {activeTab === 'apparatus' && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6 shadow-xs">
-          <div>
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-              Laboratory Apparatus &amp; Glassware Locker
+      {/* ================= AUXILIARY PANELS: NOTEBOOK / QUESTION PAPER / CODE BLOCKS / CUSTOM SPEC ================= */}
+      {modalMode === 'notebook' && (
+        <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="font-mono text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-blue-600" />
+              Laboratory Observation Notebook (Synced to Cloud DB)
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Complete set of apparatus specified for volumetric and qualitative chemical analysis: Test tube stand, pipette, burette, conical flask, beaker, indicators, Bunsen burner, holder, and filter funnel.
-            </p>
+            <button
+              type="button"
+              onClick={() => setModalMode(null)}
+              className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-            {/* 1. Test Tube & Stand */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 bg-slate-50/50 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <TestTube className="h-4 w-4 text-blue-600" />
-                10-Slot Test Tube Stand &amp; Holder
-              </div>
-              <p className="text-slate-500">Holds 10 standard 15x150 mm Pyrex test tubes. User can mount individual tubes into the clamp holder for testing.</p>
+          <textarea
+            rows={5}
+            value={notebookText}
+            onChange={(e) => setNotebookText(e.target.value)}
+            placeholder="Record salt identification tests, effervescence odors, precipitate colors, and titration readings..."
+            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 font-mono text-xs text-slate-900 dark:text-slate-100"
+          />
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span>Auto-saved to your account workspace state.</span>
+            {activeReaction && activeTube && (
               <button
                 type="button"
-                onClick={() => setActiveTab('bench')}
-                className="rounded-lg bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 font-semibold text-xs"
+                onClick={() =>
+                  setNotebookText(
+                    (prev) =>
+                      `${prev.trimEnd()}\n[${activeHand}] ${activeTube.salt?.name || 'Sample'}: ${activeReaction.observations.join(' ')}`
+                  )
+                }
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-mono text-xs font-bold text-white hover:bg-blue-700"
               >
-                Go to Test Tube Bench
+                + Log Active Reaction
               </button>
-            </div>
-
-            {/* 2. Dropping Pipette */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 bg-slate-50/50 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <Pipette className="h-4 w-4 text-emerald-600" />
-                Dropping Pipette (1 mL - 5 mL)
-              </div>
-              <p className="text-slate-500">Graduated glass pipette with rubber bulb for adding reagent drop-by-drop into test tubes and flasks.</p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleAddWater(1);
-                    setActiveTab('bench');
-                  }}
-                  className="rounded-lg border border-emerald-500 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 font-semibold"
-                >
-                  Dispense 1 mL Drop
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleAddWater(5);
-                    setActiveTab('bench');
-                  }}
-                  className="rounded-lg border border-emerald-500 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 font-semibold"
-                >
-                  Dispense 5 mL
-                </button>
-              </div>
-            </div>
-
-            {/* 3. Titration Burette & Stopcock */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 bg-slate-50/50 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <TestTube className="h-4 w-4 text-indigo-600" />
-                Graduated Burette (0 - 50 mL)
-              </div>
-              <p className="text-slate-500">Vertical 50 mL burette with glass stopcock tap for acid-base titrations with least count 0.1 mL.</p>
-              <div className="space-y-1">
-                <div className="flex justify-between font-mono">
-                  <span>Reading:</span>
-                  <span className="font-bold text-indigo-600">{buretteVolumeMl.toFixed(1)} mL</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={50}
-                  step={0.1}
-                  value={buretteVolumeMl}
-                  onChange={(e) => setBuretteVolumeMl(Number(e.target.value))}
-                  className="w-full accent-indigo-600"
-                />
-              </div>
-            </div>
-
-            {/* 4. Conical Flask (Erlenmeyer) */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 bg-slate-50/50 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <FlaskConical className="h-4 w-4 text-purple-600" />
-                Conical Flask (250 mL)
-              </div>
-              <p className="text-slate-500">Narrow-mouth flask ideal for swirling solutions during titration without spillage.</p>
-              <div className="text-[11px] text-purple-600 dark:text-purple-400 font-mono">
-                Acid Volume: {flaskAcidVolumeMl} mL · Neutralization point: 25.0 mL
-              </div>
-            </div>
-
-            {/* 5. Glass Beaker */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 bg-slate-50/50 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <Beaker className="h-4 w-4 text-cyan-600" />
-                Borosil Beaker (100 mL &amp; 250 mL)
-              </div>
-              <p className="text-slate-500">Cylindrical container with pouring spout for holding unknown acid/base solutions (C-14, C-15).</p>
-            </div>
-
-            {/* 6. Funnel & Filter Paper */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 bg-slate-50/50 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <Wind className="h-4 w-4 text-amber-600" />
-                Glass Funnel &amp; Filter Paper
-              </div>
-              <p className="text-slate-500">Cone-shaped apparatus for gravimetric filtration of precipitates (BaSO₄, PbI₂, AgCl) from supernatant liquid.</p>
-            </div>
-
-            {/* 7. Bunsen Burner */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 bg-slate-50/50 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <Flame className="h-4 w-4 text-orange-600" />
-                Bunsen Burner with Air Collar
-              </div>
-              <p className="text-slate-500">Laboratory burner. Toggle collar to switch between non-luminous blue roaring flame (heating) and luminous yellow flame.</p>
-              <button
-                type="button"
-                onClick={handleToggleHeating}
-                className="rounded-lg bg-orange-600 hover:bg-orange-500 text-white px-3 py-1.5 font-semibold text-xs"
-              >
-                {heldTube.isHeating ? 'Turn Off Burner' : 'Turn On Burner'}
-              </button>
-            </div>
-
-            {/* 8. Wash Bottle */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 bg-slate-50/50 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <Droplets className="h-4 w-4 text-blue-500" />
-                Distilled Water Wash Bottle
-              </div>
-              <p className="text-slate-500">Squeeze bottle dispensing pure distilled H₂O for dissolving salts and washing test tubes.</p>
-              <button
-                type="button"
-                onClick={() => {
-                  handleAddWater(5);
-                  setActiveTab('bench');
-                }}
-                className="rounded-lg bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 font-semibold text-xs"
-              >
-                Dispense 5 mL Water
-              </button>
-            </div>
-
-            {/* 9. Indicators Collection */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 bg-slate-50/50 dark:bg-slate-950/50">
-              <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <Droplet className="h-4 w-4 text-pink-600" />
-                Indicators: Phenolphthalein, Methyl Orange, Litmus
-              </div>
-              <p className="text-slate-500">pH sensitive organic dyes signaling acid-base transitions with distinct color changes.</p>
-            </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* DEFINED EXPERIMENTS & CONTRIBUTOR CUSTOMIZER TAB */}
-      {activeTab === 'experiments' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Predefined Experiments List */}
-          <div className="lg:col-span-7 space-y-4">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
-              <div>
-                <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                  Pre-Defined Laboratory Experiments
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Click &ldquo;Perform Experiment&rdquo; to automatically load required salt, reagents, and apparatus onto the bench.
-                </p>
+      {modalMode === 'question_paper' && (
+        <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <FileText className="h-4 w-4 text-blue-600" />
+                Practical Question Paper &amp; Qualitative Analysis Experiments
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Load any predefined salt radical test directly into {activeHand}, or review community observation rules.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModalMode(null)}
+              className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {PREDEFINED_EXPERIMENTS.map((exp) => (
+              <div
+                key={exp.id}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1.5">
+                  <h3 className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                    {exp.title}
+                  </h3>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {exp.aim}
+                  </p>
+                  <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-[10px] text-blue-700 dark:text-cyan-400">
+                    {exp.principle}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleLoadDefinedExperiment(exp)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-mono text-xs font-bold text-white hover:bg-blue-700"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Load into {activeHand}
+                </button>
               </div>
+            ))}
+          </div>
 
-              <div className="space-y-3">
-                {PREDEFINED_EXPERIMENTS.map((exp) => (
+          {contribChemRules.length > 0 && (
+            <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2">
+              <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                Published Contributor Observation Table Rules ({contribChemRules.length})
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {contribChemRules.map((rule) => (
                   <div
-                    key={exp.id}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 hover:border-blue-500/50 transition-colors"
+                    key={rule.id}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 text-xs space-y-1"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-bold text-xs text-slate-900 dark:text-slate-100">{exp.title}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{exp.aim}</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleLoadDefinedExperiment(exp)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 text-xs font-semibold shrink-0 shadow-xs"
-                      >
-                        <Play className="h-3 w-3" />
-                        Perform
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-300">
-                      <div>
-                        <span className="font-semibold text-slate-500">Ppt:</span> {exp.precipitateSpec}
-                      </div>
-                      <div>
-                        <span className="font-semibold text-slate-500">Gas:</span> {exp.gasSpec}
-                      </div>
-                    </div>
-
-                    <div className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/40 p-1.5 rounded-lg">
-                      {exp.principle}
+                    <div className="font-bold text-slate-900 dark:text-white">{rule.title}</div>
+                    <div className="font-mono text-[10px] text-slate-500">
+                      {formatChemInputLabel(rule.inputA)} + {formatChemInputLabel(rule.inputB)} (
+                      {rule.operationFunction})
                     </div>
                   </div>
                 ))}
               </div>
             </div>
-
-            {contribChemRules.length > 0 && (
-              <div className="rounded-2xl border border-cyan-200 dark:border-cyan-900/60 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
-                <div>
-                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Contributed Observation Rules ({contribChemRules.length})
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Community-authored deterministic Input A + Input B rules from Contributors&apos; Console. Automatically evaluated on the Lab Bench.
-                  </p>
-                </div>
-                <div className="space-y-2.5">
-                  {contribChemRules.map((rule) => (
-                    <div
-                      key={rule.id}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="font-bold text-slate-900 dark:text-slate-100">{rule.title}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {formatChemInputLabel(rule.inputA)} + {formatChemInputLabel(rule.inputB)} ·{' '}
-                          <span className="uppercase">{rule.operationFunction}</span> · by @{rule.authorUsername}
-                        </div>
-                        {rule.outputEffect.chemicalEquation && (
-                          <div className="text-[11px] font-mono text-cyan-700 dark:text-cyan-400">
-                            {rule.outputEffect.chemicalEquation}
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const foundSalt = [...KNOWN_SALTS, ...UNKNOWN_SALTS].find((s) => s.id === rule.inputA) || null;
-                          const regs: string[] = [];
-                          let ind: string | null = null;
-                          if (rule.inputB && rule.inputB !== 'any' && rule.inputB !== 'none' && rule.inputB !== 'water') {
-                            if (INDICATORS.some((i) => i.id === rule.inputB)) ind = rule.inputB;
-                            else regs.push(rule.inputB);
-                          }
-                          setHeldTube((prev) => ({
-                            ...prev,
-                            salt: foundSalt,
-                            waterMl: rule.mediumRequirement === 'dry' ? 0 : 8,
-                            reagents: regs,
-                            indicator: ind,
-                            isHeating: rule.operationFunction === 'heat' || rule.operationFunction === 'mix_and_heat',
-                            customColor: undefined,
-                            customPrecipitate: undefined,
-                            customPptColor: undefined,
-                            customGas: undefined,
-                          }));
-                          setBenchNotice(`Loaded contributed rule "${rule.title}" onto clamped test tube.`);
-                          setActiveTab('bench');
-                          setAppSubView('chemistry-lab', 'bench', { triggerAction: false });
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white px-2.5 py-1.5 text-xs font-semibold shrink-0"
-                      >
-                        <Play className="h-3 w-3" />
-                        Test on Bench
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Contributor Experiment Specification & Color Picker */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 p-5 space-y-4 shadow-xs">
-              <div className="space-y-1">
-                <span className="asan-elite-badge rounded px-2 py-0.5 text-[10px] font-bold">CONTRIBUTOR STUDIO</span>
-                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Custom Reaction &amp; Color Specification
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Contributors can define custom color transitions, precipitate formation parameters, and effervescence behaviors for qualitative testing.
-                </p>
-              </div>
-
-              <div className="space-y-3 text-xs">
-                {/* Solution Color Picker */}
-                <div className="space-y-1">
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-                    <span>Solution Final Color (Color Picker):</span>
-                    <span className="font-mono text-[11px]">{contributorCustomColor}</span>
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="color"
-                      value={contributorCustomColor}
-                      onChange={(e) => setContributorCustomColor(e.target.value)}
-                      className="h-10 w-16 rounded-lg cursor-pointer bg-transparent border border-slate-300 dark:border-slate-700 p-0.5"
-                    />
-                    <div
-                      className="flex-1 h-10 rounded-lg border border-slate-300 dark:border-slate-700 flex items-center justify-center font-mono font-bold text-white shadow-inner"
-                      style={{ backgroundColor: contributorCustomColor }}
-                    >
-                      Color Preview
-                    </div>
-                  </div>
-                </div>
-
-                {/* Precipitate Specification */}
-                <div className="space-y-1">
-                  <label className="font-semibold text-slate-700 dark:text-slate-300">
-                    Precipitate Formation Specification:
-                  </label>
-                  <input
-                    type="text"
-                    value={contributorPptName}
-                    onChange={(e) => setContributorPptName(e.target.value)}
-                    placeholder="e.g. Curdy White AgCl / Golden PbI2"
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                  />
-                </div>
-
-                {/* Precipitate Color Picker */}
-                <div className="space-y-1">
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-                    <span>Precipitate Color (Color Picker):</span>
-                    <span className="font-mono text-[11px]">{contributorPptColor}</span>
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="color"
-                      value={contributorPptColor}
-                      onChange={(e) => setContributorPptColor(e.target.value)}
-                      className="h-9 w-14 rounded-lg cursor-pointer bg-transparent border border-slate-300 dark:border-slate-700 p-0.5"
-                    />
-                    <div
-                      className="flex-1 h-9 rounded-lg border border-slate-300 dark:border-slate-700 flex items-center justify-center font-mono text-xs font-bold text-slate-900 shadow-inner"
-                      style={{ backgroundColor: contributorPptColor }}
-                    >
-                      Ppt Layer Preview
-                    </div>
-                  </div>
-                </div>
-
-                {/* Gas Evolved Specification */}
-                <div className="space-y-1">
-                  <label className="font-semibold text-slate-700 dark:text-slate-300">
-                    Gas Evolution Specification:
-                  </label>
-                  <input
-                    type="text"
-                    value={contributorGasType}
-                    onChange={(e) => setContributorGasType(e.target.value)}
-                    placeholder="e.g. Brisk CO2 Effervescence / NH3 Vapors"
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleApplyContributorSpec}
-                  className="w-full rounded-xl bg-blue-600 hover:bg-blue-500 text-white p-2.5 font-bold text-xs shadow-md transition-colors"
-                >
-                  Apply Specification to Active Tube
-                </button>
-              </div>
-            </div>
-          </div>
+          )}
         </div>
       )}
 
-      {/* APPARATUS CODE BLOCKS WORKSPACE (Scratch-Style C-Blocks + Java Logic) */}
-      {activeTab === 'codeblocks' && (
-        <div className="space-y-5">
+      {modalMode === 'codeblocks' && (
+        <div className="space-y-4">
           <LabBlockWorkspace
             mode="chemistry"
             blocks={chemistryBlocks}
             onChangeBlocks={setChemistryBlocks}
             onExecute={handleExecuteChemistryBlocks}
+            jsonPreview={chemistryCodeScript}
+            onImportJson={(raw) => handleRunChemistryCode(raw)}
+            statusMessage={chemistryCodeStatus}
             presets={CHEMISTRY_APPARATUS_PRESETS.map((p) => ({
               id: p.id,
               name: p.name,
               signature: p.signature,
-              onLoadBlocks: () => {
-                setChemistryCodeScript(JSON.stringify(p.payload, null, 2));
-                return mapChemPresetToBlocks(p);
-              },
+              onLoadBlocks: () => mapChemPresetToBlocks(p),
             }))}
-            jsonPreview={chemistryCodeScript}
-            onImportJson={(raw) => {
-              setChemistryCodeScript(raw);
-              handleRunChemistryCode(raw);
-            }}
-            statusMessage={chemistryCodeStatus}
           />
-
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-                <Gauge className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-                Clamped Test Tube Live Reaction Telemetry
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                  {mountedSlotId ? `Stand Slot #${mountedSlotId}` : 'Free Clamp Tube'} · {heldTube.waterMl.toFixed(1)} mL H₂O
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('bench')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-semibold text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  View Bench
-                </button>
-              </div>
+          <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                Direct JSON Apparatus Runner
+              </span>
+              <button
+                type="button"
+                onClick={() => handleRunChemistryCode()}
+                className="rounded-lg bg-cyan-600 px-3 py-1.5 font-mono text-xs font-bold text-white hover:bg-cyan-700"
+              >
+                Run JSON
+              </button>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
-                <div className="text-[10px] font-semibold uppercase text-slate-500">Sample &amp; Reagents</div>
-                <div className="font-bold text-slate-900 dark:text-white">
-                  {heldTube.salt ? `${heldTube.salt.label} (${heldTube.salt.formula})` : 'No Salt Added'}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Reagents: {heldTube.reagents.length > 0 ? heldTube.reagents.join(', ') : 'None'}
-                </div>
+            <textarea
+              rows={7}
+              value={chemistryCodeScript}
+              onChange={(e) => setChemistryCodeScript(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 font-mono text-xs"
+            />
+            {chemistryCodeStatus && (
+              <div className="font-mono text-xs text-emerald-700 dark:text-emerald-400">
+                {chemistryCodeStatus}
               </div>
-
-              <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
-                <div className="text-[10px] font-semibold uppercase text-slate-500">Solution Appearance</div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className="h-4 w-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0"
-                    style={{ backgroundColor: heldReaction.liquidColor }}
-                  />
-                  <span className="font-bold text-slate-900 dark:text-white truncate">
-                    {heldReaction.precipitate || 'Clear Solution'}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {heldTube.isHeating ? `Heating (${heldTube.burnerFlameType} flame)` : 'Room Temperature'}
-                </div>
-              </div>
-
-              <div className="asan-stat-card rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
-                <div className="text-[10px] font-semibold uppercase text-slate-500">Observation / Gas</div>
-                <div className="font-bold text-slate-900 dark:text-white truncate">
-                  {heldReaction.gas || 'No gas evolved'}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {heldReaction.observations[heldReaction.observations.length - 1] || 'Ready for reagents'}
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         </div>
+      )}
+
+      {modalMode === 'contributor_fx' && (
+        <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+              Custom Solution &amp; Precipitate Spec ({activeHand})
+            </h2>
+            <button
+              type="button"
+              onClick={() => setModalMode(null)}
+              className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+            <label className="space-y-1 font-mono">
+              <span>Liquid Color</span>
+              <input
+                type="color"
+                value={contributorCustomColor}
+                onChange={(e) => setContributorCustomColor(e.target.value)}
+                className="block h-9 w-full rounded border border-slate-200 dark:border-slate-700"
+              />
+            </label>
+            <label className="space-y-1 font-mono">
+              <span>Precipitate Label</span>
+              <input
+                type="text"
+                value={contributorPptName}
+                onChange={(e) => setContributorPptName(e.target.value)}
+                className="w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2"
+              />
+            </label>
+            <label className="space-y-1 font-mono">
+              <span>Precipitate Color</span>
+              <input
+                type="color"
+                value={contributorPptColor}
+                onChange={(e) => setContributorPptColor(e.target.value)}
+                className="block h-9 w-full rounded border border-slate-200 dark:border-slate-700"
+              />
+            </label>
+            <label className="space-y-1 font-mono">
+              <span>Gas Description</span>
+              <input
+                type="text"
+                value={contributorGasType}
+                onChange={(e) => setContributorGasType(e.target.value)}
+                className="w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2"
+              />
+            </label>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              updateActiveTube((t) => ({
+                ...t,
+                customColor: contributorCustomColor,
+                notes: `${contributorPptName} | ${contributorGasType}`,
+              }));
+              setBenchNotice(`Applied custom appearance spec to ${activeHand}.`);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 font-mono text-xs font-bold text-white hover:bg-indigo-700"
+          >
+            <Check className="h-3.5 w-3.5" />
+            Apply to {activeHand}
+          </button>
+        </div>
+      )}
+
+      {/* ================= FLOATING RESIZABLE POPUP: CASIO FX-82MS CALCULATOR ================= */}
+      {calcPopupOpen && (
+        <FloatingToolWindow
+          title="Casio fx-82MS Scientific Calculator"
+          icon={<Calculator className="h-4 w-4 text-blue-600 dark:text-cyan-400" />}
+          initialPos={{ x: 96, y: 76 }}
+          initialSize={{ w: 390, h: 590 }}
+          minSize={{ w: 320, h: 420 }}
+          maxSize={{ w: 540, h: 740 }}
+          onClose={() => setCalcPopupOpen(false)}
+        >
+          <CasioFx82MsView compactPopup />
+        </FloatingToolWindow>
+      )}
+
+      {/* ================= FLOATING RESIZABLE POPUP: LAB REACTION TIMER ================= */}
+      {timerPopupOpen && (
+        <FloatingToolWindow
+          title="Chemistry Lab Precision Timer"
+          icon={<TimerIcon className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
+          initialPos={{ x: 520, y: 96 }}
+          initialSize={{ w: 300, h: 250 }}
+          minSize={{ w: 250, h: 210 }}
+          maxSize={{ w: 460, h: 420 }}
+          onClose={() => setTimerPopupOpen(false)}
+        >
+          <div className="space-y-3 text-slate-900 dark:text-white">
+            <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-slate-900 font-mono text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setTimerMode('stopwatch');
+                  setTimerRunning(false);
+                  setTimerElapsedMs(0);
+                }}
+                className={`flex-1 rounded py-1 font-bold ${
+                  timerMode === 'stopwatch'
+                    ? 'bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950'
+                    : 'text-slate-500'
+                }`}
+              >
+                Stopwatch
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTimerMode('countdown');
+                  setTimerRunning(false);
+                  setTimerElapsedMs(0);
+                }}
+                className={`flex-1 rounded py-1 font-bold ${
+                  timerMode === 'countdown'
+                    ? 'bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950'
+                    : 'text-slate-500'
+                }`}
+              >
+                Countdown
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-900 text-emerald-400 py-3 text-center font-mono text-3xl font-bold tracking-widest tabular-nums">
+              {formatClock(timerDisplayMs)}
+            </div>
+
+            {timerMode === 'countdown' && (
+              <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
+                {[60_000, 120_000, 300_000, 600_000].map((ms) => (
+                  <button
+                    key={ms}
+                    type="button"
+                    onClick={() => {
+                      setTimerRunning(false);
+                      setCountdownTargetMs(ms);
+                      setTimerElapsedMs(0);
+                    }}
+                    className={`rounded border py-1 font-bold ${
+                      countdownTargetMs === ms
+                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                        : 'border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {ms / 60000}m
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 font-mono text-xs">
+              <button
+                type="button"
+                onClick={() => setTimerRunning((r) => !r)}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold text-white ${
+                  timerRunning ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {timerRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {timerRunning ? 'Pause' : 'Start'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTimerRunning(false);
+                  setTimerElapsedMs(0);
+                }}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 font-bold hover:bg-slate-200/70 dark:hover:bg-slate-800"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </button>
+            </div>
+          </div>
+        </FloatingToolWindow>
       )}
     </div>
   );

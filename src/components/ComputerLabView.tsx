@@ -157,13 +157,24 @@ export const ComputerLabView: React.FC = () => {
 
   const savedToastTimerRef = useRef<number | null>(null);
 
-  // Sync storage when account switches
+  // Sync storage when account switches or DB workspace state hydrates
+  const hydratingRef = useRef(false);
   useEffect(() => {
-    const loaded = loadWorkspaces(userKey);
-    setWorkspaces(loaded);
-    setActiveWsId(loaded[0]?.id || '');
-    setAutoDetectPrefs(loadAutoDetectPrefs(userKey));
-    setPrintSpecs(loadPrintSpecs(userKey));
+    const applyLoaded = () => {
+      hydratingRef.current = true;
+      const loaded = loadWorkspaces(userKey);
+      setWorkspaces(loaded);
+      setActiveWsId((prev) => (loaded.some((w) => w.id === prev) ? prev : loaded[0]?.id || ''));
+      setAutoDetectPrefs(loadAutoDetectPrefs(userKey));
+      setPrintSpecs(loadPrintSpecs(userKey));
+      queueMicrotask(() => {
+        hydratingRef.current = false;
+      });
+    };
+    applyLoaded();
+    const onHydrated = () => applyLoaded();
+    window.addEventListener('asan:workspace-states-hydrated', onHydrated);
+    return () => window.removeEventListener('asan:workspace-states-hydrated', onHydrated);
   }, [userKey]);
 
   // Bidirectional SuperNav synchronization
@@ -176,6 +187,7 @@ export const ComputerLabView: React.FC = () => {
 
   // Auto-persist workspaces
   useEffect(() => {
+    if (hydratingRef.current) return;
     saveWorkspaces(userKey, workspaces);
   }, [userKey, workspaces]);
 

@@ -25,6 +25,11 @@ import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import { apiFetch, apiPublicFetch } from '../lib/api';
 import {
+  WORKSPACE_STATES_HYDRATED_EVENT,
+  getHydratedWorkspaceState,
+  saveWorkspaceStateToDb,
+} from '../lib/workspaceStateSync';
+import {
   guestCreateCountdown,
   guestCreateStudyLog,
   guestDeleteCountdown,
@@ -367,19 +372,98 @@ export const TimersView: React.FC<TimersViewProps> = ({
   }, [userKey]);
 
   useEffect(() => {
+    const prefs = {
+      soundId: testAlarmSound,
+      customPersistSec: customAlarmPersistSec,
+      wakeLock: examWakeLock,
+    };
     try {
-      localStorage.setItem(
-        testAlarmPrefKey(userKey),
-        JSON.stringify({
-          soundId: testAlarmSound,
-          customPersistSec: customAlarmPersistSec,
-          wakeLock: examWakeLock,
-        })
-      );
+      localStorage.setItem(testAlarmPrefKey(userKey), JSON.stringify(prefs));
     } catch {
       // ignore
     }
-  }, [userKey, testAlarmSound, customAlarmPersistSec, examWakeLock]);
+    saveWorkspaceStateToDb(userKey, 'timer_alarm_prefs', prefs, { isGuest });
+  }, [userKey, isGuest, testAlarmSound, customAlarmPersistSec, examWakeLock]);
+
+  useEffect(() => {
+    const onHydrated = () => {
+      const dbAlarm = getHydratedWorkspaceState<{
+        soundId?: TestAlarmPresetId;
+        customPersistSec?: number;
+        wakeLock?: boolean;
+      }>(userKey, 'timer_alarm_prefs');
+      if (dbAlarm) {
+        if (dbAlarm.soundId) setTestAlarmSound(dbAlarm.soundId);
+        if (typeof dbAlarm.customPersistSec === 'number') {
+          setCustomAlarmPersistSec(Math.max(1, Math.min(300, Math.round(dbAlarm.customPersistSec))));
+        }
+        if (typeof dbAlarm.wakeLock === 'boolean') setExamWakeLock(dbAlarm.wakeLock);
+      }
+
+      const dbExam = getHydratedWorkspaceState<Record<string, unknown>>(userKey, 'timer_active_exam');
+      if (dbExam && dbExam.subject) {
+        setActiveExam({
+          ...(dbExam as unknown as ActiveExamSession),
+          firedCheckpoints: new Set(
+            Array.isArray(dbExam.firedCheckpoints) ? (dbExam.firedCheckpoints as string[]) : []
+          ),
+        });
+      }
+
+      const dbBasic = getHydratedWorkspaceState<{
+        label?: string;
+        hours?: number;
+        minutes?: number;
+        seconds?: number;
+        wakeLock?: boolean;
+        running?: boolean;
+        targetEndMs?: number | null;
+        remainingSec?: number;
+      }>(userKey, 'timer_basic');
+      if (dbBasic) {
+        if (typeof dbBasic.label === 'string') setBasicLabel(dbBasic.label);
+        if (typeof dbBasic.hours === 'number') setBasicHours(Math.max(0, Math.min(99, Math.floor(dbBasic.hours))));
+        if (typeof dbBasic.minutes === 'number') setBasicMinutes(Math.max(0, Math.min(59, Math.floor(dbBasic.minutes))));
+        if (typeof dbBasic.seconds === 'number') setBasicSeconds(Math.max(0, Math.min(59, Math.floor(dbBasic.seconds))));
+        if (typeof dbBasic.wakeLock === 'boolean') setBasicWakeLock(dbBasic.wakeLock);
+        if (typeof dbBasic.targetEndMs === 'number' || dbBasic.targetEndMs === null) {
+          setBasicTargetEndMs(dbBasic.targetEndMs ?? null);
+        }
+        if (dbBasic.running && dbBasic.targetEndMs && dbBasic.targetEndMs > Date.now()) {
+          setBasicRunning(true);
+          setBasicRemainingSec(Math.max(0, Math.ceil((dbBasic.targetEndMs - Date.now()) / 1000)));
+        } else if (typeof dbBasic.remainingSec === 'number') {
+          setBasicRunning(false);
+          setBasicRemainingSec(dbBasic.remainingSec);
+        }
+      }
+
+      const dbSw = getHydratedWorkspaceState<{
+        running?: boolean;
+        startWallMs?: number;
+        accumulatedUs?: number;
+        laps?: { index: number; totalUs: number; splitUs: number }[];
+      }>(userKey, 'timer_stopwatch');
+      if (dbSw && typeof dbSw === 'object') {
+        const acc = typeof dbSw.accumulatedUs === 'number' ? dbSw.accumulatedUs : 0;
+        const startWall = typeof dbSw.startWallMs === 'number' ? dbSw.startWallMs : Date.now();
+        const isRun = Boolean(dbSw.running);
+        swStartWallMsRef.current = startWall;
+        swAccumulatedUsRef.current = isRun ? acc + Math.max(0, (Date.now() - startWall) * 1000) : acc;
+        setSwElapsedUs(swAccumulatedUsRef.current);
+        setSwRunning(isRun);
+        if (Array.isArray(dbSw.laps)) setLaps(dbSw.laps);
+      }
+
+      const dbPunch = getHydratedWorkspaceState<string | number>(userKey, 'timer_study_punch');
+      if (dbPunch !== null && dbPunch !== undefined && dbPunch !== '') {
+        const num = Number(dbPunch);
+        if (Number.isFinite(num) && num > 0) setPunchInMs(num);
+      }
+    };
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
+    return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
+  }, [userKey]);
 
   useEffect(() => () => stopActiveTestAlarm(), []);
 
@@ -575,24 +659,24 @@ export const TimersView: React.FC<TimersViewProps> = ({
     return items;
   }, [seatingTime, readingMinutes, writingMinutes]);
 
-  // Persist activeExam to localStorage on every transition
+  // Persist activeExam to localStorage + DB on every transition
   useEffect(() => {
     try {
       if (!activeExam) {
         localStorage.removeItem(EXAM_PERSIST_KEY);
+        saveWorkspaceStateToDb(userKey, 'timer_active_exam', null, { isGuest });
       } else {
-        localStorage.setItem(
-          EXAM_PERSIST_KEY,
-          JSON.stringify({
-            ...activeExam,
-            firedCheckpoints: Array.from(activeExam.firedCheckpoints),
-          })
-        );
+        const serializedObj = {
+          ...activeExam,
+          firedCheckpoints: Array.from(activeExam.firedCheckpoints),
+        };
+        localStorage.setItem(EXAM_PERSIST_KEY, JSON.stringify(serializedObj));
+        saveWorkspaceStateToDb(userKey, 'timer_active_exam', serializedObj, { isGuest });
       }
     } catch {
       // ignore storage errors
     }
-  }, [activeExam]);
+  }, [activeExam, userKey, isGuest]);
 
   const enterExamFullscreen = useCallback(() => {
     const el = examConsoleRef.current;
@@ -1063,23 +1147,22 @@ export const TimersView: React.FC<TimersViewProps> = ({
 
   // --- BASIC TIMER ENGINE (wall-clock persisted) ---
   useEffect(() => {
+    const basicPayload = {
+      label: basicLabel,
+      hours: basicHours,
+      minutes: basicMinutes,
+      seconds: basicSeconds,
+      wakeLock: basicWakeLock,
+      running: basicRunning,
+      targetEndMs: basicTargetEndMs,
+      remainingSec: basicRemainingSec,
+    };
     try {
-      localStorage.setItem(
-        BASIC_PERSIST_KEY,
-        JSON.stringify({
-          label: basicLabel,
-          hours: basicHours,
-          minutes: basicMinutes,
-          seconds: basicSeconds,
-          wakeLock: basicWakeLock,
-          running: basicRunning,
-          targetEndMs: basicTargetEndMs,
-          remainingSec: basicRemainingSec,
-        })
-      );
+      localStorage.setItem(BASIC_PERSIST_KEY, JSON.stringify(basicPayload));
     } catch {
       // ignore
     }
+    saveWorkspaceStateToDb(userKey, 'timer_basic', basicPayload, { isGuest });
   }, [
     basicLabel,
     basicHours,
@@ -1089,6 +1172,8 @@ export const TimersView: React.FC<TimersViewProps> = ({
     basicRunning,
     basicTargetEndMs,
     basicRemainingSec,
+    userKey,
+    isGuest,
   ]);
 
   useEffect(() => {
@@ -1123,20 +1208,19 @@ export const TimersView: React.FC<TimersViewProps> = ({
 
   // --- MICROSECOND STOPWATCH ENGINE (wall-clock persisted) ---
   useEffect(() => {
+    const swPayload = {
+      running: swRunning,
+      startWallMs: swStartWallMsRef.current,
+      accumulatedUs: swAccumulatedUsRef.current,
+      laps,
+    };
     try {
-      localStorage.setItem(
-        SW_PERSIST_KEY,
-        JSON.stringify({
-          running: swRunning,
-          startWallMs: swStartWallMsRef.current,
-          accumulatedUs: swAccumulatedUsRef.current,
-          laps,
-        })
-      );
+      localStorage.setItem(SW_PERSIST_KEY, JSON.stringify(swPayload));
     } catch {
       // ignore
     }
-  }, [swRunning, laps]);
+    saveWorkspaceStateToDb(userKey, 'timer_stopwatch', swPayload, { isGuest });
+  }, [swRunning, laps, userKey, isGuest]);
 
   useEffect(() => {
     if (!swRunning) {
@@ -1183,6 +1267,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
     } catch {
       // ignore
     }
+    saveWorkspaceStateToDb(userKey, 'timer_stopwatch', null, { isGuest });
   };
 
   const handleSwLap = () => {
@@ -1230,6 +1315,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
     } catch {
       // ignore
     }
+    saveWorkspaceStateToDb(userKey, 'timer_study_punch', String(now), { isGuest });
   };
 
   const computeAndLogStudyHours = async (inMs: number, outMs: number) => {
@@ -1261,6 +1347,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
       } catch {
         // ignore
       }
+      saveWorkspaceStateToDb(userKey, 'timer_study_punch', null, { isGuest });
       setManualInTime('');
       setManualOutTime('');
       setLoggerMsg(

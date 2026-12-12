@@ -42,6 +42,11 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import {
+  WORKSPACE_STATES_HYDRATED_EVENT,
+  getHydratedWorkspaceState,
+  saveWorkspaceStateToDb,
+} from '../lib/workspaceStateSync';
+import {
   DEFAULT_STUDIO_SHORTCUTS,
   STUDIO_SHORTCUT_UPDATED_EVENT,
   type StudioShortcutMap,
@@ -663,7 +668,8 @@ export const MotionVisualizer3D: React.FC = () => {
     } catch {
       // ignore
     }
-  }, [autoSaveEnabled]);
+    saveWorkspaceStateToDb(userKey, 'motion_3d_prefs', String(autoSaveEnabled), { isGuest });
+  }, [autoSaveEnabled, isGuest, userKey]);
 
   // Save XML to sessionStorage & localStorage periodically when AutoSave is ON (plus debounced on state change)
   const persistXMLToStorage = useCallback(() => {
@@ -672,12 +678,13 @@ export const MotionVisualizer3D: React.FC = () => {
       sessionStorage.setItem(SESSION_XML_KEY, xml);
       if (autoSaveEnabled) {
         localStorage.setItem(LOCAL_AUTOSAVE_XML_KEY, xml);
+        saveWorkspaceStateToDb(userKey, 'motion_3d_autosave', xml, { isGuest, debounceMs: 900 });
       }
       setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     } catch {
       // ignore quota errors
     }
-  }, [autoSaveEnabled, buildXMLPayload]);
+  }, [autoSaveEnabled, buildXMLPayload, isGuest, userKey]);
 
   useEffect(() => {
     const timer = window.setTimeout(persistXMLToStorage, 900);
@@ -697,6 +704,7 @@ export const MotionVisualizer3D: React.FC = () => {
     } catch {
       // ignore
     }
+    saveWorkspaceStateToDb(userKey, 'motion_3d_models', next, { isGuest });
   };
 
   const handleSaveCurrentToModels = () => {
@@ -746,6 +754,27 @@ export const MotionVisualizer3D: React.FC = () => {
     setEditingObjectId(null);
     setSelectedId(null);
   }, []);
+
+  // Rehydrate 3D saved models & autosave when DB workspace state syncs
+  useEffect(() => {
+    const onHydrated = () => {
+      const dbModels = getHydratedWorkspaceState<SavedModelEntry[]>(userKey, 'motion_3d_models');
+      if (Array.isArray(dbModels) && dbModels.length > 0) {
+        setSavedModels(dbModels);
+      }
+      const dbAutoPref = getHydratedWorkspaceState<string | boolean>(userKey, 'motion_3d_prefs');
+      if (dbAutoPref !== null && dbAutoPref !== undefined) {
+        setAutoSaveEnabled(dbAutoPref === true || dbAutoPref === 'true');
+      }
+      const dbXml = getHydratedWorkspaceState<string>(userKey, 'motion_3d_autosave');
+      if (typeof dbXml === 'string' && dbXml.trim() && !sessionStorage.getItem(SESSION_XML_KEY)) {
+        const parsed = parseStudioFromXML(dbXml);
+        if (parsed) applyParsedXML(parsed);
+      }
+    };
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
+    return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
+  }, [userKey, applyParsedXML]);
 
   const handleLoadSavedModel = (entry: SavedModelEntry) => {
     const parsed = parseStudioFromXML(entry.xml);

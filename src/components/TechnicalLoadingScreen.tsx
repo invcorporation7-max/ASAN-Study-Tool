@@ -14,6 +14,13 @@ export interface TechnicalLoadingScreenProps {
   phase?: 'entering' | 'opening' | 'exiting';
   statusLabel?: string;
   compactPreview?: boolean;
+  insightOverride?: LoadingInsight;
+  skipInsightTypewriter?: boolean;
+  progressPercent?: number;
+  onInsightProgress?: (fraction: number) => void;
+  onInsightComplete?: () => void;
+  isHoldingToRead?: boolean;
+  onHoldChange?: (holding: boolean) => void;
 }
 
 const CX = 220;
@@ -59,6 +66,13 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
   phase = 'entering',
   statusLabel,
   compactPreview = false,
+  insightOverride,
+  skipInsightTypewriter = false,
+  progressPercent,
+  onInsightProgress,
+  onInsightComplete,
+  isHoldingToRead = false,
+  onHoldChange,
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -71,9 +85,10 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
   const [typedHeadlineLen, setTypedHeadlineLen] = useState<number>(() =>
     prefersReducedMotion ? resolvedHeadline.length : 0
   );
-  const [insight, setInsight] = useState<LoadingInsight>(() => pickLoadingInsight());
+  const [fallbackInsight] = useState<LoadingInsight>(() => pickLoadingInsight());
+  const insight = insightOverride || fallbackInsight;
   const [typedInsightLen, setTypedInsightLen] = useState<number>(() =>
-    prefersReducedMotion ? insight.text.length : 0
+    prefersReducedMotion || skipInsightTypewriter ? insight.text.length : 0
   );
 
   useEffect(() => {
@@ -110,11 +125,13 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
     };
   }, [resolvedHeadline, gatewayMode, compactPreview, prefersReducedMotion]);
 
-  // Typewriter animation for study strategy / wisdom / ASAN tip on tech-circle loading screen
+  // Keep a single constant Words of Wisdom insight throughout one load & signal completion after text finishes typing
   useEffect(() => {
     if (compactPreview || gatewayMode) return;
-    if (prefersReducedMotion) {
+    if (prefersReducedMotion || skipInsightTypewriter) {
       setTypedInsightLen(insight.text.length);
+      onInsightProgress?.(1);
+      onInsightComplete?.();
       return;
     }
 
@@ -122,31 +139,51 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
     let idx = 0;
     let timerId = 0;
     setTypedInsightLen(0);
+    onInsightProgress?.(0);
 
     const typeNext = () => {
       if (cancelled) return;
       idx += 1;
       setTypedInsightLen(idx);
+      const total = Math.max(1, insight.text.length);
+      onInsightProgress?.(Math.min(1, idx / total));
       if (idx < insight.text.length) {
         const ch = insight.text[idx - 1];
-        const delay = ch === ',' || ch === '—' ? 52 : ch === '.' ? 85 : 22;
+        const delay = ch === ',' || ch === '—' ? 46 : ch === '.' ? 78 : 21;
         timerId = window.setTimeout(typeNext, delay);
       } else {
-        // Hold completed message so the user can finish reading, then rotate if still loading
-        timerId = window.setTimeout(() => {
-          if (!cancelled) {
-            setInsight((prev) => pickLoadingInsight(prev.text));
-          }
-        }, 3600);
+        onInsightComplete?.();
       }
     };
 
-    timerId = window.setTimeout(typeNext, 260);
+    timerId = window.setTimeout(typeNext, 220);
     return () => {
       cancelled = true;
       window.clearTimeout(timerId);
     };
-  }, [insight.text, compactPreview, gatewayMode, prefersReducedMotion]);
+  }, [
+    insight.text,
+    compactPreview,
+    gatewayMode,
+    prefersReducedMotion,
+    skipInsightTypewriter,
+    onInsightProgress,
+    onInsightComplete,
+  ]);
+
+  // Global release safety so click-and-hold never gets stuck if pointer leaves viewport
+  useEffect(() => {
+    if (compactPreview || gatewayMode || !onHoldChange) return;
+    const release = () => onHoldChange(false);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('blur', release);
+    };
+  }, [compactPreview, gatewayMode, onHoldChange]);
 
   const dots = '.'.repeat(dotCount);
   const bootPrefs = !compactPreview && !styleVariant ? loadBootVisualPrefs() : {};
@@ -543,9 +580,27 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
     );
   }
 
+  const computedFallbackPct = Math.round((typedInsightLen / Math.max(1, insight.text.length)) * 100);
+  const clampedPct = Math.max(
+    0,
+    Math.min(100, Math.round(typeof progressPercent === 'number' ? progressPercent : computedFallbackPct))
+  );
+
+  const handleRootPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (compactPreview || gatewayMode || !onHoldChange) return;
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('button, a, input, select, textarea, [role="button"]')) {
+      return;
+    }
+    onHoldChange(true);
+  };
+
   return (
     <div
-      className={`flex ${gatewayMode ? 'fixed inset-0 z-[70] pointer-events-none' : 'min-h-screen w-full'} flex-col items-center justify-center px-6 py-8 select-none transition-colors ${
+      onPointerDown={handleRootPointerDown}
+      onPointerUp={() => onHoldChange?.(false)}
+      onPointerCancel={() => onHoldChange?.(false)}
+      className={`flex ${gatewayMode ? 'fixed inset-0 z-[70] pointer-events-none' : 'min-h-screen w-full cursor-pointer'} flex-col items-center justify-center px-6 py-8 select-none transition-colors ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'
       } ${gatewayStageClass}`}
       style={{
@@ -594,11 +649,35 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
           )}
         </div>
 
-        {/* Typewriter Study Strategy / Wisdom / Seldom ASAN Feature Tip */}
+        {/* Loaded Percentage + Constant Study Strategy / Words of Wisdom / Hold-to-Read */}
         {!gatewayMode && (
-          <div className="mt-5 max-w-xl text-center space-y-1.5 min-h-[68px] px-2">
+          <div className="mt-4 max-w-xl w-full text-center space-y-2 min-h-[94px] px-2">
+            {/* Real Loaded Percentage & Progress Bar directly above kicker */}
+            <div className="mx-auto max-w-xs space-y-1">
+              <div
+                className="flex items-center justify-between font-mono text-[11px] font-bold tracking-wider tabular-nums"
+                style={{ color: customPrimary || (isDark ? '#BAE6FD' : '#1E3A8A') }}
+              >
+                <span>{isHoldingToRead ? 'HOLDING VIEW' : 'LOADING WORKSPACE'}</span>
+                <span>{clampedPct}%</span>
+              </div>
+              <div
+                className={`h-1.5 w-full overflow-hidden rounded-full ${
+                  isDark ? 'bg-slate-800/90' : 'bg-slate-200/90'
+                }`}
+              >
+                <div
+                  className="h-full rounded-full transition-[width] duration-150 ease-out"
+                  style={{
+                    width: `${clampedPct}%`,
+                    backgroundColor: customPrimary || (isDark ? '#38BDF8' : '#2563EB'),
+                  }}
+                />
+              </div>
+            </div>
+
             <div
-              className="font-sans text-[11px] font-semibold tracking-wider uppercase opacity-75"
+              className="pt-1 font-sans text-[11px] font-semibold tracking-wider uppercase opacity-80"
               style={{ color: customSecondary || (isDark ? '#7DD3FC' : '#2563EB') }}
             >
               {insight.kicker}
@@ -620,6 +699,21 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
                 />
               )}
             </p>
+            <div
+              className={`font-mono text-[10px] tracking-wide transition-colors ${
+                isHoldingToRead
+                  ? isDark
+                    ? 'text-amber-300 font-semibold'
+                    : 'text-amber-700 font-semibold'
+                  : isDark
+                    ? 'text-slate-400'
+                    : 'text-slate-500'
+              }`}
+            >
+              {isHoldingToRead
+                ? 'Holding — release mouse / finger when ready to continue'
+                : 'Press and hold anywhere on screen to pause and finish reading'}
+            </div>
           </div>
         )}
       </div>

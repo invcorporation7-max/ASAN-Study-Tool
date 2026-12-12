@@ -54,6 +54,14 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     loadNotifications();
   }, [loadNotifications]);
 
+  useEffect(() => {
+    const onProfileUpdated = () => {
+      void loadNotifications();
+    };
+    window.addEventListener('asan:profile-updated', onProfileUpdated);
+    return () => window.removeEventListener('asan:profile-updated', onProfileUpdated);
+  }, [loadNotifications]);
+
   const handleRequestBrowserNotifications = async () => {
     if (typeof Notification === 'undefined') return;
     const perm = await Notification.requestPermission();

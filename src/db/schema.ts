@@ -626,6 +626,16 @@ export const userVaultFiles = pgTable('user_vault_files', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const userWorkspaceStates = pgTable('user_workspace_states', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  stateKey: text('state_key').notNull(),
+  payload: jsonb('payload').$type<unknown>().notNull().default({}),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   tasks: many(tasks),
   calendarEvents: many(calendarEvents),

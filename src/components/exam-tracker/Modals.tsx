@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Crop,
   Download,
   ExternalLink,
   FileText,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   RotateCw,
   ScanLine,
+  Scissors,
   Share2,
   Trash2,
   Upload,
@@ -20,6 +22,7 @@ import {
 } from 'lucide-react';
 import { ddMmYyyyToIso, isoToDdMmYyyy } from '../../lib/examLedgerSync';
 import { decodeExamCode, generateExamCode } from './examCode';
+import { PdfCropEditorModal } from './PdfCropEditorModal';
 import {
   ALL_CLASSES,
   BUILTIN_BOARDS,
@@ -622,6 +625,7 @@ export const ExamFormModal: React.FC<{
   const [newChapterClass, setNewChapterClass] = useState('11');
   const [shareFeedbackSlot, setShareFeedbackSlot] = useState<string | null>(null);
   const [scannerSlot, setScannerSlot] = useState<AttachmentSlot | null>(null);
+  const [cropSlot, setCropSlot] = useState<{ slot: AttachmentSlot; file: Blob } | null>(null);
   const [uploadingSlot, setUploadingSlot] = useState<AttachmentSlot | null>(null);
 
   useEffect(() => {
@@ -1435,6 +1439,31 @@ export const ExamFormModal: React.FC<{
                       >
                         <Camera className="w-3 h-3" /> Scan PDF
                       </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (ref) {
+                            try {
+                              const loaded = await getFileBlobOfflineFirst(ref);
+                              setCropSlot({ slot, file: loaded.blob });
+                            } catch {
+                              // ignore
+                            }
+                          } else {
+                            const inp = document.createElement('input');
+                            inp.type = 'file';
+                            inp.accept = '.pdf';
+                            inp.onchange = async () => {
+                              const f = inp.files?.[0];
+                              if (f) setCropSlot({ slot, file: f });
+                            };
+                            inp.click();
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-white dark:hover:bg-slate-900 inline-flex items-center gap-1 text-blue-600 dark:text-blue-400"
+                      >
+                        <Scissors className="w-3 h-3" /> Crop PDF
+                      </button>
                       {ref && (
                         <>
                           <button
@@ -1517,6 +1546,17 @@ export const ExamFormModal: React.FC<{
           defaultFileName={`${effectiveCode}-${SLOT_META[scannerSlot].token}.pdf`}
           onClose={() => setScannerSlot(null)}
           onCompiled={(ref) => slotSetter(scannerSlot, ref)}
+        />
+      )}
+
+      {cropSlot && (
+        <PdfCropEditorModal
+          open={Boolean(cropSlot)}
+          slot={cropSlot.slot}
+          initialFile={cropSlot.file}
+          examCode={effectiveCode}
+          onClose={() => setCropSlot(null)}
+          onCompiled={(ref) => slotSetter(cropSlot.slot, ref)}
         />
       )}
     </div>

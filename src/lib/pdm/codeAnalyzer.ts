@@ -114,48 +114,122 @@ export function extractVdtForClass(code: string, language: ProgrammingLanguage):
       if (braceDepth <= 1) inMethod = false;
     });
   } else if (language === 'python') {
-    let inDef = false;
+    // Stack of active blocks: { type: 'class' | 'def', name: string, indent: number }
+    const scopeStack: { type: 'class' | 'def'; name: string; indent: number }[] = [];
+
+    const inferPyExprType = (expr: string): string => {
+      const e = expr.trim();
+      if (!e) return 'object';
+      if (/^int\s*\(/.test(e) || /^-?\d+$/.test(e) || /\b(?:len|ord|count|index)\s*\(/.test(e)) return 'int';
+      if (/^float\s*\(/.test(e) || /^-?\d+\.\d+$/.test(e) || /\b(?:math\.(?:sqrt|sin|cos|tan|log|exp)|pow)\s*\(/.test(e) || (/\d+\s*\/\s*\d+/.test(e) && !/\/\//.test(e))) return 'float';
+      if (/^(?:True|False)\b/.test(e) || /^(?:not\s+|\S+\s+(?:==|!=|<|>|<=|>=|in|not in|is)\s+)/.test(e)) return 'bool';
+      if (/^["']/.test(e) || /^f["']/.test(e) || /^str\s*\(/.test(e) || /^input\s*\(/.test(e) || /\.(?:strip|lower|upper|title|replace|format)\s*\(/.test(e)) return 'str';
+      if (/^\[.*\]$/.test(e) || /^list\s*\(/.test(e)) return 'list';
+      if (/^\{.*:.*\}$/.test(e) || /^dict\s*\(/.test(e)) return 'dict';
+      if (/^\{.*\}$/.test(e) || /^set\s*\(/.test(e)) return 'set';
+      if (/^\(.*\)$/.test(e) || /^tuple\s*\(/.test(e)) return 'tuple';
+      if (/\/\//.test(e) || /%/.test(e)) return 'int';
+      return 'object';
+    };
+
     lines.forEach((rawLine) => {
       const commentMatch = rawLine.match(/#(.*)$/);
       const inlineComment = commentMatch ? commentMatch[1].trim() : undefined;
       const indent = rawLine.search(/\S/);
       const line = rawLine.replace(/#.*$/, '').trim();
-      if (!line) return;
-      if (indent === 0 && !line.startsWith('def ') && !line.startsWith('class ')) {
-        inDef = false;
+      if (!line || indent < 0) return;
+
+      // Pop blocks from scopeStack when indentation returns or decreases
+      while (scopeStack.length > 0 && indent <= scopeStack[scopeStack.length - 1].indent) {
+        scopeStack.pop();
       }
-      const defMatch = line.match(/^def\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*:/);
+
+      const currentClass = [...scopeStack].reverse().find((s) => s.type === 'class');
+      const currentDef = [...scopeStack].reverse().find((s) => s.type === 'def');
+
+      // Class definition: class ClassName(Base):
+      const classMatch = line.match(/^class\s+([A-Za-z_]\w*)(?:\([^)]*\))?\s*:/);
+      if (classMatch) {
+        scopeStack.push({ type: 'class', name: classMatch[1], indent });
+        return;
+      }
+
+      // Method / Function definition: def func(self, a: int, b = 10):
+      const defMatch = line.match(/^def\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:->\s*[^:]+)?\s*:/);
       if (defMatch) {
-        inDef = true;
         const fnName = defMatch[1];
-        const params = defMatch[2].split(',').map((s) => s.trim()).filter(Boolean);
-        params.forEach((p) => {
-          const clean = p.split(':')[0].split('=')[0].trim();
-          const hintedType = p.includes(':') ? p.split(':')[1].split('=')[0].trim() : 'any';
-          if (clean !== 'self') {
-            addRow(clean, hintedType, fnName === '__init__' ? 'Constructor' : 'Method', inlineComment);
-          }
+        scopeStack.push({ type: 'def', name: fnName, indent });
+        const paramsRaw = defMatch[2].trim();
+        if (paramsRaw) {
+          paramsRaw.split(',').forEach((p) => {
+            const cleanParam = p.trim();
+            if (!cleanParam || cleanParam === 'self' || cleanParam === 'cls' || cleanParam.startsWith('*')) return;
+            const name = cleanParam.split(':')[0].split('=')[0].trim();
+            let hintedType = 'any';
+            if (cleanParam.includes(':')) {
+              hintedType = cleanParam.split(':')[1].split('=')[0].trim();
+            } else if (cleanParam.includes('=')) {
+              const defVal = cleanParam.split('=')[1].trim();
+              hintedType = inferPyExprType(defVal);
+            }
+            const paramScope: VariableRow['scope'] =
+              Boolean(currentClass) && fnName === '__init__' ? 'Constructor' : 'Method';
+            addRow(name, hintedType, paramScope, inlineComment);
+          });
+        }
+        return;
+      }
+
+      // For loop iteration variables: for i in range(...) / for k, v in dict.items():
+      const forMatch = line.match(/^for\s+([A-Za-z_][\w,\s]*)\s+in\s+(.+):/);
+      if (forMatch) {
+        const iterExpr = forMatch[2].trim();
+        const loopType = /^range\s*\(/.test(iterExpr)
+          ? 'int'
+          : /^(?:["']|f["']|str\s*\()/.test(iterExpr)
+            ? 'str'
+            : 'iter';
+        forMatch[1].split(',').forEach((v) => {
+          const varName = v.trim();
+          if (varName) addRow(varName, loopType, 'Loop', inlineComment);
         });
         return;
       }
-      const forMatch = line.match(/^for\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s+in\b/);
-      if (forMatch) {
-        forMatch[1].split(',').forEach((v) => addRow(v.trim(), 'int / iter', 'Loop', inlineComment));
+
+      // Instance variable assignment: self.attribute = ... or self.attribute: type = ...
+      const selfAssignMatch = line.match(/^self\.([A-Za-z_]\w*)\s*(?::\s*([A-Za-z_\[\], ]+))?\s*=\s*(.+)$/);
+      if (selfAssignMatch) {
+        const [, varName, typeHint, expr] = selfAssignMatch;
+        const inferredType = typeHint ? typeHint.trim() : inferPyExprType(expr);
+        addRow(varName, inferredType, 'Field', inlineComment);
+        return;
       }
-      const assignMatch = line.match(/^([A-Za-z_]\w*)\s*(?::\s*([A-Za-z_\[\]]+))?\s*=\s*(.+)$/);
-      if (assignMatch && !line.startsWith('if ') && !line.startsWith('elif ') && !line.startsWith('while ')) {
-        const [, varName, typeHint, expr] = assignMatch;
-        let inferred = typeHint || 'object';
-        if (!typeHint) {
-          if (/^int\s*\(/.test(expr) || /^-?\d+$/.test(expr.trim())) inferred = 'int';
-          else if (/^float\s*\(/.test(expr) || /^-?\d+\.\d+$/.test(expr.trim())) inferred = 'float';
-          else if (/^(True|False)\b/.test(expr.trim())) inferred = 'bool';
-          else if (/^["']/.test(expr.trim()) || /^input\s*\(/.test(expr) || /^str\s*\(/.test(expr))
-            inferred = 'str';
-          else if (/^\[/.test(expr.trim())) inferred = 'list';
-          else if (/^\{/.test(expr.trim())) inferred = 'dict';
-        }
-        addRow(varName, inferred, inDef ? 'Local' : 'Global', inlineComment);
+
+      // Map unpacking: a, b = map(int, input().split())
+      const mapAssignMatch = line.match(/^([A-Za-z_][\w,\s]*)\s*=\s*map\s*\(\s*(int|float|str)\s*,\s*input\s*\(\s*\)\.split\s*\(\s*\)\s*\)/);
+      if (mapAssignMatch) {
+        const typeStr = mapAssignMatch[2];
+        const varScope: VariableRow['scope'] = currentDef ? 'Local' : currentClass ? 'Field' : 'Global';
+        mapAssignMatch[1].split(',').forEach((v) => {
+          const varName = v.trim();
+          if (varName) addRow(varName, typeStr, varScope, inlineComment);
+        });
+        return;
+      }
+
+      // Standard variable assignment or type annotation: x = ... or x: int = ... or x, y = 1, 2
+      const assignMatch = line.match(/^([A-Za-z_][\w,\s]*)\s*(?::\s*([A-Za-z_\[\], ]+))?\s*=\s*(.+)$/);
+      if (assignMatch && !/^(?:if|elif|while|assert|return)\b/.test(line)) {
+        const [, rawTargets, typeHint, expr] = assignMatch;
+        const targets = rawTargets.split(',').map((t) => t.trim()).filter(Boolean);
+        const inferredType = typeHint ? typeHint.trim() : inferPyExprType(expr);
+        const varScope: VariableRow['scope'] = currentDef ? 'Local' : currentClass ? 'Field' : 'Global';
+
+        targets.forEach((varName) => {
+          if (!varName.startsWith('self.') && !varName.includes('[')) {
+            addRow(varName, inferredType, varScope, inlineComment);
+          }
+        });
       }
     });
   } else {

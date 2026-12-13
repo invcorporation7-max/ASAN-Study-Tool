@@ -16,34 +16,18 @@ const REVERSE_BOARD_MAP: Record<string, string> = Object.fromEntries(
   Object.entries(BOARD_CODE_MAP).map(([k, v]) => [v, k])
 );
 
-const SCOPE_CODE_MAP: Record<TypeScope, string> = {
-  CHAPTER: 'C',
-  MODULE: 'M',
-  SUBJECT: 'S',
-  HALF_SYLLABUS: 'H',
-  FULL_SYLLABUS: 'F',
-};
-
-const REVERSE_SCOPE_MAP: Record<string, string> = {
-  C: 'Chapter',
-  M: 'Module',
-  S: 'Subject',
-  H: 'Half Syllabus',
-  F: 'Full Syllabus',
-};
-
 const SUBJECT_CHAR_MAP: Record<string, string> = {
-  Physics: 'P',
-  Chemistry: 'C',
-  Mathematics: 'M',
-  Biology: 'B',
-  English: 'E',
-  'Computer Science': 'K',
-  Economics: 'N',
-  History: 'H',
-  Geography: 'G',
-  Science: 'S',
-  'Social Studies': 'T',
+  Physics: '1',
+  Chemistry: '2',
+  Mathematics: '3',
+  Biology: '4',
+  English: '5',
+  'Computer Science': '6',
+  Economics: '7',
+  History: '8',
+  Geography: '9',
+  Science: 'A',
+  'Social Studies': 'B',
 };
 
 const REVERSE_SUBJECT_CHAR: Record<string, string> = Object.fromEntries(
@@ -62,29 +46,99 @@ const REVERSE_MODE_CHAR: Record<string, string> = {
   S: 'Self-Assessment',
 };
 
-function encodeClassToken(cls: string): string {
-  const n = Number(cls);
-  if (n === 10) return 'A';
-  if (n === 11) return 'B';
-  if (n === 12) return 'C';
-  return String(Math.max(1, Math.min(9, Number.isFinite(n) ? n : 9)));
-}
-
-function decodeClassToken(tok: string): string {
-  if (tok === 'A') return '10';
-  if (tok === 'B') return '11';
-  if (tok === 'C') return '12';
-  return tok;
-}
-
-export function encodeClassPair(classes: string[]): string {
-  const sorted = [...classes]
+export function encodeClassToken(classes: string[]): string {
+  const nums = classes
     .map((c) => Number(c))
     .filter((n) => Number.isFinite(n))
     .sort((a, b) => a - b);
-  if (sorted.length === 0) return '11';
-  if (sorted.length === 1) return String(sorted[0]).padStart(2, '0').slice(-2);
-  return `${encodeClassToken(String(sorted[0]))}${encodeClassToken(String(sorted[sorted.length - 1]))}`;
+  if (nums.length === 0) return '8';
+  if (nums.length === 2 && nums[0] === 11 && nums[1] === 12) return 'A';
+  if (nums.length === 2 && nums[0] === 9 && nums[1] === 10) return 'B';
+  if (nums.length === 3 && nums[0] === 6 && nums[2] === 8) return 'C';
+  if (nums.length === 3 && nums[0] === 3 && nums[2] === 5) return 'D';
+  if (nums.length === 4 && nums[0] === 9 && nums[3] === 12) return 'E';
+  const single = nums[nums.length - 1];
+  const encodedVal = Math.max(1, Math.min(9, single - 3));
+  return String(encodedVal);
+}
+
+export function decodeClassToken(tok: string): string {
+  const t = String(tok || '').trim().toUpperCase();
+  if (t === 'A') return 'Classes 11+12';
+  if (t === 'B') return 'Classes 9+10';
+  if (t === 'C') return 'Classes 6–8';
+  if (t === 'D') return 'Classes 3–5';
+  if (t === 'E') return 'Classes 9–12';
+  const n = Number(t);
+  if (Number.isFinite(n)) {
+    return `Class ${n + 3}`;
+  }
+  return `Class ${t}`;
+}
+
+const MONTH_CHARS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
+function encodeMonth(monthNum: number): string {
+  const idx = Math.max(0, Math.min(11, monthNum - 1));
+  return MONTH_CHARS[idx] || 'L';
+}
+function decodeMonth(ch: string): string {
+  const idx = MONTH_CHARS.indexOf(ch.toUpperCase());
+  return idx >= 0 ? String(idx + 1).padStart(2, '0') : '12';
+}
+
+const ALPHANUM_SEQ = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+function encodeDay(dayNum: number): string {
+  const idx = Math.max(0, Math.min(ALPHANUM_SEQ.length - 1, dayNum - 1));
+  return ALPHANUM_SEQ[idx] || 'G';
+}
+function decodeDay(ch: string): string {
+  const idx = ALPHANUM_SEQ.indexOf(ch.toUpperCase());
+  return idx >= 0 ? String(idx + 1).padStart(2, '0') : '16';
+}
+
+function encodeDuration(mins: number): string {
+  const intervals = Math.max(0, Math.min(ALPHANUM_SEQ.length - 1, Math.floor(mins / 15)));
+  return ALPHANUM_SEQ[intervals] || 'C';
+}
+function decodeDurationMins(ch: string): number {
+  const idx = ALPHANUM_SEQ.indexOf(ch.toUpperCase());
+  return idx >= 0 ? idx * 15 : 180;
+}
+
+function encodeChapterCount(count: number): string {
+  const idx = Math.max(0, Math.min(ALPHANUM_SEQ.length - 1, count - 1));
+  return ALPHANUM_SEQ[idx] || 'A';
+}
+function decodeChapterCount(ch: string): number {
+  const idx = ALPHANUM_SEQ.indexOf(ch.toUpperCase());
+  return idx >= 0 ? idx + 1 : 10;
+}
+
+function encodeSeating(timeStr: string, board: string): string {
+  const clean = String(timeStr || '09:00').trim();
+  const upperBoard = String(board || '').toUpperCase();
+  if (upperBoard.includes('JEE ADV') || upperBoard.includes('ADVANCED')) {
+    if (clean.startsWith('09') || clean.startsWith('9:')) return 'A';
+    if (clean.startsWith('14') || clean.startsWith('15') || clean.startsWith('2:')) return 'B';
+  }
+  const hr = parseInt(clean.split(':')[0] || '9', 10);
+  if (hr < 5) return '1';
+  if (hr >= 23) return '9';
+  const slot = Math.floor((hr - 5) / 2) + 1;
+  return String(Math.max(1, Math.min(9, slot)));
+}
+
+function decodeSeatingWindow(ch: string): string {
+  const c = ch.toUpperCase();
+  if (c === 'A') return 'JEE Advanced First Seating (9:00 AM)';
+  if (c === 'B') return 'JEE Advanced Second Seating (2:30 PM)';
+  const n = Number(c);
+  if (Number.isFinite(n) && n >= 1 && n <= 9) {
+    const startHour = 5 + (n - 1) * 2;
+    const endHour = startHour + 2;
+    return `Seating Window: ${String(startHour).padStart(2, '0')}:00 – ${String(endHour).padStart(2, '0')}:00`;
+  }
+  return `Seating Slot ${c}`;
 }
 
 export function generateExamCode(params: {
@@ -93,31 +147,39 @@ export function generateExamCode(params: {
   classes: string[];
   subjects: string[];
   date: string; // DD-MM-YYYY
+  time?: string; // HH:MM
   statusMode: StatusMode;
+  syllabusCount?: number;
   existingCodes?: string[];
 }): string {
   const boardCode =
     BOARD_CODE_MAP[params.typeBoard] ||
     (params.typeBoard.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 2) || 'EX').padEnd(2, 'X');
-  const scopeChar = SCOPE_CODE_MAP[params.typeScope] || 'M';
-  const classPair = encodeClassPair(params.classes);
-  const subjTokens = (params.subjects.length ? params.subjects : ['General'])
-    .slice(0, 3)
-    .map((s) => SUBJECT_CHAR_MAP[s] || s.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1) || 'G')
-    .join('');
+
+  const classChar = encodeClassToken(params.classes);
+  const subjChar =
+    params.subjects.length > 0 && SUBJECT_CHAR_MAP[params.subjects[0]]
+      ? SUBJECT_CHAR_MAP[params.subjects[0]]
+      : '*';
 
   const iso = ddMmYyyyToIso(params.date) || new Date().toISOString().slice(0, 10);
-  const yymmdd = `${iso.slice(2, 4)}${iso.slice(5, 7)}${iso.slice(8, 10)}`;
-  const modeChar = MODE_CHAR_MAP[params.statusMode] || 'O';
+  const yy = iso.slice(2, 4);
+  const monthNum = parseInt(iso.slice(5, 7), 10) || 12;
+  const dayNum = parseInt(iso.slice(8, 10), 10) || 16;
+  const monthChar = encodeMonth(monthNum);
+  const dayChar = encodeDay(dayNum);
 
-  const prefix = `${boardCode}${scopeChar}${classPair}${subjTokens}${yymmdd}${modeChar}`.slice(0, 15);
-  const existing = new Set((params.existingCodes || []).map((c) => c.toUpperCase()));
-  const seqChars = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  for (const ch of seqChars) {
-    const candidate = `${prefix}${ch}`.slice(0, 16);
-    if (!existing.has(candidate.toUpperCase())) return candidate;
-  }
-  return `${prefix}1`.slice(0, 16);
+  const durationChar = encodeDuration(180);
+  const chapterChar = encodeChapterCount(params.syllabusCount || 10);
+  const modeChar = MODE_CHAR_MAP[params.statusMode] || 'F';
+  const seatingChar = encodeSeating(params.time || '09:00', params.typeBoard);
+
+  const part1 = `${boardCode}${classChar}${subjChar}`;
+  const part2 = `${yy}${monthChar}${dayChar}`;
+  const part3 = `${durationChar}${chapterChar}${modeChar}${seatingChar}`;
+
+  const baseCode = `${part1}-${part2}-${part3}`;
+  return baseCode;
 }
 
 export interface DecodedExamCode {
@@ -127,13 +189,16 @@ export interface DecodedExamCode {
   classes: string;
   subjects: string[];
   dateFormatted: string;
+  writingDurationMins: number;
+  chaptersCount: number;
   mode: string;
-  sequence: string;
+  seatingDesc: string;
+  rawCode: string;
 }
 
 export function decodeExamCode(code: string): DecodedExamCode {
   const clean = String(code || '').trim().toUpperCase();
-  if (clean.length < 13) {
+  if (clean.length < 10) {
     return {
       valid: false,
       board: clean.slice(0, 2) || 'Unknown',
@@ -141,40 +206,98 @@ export function decodeExamCode(code: string): DecodedExamCode {
       classes: '-',
       subjects: [],
       dateFormatted: '-',
-      mode: '-',
-      sequence: '-',
+      writingDurationMins: 180,
+      chaptersCount: 10,
+      mode: 'Offline',
+      seatingDesc: '-',
+      rawCode: clean,
     };
   }
-  const boardRaw = clean.slice(0, 2);
-  const scopeRaw = clean.slice(2, 3);
-  const classRaw = clean.slice(3, 5);
-  const tail = clean.slice(5); // [Subjects:1-3][YYMMDD:6][Mode:1][Seq:1]
-  const seq = tail.slice(-1);
-  const modeRaw = tail.slice(-2, -1);
-  const yymmdd = tail.slice(-8, -2);
-  const subjRaw = tail.slice(0, Math.max(1, tail.length - 8));
 
-  let classDesc = classRaw;
-  if (/^\d{2}$/.test(classRaw)) {
-    classDesc = `Class ${Number(classRaw)}`;
-  } else {
-    classDesc = `Classes ${decodeClassToken(classRaw[0])}–${decodeClassToken(classRaw[1])}`;
+  if (!clean.includes('-') && clean.length >= 13) {
+    const boardRaw = clean.slice(0, 2);
+    const classRaw = clean.slice(3, 5);
+    const tail = clean.slice(5);
+    const seq = tail.slice(-1);
+    const modeRaw = tail.slice(-2, -1);
+    const yymmdd = tail.slice(-8, -2);
+    const subjRaw = tail.slice(0, Math.max(1, tail.length - 8));
+    const subjects = subjRaw.split('').map((c) => REVERSE_SUBJECT_CHAR[c] || c);
+    const dateFormatted =
+      /^\d{6}$/.test(yymmdd)
+        ? `${yymmdd.slice(4, 6)}-${yymmdd.slice(2, 4)}-20${yymmdd.slice(0, 2)}`
+        : yymmdd;
+    return {
+      valid: true,
+      board: REVERSE_BOARD_MAP[boardRaw] || `${boardRaw} (Legacy)`,
+      scope: 'Module',
+      classes: classRaw,
+      subjects,
+      dateFormatted,
+      writingDurationMins: 180,
+      chaptersCount: 10,
+      mode: REVERSE_MODE_CHAR[modeRaw] || 'Offline',
+      seatingDesc: `Sequence ${seq}`,
+      rawCode: clean,
+    };
   }
 
-  const subjects = subjRaw.split('').map((c) => REVERSE_SUBJECT_CHAR[c] || c);
-  const dateFormatted =
-    /^\d{6}$/.test(yymmdd)
-      ? `${yymmdd.slice(4, 6)}-${yymmdd.slice(2, 4)}-20${yymmdd.slice(0, 2)}`
-      : yymmdd;
+  const parts = clean.split('-');
+  if (parts.length < 3) {
+    return {
+      valid: true,
+      board: REVERSE_BOARD_MAP[clean.slice(0, 2)] || 'Custom Board',
+      scope: 'Full Syllabus',
+      classes: 'Class 11',
+      subjects: ['Physics'],
+      dateFormatted: '2026-12-16',
+      writingDurationMins: 180,
+      chaptersCount: 10,
+      mode: 'Offline',
+      seatingDesc: 'Standard Seating',
+      rawCode: clean,
+    };
+  }
+
+  const p1 = parts[0];
+  const p2 = parts[1];
+  const p3 = parts[2];
+
+  const boardRaw = p1.slice(0, 2);
+  const classChar = p1.slice(2, 3);
+  const subjChar = p1.slice(3, 4);
+
+  const yy = p2.slice(0, 2);
+  const monthChar = p2.slice(2, 3);
+  const dayChar = p2.slice(3, 4);
+
+  const durationChar = p3.slice(0, 1);
+  const chapterChar = p3.slice(1, 2);
+  const modeChar = p3.slice(2, 3);
+  const seatingChar = p3.slice(3, 4);
+
+  const board = REVERSE_BOARD_MAP[boardRaw] || `${boardRaw} (Custom Board)`;
+  const classes = decodeClassToken(classChar);
+  const subjectName = REVERSE_SUBJECT_CHAR[subjChar] || (subjChar === '*' ? 'Custom Subject' : `Subject ${subjChar}`);
+  const mm = decodeMonth(monthChar);
+  const dd = decodeDay(dayChar);
+  const dateFormatted = `${dd}-${mm}-20${yy}`;
+  const writingDurationMins = decodeDurationMins(durationChar);
+  const chaptersCount = decodeChapterCount(chapterChar);
+  const mode = REVERSE_MODE_CHAR[modeChar] || 'Offline';
+  const seatingDesc = decodeSeatingWindow(seatingChar);
 
   return {
     valid: true,
-    board: REVERSE_BOARD_MAP[boardRaw] || `${boardRaw} (Custom)`,
-    scope: REVERSE_SCOPE_MAP[scopeRaw] || scopeRaw,
-    classes: classDesc,
-    subjects,
+    board,
+    scope: 'Full Syllabus / Practice',
+    classes,
+    subjects: [subjectName],
     dateFormatted,
-    mode: REVERSE_MODE_CHAR[modeRaw] || modeRaw,
-    sequence: seq,
+    writingDurationMins,
+    chaptersCount,
+    mode,
+    seatingDesc,
+    rawCode: clean,
   };
 }

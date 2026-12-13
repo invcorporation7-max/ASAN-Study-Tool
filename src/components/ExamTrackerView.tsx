@@ -69,6 +69,7 @@ import {
 import type { NavSection } from '../types';
 import { decodeExamCode } from './exam-tracker/examCode';
 import { ExamFormModal, FileViewerModal } from './exam-tracker/Modals';
+import { ExamCodeSearchModal } from './exam-tracker/ExamCodeSearchModal';
 import {
   ALL_CLASSES,
   BUILTIN_BOARDS,
@@ -143,6 +144,68 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+export function formatExamTeacherMessage(ex: ExamRecord, options: CustomOptionsState): string {
+  const dateObj = ddMmYyyyToIso(ex.date) ? new Date(ddMmYyyyToIso(ex.date) as string) : new Date();
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const dayName = days[dateObj.getDay()] || 'Wednesday';
+
+  let timeFormatted = ex.time || '09:00';
+  const [hhStr, mmStr] = timeFormatted.split(':');
+  let hh = parseInt(hhStr || '9', 10);
+  const mm = mmStr || '00';
+  const ampm = hh >= 12 ? 'pm' : 'am';
+  if (hh === 0) hh = 12;
+  else if (hh > 12) hh -= 12;
+  timeFormatted = `${hh}:${mm}${ampm}`;
+
+  const classNumMap: Record<string, string> = {
+    '1': 'I', '2': 'II', '3': 'III', '4': 'IV', '5': 'V', '6': 'VI',
+    '7': 'VII', '8': 'VIII', '9': 'IX', '10': 'X', '11': 'XI', '12': 'XII'
+  };
+  const classStr = (ex.class || ['11']).map(c => classNumMap[c] || c).join('+');
+  const subjectName = (ex.subject || ['Mathematics']).join(', ');
+  const scopeMap: Record<string, string> = {
+    CHAPTER: 'CHAPTER TEST',
+    MODULE: 'MODULE TEST',
+    SUBJECT: 'SUBJECT TEST',
+    HALF_SYLLABUS: 'HALF SYLLABUS TEST',
+    FULL_SYLLABUS: 'FULL SYLLABUS TEST',
+  };
+  const scopeStr = scopeMap[ex.typeScope] || 'MODULE TEST';
+
+  const writingMins = ex.writingTime || 180;
+  const readingMins = ex.readingTime || 10;
+  const hours = Math.floor(writingMins / 60);
+  const remMins = writingMins % 60;
+  const durationText = hours > 0 
+    ? `${hours} hour${hours > 1 ? 's' : ''}${remMins > 0 ? ` and ${remMins} Minutes` : ''}`
+    : `${writingMins} Minutes`;
+  const marksText = `${ex.fullMarks || 40} (${durationText}+ ${readingMins} minutes reading time)`;
+  const modeText = `${ex.statusMode}${ex.statusMode === 'OFFLINE' ? ` at ${ex.centre || 'TNC Centre'}` : ''}`;
+
+  const stdCatalog = options.syllabusCatalog[subjectName] || INITIAL_SYLLABUS_CATALOG[subjectName] || [];
+  const syllabusLines = (ex.syllabus || []).map((ch, idx) => {
+    const isUserDefined = !stdCatalog.some(s => s.toLowerCase() === ch.toLowerCase());
+    return `${idx + 1}. ${ch}${isUserDefined ? '*' : ''}`;
+  });
+
+  return `Test Plan - "${ex.name}":
+Class: ${classStr}
+Subject: ${subjectName}
+Date: ${ex.date} ( ${dayName} )
+Time: ${timeFormatted} 
+Type: ${ex.typeBoard} 
+Syllabus Scope: ${scopeStr}
+Marks: ${marksText} 
+Mode: ${modeText}
+
+Syllabus:
+[${subjectName.toUpperCase()}]
+${syllabusLines.join('\n')}
+
+<Ref: ${ex.code}>`;
+}
+
 export const ExamTrackerView: React.FC<{
   userKey: string;
   isSignedIn: boolean;
@@ -173,6 +236,7 @@ export const ExamTrackerView: React.FC<{
 
   // Modals & viewers
   const [formOpen, setFormOpen] = useState(false);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [editingExam, setEditingExam] = useState<ExamRecord | null>(null);
   const [prefillDate, setPrefillDate] = useState<string | null>(null);
   const [prefillSubject, setPrefillSubject] = useState<string | null>(null);
@@ -1037,6 +1101,15 @@ export const ExamTrackerView: React.FC<{
 
           <button
             type="button"
+            onClick={() => setSearchModalOpen(true)}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Search className="w-3.5 h-3.5 text-blue-600" />
+            Search / Decode Code
+          </button>
+
+          <button
+            type="button"
             onClick={() => openNewExamModal()}
             className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
           >
@@ -1824,7 +1897,20 @@ export const ExamTrackerView: React.FC<{
                               </div>
                             </td>
                             <td className="py-3 px-4 align-top text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const msg = formatExamTeacherMessage(ex, options);
+                                    navigator.clipboard?.writeText(msg).catch(() => {});
+                                    setShareMsg(`Copied teacher message for "${ex.name}"!`);
+                                    setTimeout(() => setShareMsg(null), 3500);
+                                  }}
+                                  className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs inline-flex items-center gap-1 whitespace-nowrap shadow-2xs"
+                                  title="Copy scheduled exam message for teachers"
+                                >
+                                  <Share2 className="w-3.5 h-3.5" /> Teacher Msg
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => handlePrepareOnlineTimer(ex)}
@@ -3357,6 +3443,16 @@ export const ExamTrackerView: React.FC<{
         examTitle={viewerState?.examTitle ?? ''}
         slotLabel={viewerState?.slotLabel ?? ''}
         onClose={() => setViewerState(null)}
+      />
+
+      <ExamCodeSearchModal
+        open={searchModalOpen}
+        exams={exams}
+        onClose={() => setSearchModalOpen(false)}
+        onOpenExam={(ex) => {
+          setEditingExam(ex);
+          setFormOpen(true);
+        }}
       />
     </div>
   );

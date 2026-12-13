@@ -32,6 +32,7 @@ export function blocksToAlgorithmText(blocks: ScratchBlock[]): string {
       if (b.type === 'if') {
         lines.push(`Step ${stepNo++}: ${pad}If ${b.condition || b.label}, then:`);
         if (b.children?.length) walk(b.children, indent + 1);
+        lines.push(`Step ${stepNo++}: ${pad}[End if]`);
         continue;
       }
       if (b.type === 'if-else') {
@@ -39,11 +40,13 @@ export function blocksToAlgorithmText(blocks: ScratchBlock[]): string {
         if (b.children?.length) walk(b.children, indent + 1);
         lines.push(`Step ${stepNo++}: ${pad}Else:`);
         if (b.elseChildren?.length) walk(b.elseChildren, indent + 1);
+        lines.push(`Step ${stepNo++}: ${pad}[End if]`);
         continue;
       }
       if (b.type === 'for' || b.type === 'while') {
         lines.push(`Step ${stepNo++}: ${pad}Repeat while (${b.condition || b.label}):`);
         if (b.children?.length) walk(b.children, indent + 1);
+        lines.push(`Step ${stepNo++}: ${pad}[End of loop]`);
         continue;
       }
       if (b.type === 'do-while') {
@@ -55,6 +58,7 @@ export function blocksToAlgorithmText(blocks: ScratchBlock[]): string {
       if (b.type === 'function') {
         lines.push(`Step ${stepNo++}: ${pad}Procedure ${b.label}:`);
         if (b.children?.length) walk(b.children, indent + 1);
+        lines.push(`Step ${stepNo++}: ${pad}[End procedure]`);
         continue;
       }
       lines.push(`Step ${stepNo++}: ${pad}${b.label}`);
@@ -66,43 +70,128 @@ export function blocksToAlgorithmText(blocks: ScratchBlock[]): string {
 }
 
 export function algorithmTextToBlocks(text: string): ScratchBlock[] {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length === 0) return [];
+  const rawLines = text.split(/\r?\n/);
+  if (rawLines.length === 0) return [];
 
-  const blocks: ScratchBlock[] = [];
-  for (const raw of lines) {
-    const clean = raw.replace(/^Step\s*\d+\s*[:.)-]?\s*/i, '').trim();
+  const rootBlocks: ScratchBlock[] = [];
+  // Stack of active container blocks: { list: ScratchBlock[]; isElse?: boolean }
+  const stack: { list: ScratchBlock[]; isElse?: boolean }[] = [{ list: rootBlocks }];
+
+  for (const raw of rawLines) {
+    const withoutStep = raw.replace(/^Step\s*\d+\s*[:.)-]?\s*/i, '');
+    const clean = withoutStep.trim();
     if (!clean) continue;
+
+    // Check for closing markers
+    if (/^\[?\s*(?:end\s*(?:of\s*)?(?:loop|while|for)|next|wend)\s*\]?$/i.test(clean)) {
+      if (stack.length > 1) stack.pop();
+      continue;
+    }
+    if (/^\[?\s*end\s*if\s*\]?$/i.test(clean)) {
+      if (stack.length > 1) stack.pop();
+      continue;
+    }
+    if (/^\[?\s*end\s*procedure\s*\]?$/i.test(clean)) {
+      if (stack.length > 1) stack.pop();
+      continue;
+    }
+
+    const curList = stack[stack.length - 1].list;
+
+    // Else branch handler
+    if (/^else:?$/i.test(clean)) {
+      if (stack.length > 1) {
+        stack.pop();
+      }
+      const parentList = stack[stack.length - 1].list;
+      const lastIf = parentList[parentList.length - 1];
+      if (lastIf && (lastIf.type === 'if' || lastIf.type === 'if-else')) {
+        lastIf.type = 'if-else';
+        lastIf.elseChildren = [];
+        stack.push({ list: lastIf.elseChildren, isElse: true });
+      }
+      continue;
+    }
+
     const low = clean.toLowerCase();
     let type: ScratchBlockType = 'process';
     let condition: string | undefined;
 
-    if (/^start\b/i.test(low)) type = 'start';
-    else if (/^(stop|end|halt)\b/i.test(low)) type = 'end';
-    else if (/^(input|read|accept|enter|scan)\b/i.test(low)) type = 'input';
-    else if (/^(display|print|output|show)\b/i.test(low)) type = 'output';
-    else if (/^declare\b/i.test(low)) type = 'declare';
-    else if (/^(set|initialize|assign)\b/i.test(low)) type = 'set';
-    else if (/^if\b/i.test(low)) {
+    if (/^start\b/i.test(low)) {
+      type = 'start';
+    } else if (/^(stop|end|halt)\b/i.test(low)) {
+      type = 'end';
+    } else if (/^(input|read|accept|enter|scan)\b/i.test(low)) {
+      type = 'input';
+    } else if (/^(display|print|output|show)\b/i.test(low)) {
+      type = 'output';
+    } else if (/^declare\b/i.test(low)) {
+      type = 'declare';
+    } else if (/^(set|initialize|assign)\b/i.test(low)) {
+      type = 'set';
+    } else if (/^if\b/i.test(low)) {
       type = 'if';
       condition = clean.replace(/^if\s+/i, '').replace(/,?\s*then:?$/i, '');
-    } else if (/^(repeat|for|while)\b/i.test(low)) {
-      type = 'while';
-      condition = clean.replace(/^(repeat\s*while|while|for)\s*/i, '').replace(/:$/, '');
-    } else if (/^return\b/i.test(low)) type = 'return';
-    else if (/^(call|invoke)\b/i.test(low)) type = 'call';
+      const blk: ScratchBlock = {
+        id: mkId(),
+        type,
+        label: clean,
+        condition,
+        children: [],
+      };
+      curList.push(blk);
+      stack.push({ list: blk.children! });
+      continue;
+    } else if (/^(repeat\s*while|while|for)\b/i.test(low)) {
+      type = /^for\b/i.test(low) ? 'for' : 'while';
+      condition = clean.replace(/^(repeat\s*while|while|for)\s*/i, '').replace(/[:\)]*$/, '').replace(/^\(/, '');
+      const blk: ScratchBlock = {
+        id: mkId(),
+        type,
+        label: clean,
+        condition,
+        children: [],
+      };
+      curList.push(blk);
+      stack.push({ list: blk.children! });
+      continue;
+    } else if (/^do\s*repeatedly:?$/i.test(low)) {
+      type = 'do-while';
+      const blk: ScratchBlock = {
+        id: mkId(),
+        type,
+        label: clean,
+        children: [],
+      };
+      curList.push(blk);
+      stack.push({ list: blk.children! });
+      continue;
+    } else if (/^procedure\b/i.test(low)) {
+      type = 'function';
+      const blk: ScratchBlock = {
+        id: mkId(),
+        type,
+        label: clean.replace(/^procedure\s+/i, '').replace(/:$/, ''),
+        children: [],
+      };
+      curList.push(blk);
+      stack.push({ list: blk.children! });
+      continue;
+    } else if (/^return\b/i.test(low)) {
+      type = 'return';
+    } else if (/^(call|invoke)\b/i.test(low)) {
+      type = 'call';
+    }
 
-    blocks.push({
+    curList.push({
       id: mkId(),
       type,
       label: clean,
       ...(condition ? { condition } : {}),
     });
   }
-  return blocks;
+
+  return rootBlocks;
 }
 
 function shapeForBlock(type: ScratchBlockType): FlowchartShape {
@@ -200,6 +289,27 @@ export function blocksToFlowchartNodes(blocks: ScratchBlock[]): FlowchartNode[] 
         continue;
       }
 
+      if (blk.type === 'do-while') {
+        const bodyRes = blk.children?.length
+          ? layoutSeq(blk.children, x, y)
+          : { entryId: null, exitIds: [], bottomY: y };
+        if (!entryId && bodyRes.entryId) entryId = bodyRes.entryId;
+        if (bodyRes.entryId) {
+          prevExits.forEach((p) => nodeMap.get(p.id)?.nextIds.push({ to: bodyRes.entryId!, edgeLabel: p.edgeLabel }));
+        }
+        y = bodyRes.bottomY + 20;
+
+        const loopNode = makeNode(blk, blk.condition || blk.label, 'diamond', x, y);
+        if (!entryId) entryId = loopNode.id;
+        bodyRes.exitIds.forEach((ex) => nodeMap.get(ex.id)?.nextIds.push({ to: loopNode.id, edgeLabel: ex.edgeLabel }));
+        if (bodyRes.entryId) {
+          loopNode.nextIds.push({ to: bodyRes.entryId, edgeLabel: 'True' });
+        }
+        y += 102;
+        prevExits = [{ id: loopNode.id, edgeLabel: 'False' }];
+        continue;
+      }
+
       const shape = shapeForBlock(blk.type);
       const node = makeNode(blk, blk.label, shape, x, y);
       if (!entryId) entryId = node.id;
@@ -256,12 +366,21 @@ export function generateBlocksOffline(
 
   if (language === 'java') {
     let braceDepth = 0;
+    let pendingBlockForNextOpenBrace: ScratchBlock | null = null;
     for (const raw of lines) {
       const clean = raw.replace(/\/\/.*$/, '').trim();
       if (!clean || clean.startsWith('import ') || clean.startsWith('package ')) continue;
       if (/^class\s+/.test(clean) || /^public\s+class\s+/.test(clean)) {
         braceDepth += (clean.match(/\{/g) || []).length;
         continue;
+      }
+
+      const opens = (clean.match(/\{/g) || []).length;
+      if (pendingBlockForNextOpenBrace && opens > 0) {
+        braceDepth += opens;
+        stack.push({ list: pendingBlockForNextOpenBrace.children!, braceDepth });
+        pendingBlockForNextOpenBrace = null;
+        if (clean === '{') continue;
       }
 
       if (clean.startsWith('}')) {
@@ -285,8 +404,7 @@ export function generateBlocksOffline(
         continue;
       }
 
-      const opens = (clean.match(/\{/g) || []).length;
-      const fnMatch = clean.match(/^(?:public|private|protected)?\s*(?:static\s+)?(?:[A-Za-z_][\w<>\[\]]*\s+)?([A-Za-z_]\w*)\s*\(([^)]*)\)\s*\{?$/);
+      const fnMatch = clean.match(/^(?:public|private|protected)?\s*(?:static\s+)?(?:[A-Za-z_][\w<>\[\]]*\s+)?([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(\{)?/);
       if (fnMatch && !/^(if|for|while|switch|catch)\b/.test(clean)) {
         const fnName = fnMatch[1];
         if (fnName === 'main') {
@@ -300,13 +418,19 @@ export function generateBlocksOffline(
           children: [],
         };
         pushBlk(blk);
-        braceDepth += opens;
-        if (opens > 0) stack.push({ list: blk.children!, braceDepth });
+        if (fnMatch[3] || opens > 0) {
+          braceDepth += opens;
+          stack.push({ list: blk.children!, braceDepth });
+        } else {
+          pendingBlockForNextOpenBrace = blk;
+        }
         continue;
       }
 
-      const forMatch = clean.match(/^for\s*\(([^)]+)\)\s*\{?/);
+      const forMatch = clean.match(/^for\s*\(([^)]+)\)\s*(\{)?(.*)$/);
       if (forMatch) {
+        const hasOpen = Boolean(forMatch[2]);
+        const trailing = forMatch[3].trim();
         const blk: ScratchBlock = {
           id: mkId(),
           type: 'for',
@@ -315,13 +439,21 @@ export function generateBlocksOffline(
           children: [],
         };
         pushBlk(blk);
-        braceDepth += opens;
-        if (opens > 0) stack.push({ list: blk.children!, braceDepth });
+        if (hasOpen) {
+          braceDepth += opens;
+          stack.push({ list: blk.children!, braceDepth });
+        } else if (trailing && trailing.endsWith(';')) {
+          blk.children!.push({ id: mkId(), type: 'process', label: trailing.slice(0, 48) });
+        } else {
+          pendingBlockForNextOpenBrace = blk;
+        }
         continue;
       }
 
-      const whileMatch = clean.match(/^while\s*\((.+)\)\s*\{?$/);
+      const whileMatch = clean.match(/^while\s*\((.+)\)\s*(\{)?(.*)$/);
       if (whileMatch) {
+        const hasOpen = Boolean(whileMatch[2]);
+        const trailing = whileMatch[3].trim();
         const cond = summarizeCondition(whileMatch[1]);
         const blk: ScratchBlock = {
           id: mkId(),
@@ -331,8 +463,14 @@ export function generateBlocksOffline(
           children: [],
         };
         pushBlk(blk);
-        braceDepth += opens;
-        if (opens > 0) stack.push({ list: blk.children!, braceDepth });
+        if (hasOpen) {
+          braceDepth += opens;
+          stack.push({ list: blk.children!, braceDepth });
+        } else if (trailing && trailing.endsWith(';')) {
+          blk.children!.push({ id: mkId(), type: 'process', label: trailing.slice(0, 48) });
+        } else {
+          pendingBlockForNextOpenBrace = blk;
+        }
         continue;
       }
 

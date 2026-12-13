@@ -188,16 +188,25 @@ export const LAB_PRESETS: ShapePresetDef[] = [
     title: 'Inclined Plane & Pulley FBD',
     category: 'Physics',
     examTag: 'JEE · NEET',
-    defaultWidth: 265,
-    defaultHeight: 195,
-    defaultLabels: { m1: 'm₁', m2: 'm₂', N: 'N', T: 'T' },
+    defaultWidth: 260,
+    defaultHeight: 260,
+    defaultLabels: { m1: 'm₁', m2: 'm₂', N: 'N', T: 'T', f: 'f = μN' },
     defaultDimensions: { θ: 'θ = 32°' },
-    defaultParams: { stringPos: 0, angle: 32, m1Size: 28, m2Size: 26 },
+    defaultParams: {
+      angle: 32,
+      stringSlide: 0,
+      m1: 5,
+      m2: 4,
+      mu: 0.2,
+      showResolved: 1,
+    },
     controls: [
-      { key: 'stringPos', label: 'Pulley String Position', min: -30, max: 30, step: 2, unit: 'px' },
-      { key: 'angle', label: 'Incline Angle θ', min: 20, max: 52, step: 1, unit: '°' },
-      { key: 'm1Size', label: 'Block m₁ Size', min: 20, max: 36, step: 2, unit: 'px' },
-      { key: 'm2Size', label: 'Hanging m₂ Size', min: 18, max: 34, step: 2, unit: 'px' },
+      { key: 'angle', label: 'Incline Angle θ', min: 15, max: 60, step: 1, unit: '°' },
+      { key: 'stringSlide', label: 'Pulley String Position Δs', min: -30, max: 30, step: 1, unit: 'px' },
+      { key: 'm1', label: 'Mass m₁', min: 1, max: 20, step: 0.5, unit: 'kg' },
+      { key: 'm2', label: 'Mass m₂', min: 1, max: 20, step: 0.5, unit: 'kg' },
+      { key: 'mu', label: 'Friction Coefficient μ', min: 0, max: 0.8, step: 0.05 },
+      { key: 'showResolved', label: 'Show Resolved Components (0/1)', min: 0, max: 1, step: 1 },
     ],
   },
   {
@@ -800,7 +809,7 @@ export function computePhysicsReadout(el: ShapeElement): string | null {
   return null;
 }
 
-// Live multi-object pulley-weight-spring kinematics
+// Live multi-object pulley-wedge-weight-spring kinematics (full 2D string-constraint solver)
 export function solveLiveKinematics(params: {
   movedId: string;
   dx: number;
@@ -814,17 +823,190 @@ export function solveLiveKinematics(params: {
   const root = elMap.get(movedId);
   if (!root) return elements;
 
-  root.x += dx;
-  root.y += dy;
+  const isPulleyEl = (el: BoardElement): el is ShapeElement =>
+    el.kind === 'shape' && el.presetId === 'mech-pulley';
+  const isWedgeEl = (el: BoardElement): el is ShapeElement =>
+    el.kind === 'shape' && el.presetId === 'mech-wedge';
 
+  const getWedgeSlopeInfo = (el: BoardElement): { ux: number; uy: number } | null => {
+    if (isPulleyEl(el) || isWedgeEl(el)) return null;
+    const cx = el.x + el.width / 2;
+    const cy = el.y + el.height / 2;
+    const halfDiag = Math.hypot(el.width, el.height) * 0.55;
+
+    for (const candidate of elMap.values()) {
+      if (!isWedgeEl(candidate)) continue;
+      const ports = getElementPortsWorld(candidate);
+      const apex = ports.find((p) => p.id === 'apex');
+      const base = ports.find((p) => p.id === 'base');
+      if (!apex || !base) continue;
+
+      const sx = apex.x - base.x;
+      const sy = apex.y - base.y;
+      const sLen = Math.hypot(sx, sy);
+      if (sLen < 1e-3) continue;
+      const ux = sx / sLen;
+      const uy = sy / sLen;
+
+      // Signed projection along hypotenuse from base -> apex and perpendicular distance
+      const relX = cx - base.x;
+      const relY = cy - base.y;
+      const proj = relX * ux + relY * uy;
+      const perp = Math.abs(relX * -uy + relY * ux);
+
+      if (proj >= -36 && proj <= sLen + 36 && perp <= halfDiag + 28) {
+        return { ux, uy };
+      }
+    }
+    return null;
+  };
+
+  const applyDelta = (el: BoardElement, ddx: number, ddy: number) => {
+    if (el.locked) return { dx: 0, dy: 0 };
+    el.x += ddx;
+    el.y += ddy;
+    return { dx: ddx, dy: ddy };
+  };
+
+  const rootApplied = applyDelta(root, dx, dy);
   const mechConns = connectors.filter((c) => c.kind === 'string' || c.kind === 'spring');
   const visited = new Set<string>([movedId]);
-  const queue: { id: string; shiftY: number; shiftX: number }[] = [{ id: movedId, shiftY: dy, shiftX: dx }];
+  const queue: { id: string; shiftX: number; shiftY: number }[] = [
+    { id: movedId, shiftX: rootApplied.dx, shiftY: rootApplied.dy },
+  ];
+
+  // If moving a wedge directly, carry any pulley mounted on its apex / connected via rigid bracket
+  if (isWedgeEl(root) && (rootApplied.dx !== 0 || rootApplied.dy !== 0)) {
+    const wedgePorts = getElementPortsWorld(root);
+    const apexPort = wedgePorts.find((p) => p.id === 'apex');
+    for (const candidate of elMap.values()) {
+      if (visited.has(candidate.id) || candidate.locked) continue;
+      const rigidlyLinked = connectors.some(
+        (c) =>
+          (c.kind === 'wire' || c.kind === 'wire-ortho') &&
+          ((c.fromElementId === root.id && c.toElementId === candidate.id) ||
+            (c.toElementId === root.id && c.fromElementId === candidate.id))
+      );
+      let mountedAtApex = false;
+      if (isPulleyEl(candidate) && apexPort) {
+        const pcx = candidate.x + candidate.width / 2;
+        const pcy = candidate.y + candidate.height / 2;
+        mountedAtApex = Math.hypot(pcx - apexPort.x, pcy - apexPort.y) <= Math.max(46, candidate.width * 0.75);
+      }
+      if (rigidlyLinked || mountedAtApex) {
+        const applied = applyDelta(candidate, rootApplied.dx, rootApplied.dy);
+        visited.add(candidate.id);
+        queue.push({ id: candidate.id, shiftX: applied.dx, shiftY: applied.dy });
+      }
+    }
+  }
 
   while (queue.length > 0) {
     const curr = queue.shift()!;
     const currEl = elMap.get(curr.id);
     if (!currEl) continue;
+
+    // Special handling when currEl IS a moving pulley (movable pulley or wedge-mounted pulley)
+    if (isPulleyEl(currEl)) {
+      const attached = mechConns.filter(
+        (c) => c.fromElementId === currEl.id || c.toElementId === currEl.id
+      );
+      const lockedAnchor = attached.find((c) => {
+        const otherId = c.fromElementId === currEl.id ? c.toElementId : c.fromElementId;
+        const other = elMap.get(otherId);
+        return Boolean(other?.locked);
+      });
+
+      let anchorDeltaLen = 0;
+      if (lockedAnchor) {
+        const anchorId =
+          lockedAnchor.fromElementId === currEl.id ? lockedAnchor.toElementId : lockedAnchor.fromElementId;
+        const anchorEl = elMap.get(anchorId);
+        if (anchorEl) {
+          const pPulleyNew = getElementPortsWorld(currEl).find(
+            (p) => p.id === (lockedAnchor.fromElementId === currEl.id ? lockedAnchor.fromPortId : lockedAnchor.toPortId)
+          );
+          const pAnchor = getElementPortsWorld(anchorEl).find(
+            (p) => p.id === (lockedAnchor.toElementId === anchorEl.id ? lockedAnchor.toPortId : lockedAnchor.fromPortId)
+          );
+          if (pPulleyNew && pAnchor) {
+            const pPulleyOld = { x: pPulleyNew.x - curr.shiftX, y: pPulleyNew.y - curr.shiftY };
+            const oldDist = Math.hypot(pAnchor.x - pPulleyOld.x, pAnchor.y - pPulleyOld.y);
+            const newDist = Math.hypot(pAnchor.x - pPulleyNew.x, pAnchor.y - pPulleyNew.y);
+            anchorDeltaLen = newDist - oldDist;
+          }
+        }
+      }
+
+      for (const c of attached) {
+        const neighborId = c.fromElementId === currEl.id ? c.toElementId : c.fromElementId;
+        if (visited.has(neighborId)) continue;
+        const neighbor = elMap.get(neighborId);
+        if (!neighbor || neighbor.locked) continue;
+
+        const pPulleyNew = getElementPortsWorld(currEl).find(
+          (p) => p.id === (c.fromElementId === currEl.id ? c.fromPortId : c.toPortId)
+        );
+        const pNeighbor = getElementPortsWorld(neighbor).find(
+          (p) => p.id === (c.toElementId === neighbor.id ? c.toPortId : c.fromPortId)
+        );
+        if (!pPulleyNew || !pNeighbor) continue;
+
+        const pulleyPortId = c.fromElementId === currEl.id ? c.fromPortId : c.toPortId;
+        const pPulleyOld = { x: pPulleyNew.x - curr.shiftX, y: pPulleyNew.y - curr.shiftY };
+        const vx = pPulleyOld.x - pNeighbor.x;
+        const vy = pPulleyOld.y - pNeighbor.y;
+        const vLen = Math.hypot(vx, vy) || 1;
+        const ux = vx / vLen;
+        const uy = vy / vLen;
+
+        const compliance = c.extensible
+          ? Math.max(0.25, Math.min(0.95, 100 / Math.max(40, c.stiffness)))
+          : 1;
+
+        let targetDx = 0;
+        let targetDy = 0;
+
+        if ((currEl.params.mountType ?? 1) === 0 && (pulleyPortId === 'bottom' || pulleyPortId === 'center')) {
+          // Load suspended from movable pulley axle moves 1:1 with pulley
+          targetDx = curr.shiftX * compliance;
+          targetDy = curr.shiftY * compliance;
+        } else if (lockedAnchor) {
+          // Conserve total string length L1 + L2 = const around a moving pulley:
+          // neighbor follows pulley translation PLUS compensates anchorDeltaLen toward pulley
+          const slope = getWedgeSlopeInfo(neighbor);
+          if (slope) {
+            const pStart = { x: pNeighbor.x, y: pNeighbor.y };
+            const curDist = Math.hypot(pPulleyNew.x - pStart.x, pPulleyNew.y - pStart.y);
+            const targetDist = Math.max(12, Math.hypot(pPulleyOld.x - pStart.x, pPulleyOld.y - pStart.y) - anchorDeltaLen);
+            const deltaDist = curDist - targetDist;
+            const dot = slope.ux * ux + slope.uy * uy;
+            const sMove = Math.abs(dot) > 0.15 ? (deltaDist / dot) * compliance : 0;
+            targetDx = slope.ux * sMove;
+            targetDy = slope.uy * sMove;
+          } else {
+            targetDx = (curr.shiftX + ux * anchorDeltaLen) * compliance;
+            targetDy = (curr.shiftY + uy * anchorDeltaLen) * compliance;
+          }
+        } else {
+          // Pulley carries its non-anchored string end when displaced rigidly (e.g. wedge mount)
+          const slope = getWedgeSlopeInfo(neighbor);
+          if (slope) {
+            const proj = curr.shiftX * slope.ux + curr.shiftY * slope.uy;
+            targetDx = slope.ux * proj * compliance;
+            targetDy = slope.uy * proj * compliance;
+          } else {
+            targetDx = curr.shiftX * compliance;
+            targetDy = curr.shiftY * compliance;
+          }
+        }
+
+        const applied = applyDelta(neighbor, targetDx, targetDy);
+        visited.add(neighbor.id);
+        queue.push({ id: neighbor.id, shiftX: applied.dx, shiftY: applied.dy });
+      }
+      continue;
+    }
 
     for (const c of mechConns) {
       const neighborId =
@@ -837,27 +1019,56 @@ export function solveLiveKinematics(params: {
       const neighbor = elMap.get(neighborId);
       if (!neighbor) continue;
 
-      const pa = getElementPortsWorld(currEl).find((p) =>
+      const paNew = getElementPortsWorld(currEl).find((p) =>
         p.id === (c.fromElementId === curr.id ? c.fromPortId : c.toPortId)
       );
       const pb = getElementPortsWorld(neighbor).find((p) =>
         p.id === (c.toElementId === neighbor.id ? c.toPortId : c.fromPortId)
       );
-      const dist = pa && pb ? Math.hypot(pb.x - pa.x, pb.y - pa.y) : c.restLength;
-      const slackCondition = c.allowSlack && dist < c.restLength - 4;
+      if (!paNew || !pb) continue;
+
+      const paOld = { x: paNew.x - curr.shiftX, y: paNew.y - curr.shiftY };
+      const vx = pb.x - paOld.x;
+      const vy = pb.y - paOld.y;
+      const oldDist = Math.hypot(vx, vy);
+      const ux = oldDist > 1e-3 ? vx / oldDist : 0;
+      const uy = oldDist > 1e-3 ? vy / oldDist : -1;
+
+      // Positive pulledLen => curr moved AWAY from neighbor (pulling rope taut across pulley/spring)
+      const pulledLen = -(curr.shiftX * ux + curr.shiftY * uy);
+      const newDist = Math.hypot(pb.x - paNew.x, pb.y - paNew.y);
+      const slackCondition = c.kind === 'string' && c.allowSlack && newDist < c.restLength - 4 && pulledLen < 0;
       const compliance = c.extensible ? Math.max(0.25, Math.min(0.95, 100 / Math.max(40, c.stiffness))) : 1;
 
-      if (neighbor.kind === 'shape' && neighbor.presetId === 'mech-pulley') {
+      if (isPulleyEl(neighbor)) {
         const isFixed = (neighbor.params.mountType ?? 1) !== 0;
         const rPx = Math.max(18, neighbor.params.radiusPx ?? 38);
-        const angleDelta = (curr.shiftY / rPx) * (180 / Math.PI);
+        const pulleyCx = neighbor.x + neighbor.width / 2;
+        const sideSign = paNew.x < pulleyCx ? -1 : 1;
+        const angleDelta = ((pulledLen * compliance) / rPx) * (180 / Math.PI) * sideSign;
         neighbor.wheelAngle = (neighbor.wheelAngle || 0) + angleDelta;
 
-        if (!isFixed && !slackCondition) {
-          // Movable pulley MA = 2
-          neighbor.y += curr.shiftY * 0.5 * compliance;
+        let pulleyDx = 0;
+        let pulleyDy = 0;
+        if (!isFixed && !neighbor.locked && !slackCondition) {
+          // Movable pulley MA = 2 moves along string axis when pulled from a rim strand
+          const pulleyPortId = c.toElementId === neighbor.id ? c.toPortId : c.fromPortId;
+          if (pulleyPortId === 'bottom' || pulleyPortId === 'center') {
+            const applied = applyDelta(neighbor, curr.shiftX * compliance, curr.shiftY * compliance);
+            pulleyDx = applied.dx;
+            pulleyDy = applied.dy;
+          } else {
+            const applied = applyDelta(
+              neighbor,
+              -ux * pulledLen * 0.5 * compliance,
+              -uy * pulledLen * 0.5 * compliance
+            );
+            pulleyDx = applied.dx;
+            pulleyDy = applied.dy;
+          }
         }
 
+        // Conserve total string length across all other rim segments of this pulley
         const otherConns = mechConns.filter(
           (oc) =>
             oc.id !== c.id &&
@@ -865,59 +1076,95 @@ export function solveLiveKinematics(params: {
         );
         for (const oc of otherConns) {
           const oppId = oc.fromElementId === neighbor.id ? oc.toElementId : oc.fromElementId;
-          if (!visited.has(oppId)) {
-            const oppEl = elMap.get(oppId);
-            if (oppEl) {
-              const oppCompliance = oc.extensible ? 0.65 : 1;
-              const oppShiftY = isFixed ? -curr.shiftY * oppCompliance : curr.shiftY * 0.5;
-              oppEl.y += oppShiftY;
+          if (visited.has(oppId)) continue;
+          const oppEl = elMap.get(oppId);
+          if (!oppEl || oppEl.locked) continue;
 
-              if (vhStrings || oc.orthoStrings) {
-                const pRim = getElementPortsWorld(neighbor).find((p) =>
-                  p.id === (oc.fromElementId === neighbor.id ? oc.fromPortId : oc.toPortId)
-                );
-                const pOpp = getElementPortsWorld(oppEl).find((p) =>
-                  p.id === (oc.toElementId === oppEl.id ? oc.toPortId : oc.fromPortId)
-                );
-                if (pRim && pOpp) {
-                  oppEl.x += pRim.x - pOpp.x;
-                }
-              }
+          const pRim = getElementPortsWorld(neighbor).find((p) =>
+            p.id === (oc.fromElementId === neighbor.id ? oc.fromPortId : oc.toPortId)
+          );
+          const pOpp = getElementPortsWorld(oppEl).find((p) =>
+            p.id === (oc.toElementId === oppEl.id ? oc.toPortId : oc.fromPortId)
+          );
+          if (!pRim || !pOpp) continue;
 
-              visited.add(oppId);
-              queue.push({ id: oppId, shiftY: oppShiftY, shiftX: 0 });
+          const oppCompliance = oc.extensible ? 0.65 : 1;
+          const ox = pRim.x - pOpp.x;
+          const oy = pRim.y - pOpp.y;
+          const oDist = Math.hypot(ox, oy);
+          const wx = oDist > 1e-3 ? ox / oDist : 0;
+          const wy = oDist > 1e-3 ? oy / oDist : -1;
+
+          // If fixed pulley and curr moved toward pulley with allowSlack, string stays taut only if pulledLen >= 0
+          const effectivePull = isFixed ? pulledLen : pulledLen * 0.5;
+          if (slackCondition && oc.kind === 'string' && oc.allowSlack && effectivePull < 0) {
+            continue;
+          }
+
+          let oppDx = pulleyDx;
+          let oppDy = pulleyDy;
+
+          // Project motion onto supporting wedge incline if oppEl rests on a wedge!
+          const wedgeSlope = getWedgeSlopeInfo(oppEl);
+          if (wedgeSlope) {
+            const dot = wedgeSlope.ux * wx + wedgeSlope.uy * wy;
+            const signProj = Math.abs(dot) > 0.15 ? Math.sign(dot) : 1;
+            const denom = Math.max(0.25, Math.abs(dot));
+            const slideDist = ((effectivePull * oppCompliance) / denom) * signProj;
+            oppDx += wedgeSlope.ux * slideDist;
+            oppDy += wedgeSlope.uy * slideDist;
+          } else {
+            oppDx += wx * effectivePull * oppCompliance;
+            oppDy += wy * effectivePull * oppCompliance;
+          }
+
+          // Optional V/H string alignment ONLY when nearly vertical or horizontal & not on wedge
+          if ((vhStrings || oc.orthoStrings) && !wedgeSlope) {
+            if (Math.abs(ox) < 24 && Math.abs(oy) >= Math.abs(ox)) {
+              oppDx += ox;
+            } else if (Math.abs(oy) < 24 && Math.abs(ox) > Math.abs(oy)) {
+              oppDy += oy;
             }
           }
+
+          const oppApplied = applyDelta(oppEl, oppDx, oppDy);
+          visited.add(oppId);
+          queue.push({ id: oppId, shiftX: oppApplied.dx, shiftY: oppApplied.dy });
         }
+
         visited.add(neighbor.id);
-      } else if (!slackCondition) {
-        let targetShiftY = curr.shiftY * compliance;
-        if (currEl.kind === 'shape' && currEl.presetId === 'mech-pulley' && (currEl.params.mountType ?? 1) === 0) {
-          targetShiftY = curr.shiftY * 2 * compliance;
-        }
+      } else if (!slackCondition && !neighbor.locked) {
+        let moveLen = pulledLen * compliance;
         if (c.kind === 'spring') {
           const minLen = c.restLength * (c.minCompressionRatio || 0.4);
           const maxLen = c.restLength * (c.maxStretchRatio || 2.2);
-          if (dist < minLen || dist > maxLen) {
-            neighbor.y += targetShiftY;
-          } else {
-            neighbor.y += targetShiftY * 0.35;
+          if (newDist >= minLen && newDist <= maxLen) {
+            moveLen *= 0.35;
           }
-        } else {
-          neighbor.y += targetShiftY;
         }
 
-        if ((vhStrings || c.orthoStrings) && pa && pb) {
-          const dxPort = Math.abs(pa.x - pb.x);
-          const dyPort = Math.abs(pa.y - pb.y);
-          if (dyPort >= dxPort) {
-            neighbor.x += pa.x - pb.x;
-          } else {
-            neighbor.y += pa.y - pb.y;
+        // Move neighbor directly along the string/spring axis (-u pulls neighbor toward curr)
+        let targetDx = -ux * moveLen;
+        let targetDy = -uy * moveLen;
+
+        const wedgeSlope = getWedgeSlopeInfo(neighbor);
+        if (wedgeSlope) {
+          const proj = targetDx * wedgeSlope.ux + targetDy * wedgeSlope.uy;
+          targetDx = wedgeSlope.ux * proj;
+          targetDy = wedgeSlope.uy * proj;
+        } else if (vhStrings || c.orthoStrings) {
+          const dxPort = Math.abs(paNew.x - pb.x);
+          const dyPort = Math.abs(paNew.y - pb.y);
+          if (dxPort < 24 && dyPort >= dxPort) {
+            targetDx += paNew.x - pb.x;
+          } else if (dyPort < 24 && dxPort > dyPort) {
+            targetDy += paNew.y - pb.y;
           }
         }
+
+        const applied = applyDelta(neighbor, targetDx, targetDy);
         visited.add(neighbor.id);
-        queue.push({ id: neighbor.id, shiftY: targetShiftY, shiftX: 0 });
+        queue.push({ id: neighbor.id, shiftX: applied.dx, shiftY: applied.dy });
       }
     }
   }
@@ -1531,43 +1778,228 @@ export const ShapeSvgRenderer: React.FC<{ el: ShapeElement }> = ({ el }) => {
   }
 
   if (id === 'phy-incline-fbd') {
-    const thetaDeg = p.angle ?? 32;
+    const thetaDeg = Math.max(15, Math.min(60, p.angle ?? 32));
     const rad = (thetaDeg * Math.PI) / 180;
-    const shift = p.stringPos ?? 0;
-    const bx = 26;
-    const by = h - 22;
-    const run = 148;
-    const rise = Math.min(h - 46, Math.tan(rad) * run);
-    const px = bx + run;
-    const py = by - rise;
-    const lenSlope = Math.hypot(px - bx, py - by);
-    const ux = (px - bx) / lenSlope;
-    const uy = (py - by) / lenSlope;
-    const midFrac = Math.max(0.22, Math.min(0.75, 0.5 + shift / 90));
-    const m1x = bx + ux * lenSlope * midFrac;
-    const m1y = by + uy * lenSlope * midFrac;
-    const s1 = p.m1Size ?? 28;
-    const s2 = p.m2Size ?? 26;
-    const hangX = px + 18;
-    const hangY = Math.max(py + 20, Math.min(by - s2 - 4, py + 58 - shift));
+    const sinT = Math.sin(rad);
+    const cosT = Math.cos(rad);
+    const tanT = Math.tan(rad);
+    const deltaS = Math.max(-30, Math.min(30, p.stringSlide ?? p.stringPos ?? 0));
+    const m1 = Math.max(1, p.m1 ?? 5);
+    const m2 = Math.max(1, p.m2 ?? 4);
+    const mu = Math.max(0, Math.min(0.8, p.mu ?? 0.2));
+    const showResolved = (p.showResolved ?? 1) > 0;
+
+    // Wedge Geometry: Right-angled wedge from bottom-left (20, 174) to bottom-right (152, 174) and apex (152, apexY)
+    // where apexY = 174 - clamp(132 * tan(θ), 46, 138)
+    const run = 132;
+    const rawH = run * tanT;
+    const wedgeH = Math.max(46, Math.min(138, rawH));
+    const apexY = 174 - wedgeH;
+
+    // Exact Slope & Normal Unit Vectors:
+    // Up-slope unit vector: u = (run / L, -wedgeH / L)
+    // Outward normal unit vector: n = (uy, -ux) (points up-left)
+    const L = Math.hypot(run, wedgeH);
+    const ux = run / L;
+    const uy = -wedgeH / L;
+    const nx = uy;
+    const ny = -ux;
+
+    // Block m1 Aligned Flush to Slope:
+    // Place block center at contact + n * (m1H / 2) where contact = bottomLeft + u * sCenter,
+    // and rotate rectangle by -θ degrees around center (m1Cx, m1Cy)
+    const m1W = 24;
+    const m1H = 14;
+    const sCenterBase = L * 0.48;
+    const sCenter = Math.max(16, Math.min(L - 26, sCenterBase + deltaS));
+    const contactX = 20 + ux * sCenter;
+    const contactY = 174 + uy * sCenter;
+    const m1Cx = contactX + nx * (m1H / 2);
+    const m1Cy = contactY + ny * (m1H / 2);
+
+    const m1FrontX = m1Cx + ux * (m1W / 2);
+    const m1FrontY = m1Cy + uy * (m1W / 2);
+
+    // Apex Pulley & Inextensible String Coupling:
+    // Mount frictionless pulley wheel (r = 9.5) on bracket slightly above-right of wedge apex (158, apexY - 6)
+    const pulleyX = 158;
+    const pulleyY = apexY - 6;
+    const r = 9.5;
+    const pulleyTanX = pulleyX + nx * r;
+    const pulleyTanY = pulleyY + ny * r;
+    const pulleyRightX = pulleyX + r;
+    const pulleyRightY = pulleyY;
+
+    // Hanging block m2
+    const m2W = 18;
+    const m2H = 18;
+    const drop0 = apexY - 6 + 36;
+    const m2TopY = Math.max(apexY + 8, Math.min(174 - m2H, drop0 + deltaS));
+    const m2TopX = pulleyRightX;
+    const m2Cx = m2TopX;
+    const m2Cy = m2TopY + m2H / 2;
+
+    const spokeRot = (deltaS / r) * (180 / Math.PI);
+
+    // Live computed physics
+    const g = 9.8;
+    const N = m1 * g * cosT;
+    const w1Par = m1 * g * sinT;
+    const w2 = m2 * g;
+    const fMax = mu * N;
+    const netDrive = w2 - w1Par;
+    let accel = 0;
+    let tension = 0;
+    let motionDir = 'Static Equilibrium';
+    let fDir = 0;
+
+    if (Math.abs(netDrive) <= fMax) {
+      accel = 0;
+      tension = w2;
+      motionDir = 'Static Equilibrium';
+      fDir = netDrive > 0 ? -1 : netDrive < 0 ? 1 : 0;
+    } else if (netDrive > fMax) {
+      accel = ((m2 - m1 * (sinT + mu * cosT)) * g) / (m1 + m2);
+      tension = m2 * (g - accel);
+      motionDir = 'm₁ up / m₂ down';
+      fDir = -1;
+    } else {
+      accel = ((m1 * (sinT - mu * cosT) - m2) * g) / (m1 + m2);
+      tension = m2 * (g + accel);
+      motionDir = 'm₁ down / m₂ up';
+      fDir = 1;
+    }
+
+    const lenN = 22;
+    const lenT = 22;
+    const lenW1 = 26;
+    const lenW1Cos = lenW1 * cosT;
+    const lenW1Sin = lenW1 * sinT;
+    const lenF = 16;
+    const lenM2T = 20;
+    const lenM2W = 22;
+
     return (
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-        <polygon points={`${bx},${by} ${px},${py} ${px},${by}`} fill={fill} stroke={stroke} strokeWidth={sw} />
-        <circle cx={px + 6} cy={py - 6} r={8} fill="#E2E8F0" stroke={stroke} strokeWidth={1.8} />
-        {/* Block m1 */}
-        <g transform={`translate(${m1x}, ${m1y}) rotate(${-thetaDeg})`}>
-          <rect x={-s1 / 2} y={-s1} width={s1} height={s1} rx={3} fill="rgba(59,130,246,0.28)" stroke="#1D4ED8" strokeWidth={1.8} />
-          <line x1={0} y1={-s1} x2={0} y2={-s1 - 24} stroke="#16A34A" strokeWidth={1.5} />
-          <text x={0} y={-s1 / 2 + 4} fontSize={9.5} textAnchor="middle" fill="#1E3A8A" fontWeight={700}>m₁</text>
+      <svg width={w} height={h} viewBox="0 0 200 200" className="overflow-visible select-none">
+        <defs>
+          <marker id="fbd-arr-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#10b981" />
+          </marker>
+          <marker id="fbd-arr-bl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#3b82f6" />
+          </marker>
+          <marker id="fbd-arr-sl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#334155" />
+          </marker>
+          <marker id="fbd-arr-rd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#ef4444" />
+          </marker>
+          <marker id="fbd-arr-am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#f59e0b" />
+          </marker>
+        </defs>
+
+        {/* Live computed physics banner */}
+        <rect x="8" y="5" width="184" height="15" rx="3" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.8" />
+        <text x="11" y="16" fontSize="5.2" fontWeight="bold" fill="#0f172a" fontFamily="monospace">
+          a={accel.toFixed(2)}m/s² T={tension.toFixed(1)}N N={N.toFixed(1)}N [{motionDir}]
+        </text>
+
+        {/* Ground baseline */}
+        <line x1="8" y1="174" x2="192" y2="174" stroke="#94a3b8" strokeWidth="1" strokeDasharray="3 3" />
+
+        {/* Right-angled wedge from bottom-left (20, 174) to bottom-right (152, 174) and apex (152, apexY) */}
+        <polygon points={`20,174 152,174 152,${apexY}`} fill={fill || 'rgba(56,189,248,0.12)'} stroke={stroke} strokeWidth={sw} />
+
+        {/* 90° square marker at bottom-right corner */}
+        <path d="M 142 174 L 142 164 L 152 164" fill="none" stroke="#64748b" strokeWidth="1" />
+
+        {/* Angle arc θ at bottom-left corner */}
+        <path d={`M ${20 + 26} 174 A 26 26 0 0 0 ${20 + ux * 26} ${174 + uy * 26}`} fill="none" stroke="#f59e0b" strokeWidth="1.2" />
+        <text x={20 + 28} y={174 - 4} fontSize="7" fill="#d97706" fontWeight="bold" fontFamily="monospace">
+          θ={Math.round(thetaDeg)}°
+        </text>
+
+        {/* Pulley Bracket */}
+        <line x1="152" y1={apexY} x2={pulleyX} y2={pulleyY} stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" />
+
+        {/* Pulley Wheel & Spoke rotation */}
+        <circle cx={pulleyX} cy={pulleyY} r={r} fill="#f1f5f9" stroke="#334155" strokeWidth="1.3" />
+        <g transform={`rotate(${spokeRot}, ${pulleyX}, ${pulleyY})`}>
+          <line x1={pulleyX - r + 1} y1={pulleyY} x2={pulleyX + r - 1} y2={pulleyY} stroke="#94a3b8" strokeWidth="0.8" />
+          <line x1={pulleyX} y1={pulleyY - r + 1} x2={pulleyX} y2={pulleyY + r - 1} stroke="#94a3b8" strokeWidth="0.8" />
         </g>
-        {/* String */}
-        <line x1={m1x - uy * (s1 * 0.5)} y1={m1y + ux * (-s1 * 0.5)} x2={px + 4} y2={py - 11} stroke="#0F172A" strokeWidth={1.5} />
-        <line x1={hangX} y1={py - 4} x2={hangX} y2={hangY} stroke="#0F172A" strokeWidth={1.5} />
-        {/* Hanging block m2 */}
-        <rect x={hangX - s2 / 2} y={hangY} width={s2} height={s2} rx={3} fill="rgba(220,38,38,0.2)" stroke="#DC2626" strokeWidth={1.8} />
-        <text x={hangX} y={hangY + s2 / 2 + 4} fontSize={9.5} textAnchor="middle" fill="#991B1B" fontWeight={700}>m₂</text>
-        {txt(bx + 36, by - 6, `${thetaDeg}°`, 10)}
-        {renderExtraCustomLabels(['m1', 'm2', 'N', 'T'])}
+        <circle cx={pulleyX} cy={pulleyY} r="1.6" fill="#0284c7" />
+
+        {/* String Segment 1 & Arc & Segment 2 */}
+        <line x1={m1FrontX} y1={m1FrontY} x2={pulleyTanX} y2={pulleyTanY} stroke="#0f172a" strokeWidth="1.3" />
+        <path d={`M ${pulleyTanX} ${pulleyTanY} A ${r} ${r} 0 0 1 ${pulleyRightX} ${pulleyRightY}`} fill="none" stroke="#0f172a" strokeWidth="1.3" />
+        <line x1={pulleyRightX} y1={pulleyRightY} x2={m2TopX} y2={m2TopY} stroke="#0f172a" strokeWidth="1.3" />
+
+        {/* Block m1 Aligned Flush to Slope */}
+        <g transform={`rotate(${-thetaDeg}, ${m1Cx}, ${m1Cy})`}>
+          <rect x={m1Cx - m1W / 2} y={m1Cy - m1H / 2} width={m1W} height={m1H} rx="2" fill="rgba(37,99,235,0.2)" stroke="#2563eb" strokeWidth="1.4" />
+          <text x={m1Cx} y={m1Cy + 2.5} textAnchor="middle" fontSize="6.5" fontWeight="bold" fill="#1e40af" fontFamily="monospace">
+            {el.labels.m1 || `m₁=${m1}`}
+          </text>
+        </g>
+
+        {/* Hanging Block m2 */}
+        <rect x={m2TopX - m2W / 2} y={m2TopY} width={m2W} height={m2H} rx="2" fill="rgba(239,68,68,0.18)" stroke="#dc2626" strokeWidth="1.4" />
+        <text x={m2Cx} y={m2Cy + 2.5} textAnchor="middle" fontSize="6.5" fontWeight="bold" fill="#b91c1c" fontFamily="monospace">
+          {el.labels.m2 || `m₂=${m2}`}
+        </text>
+
+        {/* Force Vectors on m1 */}
+        <line x1={m1Cx} y1={m1Cy} x2={m1Cx + nx * lenN} y2={m1Cy + ny * lenN} stroke="#10b981" strokeWidth="1.4" markerEnd="url(#fbd-arr-em)" />
+        <text x={m1Cx + nx * (lenN + 5)} y={m1Cy + ny * (lenN + 5)} fontSize="6.5" fill="#059669" fontWeight="bold" fontFamily="monospace" textAnchor="middle">
+          {el.labels.N || 'N'}
+        </text>
+
+        <line x1={m1Cx} y1={m1Cy} x2={m1Cx + ux * lenT} y2={m1Cy + uy * lenT} stroke="#3b82f6" strokeWidth="1.4" markerEnd="url(#fbd-arr-bl)" />
+        <text x={m1Cx + ux * (lenT + 5) + nx * 4} y={m1Cy + uy * (lenT + 5) + ny * 4} fontSize="6.5" fill="#2563eb" fontWeight="bold" fontFamily="monospace">
+          {el.labels.T || 'T'}
+        </text>
+
+        <line x1={m1Cx} y1={m1Cy} x2={m1Cx} y2={m1Cy + lenW1} stroke="#334155" strokeWidth="1.4" markerEnd="url(#fbd-arr-sl)" />
+        <text x={m1Cx + 3} y={m1Cy + lenW1 + 6} fontSize="6" fill="#334155" fontWeight="bold" fontFamily="monospace">
+          m₁g
+        </text>
+
+        {showResolved && (
+          <>
+            <line x1={m1Cx} y1={m1Cy} x2={m1Cx - nx * lenW1Cos} y2={m1Cy - ny * lenW1Cos} stroke="#64748b" strokeWidth="1.1" strokeDasharray="2 2" markerEnd="url(#fbd-arr-sl)" />
+            <text x={m1Cx - nx * (lenW1Cos + 4)} y={m1Cy - ny * (lenW1Cos + 4)} fontSize="5" fill="#475569" fontFamily="monospace">
+              m₁g cosθ
+            </text>
+            <line x1={m1Cx} y1={m1Cy} x2={m1Cx - ux * lenW1Sin} y2={m1Cy - uy * lenW1Sin} stroke="#ef4444" strokeWidth="1.1" strokeDasharray="2 2" markerEnd="url(#fbd-arr-rd)" />
+            <text x={m1Cx - ux * (lenW1Sin + 4)} y={m1Cy - uy * (lenW1Sin + 4)} fontSize="5" fill="#dc2626" fontFamily="monospace">
+              m₁g sinθ
+            </text>
+          </>
+        )}
+
+        {fDir !== 0 && (
+          <>
+            <line x1={m1Cx} y1={m1Cy} x2={m1Cx + (fDir > 0 ? ux : -ux) * lenF} y2={m1Cy + (fDir > 0 ? uy : -uy) * lenF} stroke="#f59e0b" strokeWidth="1.4" markerEnd="url(#fbd-arr-am)" />
+            <text x={m1Cx + (fDir > 0 ? ux : -ux) * (lenF + 5) + nx * 5} y={m1Cy + (fDir > 0 ? uy : -uy) * (lenF + 5) + ny * 5} fontSize="5.5" fill="#d97706" fontWeight="bold" fontFamily="monospace">
+              {el.labels.f || 'f=μN'}
+            </text>
+          </>
+        )}
+
+        {/* Force Vectors on m2 */}
+        <line x1={m2Cx} y1={m2Cy} x2={m2Cx} y2={m2Cy - lenM2T} stroke="#3b82f6" strokeWidth="1.4" markerEnd="url(#fbd-arr-bl)" />
+        <text x={m2Cx + 3} y={m2Cy - lenM2T + 3} fontSize="6" fill="#2563eb" fontWeight="bold" fontFamily="monospace">
+          T
+        </text>
+
+        <line x1={m2Cx} y1={m2Cy} x2={m2Cx} y2={m2Cy + lenM2W} stroke="#ef4444" strokeWidth="1.4" markerEnd="url(#fbd-arr-rd)" />
+        <text x={m2Cx + 3} y={m2Cy + lenM2W} fontSize="6" fill="#dc2626" fontWeight="bold" fontFamily="monospace">
+          m₂g
+        </text>
+
+        {renderExtraCustomLabels(['m1', 'm2', 'N', 'T', 'f'])}
       </svg>
     );
   }

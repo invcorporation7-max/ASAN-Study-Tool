@@ -1836,6 +1836,112 @@ export const ComputerLabView: React.FC = () => {
                       placeholder="Type console inputs line by line..."
                       className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                     />
+
+                    {/* Stepwise Output Below Program Input */}
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                          <Terminal className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+                          Stepwise Output (Step {ipoReport.steps.length === 0 ? 0 : debugStepIdx + 1} of {ipoReport.steps.length})
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setDebugStepIdx((idx) => Math.max(0, idx - 1))}
+                            disabled={debugStepIdx <= 0}
+                            className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 disabled:opacity-40"
+                          >
+                            Prev
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDebugStepIdx((idx) => Math.min(ipoReport.steps.length - 1, idx + 1))}
+                            disabled={debugStepIdx >= ipoReport.steps.length - 1}
+                            className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40"
+                          >
+                            Next Step
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Input Mismatch Alert if any input failed */}
+                      {(() => {
+                        const mismatch = ipoReport.inputs.find((i) => i.status !== 'matched');
+                        if (!mismatch) return null;
+                        return (
+                          <div className="rounded-lg border border-rose-300 dark:border-rose-700/80 bg-rose-50/70 dark:bg-rose-950/40 p-2 text-[11px] text-rose-800 dark:text-rose-200 space-y-1">
+                            <div className="flex items-center justify-between gap-1 font-bold">
+                              <span className="flex items-center gap-1">
+                                <AlertCircle className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                                Input Mismatch: {mismatch.varName} ({mismatch.declaredType})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const sIdx = ipoReport.steps.findIndex((s) => s.stepIndex === mismatch.stepIndex);
+                                  if (sIdx >= 0) setDebugStepIdx(sIdx);
+                                  setFocusEditorLine(mismatch.lineNo);
+                                }}
+                                className="text-[10px] underline font-semibold text-rose-700 dark:text-rose-300 hover:text-rose-900"
+                              >
+                                Jump to Step {mismatch.stepIndex + 1}
+                              </button>
+                            </div>
+                            <p className="text-[10px] leading-tight text-rose-700 dark:text-rose-300">
+                              Stdin Line {mismatch.stdinLine}, Col {mismatch.stdinCol}: got token {JSON.stringify(mismatch.rawToken || '')}. {mismatch.reason}
+                            </p>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Stepwise stdout cumulative container */}
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] text-slate-100 min-h-[90px] max-h-[170px] overflow-y-auto space-y-1">
+                        {(() => {
+                          const stepsSoFar = ipoReport.steps.slice(0, debugStepIdx + 1);
+                          const outputSteps = stepsSoFar.filter((s) => s.isOutputLine && s.outputText);
+                          const currentStep = ipoReport.steps[debugStepIdx];
+
+                          if (outputSteps.length === 0 && !currentStep?.errorMessage) {
+                            return (
+                              <div className="text-slate-500 italic text-[10px] py-4 text-center">
+                                No stdout produced up to Step {debugStepIdx + 1}. Step forward or edit stdin to trace output.
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <>
+                              {outputSteps.map((s, idx) => {
+                                const isCurrent = s.stepIndex === currentStep?.stepIndex;
+                                return (
+                                  <div
+                                    key={idx}
+                                    className={`flex items-start gap-1.5 leading-snug ${
+                                      isCurrent ? 'text-cyan-300 font-semibold' : 'text-slate-200'
+                                    }`}
+                                  >
+                                    <span className="text-[9.5px] text-slate-500 shrink-0">
+                                      L{s.lineNo}:
+                                    </span>
+                                    <span className="whitespace-pre-wrap break-all">{s.outputText}</span>
+                                    {isCurrent && (
+                                      <span className="ml-auto text-[9px] font-sans px-1 py-0.2 rounded bg-cyan-950 text-cyan-400 border border-cyan-800 shrink-0">
+                                        Active
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                              {currentStep?.errorMessage && (
+                                <div className="text-rose-400 font-semibold text-[10px] border-t border-rose-900/60 pt-1">
+                                  ❌ Line {currentStep.lineNo}: {currentStep.errorMessage}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
+                      </div>
+                    </div>
                   </div>
                 </div>
 

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { MotionVisualizer3D } from './MotionVisualizer3D';
+import { InclinedPulleyFbd } from './InclinedPulleyFbd';
 
 type MainLabModule = 'labs' | 'motion-3d';
 type VirtualBenchId = 'mechanics' | 'optics' | 'titration' | 'rc-circuit';
@@ -126,6 +127,7 @@ export const VirtualLabsView: React.FC = () => {
   });
   const [mechRunning, setMechRunning] = useState(true);
   const [mechResetTick, setMechResetTick] = useState(0);
+  const [mechViewMode, setMechViewMode] = useState<'sim' | 'fbd'>('sim');
   const [mechTelemetry, setMechTelemetry] = useState({
     t: 0,
     s: 0,
@@ -224,6 +226,8 @@ export const VirtualLabsView: React.FC = () => {
     return { eqMl, currentPh, ind };
   }, [titration]);
 
+  const mechSimRef = useRef({ simT: 0, posS: 0, vel: 0, resetTick: -1 });
+
   // Mechanics Canvas Simulation Loop
   useEffect(() => {
     if (activeModule !== 'labs' || activeBench !== 'mechanics') return;
@@ -232,39 +236,17 @@ export const VirtualLabsView: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    if (mechSimRef.current.resetTick !== mechResetTick) {
+      mechSimRef.current = { simT: 0, posS: 0, vel: 0, resetTick: mechResetTick };
+    }
+
     let rafId = 0;
     let lastTs = performance.now();
-    let simT = 0;
-    let posS = 0; // displacement along ramp in meters (-1.6 to +1.6)
-    let vel = 0;
     let uiClock = 0;
 
     const draw = (now: number) => {
       const dt = Math.min(0.04, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
-
-      if (mechRunning) {
-        simT += dt;
-        vel += mechPhysics.accel * dt;
-        posS += vel * dt;
-        if (posS > 1.7 || posS < -1.7) {
-          posS = Math.max(-1.7, Math.min(1.7, posS));
-          vel = 0;
-        }
-      }
-
-      uiClock += dt;
-      if (uiClock >= 0.08) {
-        uiClock = 0;
-        setMechTelemetry({
-          t: simT,
-          s: posS,
-          v: vel,
-          a: posS >= 1.7 || posS <= -1.7 ? 0 : mechPhysics.accel,
-          tension: mechPhysics.tension,
-          regime: mechPhysics.regime,
-        });
-      }
 
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = canvas.clientWidth || 720;
@@ -274,6 +256,64 @@ export const VirtualLabsView: React.FC = () => {
         canvas.height = Math.round(h * dpr);
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const baseY = h - 54;
+      const rad = (mech.thetaDeg * Math.PI) / 180;
+      const maxVertRise = Math.max(85, baseY - 76);
+      const rampLen = Math.min(w * 0.62, 420, maxVertRise / Math.max(0.15, Math.sin(rad)));
+      const pulleyX = w * 0.72;
+      const pulleyY = baseY - Math.sin(rad) * rampLen;
+      const baseLeftX = pulleyX - Math.cos(rad) * rampLen;
+
+      const blockW = 48;
+      const blockH = 34;
+      const pulleyR = blockH / 2; // 17px so string tangent along wedge runs parallel to wedge surface
+      const m2W = 42;
+      const m2H = 38;
+
+      const pxPerMeter = rampLen / 4.2;
+      const baseFrac = 0.5;
+      const minFrac = 0.14;
+      const maxFrac = 0.82;
+      const minDrop = pulleyR + 18;
+      const maxDrop = Math.max(minDrop + 12, baseY - pulleyY - m2H - 2);
+      const drop0 = Math.max(minDrop + 8, Math.min(maxDrop - 8, (minDrop + maxDrop) * 0.48));
+
+      // Tight coupled string-constraint displacement limits (in pixels & meters)
+      const minDsPx = Math.max((minFrac - baseFrac) * rampLen, minDrop - drop0);
+      const maxDsPx = Math.min((maxFrac - baseFrac) * rampLen, maxDrop - drop0);
+      const minPosS = minDsPx / pxPerMeter;
+      const maxPosS = maxDsPx / pxPerMeter;
+
+      const sim = mechSimRef.current;
+      let atStop = false;
+      if (mechRunning) {
+        sim.simT += dt;
+        sim.vel += mechPhysics.accel * dt;
+        sim.posS += sim.vel * dt;
+      }
+      if (sim.posS >= maxPosS) {
+        sim.posS = maxPosS;
+        if (sim.vel > 0 || mechPhysics.accel > 0) sim.vel = 0;
+        atStop = true;
+      } else if (sim.posS <= minPosS) {
+        sim.posS = minPosS;
+        if (sim.vel < 0 || mechPhysics.accel < 0) sim.vel = 0;
+        atStop = true;
+      }
+
+      uiClock += dt;
+      if (uiClock >= 0.08) {
+        uiClock = 0;
+        setMechTelemetry({
+          t: sim.simT,
+          s: sim.posS,
+          v: sim.vel,
+          a: atStop ? 0 : mechPhysics.accel,
+          tension: atStop ? mech.m2 * mech.g : mechPhysics.tension,
+          regime: atStop ? `${mechPhysics.regime} (Limit Stop)` : mechPhysics.regime,
+        });
+      }
 
       // Laboratory dark optical grid background
       ctx.fillStyle = '#09101f';
@@ -292,13 +332,6 @@ export const VirtualLabsView: React.FC = () => {
         ctx.lineTo(w, y);
         ctx.stroke();
       }
-
-      const baseY = h - 54;
-      const rad = (mech.thetaDeg * Math.PI) / 180;
-      const rampLen = Math.min(w * 0.62, 420);
-      const pulleyX = w * 0.72;
-      const pulleyY = Math.max(76, baseY - Math.sin(rad) * rampLen);
-      const baseLeftX = pulleyX - Math.cos(rad) * rampLen;
 
       // Ground line
       ctx.strokeStyle = '#334155';
@@ -330,13 +363,11 @@ export const VirtualLabsView: React.FC = () => {
       ctx.font = '600 11px JetBrains Mono, monospace';
       ctx.fillText(`${mech.thetaDeg}°`, baseLeftX + 40, baseY - 10);
 
-      // Block 1 position along ramp
-      const midFrac = 0.5 + posS / 4.2;
-      const clampedFrac = Math.max(0.14, Math.min(0.82, midFrac));
-      const bx = baseLeftX + Math.cos(rad) * (rampLen * clampedFrac);
-      const by = baseY - Math.sin(rad) * (rampLen * clampedFrac);
-      const blockW = 48;
-      const blockH = 34;
+      // Exact coupled displacement dsPx so Δ(ramp rope) + Δ(drop rope) === 0 at every frame
+      const dsPx = sim.posS * pxPerMeter;
+      const frac = baseFrac + dsPx / rampLen;
+      const bx = baseLeftX + Math.cos(rad) * (rampLen * frac);
+      const by = baseY - Math.sin(rad) * (rampLen * frac);
 
       // Normal & tangent unit vectors
       const tx = Math.cos(rad);
@@ -347,12 +378,10 @@ export const VirtualLabsView: React.FC = () => {
       const blockCenterX = bx + nx * (blockH / 2);
       const blockCenterY = by + ny * (blockH / 2);
 
-      // Rope from block center to pulley and hanging mass m2
-      const pulleyR = 14;
+      // Rope from block front along exact tangent parallel to slope, over pulley rim, down to hanging mass m2
       const ropePullX = pulleyX + nx * pulleyR;
       const ropePullY = pulleyY + ny * pulleyR;
-      const dropLen = 95 + (posS / 4.2) * rampLen;
-      const clampedDrop = Math.max(46, Math.min(baseY - pulleyY - 38, dropLen));
+      const dropLen = drop0 + dsPx;
 
       ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 2;
@@ -361,12 +390,19 @@ export const VirtualLabsView: React.FC = () => {
       ctx.lineTo(ropePullX, ropePullY);
       ctx.stroke();
 
+      // String arc wrapping over top of pulley rim
+      const startAng = Math.atan2(ny, nx);
       ctx.beginPath();
-      ctx.moveTo(pulleyX + pulleyR, pulleyY);
-      ctx.lineTo(pulleyX + pulleyR, pulleyY + clampedDrop);
+      ctx.arc(pulleyX, pulleyY, pulleyR, startAng, 0, false);
       ctx.stroke();
 
-      // Pulley wheel
+      ctx.beginPath();
+      ctx.moveTo(pulleyX + pulleyR, pulleyY);
+      ctx.lineTo(pulleyX + pulleyR, pulleyY + dropLen);
+      ctx.stroke();
+
+      // Pulley wheel + rotating spokes driven by string travel dsPx / pulleyR
+      const wheelRot = dsPx / pulleyR;
       ctx.fillStyle = '#1e293b';
       ctx.strokeStyle = '#94a3b8';
       ctx.lineWidth = 2.5;
@@ -374,6 +410,17 @@ export const VirtualLabsView: React.FC = () => {
       ctx.arc(pulleyX, pulleyY, pulleyR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 1.4;
+      for (let k = 0; k < 3; k++) {
+        const a = wheelRot + (k * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.moveTo(pulleyX, pulleyY);
+        ctx.lineTo(pulleyX + Math.cos(a) * (pulleyR - 2), pulleyY + Math.sin(a) * (pulleyR - 2));
+        ctx.stroke();
+      }
+
       ctx.fillStyle = '#38bdf8';
       ctx.beginPath();
       ctx.arc(pulleyX, pulleyY, 4, 0, Math.PI * 2);
@@ -395,10 +442,8 @@ export const VirtualLabsView: React.FC = () => {
       ctx.restore();
 
       // Hanging block m2
-      const m2W = 42;
-      const m2H = 38;
       const m2X = pulleyX + pulleyR - m2W / 2;
-      const m2Y = pulleyY + clampedDrop;
+      const m2Y = pulleyY + dropLen;
       ctx.fillStyle = '#0ea5e9';
       ctx.strokeStyle = '#bae6fd';
       ctx.lineWidth = 2;
@@ -1111,30 +1156,65 @@ export const VirtualLabsView: React.FC = () => {
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <div className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 overflow-hidden flex flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5 text-xs text-slate-200">
-                  <span className="font-mono font-semibold text-cyan-300">
-                    LAB 01 · INCLINED PLANE &amp; ATWOOD DYNAMICS
-                  </span>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setMechRunning((r) => !r)}
-                      className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-700 whitespace-nowrap shrink-0"
-                    >
-                      {mechRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                      {mechRunning ? 'Pause' : 'Play'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMechResetTick((n) => n + 1)}
-                      className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 whitespace-nowrap shrink-0"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Reset
-                    </button>
+                    <span className="font-mono font-semibold text-cyan-300">
+                      LAB 01 · INCLINED PLANE &amp; ATWOOD DYNAMICS
+                    </span>
+                    <div className="flex items-center rounded-md bg-slate-900 border border-slate-700 p-0.5 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setMechViewMode('sim')}
+                        className={`px-2 py-0.5 rounded font-semibold transition ${
+                          mechViewMode === 'sim' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Simulation
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMechViewMode('fbd')}
+                        className={`px-2 py-0.5 rounded font-semibold transition ${
+                          mechViewMode === 'fbd' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Exact SVG FBD
+                      </button>
+                    </div>
                   </div>
+                  {mechViewMode === 'sim' && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setMechRunning((r) => !r)}
+                        className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-700 whitespace-nowrap shrink-0"
+                      >
+                        {mechRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                        {mechRunning ? 'Pause' : 'Play'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMechResetTick((n) => n + 1)}
+                        className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 whitespace-nowrap shrink-0"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Reset
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <canvas ref={mechCanvasRef} className="w-full h-[380px] block" />
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 border-t border-slate-800 bg-slate-900/90 px-4 py-2.5 text-[11px] tabular-nums">
+                {mechViewMode === 'fbd' ? (
+                  <div className="p-3 bg-slate-950">
+                    <InclinedPulleyFbd
+                      initialTheta={mech.thetaDeg}
+                      initialM1={mech.m1}
+                      initialM2={mech.m2}
+                      initialMu={mech.muS}
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <canvas ref={mechCanvasRef} className="w-full h-[380px] block" />
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 border-t border-slate-800 bg-slate-900/90 px-4 py-2.5 text-[11px] tabular-nums">
                   <div>
                     <div className="text-slate-400">Status</div>
                     <div className="font-semibold text-cyan-300 truncate">{mechTelemetry.regime}</div>
@@ -1156,7 +1236,9 @@ export const VirtualLabsView: React.FC = () => {
                     <div className="font-mono font-bold text-slate-200">{mechPhysics.normal.toFixed(2)} N</div>
                   </div>
                 </div>
-              </div>
+              </>
+            )}
+          </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
                 <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">

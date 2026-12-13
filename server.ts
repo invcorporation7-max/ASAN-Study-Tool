@@ -1391,11 +1391,11 @@ async function startServer() {
 
   app.post('/api/subscriptions/cancel-pro', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const { reason, purchaseType, tier } = req.body || {};
+      const { reason, tier } = req.body || {};
       const result = await cancelProAndRequestRefund({
         userId: req.dbUser!.id,
         reason: typeof reason === 'string' ? reason : '',
-        purchaseType: purchaseType === 'non_timed' ? 'non_timed' : 'timed',
+        purchaseType: 'timed',
         tier: tier === 'elite' ? 'elite' : tier === 'pro' ? 'pro' : undefined,
       });
       if (result.user) {

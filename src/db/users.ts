@@ -5319,7 +5319,7 @@ export async function cancelProAndRequestRefund(params: {
       noRefund: isAdminGift,
       startedAt,
       expiresAt,
-      purchaseType: params.purchaseType,
+      purchaseType: 'timed',
     });
 
     const nextPlan =
@@ -5537,7 +5537,7 @@ export async function cancelProAndRequestRefund(params: {
       noRefund: isAdminGift,
       startedAt: targetTier === 'elite' ? u.eliteStartedAt || '' : u.proStartedAt || '',
       expiresAt: targetTier === 'elite' ? u.eliteExpiresAt || '' : u.proExpiresAt || '',
-      purchaseType: params.purchaseType,
+      purchaseType: 'timed',
     });
 
     u.plan =

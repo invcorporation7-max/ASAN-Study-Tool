@@ -613,8 +613,8 @@ export function calculateCancellationRefund(params: {
   const platformFee = Math.max(0, Math.round(params.platformFee || 0));
   if (params.noRefund || pointsPaid <= 0) {
     return {
-      refundBasis: params.noRefund ? ('no_refund_admin_gift' as const) : ('flat_60_percent' as const),
-      planTerm: params.expiresAt ? 'monthly' : 'non_timed',
+      refundBasis: params.noRefund ? ('no_refund_admin_gift' as const) : ('time_remaining_minus_5' as const),
+      planTerm: params.expiresAt ? 'monthly' : 'timed',
       pointsPaid,
       platformFeeExcluded: platformFee,
       refundableBase: 0,
@@ -628,7 +628,7 @@ export function calculateCancellationRefund(params: {
   const refundableBase = Math.max(0, pointsPaid - platformFee);
   const nowMs = Date.now();
   const hasExpiry = Boolean(params.expiresAt && !Number.isNaN(new Date(params.expiresAt).getTime()));
-  const isNonTimed = params.purchaseType === 'non_timed' || !hasExpiry;
+  const isNonTimed = params.purchaseType === 'non_timed';
 
   if (isNonTimed) {
     const requestedRefundPoints = Math.max(0, Math.round(refundableBase * 0.6));
@@ -642,6 +642,20 @@ export function calculateCancellationRefund(params: {
       remainingDays: 0,
       totalDays: 0,
       requestedRefundPoints,
+    };
+  }
+
+  if (!hasExpiry) {
+    return {
+      refundBasis: 'time_remaining_minus_5' as const,
+      planTerm: 'timed',
+      pointsPaid,
+      platformFeeExcluded: platformFee,
+      refundableBase,
+      remainingPercent: 0,
+      remainingDays: 0,
+      totalDays: 0,
+      requestedRefundPoints: 0,
     };
   }
 

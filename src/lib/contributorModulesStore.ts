@@ -6,13 +6,17 @@ import type {
   ChemObservationRule,
   ChemOperationFunction,
   ChemThermalEffect,
+  ComputerTestCase,
+  ContributorChemPractical,
   ContributorComputerLabProblem,
   ContributorModuleKind,
   ContributorModulesBundle,
   ContributorPhysicsExperiment,
+  ContributorPracticePrompt,
   ContributorQuestionBankItem,
   ContributorSyllabusPack,
   PhysicsApparatusTarget,
+  PhysicsExpectedReading,
 } from './contributorModules.ts';
 import { ensureDatabaseSchema, getPostgresPool } from '../db/index.ts';
 import { getSupabaseServerClient } from './supabaseServer.ts';
@@ -33,6 +37,8 @@ export const ALLOWED_CONTRIBUTOR_MODULE_KINDS: readonly ContributorModuleKind[] 
   'physicsExps',
   'computerProblems',
   'questionBank',
+  'chemPracticals',
+  'practicePrompts',
 ] as const;
 
 export function isContributorModuleKind(value: string): value is ContributorModuleKind {
@@ -46,6 +52,8 @@ function emptyBundle(): ContributorModulesBundle {
     physicsExps: [],
     computerProblems: [],
     questionBank: [],
+    chemPracticals: [],
+    practicePrompts: [],
   };
 }
 
@@ -69,6 +77,8 @@ function readLocalBundle(): ContributorModulesBundle {
       physicsExps: Array.isArray(parsed.physicsExps) ? parsed.physicsExps : [],
       computerProblems: Array.isArray(parsed.computerProblems) ? parsed.computerProblems : [],
       questionBank: Array.isArray(parsed.questionBank) ? parsed.questionBank : [],
+      chemPracticals: Array.isArray(parsed.chemPracticals) ? parsed.chemPracticals : [],
+      practicePrompts: Array.isArray(parsed.practicePrompts) ? parsed.practicePrompts : [],
     };
   } catch {
     return emptyBundle();
@@ -184,26 +194,50 @@ export function sanitizeContributorModuleItem<K extends ContributorModuleKind>(
     return pack as ContributorModulesBundle[K][number];
   }
 
+  const sanitizeReadings = (val: unknown): PhysicsExpectedReading[] => {
+    if (!Array.isArray(val)) return [];
+    const out: PhysicsExpectedReading[] = [];
+    for (const row of val.slice(0, 12)) {
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const label = clampStr(obj.label, 80);
+      const num = Number(obj.value);
+      if (!label || !Number.isFinite(num)) continue;
+      out.push({ label, value: num, unit: clampStr(obj.unit, 24) });
+    }
+    return out;
+  };
+
   if (kind === 'physicsExps') {
     const title = clampStr(raw.title, 160);
     const apparatusRaw = clampStr(raw.apparatusId, 32, 'vernier') as PhysicsApparatusTarget;
     const apparatusId = PHYSICS_TARGETS.includes(apparatusRaw) ? apparatusRaw : 'vernier';
-    const aim = clampStr(raw.aim, 300);
+    const aim = clampStr(raw.aim, 400);
     if (!title || !aim) {
       throw new Error('Physics experiment requires a title and aim.');
     }
     const specVal = Number(raw.specimenValue);
     const zeVal = raw.zeroErrorMm !== undefined && raw.zeroErrorMm !== '' ? Number(raw.zeroErrorMm) : undefined;
+    const marksRaw = raw.marks !== undefined ? Number(raw.marks) : undefined;
+    const steps = Array.isArray(raw.steps)
+      ? raw.steps.map((s) => clampStr(s, 300)).filter(Boolean).slice(0, 20)
+      : [];
+    const expectedReadings = sanitizeReadings(raw.expectedReadings);
     const exp: ContributorPhysicsExperiment = {
       id,
       title,
       apparatusId,
       aim,
+      ...(marksRaw !== undefined && Number.isFinite(marksRaw) && marksRaw > 0
+        ? { marks: Math.min(100, Math.max(1, Math.round(marksRaw))) }
+        : {}),
+      ...(steps.length > 0 ? { steps } : {}),
       specimenParamLabel: clampStr(raw.specimenParamLabel, 80, 'Target Parameter'),
       specimenValue: Number.isFinite(specVal) ? specVal : 1,
       ...(zeVal !== undefined && Number.isFinite(zeVal) ? { zeroErrorMm: zeVal } : {}),
       formulaHint: clampStr(raw.formulaHint, 240),
       expectedObservationNote: clampStr(raw.expectedObservationNote, 500),
+      ...(expectedReadings.length > 0 ? { expectedReadings } : {}),
       authorId: actor.id,
       authorUsername: actor.username,
       createdAt: now,
@@ -226,22 +260,116 @@ export function sanitizeContributorModuleItem<K extends ContributorModuleKind>(
     if (!title || !questionText) {
       throw new Error('Computer Lab problem requires a title and problem statement.');
     }
+    const marksRaw = raw.marks !== undefined ? Number(raw.marks) : undefined;
+    const testCases: ComputerTestCase[] = Array.isArray(raw.testCases)
+      ? raw.testCases
+          .slice(0, 10)
+          .map((tc, idx) => {
+            const obj = (tc && typeof tc === 'object' ? tc : {}) as Record<string, unknown>;
+            return {
+              label: clampStr(obj.label, 60, `Case ${idx + 1}`),
+              input: clampStr(obj.input, 500),
+              expectedOutput: clampStr(obj.expectedOutput, 500),
+            };
+          })
+          .filter((tc) => tc.input !== '' || tc.expectedOutput !== '')
+      : [];
     const problem: ContributorComputerLabProblem = {
       id,
       title,
       className,
       language,
       architecture,
+      ...(marksRaw !== undefined && Number.isFinite(marksRaw) && marksRaw > 0
+        ? { marks: Math.min(100, Math.max(1, Math.round(marksRaw))) }
+        : {}),
       questionText,
       questionNotes: clampStr(raw.questionNotes, 1200),
       starterCode: clampStr(raw.starterCode, 8000),
       sampleInputText: clampStr(raw.sampleInputText, 1000),
       expectedOutputSummary: clampStr(raw.expectedOutputSummary, 1000),
+      ...(testCases.length > 0 ? { testCases } : {}),
       authorId: actor.id,
       authorUsername: actor.username,
       createdAt: now,
     };
     return problem as ContributorModulesBundle[K][number];
+  }
+
+  if (kind === 'chemPracticals') {
+    const title = clampStr(raw.title, 160);
+    const aim = clampStr(raw.aim, 500);
+    if (!title || !aim) {
+      throw new Error('Chemistry practical requires a title and aim.');
+    }
+    const kRaw = clampStr(raw.kind, 24, 'titration');
+    const pracKind: ContributorChemPractical['kind'] =
+      kRaw === 'salt_analysis' || kRaw === 'general' ? kRaw : 'titration';
+    const marks = Math.max(1, Math.min(100, Math.round(Number(raw.marks ?? 10) || 10)));
+    const steps = Array.isArray(raw.steps)
+      ? raw.steps.map((s) => clampStr(s, 300)).filter(Boolean).slice(0, 20)
+      : [];
+    const titreRaw = raw.concordantTitreMl !== undefined && raw.concordantTitreMl !== ''
+      ? Number(raw.concordantTitreMl)
+      : undefined;
+    const expectedReadings = sanitizeReadings(raw.expectedReadings);
+    const chemPrac: ContributorChemPractical = {
+      id,
+      title,
+      kind: pracKind,
+      marks,
+      aim,
+      steps,
+      ...(titreRaw !== undefined && Number.isFinite(titreRaw) ? { concordantTitreMl: titreRaw } : {}),
+      ...(clampStr(raw.expectedSaltId, 64) ? { expectedSaltId: clampStr(raw.expectedSaltId, 64) } : {}),
+      ...(clampStr(raw.expectedRadicals, 160) ? { expectedRadicals: clampStr(raw.expectedRadicals, 160) } : {}),
+      expectedReadings,
+      authorId: actor.id,
+      authorUsername: actor.username,
+      createdAt: now,
+    };
+    return chemPrac as ContributorModulesBundle[K][number];
+  }
+
+  if (kind === 'practicePrompts') {
+    const questionText = clampStr(raw.questionText, 1600);
+    const correctAnswer = clampStr(raw.correctAnswer, 400);
+    if (!questionText || !correctAnswer) {
+      throw new Error('Practice prompt requires a question and correct answer.');
+    }
+    const labRaw = clampStr(raw.lab, 20, 'physics');
+    const lab: ContributorPracticePrompt['lab'] =
+      labRaw === 'chemistry' || labRaw === 'computer' ? labRaw : 'physics';
+    const ptRaw = clampStr(raw.promptType, 20, 'numeric');
+    const promptType: ContributorPracticePrompt['promptType'] =
+      ptRaw === 'mcq' || ptRaw === 'text' ? ptRaw : 'numeric';
+    const appRaw = clampStr(raw.apparatusId, 32) as PhysicsApparatusTarget;
+    const apparatusId = PHYSICS_TARGETS.includes(appRaw) ? appRaw : undefined;
+    const specVal = raw.specimenValue !== undefined && raw.specimenValue !== '' ? Number(raw.specimenValue) : undefined;
+    const zeVal = raw.zeroErrorMm !== undefined && raw.zeroErrorMm !== '' ? Number(raw.zeroErrorMm) : undefined;
+    const tolVal = raw.tolerancePct !== undefined && raw.tolerancePct !== '' ? Number(raw.tolerancePct) : undefined;
+    const options = Array.isArray(raw.options)
+      ? raw.options.map((o) => clampStr(o, 200)).filter(Boolean).slice(0, 6)
+      : [];
+    const prompt: ContributorPracticePrompt = {
+      id,
+      lab,
+      promptType,
+      topic: clampStr(raw.topic, 100, 'Lab Reading Drill'),
+      marks: Math.max(1, Math.min(20, Math.round(Number(raw.marks ?? 2) || 2))),
+      questionText,
+      ...(apparatusId ? { apparatusId } : {}),
+      ...(specVal !== undefined && Number.isFinite(specVal) ? { specimenValue: specVal } : {}),
+      ...(zeVal !== undefined && Number.isFinite(zeVal) ? { zeroErrorMm: zeVal } : {}),
+      ...(options.length > 0 ? { options } : {}),
+      correctAnswer,
+      ...(tolVal !== undefined && Number.isFinite(tolVal) ? { tolerancePct: Math.max(0, Math.min(25, tolVal)) } : {}),
+      explanation: clampStr(raw.explanation, 800),
+      authorId: actor.id,
+      authorUsername: actor.username,
+      createdAt: now,
+    };
+    return prompt as ContributorModulesBundle[K][number];
   }
 
   // questionBank (strictly one question at a time)

@@ -776,7 +776,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onRefreshCountdowns }) => 
                   Pro Cancellation &amp; Refund Approvals ({data.refundRequests?.length ?? 0})
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Review willing Pro cancellations (60% non-time-dependent, or remaining time − 5% for timed subscriptions). Approve to credit refunded points automatically.
+                  Review willing Pro &amp; Elite cancellations (remaining time − 5%, excluding non-refundable platform fees). Approve to credit refunded points automatically.
                 </p>
               </div>
               {(data.refundRequests || []).some((r) => r.status === 'pending') && (

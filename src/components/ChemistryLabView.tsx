@@ -11,12 +11,8 @@ import {
   FlaskConical,
   FolderOpen,
   Gauge,
-  GripHorizontal,
   Hand,
   Home,
-  Maximize2,
-  Minimize2,
-  Pause,
   Pipette,
   Play,
   Plus,
@@ -50,7 +46,13 @@ import {
   getHydratedWorkspaceState,
   saveWorkspaceStateToDb,
 } from '../lib/workspaceStateSync';
-import { CasioFx82MsView } from './CasioFx82MsView';
+import {
+  formatCountdownReadout,
+  formatStopwatchReadout,
+  useWorkspaceUtilityTools,
+  WorkspaceUtilityBar,
+  WorkspaceUtilityPopups,
+} from './WorkspaceUtilityTools';
 import {
   INITIAL_CHEMISTRY_BLOCKS,
   LabBlockNode,
@@ -938,137 +940,6 @@ const ApparatusSvg: React.FC<{
 };
 
 // ============================================================================
-// Reusable Resizable & Draggable Floating Tool Window (Calculator / Timer)
-// ============================================================================
-interface FloatingToolWindowProps {
-  title: string;
-  icon: React.ReactNode;
-  initialPos: { x: number; y: number };
-  initialSize: { w: number; h: number };
-  minSize: { w: number; h: number };
-  maxSize: { w: number; h: number };
-  onClose: () => void;
-  children: React.ReactNode;
-}
-
-const FloatingToolWindow: React.FC<FloatingToolWindowProps> = ({
-  title,
-  icon,
-  initialPos,
-  initialSize,
-  minSize,
-  maxSize,
-  onClose,
-  children,
-}) => {
-  const [pos, setPos] = useState(initialPos);
-  const [size, setSize] = useState(initialSize);
-  const [minimized, setMinimized] = useState(false);
-
-  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('button')) return;
-    e.preventDefault();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const orig = { ...pos };
-
-    const onMove = (ev: PointerEvent) => {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      setPos({
-        x: Math.max(8, Math.min(vw - 180, orig.x + (ev.clientX - startX))),
-        y: Math.max(8, Math.min(vh - 64, orig.y + (ev.clientY - startY))),
-      });
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  };
-
-  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const orig = { ...size };
-
-    const onMove = (ev: PointerEvent) => {
-      setSize({
-        w: Math.max(minSize.w, Math.min(maxSize.w, orig.w + (ev.clientX - startX))),
-        h: Math.max(minSize.h, Math.min(maxSize.h, orig.h + (ev.clientY - startY))),
-      });
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  };
-
-  return (
-    <div
-      style={{
-        left: `${pos.x}px`,
-        top: `${pos.y}px`,
-        width: `${size.w}px`,
-        height: minimized ? 'auto' : `${size.h}px`,
-      }}
-      className="fixed z-[65] flex flex-col rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
-    >
-      <div
-        onPointerDown={startDrag}
-        className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 cursor-move select-none"
-      >
-        <div className="flex items-center gap-2 min-w-0 text-xs font-semibold text-slate-800 dark:text-slate-100">
-          {icon}
-          <span className="truncate font-mono">{title}</span>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setMinimized((m) => !m)}
-            title={minimized ? 'Restore window' : 'Minimize window'}
-            className="rounded p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
-          >
-            {minimized ? <Maximize2 className="h-3.5 w-3.5" /> : <Minimize2 className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            title="Close popup"
-            className="rounded p-1 text-slate-500 hover:bg-rose-100 dark:hover:bg-rose-950/60 hover:text-rose-600"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {!minimized && (
-        <div className="relative flex-1 min-h-0 overflow-auto p-2.5 bg-slate-50 dark:bg-slate-950/70">
-          {children}
-          <div
-            onPointerDown={startResize}
-            title="Drag corner to resize popup"
-            className="sticky bottom-0 left-full ml-auto -mr-1 -mb-1 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-0.5 text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400"
-          >
-            <GripHorizontal className="h-3.5 w-3.5 -rotate-45" />
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
-// ============================================================================
 // Main Chemistry Lab Workbench v1.14
 // ============================================================================
 export const ChemistryLabView: React.FC = () => {
@@ -1163,15 +1034,8 @@ export const ChemistryLabView: React.FC = () => {
   );
   const [divideCount, setDivideCount] = useState<number>(initialState.divideCount || 2);
 
-  // Floating popups from Apparatus Toolkit (Casio fx-82MS + Timer)
-  const [calcPopupOpen, setCalcPopupOpen] = useState(false);
-  const [timerPopupOpen, setTimerPopupOpen] = useState(false);
-
-  // Lab Timer Popup State
-  const [timerMode, setTimerMode] = useState<'stopwatch' | 'countdown'>('stopwatch');
-  const [timerRunning, setTimerRunning] = useState(false);
-  const [timerElapsedMs, setTimerElapsedMs] = useState(0);
-  const [countdownTargetMs, setCountdownTargetMs] = useState(120_000);
+  // Floating popups (Casio fx-82MS Calculator, Precision Stopwatch & Countdown Timer)
+  const utilityTools = useWorkspaceUtilityTools(120_000);
 
   // Sound & Animation Feedback
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -1477,26 +1341,6 @@ export const ChemistryLabView: React.FC = () => {
     userKey,
     isGuest,
   ]);
-
-  // Popup Timer ticker
-  useEffect(() => {
-    if (!timerRunning) return;
-    let last = Date.now();
-    const id = window.setInterval(() => {
-      const now = Date.now();
-      const dt = Math.max(0, now - last);
-      last = now;
-      setTimerElapsedMs((prev) => {
-        const next = prev + dt;
-        if (timerMode === 'countdown' && next >= countdownTargetMs) {
-          setTimerRunning(false);
-          return countdownTargetMs;
-        }
-        return next;
-      });
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [timerRunning, timerMode, countdownTargetMs]);
 
   useEffect(() => {
     return () => {
@@ -2330,19 +2174,6 @@ export const ChemistryLabView: React.FC = () => {
     }
   };
 
-  // Format Popup Timer readout
-  const timerDisplayMs =
-    timerMode === 'countdown'
-      ? Math.max(0, countdownTargetMs - timerElapsedMs)
-      : timerElapsedMs;
-  const formatClock = (ms: number) => {
-    const totalSec = Math.floor(ms / 1000);
-    const min = Math.floor(totalSec / 60);
-    const sec = totalSec % 60;
-    const tenths = Math.floor((ms % 1000) / 100);
-    return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${tenths}`;
-  };
-
   // Helper to render detailed test tube graphic
   const renderTestTubeVisual = (
     tube: TubeSlot | null,
@@ -2454,6 +2285,7 @@ export const ChemistryLabView: React.FC = () => {
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <WorkspaceUtilityBar tools={utilityTools} compact />
           <button
             type="button"
             onClick={() => {
@@ -2739,9 +2571,9 @@ export const ChemistryLabView: React.FC = () => {
             <div className="hidden lg:flex flex-col gap-1 border-t border-slate-200 dark:border-slate-800 p-1.5">
               <button
                 type="button"
-                onClick={() => setCalcPopupOpen((v) => !v)}
+                onClick={() => utilityTools.setCalcOpen((v) => !v)}
                 className={`flex items-center justify-between rounded-md px-2 py-1.5 font-mono text-[10px] font-bold border transition-colors ${
-                  calcPopupOpen
+                  utilityTools.calcOpen
                     ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-cyan-300'
                     : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
@@ -2751,14 +2583,36 @@ export const ChemistryLabView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setTimerPopupOpen((v) => !v)}
+                onClick={() => utilityTools.setStopwatchOpen((v) => !v)}
                 className={`flex items-center justify-between rounded-md px-2 py-1.5 font-mono text-[10px] font-bold border transition-colors ${
-                  timerPopupOpen
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-cyan-300'
+                  utilityTools.stopwatchOpen || utilityTools.stopwatchRunning
+                    ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                     : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                <span className="tabular-nums">{formatClock(timerDisplayMs)}</span>
+                <span className="tabular-nums">
+                  {utilityTools.stopwatchRunning || utilityTools.stopwatchElapsedMs > 0
+                    ? formatStopwatchReadout(utilityTools.stopwatchElapsedMs)
+                    : 'Stopwatch'}
+                </span>
+                <Gauge className="h-3 w-3 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => utilityTools.setTimerOpen((v) => !v)}
+                className={`flex items-center justify-between rounded-md px-2 py-1.5 font-mono text-[10px] font-bold border transition-colors ${
+                  utilityTools.timerOpen || utilityTools.timerRunning
+                    ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                    : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className="tabular-nums">
+                  {utilityTools.timerRunning ||
+                  utilityTools.timerFinished ||
+                  utilityTools.timerRemainingMs !== utilityTools.timerTargetMs
+                    ? formatCountdownReadout(utilityTools.timerRemainingMs)
+                    : 'Timer'}
+                </span>
                 <TimerIcon className="h-3 w-3 shrink-0" />
               </button>
             </div>
@@ -3425,59 +3279,86 @@ export const ChemistryLabView: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Popup Launchers: Calculator & Timer */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Popup Launchers: Calculator, Stopwatch & Timer */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <button
                       type="button"
-                      onClick={() => setCalcPopupOpen((v) => !v)}
+                      onClick={() => utilityTools.setCalcOpen((v) => !v)}
                       className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition-all ${
-                        calcPopupOpen
+                        utilityTools.calcOpen
                           ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40'
                           : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                       }`}
                     >
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-900 text-white">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">
                           <Calculator className="h-5 w-5" />
                         </div>
-                        <div>
-                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
-                            Casio fx-82MS Calculator Popup
+                        <div className="min-w-0">
+                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate">
+                            Casio fx-82MS Calculator
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Full fx-82MS engine · Drag &amp; resize corner
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            Scientific engine · Resizable
                           </div>
                         </div>
                       </div>
-                      <span className="rounded bg-blue-600 px-2.5 py-1 font-mono text-[10px] font-bold text-white">
-                        {calcPopupOpen ? 'CLOSE' : 'OPEN'}
+                      <span className="rounded bg-blue-600 px-2 py-1 font-mono text-[10px] font-bold text-white shrink-0">
+                        {utilityTools.calcOpen ? 'CLOSE' : 'OPEN'}
                       </span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => setTimerPopupOpen((v) => !v)}
+                      onClick={() => utilityTools.setStopwatchOpen((v) => !v)}
                       className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition-all ${
-                        timerPopupOpen
-                          ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40'
+                        utilityTools.stopwatchOpen
+                          ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40'
                           : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                       }`}
                     >
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-600 text-white">
-                          <TimerIcon className="h-5 w-5" />
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
+                          <Gauge className="h-5 w-5" />
                         </div>
-                        <div>
-                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
-                            Lab Reaction Timer Popup
+                        <div className="min-w-0">
+                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate">
+                            Precision Stopwatch
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Stopwatch &amp; reaction countdown · Resizable
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                            {formatStopwatchReadout(utilityTools.stopwatchElapsedMs)} · Laps
                           </div>
                         </div>
                       </div>
-                      <span className="rounded bg-amber-600 px-2.5 py-1 font-mono text-[10px] font-bold text-white">
-                        {timerPopupOpen ? 'CLOSE' : 'OPEN'}
+                      <span className="rounded bg-emerald-600 px-2 py-1 font-mono text-[10px] font-bold text-white shrink-0">
+                        {utilityTools.stopwatchOpen ? 'CLOSE' : 'OPEN'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => utilityTools.setTimerOpen((v) => !v)}
+                      className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition-all ${
+                        utilityTools.timerOpen
+                          ? 'border-amber-600 bg-amber-50 dark:bg-amber-950/40'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-600 text-white">
+                          <TimerIcon className="h-5 w-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate">
+                            Reaction Countdown Timer
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                            {formatCountdownReadout(utilityTools.timerRemainingMs)} · Custom &amp; Presets
+                          </div>
+                        </div>
+                      </div>
+                      <span className="rounded bg-amber-600 px-2 py-1 font-mono text-[10px] font-bold text-white shrink-0">
+                        {utilityTools.timerOpen ? 'CLOSE' : 'OPEN'}
                       </span>
                     </button>
                   </div>
@@ -4869,119 +4750,8 @@ export const ChemistryLabView: React.FC = () => {
         </div>
       )}
 
-      {/* ================= FLOATING RESIZABLE POPUP: CASIO FX-82MS CALCULATOR ================= */}
-      {calcPopupOpen && (
-        <FloatingToolWindow
-          title="Casio fx-82MS Scientific Calculator"
-          icon={<Calculator className="h-4 w-4 text-blue-600 dark:text-cyan-400" />}
-          initialPos={{ x: 96, y: 76 }}
-          initialSize={{ w: 390, h: 590 }}
-          minSize={{ w: 320, h: 420 }}
-          maxSize={{ w: 540, h: 740 }}
-          onClose={() => setCalcPopupOpen(false)}
-        >
-          <CasioFx82MsView compactPopup />
-        </FloatingToolWindow>
-      )}
-
-      {/* ================= FLOATING RESIZABLE POPUP: LAB REACTION TIMER ================= */}
-      {timerPopupOpen && (
-        <FloatingToolWindow
-          title="Chemistry Lab Precision Timer"
-          icon={<TimerIcon className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
-          initialPos={{ x: 520, y: 96 }}
-          initialSize={{ w: 300, h: 250 }}
-          minSize={{ w: 250, h: 210 }}
-          maxSize={{ w: 460, h: 420 }}
-          onClose={() => setTimerPopupOpen(false)}
-        >
-          <div className="space-y-3 text-slate-900 dark:text-white">
-            <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-slate-900 font-mono text-[11px]">
-              <button
-                type="button"
-                onClick={() => {
-                  setTimerMode('stopwatch');
-                  setTimerRunning(false);
-                  setTimerElapsedMs(0);
-                }}
-                className={`flex-1 rounded py-1 font-bold ${
-                  timerMode === 'stopwatch'
-                    ? 'bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950'
-                    : 'text-slate-500'
-                }`}
-              >
-                Stopwatch
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTimerMode('countdown');
-                  setTimerRunning(false);
-                  setTimerElapsedMs(0);
-                }}
-                className={`flex-1 rounded py-1 font-bold ${
-                  timerMode === 'countdown'
-                    ? 'bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950'
-                    : 'text-slate-500'
-                }`}
-              >
-                Countdown
-              </button>
-            </div>
-
-            <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-900 text-emerald-400 py-3 text-center font-mono text-3xl font-bold tracking-widest tabular-nums">
-              {formatClock(timerDisplayMs)}
-            </div>
-
-            {timerMode === 'countdown' && (
-              <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
-                {[60_000, 120_000, 300_000, 600_000].map((ms) => (
-                  <button
-                    key={ms}
-                    type="button"
-                    onClick={() => {
-                      setTimerRunning(false);
-                      setCountdownTargetMs(ms);
-                      setTimerElapsedMs(0);
-                    }}
-                    className={`rounded border py-1 font-bold ${
-                      countdownTargetMs === ms
-                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
-                        : 'border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    {ms / 60000}m
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="flex items-center gap-2 font-mono text-xs">
-              <button
-                type="button"
-                onClick={() => setTimerRunning((r) => !r)}
-                className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold text-white ${
-                  timerRunning ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
-                }`}
-              >
-                {timerRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                {timerRunning ? 'Pause' : 'Start'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTimerRunning(false);
-                  setTimerElapsedMs(0);
-                }}
-                className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 font-bold hover:bg-slate-200/70 dark:hover:bg-slate-800"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset
-              </button>
-            </div>
-          </div>
-        </FloatingToolWindow>
-      )}
+      {/* ================= FLOATING RESIZABLE UTILITY POPUPS: CALCULATOR, STOPWATCH & TIMER ================= */}
+      <WorkspaceUtilityPopups tools={utilityTools} scopeLabel="Chemistry Lab" />
     </div>
   );
 };

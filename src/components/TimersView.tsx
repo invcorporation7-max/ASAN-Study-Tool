@@ -9,6 +9,7 @@ import {
   Maximize2,
   Monitor,
   Pause,
+  PictureInPicture2,
   Pin,
   PinOff,
   Play,
@@ -21,6 +22,7 @@ import {
   Upload,
   Volume2,
 } from 'lucide-react';
+import { BasicTimerInAppPopup, useBasicTimerPopout } from './BasicTimerPopout';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import { apiFetch, apiPublicFetch } from '../lib/api';
@@ -546,6 +548,47 @@ export const TimersView: React.FC<TimersViewProps> = ({
     return typeof initialBasicParsed.remainingSec === 'number'
       ? initialBasicParsed.remainingSec
       : 25 * 60;
+  });
+
+  const handleToggleBasicTimer = useCallback(() => {
+    if (basicRunning) {
+      setBasicRunning(false);
+      setBasicTargetEndMs(null);
+    } else {
+      const sec = basicRemainingSec > 0 ? basicRemainingSec : basicConfiguredTotalSec;
+      setBasicRemainingSec(sec);
+      setBasicTargetEndMs(Date.now() + sec * 1000);
+      setBasicRunning(true);
+    }
+  }, [basicRunning, basicRemainingSec, basicConfiguredTotalSec]);
+
+  const handleResetBasicTimer = useCallback(() => {
+    setBasicRunning(false);
+    setBasicTargetEndMs(null);
+    setBasicRemainingSec(basicConfiguredTotalSec);
+  }, [basicConfiguredTotalSec]);
+
+  const handleSelectBasicPreset = useCallback(
+    (preset: { label: string; h: number; m: number; s: number }) => {
+      setBasicRunning(false);
+      setBasicTargetEndMs(null);
+      setBasicLabel(preset.label);
+      setBasicHours(preset.h);
+      setBasicMinutes(preset.m);
+      setBasicSeconds(preset.s);
+      setBasicRemainingSec(preset.h * 3600 + preset.m * 60 + preset.s);
+    },
+    []
+  );
+
+  const basicPopout = useBasicTimerPopout({
+    label: basicLabel,
+    remainingSec: basicRemainingSec,
+    totalSec: basicConfiguredTotalSec,
+    running: basicRunning,
+    formatHMS,
+    onToggle: handleToggleBasicTimer,
+    onReset: handleResetBasicTimer,
   });
 
   // --- MICROSECOND STOPWATCH STATE (wall-clock persisted + Least Count calibrated + Wake Lock) ---
@@ -2441,15 +2484,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
                 <button
                   key={preset.label}
                   type="button"
-                  onClick={() => {
-                    setBasicRunning(false);
-                    setBasicTargetEndMs(null);
-                    setBasicLabel(preset.label);
-                    setBasicHours(preset.h);
-                    setBasicMinutes(preset.m);
-                    setBasicSeconds(preset.s);
-                    setBasicRemainingSec(preset.h * 3600 + preset.m * 60 + preset.s);
-                  }}
+                  onClick={() => handleSelectBasicPreset(preset)}
                   className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
                   {preset.label}
@@ -2551,20 +2586,10 @@ export const TimersView: React.FC<TimersViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  if (basicRunning) {
-                    setBasicRunning(false);
-                    setBasicTargetEndMs(null);
-                  } else {
-                    const sec = basicRemainingSec > 0 ? basicRemainingSec : basicConfiguredTotalSec;
-                    setBasicRemainingSec(sec);
-                    setBasicTargetEndMs(Date.now() + sec * 1000);
-                    setBasicRunning(true);
-                  }
-                }}
+                onClick={handleToggleBasicTimer}
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
               >
                 {basicRunning ? (
@@ -2581,17 +2606,62 @@ export const TimersView: React.FC<TimersViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setBasicRunning(false);
-                  setBasicTargetEndMs(null);
-                  setBasicRemainingSec(basicConfiguredTotalSec);
-                }}
+                onClick={handleResetBasicTimer}
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
               >
                 <RotateCcw className="h-4 w-4" />
                 Reset
               </button>
+              <button
+                type="button"
+                onClick={() => void basicPopout.openExternalPopup()}
+                title="Open an always-on-top Picture-in-Picture timer window that floats over other external apps"
+                className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors ${
+                  basicPopout.externalMode !== 'none'
+                    ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-cyan-300 hover:bg-blue-100 dark:hover:bg-blue-900/50'
+                }`}
+              >
+                <PictureInPicture2 className="h-4 w-4" />
+                {basicPopout.externalMode !== 'none'
+                  ? 'Close External Popup'
+                  : 'Pop Out (External Apps)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => basicPopout.setInAppPopupOpen((v) => !v)}
+                title="Open a draggable, resizable floating popup inside the app"
+                className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors ${
+                  basicPopout.inAppPopupOpen
+                    ? 'border-slate-900 dark:border-cyan-500 bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
+              >
+                <Maximize2 className="h-4 w-4" />
+                {basicPopout.inAppPopupOpen ? 'Hide Mini Popup' : 'Mini Popup'}
+              </button>
             </div>
+
+            {basicPopout.externalMode !== 'none' && (
+              <p className="text-center text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {basicPopout.externalMode === 'document-pip'
+                  ? 'External Always-on-Top popup is active with live Start/Pause and Reset controls — switch to any external app and keep timing.'
+                  : 'External Picture-in-Picture popup is active — drag or resize the floating timer over any external app.'}
+              </p>
+            )}
+
+            {basicPopout.popupNotice && (
+              <div className="w-full max-w-md rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-start justify-between gap-2">
+                <span>{basicPopout.popupNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => basicPopout.setPopupNotice(null)}
+                  className="font-semibold underline shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="asan-card-hover lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
@@ -2994,6 +3064,21 @@ export const TimersView: React.FC<TimersViewProps> = ({
           setDeleteExamTarget(null);
           setDeleteLedgerTarget(null);
         }}
+      />
+
+      <BasicTimerInAppPopup
+        open={basicPopout.inAppPopupOpen}
+        label={basicLabel}
+        remainingSec={basicRemainingSec}
+        totalSec={basicConfiguredTotalSec}
+        running={basicRunning}
+        externalMode={basicPopout.externalMode}
+        formatHMS={formatHMS}
+        onToggle={handleToggleBasicTimer}
+        onReset={handleResetBasicTimer}
+        onSelectPreset={handleSelectBasicPreset}
+        onToggleExternalPopup={() => void basicPopout.openExternalPopup()}
+        onClose={() => basicPopout.setInAppPopupOpen(false)}
       />
     </div>
   );

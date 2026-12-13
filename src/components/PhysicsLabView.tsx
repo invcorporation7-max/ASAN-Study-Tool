@@ -49,7 +49,25 @@ import {
   fetchPublicContributorModules,
   type ContributorModulesBundle,
   type ContributorPhysicsExperiment,
+  type ContributorPracticePrompt,
 } from '../lib/contributorModules';
+import {
+  useWorkspaceUtilityTools,
+  WorkspaceUtilityBar,
+  WorkspaceUtilityPopups,
+} from './WorkspaceUtilityTools';
+import {
+  AnswerBookletNotebook,
+  AsanQuestionPaperCard,
+  buildPhysicsExamPaperForSet,
+  ExamProctorOverlay,
+  FullMarksSetupModal,
+  LabModeSwitcherBar,
+  PhysicsSetGridPicker,
+  PracticeModeRunner,
+  type LabExamQuestion,
+  type LabMode,
+} from './LabExamFramework';
 
 type PhysicsExpId =
   | 'pendulum'
@@ -620,6 +638,16 @@ export const PhysicsLabView: React.FC = () => {
     subViewByApp['physics-lab:mode'] === 'codeblocks' ? 'codeblocks' : 'apparatus'
   );
 
+  // Floating popups (Casio fx-82MS Calculator, Stopwatch, Timer) + 3-Mode Lab Suite
+  const utilityTools = useWorkspaceUtilityTools(180 * 60_000);
+  const [labMode, setLabMode] = useState<LabMode>('learning');
+  const [fullMarksPromptOpen, setFullMarksPromptOpen] = useState(false);
+  const [examConfig, setExamConfig] = useState<{ fullMarks: number; durationMin: number } | null>(null);
+  const [selectedSetNumber, setSelectedSetNumber] = useState<number | null>(null);
+  const [examPaper, setExamPaper] = useState<LabExamQuestion[]>([]);
+  const [examSubTab, setExamSubTab] = useState<'paper' | 'bench' | 'booklet'>('paper');
+  const revealAnswers = labMode === 'learning';
+
   const superExpSub = subViewByApp['physics-lab'];
   const superModeSub = subViewByApp['physics-lab:mode'];
   useEffect(() => {
@@ -1051,18 +1079,23 @@ export const PhysicsLabView: React.FC = () => {
     setSpheroLoupeScrollOffset(0);
   };
 
-  // Contributed Physics practical specs synced from Contributors' Console
+  // Contributed Physics practical specs & Practice prompts synced from Contributors' Console
   const [contribPhysicsExps, setContribPhysicsExps] = useState<ContributorPhysicsExperiment[]>([]);
+  const [contribPracticePrompts, setContribPracticePrompts] = useState<ContributorPracticePrompt[]>([]);
 
   useEffect(() => {
     let active = true;
     void fetchPublicContributorModules().then((bundle) => {
-      if (active) setContribPhysicsExps(bundle.physicsExps || []);
+      if (active) {
+        setContribPhysicsExps(bundle.physicsExps || []);
+        setContribPracticePrompts(bundle.practicePrompts || []);
+      }
     });
     const onUpdated = (evt: Event) => {
       const detail = (evt as CustomEvent<ContributorModulesBundle>).detail;
-      if (detail && Array.isArray(detail.physicsExps)) {
-        setContribPhysicsExps(detail.physicsExps);
+      if (detail) {
+        if (Array.isArray(detail.physicsExps)) setContribPhysicsExps(detail.physicsExps);
+        if (Array.isArray(detail.practicePrompts)) setContribPracticePrompts(detail.practicePrompts);
       }
     };
     window.addEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
@@ -1072,57 +1105,109 @@ export const PhysicsLabView: React.FC = () => {
     };
   }, []);
 
-  const applyContributedPhysicsExp = (exp: ContributorPhysicsExperiment) => {
-    setActiveExp(exp.apparatusId);
-    setAppSubView('physics-lab', exp.apparatusId, { triggerAction: false });
-    const val = Number(exp.specimenValue);
-    if (exp.apparatusId === 'vernier') {
-      if (Number.isFinite(val)) {
+  const loadSpecimenOntoApparatus = (
+    apparatusId: PhysicsExpId,
+    specimenValue?: number,
+    zeroErrorMm?: number
+  ) => {
+    setActiveExp(apparatusId);
+    setViewMode('apparatus');
+    setPhysicsSection('bench');
+    setAppSubView('physics-lab', apparatusId, { triggerAction: false });
+    const val = Number(specimenValue);
+    if (apparatusId === 'vernier') {
+      if (Number.isFinite(val) && specimenValue !== undefined) {
         setVernierObjectTrueMm(clamp(val, 2, 20));
         setVernierObjectPlaced(true);
         setVernierJawGapMm(clamp(val, 2, 22));
       }
-      if (exp.zeroErrorMm !== undefined && Number.isFinite(exp.zeroErrorMm)) {
+      if (zeroErrorMm !== undefined && Number.isFinite(zeroErrorMm)) {
         setVernierSampleMode('experiment_sample');
-        setVernierRandomZeMm(exp.zeroErrorMm);
+        setVernierRandomZeMm(zeroErrorMm);
       } else {
         setVernierSampleMode('normal');
       }
-    } else if (exp.apparatusId === 'screw_gauge') {
-      if (Number.isFinite(val)) {
+    } else if (apparatusId === 'screw_gauge') {
+      if (Number.isFinite(val) && specimenValue !== undefined) {
         setScrewObjectTrueMm(clamp(val, 0.5, 18));
         setScrewObjectPlaced(true);
         setScrewGapMm(clamp(val, 0.5, 20));
       }
-      if (exp.zeroErrorMm !== undefined && Number.isFinite(exp.zeroErrorMm)) {
+      if (zeroErrorMm !== undefined && Number.isFinite(zeroErrorMm)) {
         setScrewSampleMode('experiment_sample');
-        setScrewRandomZeMm(exp.zeroErrorMm);
+        setScrewRandomZeMm(zeroErrorMm);
       } else {
         setScrewSampleMode('normal');
       }
-    } else if (exp.apparatusId === 'spherometer') {
-      if (Number.isFinite(val)) {
+    } else if (apparatusId === 'spherometer') {
+      if (Number.isFinite(val) && specimenValue !== undefined) {
         setSpheroTrueSagittaMm(clamp(val, 0.5, 7));
         setSpheroLensPlaced(true);
         setSpheroScrewTipMm(clamp(val, 0.5, 8));
       }
-      if (exp.zeroErrorMm !== undefined && Number.isFinite(exp.zeroErrorMm)) {
+      if (zeroErrorMm !== undefined && Number.isFinite(zeroErrorMm)) {
         setSpheroSampleMode('experiment_sample');
-        setSpheroRandomZeMm(exp.zeroErrorMm);
+        setSpheroRandomZeMm(zeroErrorMm);
       } else {
         setSpheroSampleMode('normal');
       }
-    } else if (exp.apparatusId === 'pendulum' && Number.isFinite(val)) {
+    } else if (apparatusId === 'pendulum' && Number.isFinite(val) && specimenValue !== undefined) {
       setPendulumLength(clamp(val, 0.3, 3.0));
-    } else if (exp.apparatusId === 'hookes_law' && Number.isFinite(val)) {
+    } else if (apparatusId === 'hookes_law' && Number.isFinite(val) && specimenValue !== undefined) {
       setSpringConstant(clamp(val, 10, 120));
-    } else if (exp.apparatusId === 'stokes_law' && Number.isFinite(val)) {
+    } else if (apparatusId === 'stokes_law' && Number.isFinite(val) && specimenValue !== undefined) {
       setBallRadiusMm(clamp(val, 1, 8));
-    } else if (exp.apparatusId === 'resonance_tube' && Number.isFinite(val)) {
+    } else if (apparatusId === 'resonance_tube' && Number.isFinite(val) && specimenValue !== undefined) {
       setTuningFrequencyHz(clamp(val, 128, 1024));
     }
+  };
+
+  const applyContributedPhysicsExp = (exp: ContributorPhysicsExperiment) => {
+    loadSpecimenOntoApparatus(exp.apparatusId as PhysicsExpId, exp.specimenValue, exp.zeroErrorMm);
     setCodeStatus(`Loaded contributed practical "${exp.title}" onto ${exp.apparatusId}.`);
     setTimeout(() => setCodeStatus(null), 4000);
+  };
+
+  const handleSelectLabMode = (next: LabMode) => {
+    if (next === 'exam') {
+      setFullMarksPromptOpen(true);
+      return;
+    }
+    setLabMode(next);
+    setExamConfig(null);
+    setSelectedSetNumber(null);
+    setExamPaper([]);
+    if (next === 'practice') {
+      setPhysicsSection('bench');
+      setViewMode('apparatus');
+    }
+  };
+
+  const handleConfirmExamSetup = (fullMarks: number, durationMin: number) => {
+    setFullMarksPromptOpen(false);
+    setLabMode('exam');
+    setExamConfig({ fullMarks, durationMin });
+    setSelectedSetNumber(null);
+    setExamPaper([]);
+    setExamSubTab('paper');
+    setViewMode('apparatus');
+    setPhysicsSection('bench');
+  };
+
+  const handleSelectBlindSet = (setNum: number) => {
+    if (!examConfig) return;
+    const generated = buildPhysicsExamPaperForSet(setNum, examConfig.fullMarks, contribPhysicsExps);
+    setSelectedSetNumber(setNum);
+    setExamPaper(generated);
+    setExamSubTab('paper');
+    const first = generated[0];
+    if (first?.apparatusId) {
+      loadSpecimenOntoApparatus(
+        first.apparatusId as PhysicsExpId,
+        first.specimenValue,
+        first.zeroErrorMm
+      );
+    }
   };
 
   // Continuous animation loop for pendulum + Hooke's law damped harmonic oscillator
@@ -1428,6 +1513,12 @@ export const PhysicsLabView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <LabModeSwitcherBar
+            mode={labMode}
+            onSelectMode={handleSelectLabMode}
+            examActive={labMode === 'exam' && Boolean(examConfig)}
+          />
+          <WorkspaceUtilityBar tools={utilityTools} />
           <button
             type="button"
             onClick={() => {
@@ -1518,6 +1609,114 @@ export const PhysicsLabView: React.FC = () => {
       {codeStatus && physicsSection !== 'bench' && (
         <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200">
           {codeStatus}
+        </div>
+      )}
+
+      {labMode === 'practice' && physicsSection === 'bench' && (
+        <PracticeModeRunner
+          lab="physics"
+          contributorPrompts={contribPracticePrompts}
+          onActivatePhysicsPrompt={(prompt) => {
+            if (prompt.apparatusId) {
+              loadSpecimenOntoApparatus(
+                prompt.apparatusId as PhysicsExpId,
+                prompt.specimenValue,
+                prompt.zeroErrorMm
+              );
+            }
+          }}
+        />
+      )}
+
+      {labMode === 'exam' && examConfig && (
+        <div className="space-y-4">
+          {!selectedSetNumber ? (
+            <PhysicsSetGridPicker
+              selectedSetNumber={selectedSetNumber}
+              onSelectSet={handleSelectBlindSet}
+            />
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="rounded bg-rose-600 px-2 py-0.5 font-mono font-bold text-white">
+                    SET-{selectedSetNumber}
+                  </span>
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    Full Marks: {examConfig.fullMarks}
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    (Coinciding marks &amp; live answers hidden in Exam Mode)
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['paper', 'Question Paper'],
+                      ['bench', 'Apparatus Bench'],
+                      ['booklet', 'Answer Booklet'],
+                    ] as const
+                  ).map(([tabId, label]) => (
+                    <button
+                      key={tabId}
+                      type="button"
+                      onClick={() => {
+                        setExamSubTab(tabId);
+                        if (tabId === 'bench') setPhysicsSection('bench');
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        examSubTab === tabId
+                          ? 'bg-slate-900 dark:bg-blue-600 text-white'
+                          : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  {examPaper.map((q, idx) =>
+                    q.apparatusId ? (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => {
+                          loadSpecimenOntoApparatus(
+                            q.apparatusId as PhysicsExpId,
+                            q.specimenValue,
+                            q.zeroErrorMm
+                          );
+                          setExamSubTab('bench');
+                        }}
+                        className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100"
+                      >
+                        Load Q{idx + 1} Apparatus
+                      </button>
+                    ) : null
+                  )}
+                </div>
+              </div>
+
+              {examSubTab === 'paper' && (
+                <AsanQuestionPaperCard
+                  subjectTitle="PHYSICS (PRACTICAL)"
+                  setCode={`SET - ${selectedSetNumber}`}
+                  fullMarks={examConfig.fullMarks}
+                  durationMinutes={examConfig.durationMin}
+                  directive="Answer all questions"
+                  subDirective="Record observations directly into your Answer Booklet tables (±2% error tolerance)."
+                  questions={examPaper}
+                />
+              )}
+
+              {examSubTab === 'booklet' && (
+                <AnswerBookletNotebook
+                  questions={examPaper}
+                  isChemistryWithTitration={false}
+                  defaultTablePreset="physics"
+                />
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1736,27 +1935,27 @@ export const PhysicsLabView: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs tabular-nums">
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                <div className="text-[10px] text-slate-500">Vernier Corrected</div>
+              <div className="text-[10px] text-slate-500">Vernier Corrected</div>
                 <div className="font-mono font-bold text-blue-600 dark:text-cyan-400 text-sm mt-0.5">
-                  {vernierCorrectedMm.toFixed(decimalsForLc(vernierLc))} mm
+                  {revealAnswers ? `${vernierCorrectedMm.toFixed(decimalsForLc(vernierLc))} mm` : 'Hidden'}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] text-slate-500">Screw Gauge Corrected</div>
                 <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm mt-0.5">
-                  {screwCorrectedMm.toFixed(decimalsForLc(screwLc))} mm
+                  {revealAnswers ? `${screwCorrectedMm.toFixed(decimalsForLc(screwLc))} mm` : 'Hidden'}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] text-slate-500">Spherometer Focal</div>
                 <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">
-                  {estimatedFocalLength.toFixed(2)} cm
+                  {revealAnswers ? `${estimatedFocalLength.toFixed(2)} cm` : 'Hidden'}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] text-slate-500">Pendulum Period</div>
                 <div className="font-mono font-bold text-slate-800 dark:text-slate-200 text-sm mt-0.5">
-                  {timePeriod.toFixed(3)} s
+                  {revealAnswers ? `${timePeriod.toFixed(3)} s` : 'Hidden'}
                 </div>
               </div>
             </div>
@@ -1764,7 +1963,7 @@ export const PhysicsLabView: React.FC = () => {
         </div>
       )}
 
-      {physicsSection === 'bench' && viewMode === 'apparatus' && (
+      {(labMode !== 'exam' || (Boolean(selectedSetNumber) && examSubTab === 'bench')) && physicsSection === 'bench' && viewMode === 'apparatus' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Navigation: Experiment Selector */}
           <div className="lg:col-span-4 space-y-2">
@@ -1865,11 +2064,16 @@ export const PhysicsLabView: React.FC = () => {
                       Vernier Callipers Apparatus
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Calibrated LC = {vernierLc} mm ({vernierDivCount} Vernier div) · Randomized Copper Specimen · Radius (corrected/2) = {wireRadiusMm.toFixed(decimalsForLc(vernierLc))} mm
+                      Calibrated LC = {vernierLc} mm ({vernierDivCount} Vernier div) · Copper Specimen
+                      {revealAnswers
+                        ? ` · Radius (corrected/2) = ${wireRadiusMm.toFixed(decimalsForLc(vernierLc))} mm`
+                        : ' · Read MSR & coinciding VSD directly via optical loupe'}
                     </p>
                   </div>
                   <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                    Observed {vernierObservedMm.toFixed(decimalsForLc(vernierLc))} mm
+                    {revealAnswers
+                      ? `Observed ${vernierObservedMm.toFixed(decimalsForLc(vernierLc))} mm`
+                      : 'Read Scale via Loupe'}
                   </div>
                 </div>
 
@@ -2076,7 +2280,7 @@ export const PhysicsLabView: React.FC = () => {
                             {Array.from({ length: vernierDivCount + 1 }).map((_, k) => {
                               const spacing = 15 * (1 - vernierLc);
                               const vx = vernierZeroX + k * spacing;
-                              const isCoinciding = k === vernierCoincideDiv;
+                              const isCoinciding = revealAnswers && k === vernierCoincideDiv;
                               return (
                                 <line
                                   key={k}
@@ -2206,7 +2410,7 @@ export const PhysicsLabView: React.FC = () => {
                                 {Array.from({ length: vernierDivCount + 1 }).map((_, k) => {
                                   const vx = vernierZeroScreenX + k * pxPerMm * (1 - vernierLc);
                                   if (vx < -20 || vx > 200) return null;
-                                  const isHit = k === vernierCoincideDiv;
+                                  const isHit = revealAnswers && k === vernierCoincideDiv;
                                   const isZero = k === 0;
                                   return (
                                     <g key={k}>
@@ -2324,17 +2528,19 @@ export const PhysicsLabView: React.FC = () => {
                         >
                           V0
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setVernierLoupePanMm(
-                              clamp(vernierObservedMm + vernierCoincideDiv * (1 - vernierLc), -1, 25)
-                            )
-                          }
-                          className="rounded bg-slate-800 hover:bg-slate-700 text-rose-300 py-1 px-1 text-center"
-                        >
-                          VSD
-                        </button>
+                        {revealAnswers && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVernierLoupePanMm(
+                                clamp(vernierObservedMm + vernierCoincideDiv * (1 - vernierLc), -1, 25)
+                              )
+                            }
+                            className="rounded bg-slate-800 hover:bg-slate-700 text-rose-300 py-1 px-1 text-center"
+                          >
+                            VSD
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2343,7 +2549,7 @@ export const PhysicsLabView: React.FC = () => {
                 {/* Circular Rotatable Thumbwheel Control */}
                 <RotaryKnobControl
                   label="Vernier Thumbwheel Roller"
-                  subtitle={`Min stop: ${vernierObjectPlaced ? `${vernierObjectTrueMm.toFixed(2)} mm (object edge)` : '0.00 mm (closed)'}`}
+                  subtitle={`Min stop: ${vernierObjectPlaced ? `${revealAnswers ? vernierObjectTrueMm.toFixed(2) : '??'} mm (object edge)` : '0.00 mm (closed)'}`}
                   value={vernierEffectiveGapMm}
                   min={vernierObjectPlaced ? vernierObjectTrueMm : 0}
                   max={22}
@@ -2359,25 +2565,27 @@ export const PhysicsLabView: React.FC = () => {
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
                     <div className="text-[11px] text-slate-500">Observed Scale</div>
                     <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">
-                      {vernierObservedMm.toFixed(decimalsForLc(vernierLc))} mm
+                      {revealAnswers ? `${vernierObservedMm.toFixed(decimalsForLc(vernierLc))} mm` : 'Hidden in Exam/Practice'}
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
                     <div className="text-[11px] text-slate-500">Zero Error (ZE)</div>
                     <div className="font-mono font-bold text-amber-600 dark:text-amber-400 mt-0.5">
-                      {vernierZeroErrorMm >= 0 ? `+${vernierZeroErrorMm.toFixed(2)}` : vernierZeroErrorMm.toFixed(2)} mm
+                      {revealAnswers
+                        ? `${vernierZeroErrorMm >= 0 ? `+${vernierZeroErrorMm.toFixed(2)}` : vernierZeroErrorMm.toFixed(2)} mm`
+                        : 'Check Closed Jaws'}
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
                     <div className="text-[11px] text-slate-500">Corrected (Obs - ZE)</div>
                     <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                      {vernierCorrectedMm.toFixed(decimalsForLc(vernierLc))} mm
+                      {revealAnswers ? `${vernierCorrectedMm.toFixed(decimalsForLc(vernierLc))} mm` : 'Compute Manually'}
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
                     <div className="text-[11px] text-slate-500">MSR / Coinciding VSD</div>
                     <div className="font-mono font-bold text-slate-800 dark:text-slate-200 mt-0.5">
-                      {vernierMsrMm} mm · #{vernierCoincideDiv}
+                      {revealAnswers ? `${vernierMsrMm} mm · #${vernierCoincideDiv}` : 'Inspect Loupe'}
                     </div>
                   </div>
                 </div>
@@ -2400,11 +2608,11 @@ export const PhysicsLabView: React.FC = () => {
                       Screw Gauge (Micrometer)
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Pitch = {screwPitchMm} mm · {screwCircularCount} divisions · Calibrated LC = {screwLc} mm · Randomized Metallic Bob
+                      Pitch = {screwPitchMm} mm · {screwCircularCount} divisions · Calibrated LC = {screwLc} mm · Metallic Bob
                     </p>
                   </div>
                   <div className="font-mono text-xs font-bold text-amber-600 dark:text-amber-300 tabular-nums">
-                    Observed {screwObservedMm.toFixed(decimalsForLc(screwLc))} mm
+                    {revealAnswers ? `Observed ${screwObservedMm.toFixed(decimalsForLc(screwLc))} mm` : 'Read Datum Loupe'}
                   </div>
                 </div>
 
@@ -2642,7 +2850,7 @@ export const PhysicsLabView: React.FC = () => {
                               ((screwCircularDiv + shifted) % screwCircularCount + screwCircularCount) %
                               screwCircularCount;
                             const ty = 61 - offset * 9;
-                            const isDatum = shifted === 0;
+                            const isDatum = revealAnswers && shifted === 0;
                             return (
                               <g key={offset}>
                                 <line
@@ -2694,7 +2902,7 @@ export const PhysicsLabView: React.FC = () => {
                         </g>
                       </svg>
                       <div className="absolute bottom-2 px-2.5 py-0.5 rounded bg-slate-950/90 border border-amber-400/50 font-mono text-[11px] font-bold text-amber-300 tabular-nums">
-                        {screwObservedMm.toFixed(decimalsForLc(screwLc))} mm
+                        {revealAnswers ? `${screwObservedMm.toFixed(decimalsForLc(screwLc))} mm` : 'Loupe Active'}
                       </div>
                     </div>
 
@@ -2728,7 +2936,7 @@ export const PhysicsLabView: React.FC = () => {
 
                 <RotaryKnobControl
                   label="Micrometer Ratchet Thimble"
-                  subtitle={`1 rotation = ${screwPitchMm} mm (${screwCircularCount} div) · Min stop: ${screwObjectPlaced ? `${screwObjectTrueMm.toFixed(2)} mm` : '0.00 mm'}`}
+                  subtitle={`1 rotation = ${screwPitchMm} mm (${screwCircularCount} div) · Min stop: ${screwObjectPlaced ? `${revealAnswers ? screwObjectTrueMm.toFixed(2) : '??'} mm` : '0.00 mm'}`}
                   value={screwEffectiveGapMm}
                   min={screwObjectPlaced ? screwObjectTrueMm : 0}
                   max={20}
@@ -2743,25 +2951,27 @@ export const PhysicsLabView: React.FC = () => {
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
                     <div className="text-[11px] text-slate-500">Observed Reading</div>
                     <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">
-                      {screwObservedMm.toFixed(decimalsForLc(screwLc))} mm
+                      {revealAnswers ? `${screwObservedMm.toFixed(decimalsForLc(screwLc))} mm` : 'Hidden'}
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
                     <div className="text-[11px] text-slate-500">Zero Error (ZE)</div>
                     <div className="font-mono font-bold text-amber-600 dark:text-amber-400 mt-0.5">
-                      {screwZeroErrorMm >= 0 ? `+${screwZeroErrorMm.toFixed(2)}` : screwZeroErrorMm.toFixed(2)} mm
+                      {revealAnswers
+                        ? `${screwZeroErrorMm >= 0 ? `+${screwZeroErrorMm.toFixed(2)}` : screwZeroErrorMm.toFixed(2)} mm`
+                        : 'Check Closed Spindle'}
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
                     <div className="text-[11px] text-slate-500">Corrected (Obs - ZE)</div>
                     <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                      {screwCorrectedMm.toFixed(decimalsForLc(screwLc))} mm
+                      {revealAnswers ? `${screwCorrectedMm.toFixed(decimalsForLc(screwLc))} mm` : 'Compute Manually'}
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
                     <div className="text-[11px] text-slate-500">PSR / Circular Div</div>
                     <div className="font-mono font-bold text-slate-800 dark:text-slate-200 mt-0.5">
-                      {screwPsrMm.toFixed(1)} mm · #{screwCircularDiv}
+                      {revealAnswers ? `${screwPsrMm.toFixed(1)} mm · #${screwCircularDiv}` : 'Inspect Loupe'}
                     </div>
                   </div>
                 </div>
@@ -2784,11 +2994,14 @@ export const PhysicsLabView: React.FC = () => {
                       Spherometer &amp; Convex Lens
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Calibrated LC = {spheroLcMm} mm · R = (l² / 6h) + (h / 2) = {radiusOfCurvature.toFixed(2)} cm · Focal ≈ {estimatedFocalLength.toFixed(2)} cm
+                      Calibrated LC = {spheroLcMm} mm · R = (l² / 6h) + (h / 2)
+                      {revealAnswers
+                        ? ` = ${radiusOfCurvature.toFixed(2)} cm · Focal ≈ ${estimatedFocalLength.toFixed(2)} cm`
+                        : ' · Record h on lens & flat glass plate'}
                     </p>
                   </div>
                   <div className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-300 tabular-nums">
-                    h = {spheroCorrectedMm.toFixed(decimalsForLc(spheroLcMm))} mm
+                    {revealAnswers ? `h = ${spheroCorrectedMm.toFixed(decimalsForLc(spheroLcMm))} mm` : 'Read Circular Disc'}
                   </div>
                 </div>
 
@@ -2932,7 +3145,7 @@ export const PhysicsLabView: React.FC = () => {
                             const shifted = offset + spheroLoupeScrollOffset;
                             const div = ((Math.round((spheroObservedMm * 100) + shifted) % 100) + 100) % 100;
                             const tx = 90 + offset * 14;
-                            const isDatum = shifted === 0;
+                            const isDatum = revealAnswers && shifted === 0;
                             return (
                               <g key={offset}>
                                 <line x1={tx} y1="62" x2={tx} y2={isDatum ? 40 : 49} stroke={isDatum ? '#dc2626' : '#0f172a'} strokeWidth={isDatum ? 2 : 1.1} />
@@ -2970,7 +3183,7 @@ export const PhysicsLabView: React.FC = () => {
                         </g>
                       </svg>
                       <div className="absolute bottom-2 px-2.5 py-0.5 rounded bg-slate-950/90 border border-indigo-400/50 font-mono text-[11px] font-bold text-indigo-300 tabular-nums">
-                        {spheroObservedMm.toFixed(decimalsForLc(spheroLcMm))} mm
+                        {revealAnswers ? `${spheroObservedMm.toFixed(decimalsForLc(spheroLcMm))} mm` : 'Disc Loupe'}
                       </div>
                     </div>
 
@@ -3053,7 +3266,7 @@ export const PhysicsLabView: React.FC = () => {
                     </p>
                   </div>
                   <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-300 tabular-nums">
-                    T = {timePeriod.toFixed(3)} s
+                    {revealAnswers ? `T = ${timePeriod.toFixed(3)} s` : 'Use Stopwatch Popup'}
                   </span>
                 </div>
 
@@ -3191,7 +3404,7 @@ export const PhysicsLabView: React.FC = () => {
                         {springOscSustained ? 'Sustained SHM: ON' : 'Damped Settle'}
                       </button>
                       <span className="font-mono text-xs font-bold text-purple-600 dark:text-purple-300 tabular-nums">
-                        Δx_eq = {springExtensionCm.toFixed(2)} cm
+                        {revealAnswers ? `Δx_eq = ${springExtensionCm.toFixed(2)} cm` : 'Read Scale Loupe'}
                       </span>
                     </div>
                   </div>
@@ -3390,7 +3603,7 @@ export const PhysicsLabView: React.FC = () => {
                           })()}
                         </svg>
                         <div className="absolute bottom-2 px-2 py-0.5 rounded bg-slate-950/90 border border-purple-400/50 font-mono text-[11px] font-bold text-purple-300 tabular-nums">
-                          {liveSpringExtCm.toFixed(2)} cm
+                          {revealAnswers ? `${liveSpringExtCm.toFixed(2)} cm` : 'Scale Loupe'}
                         </div>
                       </div>
                       <div className="w-full max-w-[190px] space-y-1 text-[10px] font-mono text-slate-300">
@@ -3415,7 +3628,7 @@ export const PhysicsLabView: React.FC = () => {
                           className="w-full accent-purple-400"
                         />
                         <div className="text-center text-slate-400 tabular-nums">
-                          Live x(t) · F = {loadForce.toFixed(2)} N
+                          {revealAnswers ? `Live x(t) · F = ${loadForce.toFixed(2)} N` : 'Inspect Pointer vs Scale'}
                         </div>
                       </div>
                     </div>
@@ -3477,7 +3690,7 @@ export const PhysicsLabView: React.FC = () => {
                     </p>
                   </div>
                   <span className="font-mono text-xs font-bold text-teal-600 dark:text-teal-300 tabular-nums">
-                    v = {(terminalVelocity * 100).toFixed(2)} cm/s
+                    {revealAnswers ? `v = ${(terminalVelocity * 100).toFixed(2)} cm/s` : 'Time Fall A → B'}
                   </span>
                 </div>
 
@@ -3541,11 +3754,14 @@ export const PhysicsLabView: React.FC = () => {
                       Acoustic Resonance Tube Apparatus
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Scale LC = {scaleLcMm} mm · First Resonance L₁ ≈ {firstResonanceLengthCm.toFixed(1)} cm
+                      Scale LC = {scaleLcMm} mm
+                      {revealAnswers
+                        ? ` · First Resonance L₁ ≈ ${firstResonanceLengthCm.toFixed(1)} cm`
+                        : ' · Adjust water level to hear/observe acoustic node'}
                     </p>
                   </div>
                   <span className="font-mono text-xs font-bold text-cyan-600 dark:text-cyan-300 tabular-nums">
-                    Level {quantizedWaterCm.toFixed(2)} cm
+                    {revealAnswers ? `Level ${quantizedWaterCm.toFixed(2)} cm` : 'Read Meniscus Loupe'}
                   </span>
                 </div>
 
@@ -3566,7 +3782,7 @@ export const PhysicsLabView: React.FC = () => {
                         style={{ height: `${Math.min(90, Math.max(10, quantizedWaterCm * 2.2))}%` }}
                       />
                     </div>
-                    {isResonating && (
+                    {revealAnswers && isResonating && (
                       <div className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
                         <Sparkles className="h-4 w-4 text-emerald-400" />
                         Acoustic Resonance Detected (Node at Water Meniscus)
@@ -3615,7 +3831,7 @@ export const PhysicsLabView: React.FC = () => {
                         })()}
                       </svg>
                       <div className="absolute bottom-2 px-2 py-0.5 rounded bg-slate-950/90 border border-cyan-400/50 font-mono text-[11px] font-bold text-cyan-300 tabular-nums">
-                        {quantizedWaterCm.toFixed(2)} cm
+                        {revealAnswers ? `${quantizedWaterCm.toFixed(2)} cm` : 'Meniscus Loupe'}
                       </div>
                     </div>
                     <div className="w-full max-w-[190px] space-y-1 text-[10px] font-mono text-slate-300">
@@ -3689,6 +3905,30 @@ export const PhysicsLabView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <FullMarksSetupModal
+        open={fullMarksPromptOpen}
+        labTitle="Physics Practical Lab"
+        defaultMarks={15}
+        defaultDurationMin={180}
+        onConfirm={handleConfirmExamSetup}
+        onCancel={() => setFullMarksPromptOpen(false)}
+      />
+
+      <ExamProctorOverlay
+        active={labMode === 'exam' && Boolean(examConfig)}
+        labName="Physics Practical"
+        durationMinutes={examConfig?.durationMin || 180}
+        onOpenCalculator={() => utilityTools.setCalcOpen(true)}
+        onExitExam={() => {
+          setLabMode('learning');
+          setExamConfig(null);
+          setSelectedSetNumber(null);
+          setExamPaper([]);
+        }}
+      />
+
+      <WorkspaceUtilityPopups tools={utilityTools} scopeLabel="Physics Lab" />
     </div>
   );
 };

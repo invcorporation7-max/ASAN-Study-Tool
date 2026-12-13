@@ -54,6 +54,11 @@ import {
 import type { NavSection } from '../types';
 import { InlineAppDocsPanel } from './AppGuideModal';
 import {
+  useWorkspaceUtilityTools,
+  WorkspaceUtilityBar,
+  WorkspaceUtilityPopups,
+} from './WorkspaceUtilityTools';
+import {
   clipStrokeAgainstLockedTools,
   isPointInsideAnyLockedTool,
   snapPointToGeometryEdges,
@@ -531,6 +536,7 @@ export const WhiteboardsView: React.FC<{
     Record<string, { name: string; color: string; x: number; y: number; pageId?: string }>
   >({});
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const utilityTools = useWorkspaceUtilityTools(300_000);
   const [joinRoomInput, setJoinRoomInput] = useState('');
   const [savedRooms, setSavedRooms] = useState<SavedWhiteboardRoomSummary[]>(() => {
     if (typeof window === 'undefined') return [];
@@ -1602,6 +1608,7 @@ export const WhiteboardsView: React.FC<{
 
         {/* 3. RIGHT ZONE */}
         <div className="flex items-center gap-1.5 relative">
+          <WorkspaceUtilityBar tools={utilityTools} compact />
           <button
             type="button"
             onClick={() => setShareOpen(true)}
@@ -5222,6 +5229,8 @@ export const WhiteboardsView: React.FC<{
           {toastMsg}
         </div>
       )}
+
+      <WorkspaceUtilityPopups tools={utilityTools} scopeLabel="Whiteboard" />
     </div>
   );
 };

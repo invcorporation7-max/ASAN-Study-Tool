@@ -723,7 +723,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </div>
 
       {calendarSubView === 'exam-master' ? (
-        <ExamMasterCards />
+        <ExamMasterCards ledgerExams={ledgerExams} scheduledExams={exams} />
       ) : (
         <>
           {/* Header & Month/Year Search */}

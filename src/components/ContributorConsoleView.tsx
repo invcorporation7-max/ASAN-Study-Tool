@@ -45,13 +45,18 @@ import {
   type ChemObservationRule,
   type ChemOperationFunction,
   type ChemThermalEffect,
+  type ComputerTestCase,
+  type ContributorChemPractical,
   type ContributorComputerLabProblem,
+  type ContributorModuleKind,
   type ContributorModuleSectionId,
   type ContributorModulesBundle,
   type ContributorPhysicsExperiment,
+  type ContributorPracticePrompt,
   type ContributorQuestionBankItem,
   type ContributorSyllabusPack,
   type PhysicsApparatusTarget,
+  type PhysicsExpectedReading,
 } from '../lib/contributorModules';
 import { resolveImmutableUserUid } from '../lib/masterFolderLayout';
 import type {
@@ -69,8 +74,10 @@ const SECTION_IDS: readonly ContributorModuleSectionId[] = [
   'exam-syllabus',
   'study-notes',
   'chem-observations',
+  'chem-practicals',
   'physics-lab',
   'computer-lab',
+  'practice-prompts',
   'questions-base',
 ];
 
@@ -932,11 +939,16 @@ export const ContributorConsoleView: React.FC = () => {
   const [physTitle, setPhysTitle] = useState('');
   const [physApparatus, setPhysApparatus] = useState<PhysicsApparatusTarget>('vernier');
   const [physAim, setPhysAim] = useState('');
+  const [physMarks, setPhysMarks] = useState<number>(8);
+  const [physStepsRaw, setPhysStepsRaw] = useState('');
   const [physParamLabel, setPhysParamLabel] = useState(PHYSICS_APPARATUS_LABELS.vernier.defaultParam);
   const [physParamVal, setPhysParamVal] = useState<number>(PHYSICS_APPARATUS_LABELS.vernier.defaultVal);
   const [physZeroError, setPhysZeroError] = useState<string>('');
   const [physFormula, setPhysFormula] = useState('');
   const [physObsNote, setPhysObsNote] = useState('');
+  const [physReadings, setPhysReadings] = useState<PhysicsExpectedReading[]>([
+    { label: 'Mean Diameter / Reading', value: 12.4, unit: 'mm' },
+  ]);
   const [savingPhys, setSavingPhys] = useState(false);
 
   const handleSavePhysicsExp = async (e: React.FormEvent) => {
@@ -950,16 +962,24 @@ export const ContributorConsoleView: React.FC = () => {
     setNotice(null);
     try {
       const zeParsed = physZeroError.trim() !== '' ? Number(physZeroError) : undefined;
+      const steps = physStepsRaw
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const expectedReadings = physReadings.filter((r) => r.label.trim() && Number.isFinite(r.value));
       const exp: ContributorPhysicsExperiment = {
         id: `phys-${Date.now()}`,
         title: physTitle.trim(),
         apparatusId: physApparatus,
         aim: physAim.trim(),
+        marks: Math.max(1, Math.min(100, Math.round(Number(physMarks) || 8))),
+        ...(steps.length > 0 ? { steps } : {}),
         specimenParamLabel: physParamLabel.trim() || PHYSICS_APPARATUS_LABELS[physApparatus].defaultParam,
         specimenValue: Number.isFinite(physParamVal) ? physParamVal : 1,
         ...(zeParsed !== undefined && Number.isFinite(zeParsed) ? { zeroErrorMm: zeParsed } : {}),
         formulaHint: physFormula.trim(),
         expectedObservationNote: physObsNote.trim(),
+        ...(expectedReadings.length > 0 ? { expectedReadings } : {}),
         authorId: dbUser?.id,
         authorUsername: dbUser?.username || 'contributor',
         createdAt: new Date().toISOString(),
@@ -968,10 +988,11 @@ export const ContributorConsoleView: React.FC = () => {
       setModulesBundle(updated);
       setPhysTitle('');
       setPhysAim('');
+      setPhysStepsRaw('');
       setPhysFormula('');
       setPhysObsNote('');
       setPhysZeroError('');
-      setNotice(`Physics practical "${exp.title}" synced to Virtual Physics Lab.`);
+      setNotice(`Physics practical "${exp.title}" synced to Virtual Physics Lab & Exam Mode.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save Physics practical');
     } finally {
@@ -984,11 +1005,17 @@ export const ContributorConsoleView: React.FC = () => {
   const [compClassName, setCompClassName] = useState('PrimeCheck');
   const [compLang, setCompLang] = useState<'java' | 'python' | 'qbasic'>('java');
   const [compArch, setCompArch] = useState<'single' | 'multi_separate' | 'inheritance' | 'method_helper'>('single');
+  const [compMarks, setCompMarks] = useState<number>(15);
   const [compQText, setCompQText] = useState('');
   const [compNotes, setCompNotes] = useState('');
   const [compCode, setCompCode] = useState('');
   const [compSampleIn, setCompSampleIn] = useState('');
   const [compExpOut, setCompExpOut] = useState('');
+  const [compTestCases, setCompTestCases] = useState<ComputerTestCase[]>([
+    { label: 'Test Case 1', input: '', expectedOutput: '' },
+    { label: 'Test Case 2', input: '', expectedOutput: '' },
+    { label: 'Test Case 3', input: '', expectedOutput: '' },
+  ]);
   const [savingComp, setSavingComp] = useState(false);
 
   const handleSaveComputerProblem = async (e: React.FormEvent) => {
@@ -1001,17 +1028,26 @@ export const ContributorConsoleView: React.FC = () => {
     setError(null);
     setNotice(null);
     try {
+      const cleanCases = compTestCases
+        .map((tc, i) => ({
+          label: tc.label.trim() || `Test Case ${i + 1}`,
+          input: tc.input.trim(),
+          expectedOutput: tc.expectedOutput.trim(),
+        }))
+        .filter((tc) => tc.input !== '' || tc.expectedOutput !== '');
       const prob: ContributorComputerLabProblem = {
         id: `comp-${Date.now()}`,
         title: compTitle.trim(),
         className: compClassName.trim() || 'ProgramUnit',
         language: compLang,
         architecture: compArch,
+        marks: Math.max(1, Math.min(100, Math.round(Number(compMarks) || 15))),
         questionText: compQText.trim(),
         questionNotes: compNotes.trim(),
         starterCode: compCode.trim(),
         sampleInputText: compSampleIn.trim(),
         expectedOutputSummary: compExpOut.trim(),
+        ...(cleanCases.length > 0 ? { testCases: cleanCases } : {}),
         authorId: dbUser?.id,
         authorUsername: dbUser?.username || 'contributor',
         createdAt: new Date().toISOString(),
@@ -1024,11 +1060,142 @@ export const ContributorConsoleView: React.FC = () => {
       setCompCode('');
       setCompSampleIn('');
       setCompExpOut('');
-      setNotice(`Computer Lab problem "${prob.title}" synced to PDM IDE.`);
+      setCompTestCases([
+        { label: 'Test Case 1', input: '', expectedOutput: '' },
+        { label: 'Test Case 2', input: '', expectedOutput: '' },
+        { label: 'Test Case 3', input: '', expectedOutput: '' },
+      ]);
+      setNotice(`Computer Lab problem "${prob.title}" synced to PDM IDE & Exam Pool.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save Computer Lab problem');
     } finally {
       setSavingComp(false);
+    }
+  };
+
+  // --- Module 8: Chemistry Exam Practicals (Titration & Salt Analysis) ---
+  const [cpTitle, setCpTitle] = useState('');
+  const [cpKind, setCpKind] = useState<ContributorChemPractical['kind']>('titration');
+  const [cpMarks, setCpMarks] = useState<number>(10);
+  const [cpAim, setCpAim] = useState('');
+  const [cpStepsRaw, setCpStepsRaw] = useState('');
+  const [cpTitreMl, setCpTitreMl] = useState<string>('23.5');
+  const [cpSaltId, setCpSaltId] = useState<string>('c10');
+  const [cpRadicals, setCpRadicals] = useState<string>('Cu²⁺, SO₄²⁻');
+  const [cpReadings, setCpReadings] = useState<PhysicsExpectedReading[]>([
+    { label: 'Concordant Titre Volume', value: 23.5, unit: 'mL' },
+    { label: 'Molarity of Unknown', value: 0.05, unit: 'M' },
+  ]);
+  const [savingCp, setSavingCp] = useState(false);
+
+  const handleSaveChemPractical = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cpTitle.trim() || !cpAim.trim()) {
+      setError('Chemistry exam practical requires a title and aim.');
+      return;
+    }
+    setSavingCp(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const steps = cpStepsRaw
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const readings = cpReadings.filter((r) => r.label.trim() && Number.isFinite(r.value));
+      const titreVal = cpKind === 'titration' && cpTitreMl.trim() !== '' ? Number(cpTitreMl) : undefined;
+      const item: ContributorChemPractical = {
+        id: `cprac-${Date.now()}`,
+        title: cpTitle.trim(),
+        kind: cpKind,
+        marks: Math.max(1, Math.min(100, Math.round(Number(cpMarks) || 10))),
+        aim: cpAim.trim(),
+        steps,
+        ...(titreVal !== undefined && Number.isFinite(titreVal) ? { concordantTitreMl: titreVal } : {}),
+        ...(cpKind === 'salt_analysis' && cpSaltId ? { expectedSaltId: cpSaltId } : {}),
+        ...(cpKind === 'salt_analysis' && cpRadicals.trim() ? { expectedRadicals: cpRadicals.trim() } : {}),
+        expectedReadings: readings,
+        authorId: dbUser?.id,
+        authorUsername: dbUser?.username || 'contributor',
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await saveContributorModuleItem('chemPracticals', item);
+      setModulesBundle(updated);
+      setCpTitle('');
+      setCpAim('');
+      setCpStepsRaw('');
+      setNotice(`Chemistry Exam Practical "${item.title}" published for Chemistry Exam Mode.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save Chemistry exam practical');
+    } finally {
+      setSavingCp(false);
+    }
+  };
+
+  // --- Module 9: Lab Practice Mode Objective Prompts ---
+  const [ppLab, setPpLab] = useState<ContributorPracticePrompt['lab']>('physics');
+  const [ppType, setPpType] = useState<ContributorPracticePrompt['promptType']>('numeric');
+  const [ppTopic, setPpTopic] = useState('');
+  const [ppMarks, setPpMarks] = useState<number>(2);
+  const [ppQuestion, setPpQuestion] = useState('');
+  const [ppApparatus, setPpApparatus] = useState<PhysicsApparatusTarget>('vernier');
+  const [ppSpecVal, setPpSpecVal] = useState<string>('14.6');
+  const [ppZeroErr, setPpZeroErr] = useState<string>('0');
+  const [ppOptionsRaw, setPpOptionsRaw] = useState('');
+  const [ppCorrect, setPpCorrect] = useState('');
+  const [ppTolPct, setPpTolPct] = useState<number>(2);
+  const [ppExplanation, setPpExplanation] = useState('');
+  const [savingPp, setSavingPp] = useState(false);
+
+  const handleSavePracticePrompt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ppQuestion.trim() || !ppCorrect.trim()) {
+      setError('Practice prompt requires a question and correct answer.');
+      return;
+    }
+    setSavingPp(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const options =
+        ppType === 'mcq'
+          ? ppOptionsRaw
+              .split(/\r?\n/)
+              .map((o) => o.trim())
+              .filter(Boolean)
+          : [];
+      const specNum = ppLab === 'physics' && ppSpecVal.trim() !== '' ? Number(ppSpecVal) : undefined;
+      const zeNum = ppLab === 'physics' && ppZeroErr.trim() !== '' ? Number(ppZeroErr) : undefined;
+      const prompt: ContributorPracticePrompt = {
+        id: `ppr-${Date.now()}`,
+        lab: ppLab,
+        promptType: ppType,
+        topic: ppTopic.trim() || 'Reading & Objective Drill',
+        marks: Math.max(1, Math.min(20, Math.round(Number(ppMarks) || 2))),
+        questionText: ppQuestion.trim(),
+        ...(ppLab === 'physics' ? { apparatusId: ppApparatus } : {}),
+        ...(specNum !== undefined && Number.isFinite(specNum) ? { specimenValue: specNum } : {}),
+        ...(zeNum !== undefined && Number.isFinite(zeNum) ? { zeroErrorMm: zeNum } : {}),
+        ...(options.length > 0 ? { options } : {}),
+        correctAnswer: ppCorrect.trim(),
+        ...(ppType === 'numeric' ? { tolerancePct: Math.max(0, Math.min(25, Number(ppTolPct) || 2)) } : {}),
+        explanation: ppExplanation.trim(),
+        authorId: dbUser?.id,
+        authorUsername: dbUser?.username || 'contributor',
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await saveContributorModuleItem('practicePrompts', prompt);
+      setModulesBundle(updated);
+      setPpTopic('');
+      setPpQuestion('');
+      setPpOptionsRaw('');
+      setPpCorrect('');
+      setPpExplanation('');
+      setNotice(`Practice Mode prompt saved for ${ppLab.toUpperCase()} Lab.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save practice prompt');
+    } finally {
+      setSavingPp(false);
     }
   };
 
@@ -1077,7 +1244,7 @@ export const ContributorConsoleView: React.FC = () => {
   };
 
   const handleDeleteModuleEntry = async (
-    kind: 'chemRules' | 'syllabusPacks' | 'physicsExps' | 'computerProblems' | 'questionBank',
+    kind: ContributorModuleKind,
     id: string,
     label: string
   ) => {
@@ -1206,10 +1373,19 @@ export const ContributorConsoleView: React.FC = () => {
       accent: 'text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/50 border-cyan-200 dark:border-cyan-900/60',
     },
     {
+      id: 'chem-practicals',
+      title: 'Chemistry Exam Practicals',
+      targetApp: 'Chemistry Exam Mode',
+      description: 'Author compulsory Titration & Salt Analysis exam questions with target titre & answer keys.',
+      countLabel: `${modulesBundle.chemPracticals.length} Paper(s)`,
+      icon: Beaker,
+      accent: 'text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/50 border-teal-200 dark:border-teal-900/60',
+    },
+    {
       id: 'physics-lab',
       title: 'Physics Lab Practicals',
       targetApp: 'Virtual Physics Lab',
-      description: 'Publish apparatus specs, zero-error cases, and expected notes for 7 instruments.',
+      description: 'Publish apparatus specs, QP steps, zero-error cases & ±2% answer keys for Exam Mode.',
       countLabel: `${modulesBundle.physicsExps.length} Practical(s)`,
       icon: Microscope,
       accent: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900/60',
@@ -1218,10 +1394,19 @@ export const ContributorConsoleView: React.FC = () => {
       id: 'computer-lab',
       title: 'Computer Lab Problems',
       targetApp: 'PDM Computer Virtual Lab',
-      description: 'Author Java, Python, and QBasic coding problems with starter code and I/O cases.',
+      description: 'Author ISC coding problems with 3–5 automated test cases for Exam & Learning modes.',
       countLabel: `${modulesBundle.computerProblems.length} Problem(s)`,
       icon: Code2,
       accent: 'text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/50 border-violet-200 dark:border-violet-900/60',
+    },
+    {
+      id: 'practice-prompts',
+      title: 'Lab Practice Prompts',
+      targetApp: 'Practice Mode (All Labs)',
+      description: 'Add objective prompts (e.g., find Vernier MSR, titration endpoint, code trace) for Practice Mode.',
+      countLabel: `${modulesBundle.practicePrompts.length} Prompt(s)`,
+      icon: Sparkles,
+      accent: 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-900/60',
     },
     {
       id: 'questions-base',
@@ -1231,7 +1416,7 @@ export const ContributorConsoleView: React.FC = () => {
       countLabel: `${modulesBundle.questionBank.length} Question(s)`,
       icon: HelpCircle,
       accent: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-900/60',
-      badge: 'Under Development · Not part of v1.13',
+      badge: 'Staging Bank',
     },
   ];
 
@@ -1268,7 +1453,7 @@ export const ContributorConsoleView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                All 7 Hub Cards
+                All Hub Cards
               </button>
             )}
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
@@ -2459,32 +2644,263 @@ export const ContributorConsoleView: React.FC = () => {
         </div>
       )}
 
+      {/* SECTION 4B: CHEMISTRY EXAM PRACTICALS */}
+      {activeSection === 'chem-practicals' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveChemPractical}
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+          >
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Add Chemistry Exam Practical (Titration / Salt Analysis)
+            </h3>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Practical Kind</label>
+                <select
+                  value={cpKind}
+                  onChange={(e) => setCpKind(e.target.value as ContributorChemPractical['kind'])}
+                  className={inputCls}
+                >
+                  <option value="titration">Volumetric Titration</option>
+                  <option value="salt_analysis">Qualitative Salt Analysis</option>
+                  <option value="general">General Chemistry Practical</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Marks</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={cpMarks}
+                  onChange={(e) => setCpMarks(Number(e.target.value) || 10)}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Practical Title</label>
+              <input
+                type="text"
+                value={cpTitle}
+                onChange={(e) => setCpTitle(e.target.value)}
+                placeholder="e.g. KMnO₄ vs Oxalic Acid Redox Titration"
+                className={inputCls}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Aim / Question Stem</label>
+              <textarea
+                rows={2}
+                value={cpAim}
+                onChange={(e) => setCpAim(e.target.value)}
+                placeholder="Determine the strength of KMnO₄ solution by titrating against 0.05 M oxalic acid..."
+                className={inputCls}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Question Paper Sub-Steps (one per line)
+              </label>
+              <textarea
+                rows={3}
+                value={cpStepsRaw}
+                onChange={(e) => setCpStepsRaw(e.target.value)}
+                placeholder={'Pipette out 20 mL of standard solution.\nTitrate until two consecutive concordant readings are obtained.\nCalculate molarity and percentage purity.'}
+                className={inputCls}
+              />
+            </div>
+            {cpKind === 'titration' && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Target Concordant Titre Volume (mL)
+                </label>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={cpTitreMl}
+                  onChange={(e) => setCpTitreMl(e.target.value)}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+            )}
+            {cpKind === 'salt_analysis' && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Sample ID</label>
+                  <select value={cpSaltId} onChange={(e) => setCpSaltId(e.target.value)} className={inputCls}>
+                    <option value="c10">Unknown Salt C-10</option>
+                    <option value="c11">Unknown Salt C-11</option>
+                    <option value="c12">Unknown Salt C-12</option>
+                    <option value="c13">Unknown Salt C-13</option>
+                    <option value="cuso4">Copper Sulfate</option>
+                    <option value="feso4">Iron(II) Sulfate</option>
+                    <option value="pbno32">Lead(II) Nitrate</option>
+                    <option value="znso4">Zinc Sulfate</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Expected Radicals</label>
+                  <input
+                    type="text"
+                    value={cpRadicals}
+                    onChange={(e) => setCpRadicals(e.target.value)}
+                    placeholder="Cu²⁺, SO₄²⁻"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Answer Key Expected Values (±2% Graded)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCpReadings((p) => [...p, { label: '', value: 0, unit: '' }])}
+                  className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <Plus className="h-3 w-3" /> Add Key
+                </button>
+              </div>
+              {cpReadings.map((rk, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                  <input
+                    type="text"
+                    value={rk.label}
+                    onChange={(e) =>
+                      setCpReadings((prev) => prev.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it)))
+                    }
+                    placeholder="Label"
+                    className={`${inputCls} col-span-5`}
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    value={rk.value}
+                    onChange={(e) =>
+                      setCpReadings((prev) => prev.map((it, i) => (i === idx ? { ...it, value: Number(e.target.value) || 0 } : it)))
+                    }
+                    placeholder="Value"
+                    className={`${inputCls} col-span-4 font-mono`}
+                  />
+                  <input
+                    type="text"
+                    value={rk.unit}
+                    onChange={(e) =>
+                      setCpReadings((prev) => prev.map((it, i) => (i === idx ? { ...it, unit: e.target.value } : it)))
+                    }
+                    placeholder="Unit"
+                    className={`${inputCls} col-span-2 font-mono`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCpReadings((prev) => prev.filter((_, i) => i !== idx))}
+                    className="col-span-1 flex justify-center text-slate-400 hover:text-red-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingCp}
+              className="w-full rounded-lg bg-teal-600 hover:bg-teal-700 text-white py-2 text-xs font-bold disabled:opacity-60"
+            >
+              {savingCp ? 'Saving Chemistry Practical...' : 'Publish Chemistry Exam Practical'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Published Chemistry Exam Practicals ({modulesBundle.chemPracticals.length})
+            </h3>
+            <div className="space-y-2.5 max-h-[580px] overflow-y-auto pr-1">
+              {modulesBundle.chemPracticals.length === 0 ? (
+                <div className="text-xs text-slate-500 py-8 text-center">No Chemistry exam practicals published yet.</div>
+              ) : (
+                modulesBundle.chemPracticals.map((cp) => (
+                  <div key={cp.id} className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{cp.title}</div>
+                        <div className="text-[11px] font-mono text-teal-700 dark:text-teal-300">
+                          {cp.kind.toUpperCase()} · [{cp.marks} marks] · by @{cp.authorUsername}
+                        </div>
+                      </div>
+                      {canDeleteAuthorEntry(cp.authorId) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteModuleEntry('chemPracticals', cp.id, cp.title)}
+                          className="rounded p-1 text-slate-400 hover:text-red-600"
+                          title="Delete practical"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">{cp.aim}</div>
+                    <div className="flex flex-wrap gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      {cp.concordantTitreMl !== undefined && <span>Concordant Titre: {cp.concordantTitreMl} mL</span>}
+                      {cp.expectedRadicals && <span>Radicals: {cp.expectedRadicals}</span>}
+                      {cp.expectedReadings.map((r, i) => (
+                        <span key={i}>Key: {r.label} = {r.value} {r.unit}</span>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* SECTION 5: PHYSICS LAB PRACTICALS */}
       {activeSection === 'physics-lab' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
             onSubmit={handleSavePhysicsExp}
-            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5"
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
           >
             <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
               Add Physics Lab Practical Spec
             </h3>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Apparatus</label>
-              <select
-                value={physApparatus}
-                onChange={(e) => {
-                  const target = e.target.value as PhysicsApparatusTarget;
-                  setPhysApparatus(target);
-                  setPhysParamLabel(PHYSICS_APPARATUS_LABELS[target].defaultParam);
-                  setPhysParamVal(PHYSICS_APPARATUS_LABELS[target].defaultVal);
-                }}
-                className={inputCls}
-              >
-                {Object.entries(PHYSICS_APPARATUS_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>{v.name}</option>
-                ))}
-              </select>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Apparatus</label>
+                <select
+                  value={physApparatus}
+                  onChange={(e) => {
+                    const target = e.target.value as PhysicsApparatusTarget;
+                    setPhysApparatus(target);
+                    setPhysParamLabel(PHYSICS_APPARATUS_LABELS[target].defaultParam);
+                    setPhysParamVal(PHYSICS_APPARATUS_LABELS[target].defaultVal);
+                  }}
+                  className={inputCls}
+                >
+                  {Object.entries(PHYSICS_APPARATUS_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>{v.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Marks</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={physMarks}
+                  onChange={(e) => setPhysMarks(Number(e.target.value) || 8)}
+                  className={inputCls}
+                />
+              </div>
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Practical Title</label>
@@ -2506,6 +2922,18 @@ export const ContributorConsoleView: React.FC = () => {
                 placeholder="Determine the true diameter and correct for instrument zero error..."
                 className={inputCls}
                 required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Question Paper Sub-Steps (one per line)
+              </label>
+              <textarea
+                rows={3}
+                value={physStepsRaw}
+                onChange={(e) => setPhysStepsRaw(e.target.value)}
+                placeholder={'Find least count & zero error of the instrument.\nTabulate MSR, VSD, and total reading for 3 trials.\nCompute corrected mean diameter.'}
+                className={inputCls}
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -2552,6 +2980,59 @@ export const ContributorConsoleView: React.FC = () => {
                 />
               </div>
             </div>
+            <div className="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Answer Key Readings (±2% Exam Grader)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPhysReadings((p) => [...p, { label: '', value: 0, unit: 'mm' }])}
+                  className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <Plus className="h-3 w-3" /> Add Key
+                </button>
+              </div>
+              {physReadings.map((rk, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                  <input
+                    type="text"
+                    value={rk.label}
+                    onChange={(e) =>
+                      setPhysReadings((prev) => prev.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it)))
+                    }
+                    placeholder="Metric"
+                    className={`${inputCls} col-span-5`}
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    value={rk.value}
+                    onChange={(e) =>
+                      setPhysReadings((prev) => prev.map((it, i) => (i === idx ? { ...it, value: Number(e.target.value) || 0 } : it)))
+                    }
+                    placeholder="Value"
+                    className={`${inputCls} col-span-4 font-mono`}
+                  />
+                  <input
+                    type="text"
+                    value={rk.unit}
+                    onChange={(e) =>
+                      setPhysReadings((prev) => prev.map((it, i) => (i === idx ? { ...it, unit: e.target.value } : it)))
+                    }
+                    placeholder="Unit"
+                    className={`${inputCls} col-span-2 font-mono`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPhysReadings((prev) => prev.filter((_, i) => i !== idx))}
+                    className="col-span-1 flex justify-center text-slate-400 hover:text-red-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Expected Observation Note</label>
               <textarea
@@ -2575,7 +3056,7 @@ export const ContributorConsoleView: React.FC = () => {
             <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
               Published Physics Practicals ({modulesBundle.physicsExps.length})
             </h3>
-            <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-[640px] overflow-y-auto pr-1">
               {modulesBundle.physicsExps.length === 0 ? (
                 <div className="text-xs text-slate-500 py-8 text-center">No Physics practicals published yet.</div>
               ) : (
@@ -2588,7 +3069,7 @@ export const ContributorConsoleView: React.FC = () => {
                       <div>
                         <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{exp.title}</div>
                         <div className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
-                          {PHYSICS_APPARATUS_LABELS[exp.apparatusId]?.name || exp.apparatusId} · by @{exp.authorUsername}
+                          {PHYSICS_APPARATUS_LABELS[exp.apparatusId]?.name || exp.apparatusId} · [{exp.marks || 8}m] · by @{exp.authorUsername}
                         </div>
                       </div>
                       {canDeleteAuthorEntry(exp.authorId) && (
@@ -2607,6 +3088,9 @@ export const ContributorConsoleView: React.FC = () => {
                       <span>{exp.specimenParamLabel}: {exp.specimenValue}</span>
                       {exp.zeroErrorMm !== undefined && <span>· ZE: {exp.zeroErrorMm} mm</span>}
                       {exp.formulaHint && <span>· {exp.formulaHint}</span>}
+                      {exp.expectedReadings?.map((r, i) => (
+                        <span key={i}>· Key {r.label}: {r.value}{r.unit}</span>
+                      ))}
                     </div>
                   </div>
                 ))
@@ -2624,18 +3108,31 @@ export const ContributorConsoleView: React.FC = () => {
             className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
           >
             <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-              Add Computer Lab Problem (PDM Workspace)
+              Add Computer Lab Problem (PDM Workspace &amp; ISC Exam Pool)
             </h3>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Problem Title</label>
-              <input
-                type="text"
-                value={compTitle}
-                onChange={(e) => setCompTitle(e.target.value)}
-                placeholder="e.g. Disarium Number Verification"
-                className={inputCls}
-                required
-              />
+            <div className="grid grid-cols-4 gap-2">
+              <div className="col-span-3">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Problem Title</label>
+                <input
+                  type="text"
+                  value={compTitle}
+                  onChange={(e) => setCompTitle(e.target.value)}
+                  placeholder="e.g. Disarium Number Verification"
+                  className={inputCls}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Marks</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={compMarks}
+                  onChange={(e) => setCompMarks(Number(e.target.value) || 15)}
+                  className={inputCls}
+                />
+              </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div>
@@ -2691,7 +3188,7 @@ export const ContributorConsoleView: React.FC = () => {
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Starter / Reference Code</label>
               <textarea
-                rows={4}
+                rows={3}
                 value={compCode}
                 onChange={(e) => setCompCode(e.target.value)}
                 placeholder="public class Disarium { ... }"
@@ -2720,6 +3217,69 @@ export const ContributorConsoleView: React.FC = () => {
                 />
               </div>
             </div>
+
+            <div className="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Exam Mode Test Cases (3–5 Automated Cases)
+                </span>
+                {compTestCases.length < 5 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCompTestCases((p) => [
+                        ...p,
+                        { label: `Test Case ${p.length + 1}`, input: '', expectedOutput: '' },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    <Plus className="h-3 w-3" /> Add Case
+                  </button>
+                )}
+              </div>
+              {compTestCases.map((tc, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                  <input
+                    type="text"
+                    value={tc.label}
+                    onChange={(e) =>
+                      setCompTestCases((prev) => prev.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it)))
+                    }
+                    placeholder="Label"
+                    className={`${inputCls} col-span-3`}
+                  />
+                  <input
+                    type="text"
+                    value={tc.input}
+                    onChange={(e) =>
+                      setCompTestCases((prev) => prev.map((it, i) => (i === idx ? { ...it, input: e.target.value } : it)))
+                    }
+                    placeholder="stdin"
+                    className={`${inputCls} col-span-4 font-mono`}
+                  />
+                  <input
+                    type="text"
+                    value={tc.expectedOutput}
+                    onChange={(e) =>
+                      setCompTestCases((prev) =>
+                        prev.map((it, i) => (i === idx ? { ...it, expectedOutput: e.target.value } : it))
+                      )
+                    }
+                    placeholder="Expected out"
+                    className={`${inputCls} col-span-4 font-mono`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCompTestCases((prev) => prev.filter((_, i) => i !== idx))}
+                    className="col-span-1 flex justify-center text-slate-400 hover:text-red-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
             <button
               type="submit"
               disabled={savingComp}
@@ -2733,7 +3293,7 @@ export const ContributorConsoleView: React.FC = () => {
             <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
               Published Computer Lab Problems ({modulesBundle.computerProblems.length})
             </h3>
-            <div className="space-y-2.5 max-h-[580px] overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-[640px] overflow-y-auto pr-1">
               {modulesBundle.computerProblems.length === 0 ? (
                 <div className="text-xs text-slate-500 py-8 text-center">No Computer Lab problems published yet.</div>
               ) : (
@@ -2746,7 +3306,7 @@ export const ContributorConsoleView: React.FC = () => {
                       <div>
                         <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{prob.title}</div>
                         <div className="text-[11px] text-violet-700 dark:text-violet-300 font-mono">
-                          {prob.language.toUpperCase()} · {prob.className} · {prob.architecture} · by @{prob.authorUsername}
+                          {prob.language.toUpperCase()} · {prob.className} · [{prob.marks || 15}m] · {(prob.testCases?.length || 0)} cases · by @{prob.authorUsername}
                         </div>
                       </div>
                       {canDeleteAuthorEntry(prob.authorId) && (
@@ -2761,6 +3321,220 @@ export const ContributorConsoleView: React.FC = () => {
                       )}
                     </div>
                     <div className="text-[11px] text-slate-600 dark:text-slate-300">{prob.questionText}</div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 6B: PRACTICE MODE OBJECTIVE PROMPTS */}
+      {activeSection === 'practice-prompts' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSavePracticePrompt}
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+          >
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Add Practice Mode Objective Prompt
+            </h3>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Lab</label>
+                <select
+                  value={ppLab}
+                  onChange={(e) => setPpLab(e.target.value as ContributorPracticePrompt['lab'])}
+                  className={inputCls}
+                >
+                  <option value="physics">Physics Lab</option>
+                  <option value="chemistry">Chemistry Lab</option>
+                  <option value="computer">Computer Lab</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Answer Type</label>
+                <select
+                  value={ppType}
+                  onChange={(e) => setPpType(e.target.value as ContributorPracticePrompt['promptType'])}
+                  className={inputCls}
+                >
+                  <option value="numeric">Numeric Reading</option>
+                  <option value="mcq">Multiple Choice</option>
+                  <option value="text">Short Text</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Marks</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={ppMarks}
+                  onChange={(e) => setPpMarks(Number(e.target.value) || 2)}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Topic</label>
+              <input
+                type="text"
+                value={ppTopic}
+                onChange={(e) => setPpTopic(e.target.value)}
+                placeholder="e.g. Vernier Callipers MSR Reading"
+                className={inputCls}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Prompt Question</label>
+              <textarea
+                rows={3}
+                value={ppQuestion}
+                onChange={(e) => setPpQuestion(e.target.value)}
+                placeholder="Find the Main Scale Reading (MSR in mm) of the Vernier Callipers for the loaded specimen."
+                className={inputCls}
+                required
+              />
+            </div>
+
+            {ppLab === 'physics' && (
+              <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-2.5">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">Apparatus</label>
+                  <select
+                    value={ppApparatus}
+                    onChange={(e) => setPpApparatus(e.target.value as PhysicsApparatusTarget)}
+                    className={inputCls}
+                  >
+                    {Object.entries(PHYSICS_APPARATUS_LABELS).map(([k, v]) => (
+                      <option key={k} value={k}>{v.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">Specimen Val</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={ppSpecVal}
+                    onChange={(e) => setPpSpecVal(e.target.value)}
+                    className={`${inputCls} font-mono`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">Zero Err (mm)</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={ppZeroErr}
+                    onChange={(e) => setPpZeroErr(e.target.value)}
+                    className={`${inputCls} font-mono`}
+                  />
+                </div>
+              </div>
+            )}
+
+            {ppType === 'mcq' && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Options (one per line)
+                </label>
+                <textarea
+                  rows={3}
+                  value={ppOptionsRaw}
+                  onChange={(e) => setPpOptionsRaw(e.target.value)}
+                  placeholder={'14.0 mm\n14.6 mm\n15.2 mm\n13.8 mm'}
+                  className={inputCls}
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className={ppType === 'numeric' ? 'col-span-2' : 'col-span-3'}>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Correct Answer</label>
+                <input
+                  type="text"
+                  value={ppCorrect}
+                  onChange={(e) => setPpCorrect(e.target.value)}
+                  placeholder={ppType === 'numeric' ? 'e.g. 14' : 'Exact option or key'}
+                  className={`${inputCls} font-mono`}
+                  required
+                />
+              </div>
+              {ppType === 'numeric' && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Tol %</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={25}
+                    step="0.5"
+                    value={ppTolPct}
+                    onChange={(e) => setPpTolPct(Number(e.target.value) || 0)}
+                    className={`${inputCls} font-mono`}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Step Explanation</label>
+              <textarea
+                rows={2}
+                value={ppExplanation}
+                onChange={(e) => setPpExplanation(e.target.value)}
+                placeholder="Explain how the scale division or value is derived..."
+                className={inputCls}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingPp}
+              className="w-full rounded-lg bg-sky-600 hover:bg-sky-700 text-white py-2 text-xs font-bold disabled:opacity-60"
+            >
+              {savingPp ? 'Publishing Prompt...' : 'Publish Practice Prompt'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Published Practice Prompts ({modulesBundle.practicePrompts.length})
+            </h3>
+            <div className="space-y-2.5 max-h-[640px] overflow-y-auto pr-1">
+              {modulesBundle.practicePrompts.length === 0 ? (
+                <div className="text-xs text-slate-500 py-8 text-center">No practice prompts published yet.</div>
+              ) : (
+                modulesBundle.practicePrompts.map((p) => (
+                  <div key={p.id} className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="rounded bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 font-bold uppercase text-sky-700 dark:text-sky-300">
+                          {p.lab}
+                        </span>
+                        <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-mono text-slate-700 dark:text-slate-300">
+                          {p.promptType} · {p.marks}m
+                        </span>
+                        <span className="text-slate-500">{p.topic} · by @{p.authorUsername}</span>
+                      </div>
+                      {canDeleteAuthorEntry(p.authorId) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteModuleEntry('practicePrompts', p.id, p.topic)}
+                          className="rounded p-1 text-slate-400 hover:text-red-600"
+                          title="Delete prompt"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-xs font-medium text-slate-900 dark:text-slate-100">{p.questionText}</div>
+                    <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300">
+                      Answer Key: {p.correctAnswer} {p.tolerancePct !== undefined ? `(±${p.tolerancePct}%)` : ''}
+                    </div>
                   </div>
                 ))
               )}

@@ -6,8 +6,10 @@ export type ContributorModuleSectionId =
   | 'exam-syllabus'
   | 'study-notes'
   | 'chem-observations'
+  | 'chem-practicals'
   | 'physics-lab'
   | 'computer-lab'
+  | 'practice-prompts'
   | 'questions-base';
 
 export type ContributorModuleKind =
@@ -15,7 +17,9 @@ export type ContributorModuleKind =
   | 'syllabusPacks'
   | 'physicsExps'
   | 'computerProblems'
-  | 'questionBank';
+  | 'questionBank'
+  | 'chemPracticals'
+  | 'practicePrompts';
 
 export type ChemOperationFunction =
   | 'mix'
@@ -79,19 +83,34 @@ export type PhysicsApparatusTarget =
   | 'stokes_law'
   | 'resonance_tube';
 
+export interface PhysicsExpectedReading {
+  label: string;
+  value: number;
+  unit: string;
+}
+
 export interface ContributorPhysicsExperiment {
   id: string;
   title: string;
   apparatusId: PhysicsApparatusTarget;
   aim: string;
+  marks?: number;
+  steps?: string[];
   specimenParamLabel: string;
   specimenValue: number;
   zeroErrorMm?: number;
   formulaHint: string;
   expectedObservationNote: string;
+  expectedReadings?: PhysicsExpectedReading[];
   authorId?: number;
   authorUsername: string;
   createdAt: string;
+}
+
+export interface ComputerTestCase {
+  label: string;
+  input: string;
+  expectedOutput: string;
 }
 
 export interface ContributorComputerLabProblem {
@@ -100,11 +119,13 @@ export interface ContributorComputerLabProblem {
   className: string;
   language: 'java' | 'python' | 'qbasic';
   architecture: 'single' | 'multi_separate' | 'inheritance' | 'method_helper';
+  marks?: number;
   questionText: string;
   questionNotes: string;
   starterCode: string;
   sampleInputText: string;
   expectedOutputSummary: string;
+  testCases?: ComputerTestCase[];
   authorId?: number;
   authorUsername: string;
   createdAt: string;
@@ -123,12 +144,49 @@ export interface ContributorQuestionBankItem {
   createdAt: string;
 }
 
+export interface ContributorChemPractical {
+  id: string;
+  title: string;
+  kind: 'titration' | 'salt_analysis' | 'general';
+  marks: number;
+  aim: string;
+  steps: string[];
+  concordantTitreMl?: number;
+  expectedSaltId?: string;
+  expectedRadicals?: string;
+  expectedReadings: PhysicsExpectedReading[];
+  authorId?: number;
+  authorUsername: string;
+  createdAt: string;
+}
+
+export interface ContributorPracticePrompt {
+  id: string;
+  lab: 'physics' | 'chemistry' | 'computer';
+  promptType: 'numeric' | 'mcq' | 'text';
+  topic: string;
+  marks: number;
+  questionText: string;
+  apparatusId?: PhysicsApparatusTarget;
+  specimenValue?: number;
+  zeroErrorMm?: number;
+  options?: string[];
+  correctAnswer: string;
+  tolerancePct?: number;
+  explanation: string;
+  authorId?: number;
+  authorUsername: string;
+  createdAt: string;
+}
+
 export interface ContributorModulesBundle {
   chemRules: ChemObservationRule[];
   syllabusPacks: ContributorSyllabusPack[];
   physicsExps: ContributorPhysicsExperiment[];
   computerProblems: ContributorComputerLabProblem[];
   questionBank: ContributorQuestionBankItem[];
+  chemPracticals: ContributorChemPractical[];
+  practicePrompts: ContributorPracticePrompt[];
 }
 
 export const EMPTY_CONTRIBUTOR_MODULES_BUNDLE: ContributorModulesBundle = {
@@ -137,6 +195,8 @@ export const EMPTY_CONTRIBUTOR_MODULES_BUNDLE: ContributorModulesBundle = {
   physicsExps: [],
   computerProblems: [],
   questionBank: [],
+  chemPracticals: [],
+  practicePrompts: [],
 };
 
 export const CONTRIBUTOR_MODULES_CACHE_KEY = 'asan_contributor_modules_bundle_v1';
@@ -271,6 +331,8 @@ export function readCachedContributorModules(): ContributorModulesBundle {
       physicsExps: Array.isArray(parsed.physicsExps) ? parsed.physicsExps : [],
       computerProblems: Array.isArray(parsed.computerProblems) ? parsed.computerProblems : [],
       questionBank: Array.isArray(parsed.questionBank) ? parsed.questionBank : [],
+      chemPracticals: Array.isArray(parsed.chemPracticals) ? parsed.chemPracticals : [],
+      practicePrompts: Array.isArray(parsed.practicePrompts) ? parsed.practicePrompts : [],
     };
   } catch {
     return EMPTY_CONTRIBUTOR_MODULES_BUNDLE;
@@ -300,6 +362,8 @@ export async function fetchPublicContributorModules(): Promise<ContributorModule
       physicsExps: Array.isArray(bundle?.physicsExps) ? bundle.physicsExps : [],
       computerProblems: Array.isArray(bundle?.computerProblems) ? bundle.computerProblems : [],
       questionBank: Array.isArray(bundle?.questionBank) ? bundle.questionBank : [],
+      chemPracticals: Array.isArray(bundle?.chemPracticals) ? bundle.chemPracticals : [],
+      practicePrompts: Array.isArray(bundle?.practicePrompts) ? bundle.practicePrompts : [],
     };
     writeCachedContributorModules(normalized);
     return normalized;

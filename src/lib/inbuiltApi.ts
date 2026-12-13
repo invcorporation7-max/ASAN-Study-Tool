@@ -365,6 +365,8 @@ function emptyStore(): InbuiltStore {
       physicsExps: [],
       computerProblems: [],
       questionBank: [],
+      chemPracticals: [],
+      practicePrompts: [],
     },
     workspaceStates: {},
     whiteboards: {},
@@ -2308,7 +2310,7 @@ export async function handleInbuiltApiRequest<T>(
       noRefund: isAdminGift,
       startedAt,
       expiresAt,
-      purchaseType: body.purchaseType === 'non_timed' ? 'non_timed' : 'timed',
+      purchaseType: 'timed',
     });
 
     if (targetTier === 'elite') {
@@ -4969,6 +4971,8 @@ export async function handleInbuiltApiRequest<T>(
         physicsExps: [],
         computerProblems: [],
         questionBank: [],
+        chemPracticals: [],
+        practicePrompts: [],
       };
     }
     const itemId = String(body.id || `${kind}-${Date.now()}`);

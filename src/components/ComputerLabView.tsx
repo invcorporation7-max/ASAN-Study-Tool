@@ -65,6 +65,11 @@ import { IpoDebuggerPanel } from './pdm/IpoDebuggerPanel';
 import { PdmJavaSpecGuide } from './pdm/PdmJavaSpecGuide';
 import { SyntaxHighlightedCodeEditor } from './pdm/SyntaxHighlightedCodeEditor';
 import { InlineAppDocsPanel } from './AppGuideModal';
+import {
+  useWorkspaceUtilityTools,
+  WorkspaceUtilityBar,
+  WorkspaceUtilityPopups,
+} from './WorkspaceUtilityTools';
 import { runIpoDryRunAnalysis } from '../lib/pdm/ipoDryRunTracer';
 import {
   MainMethodGeneratorPanel,
@@ -177,6 +182,7 @@ export const ComputerLabView: React.FC = () => {
   const [dragTarget, setDragTarget] = useState<'questionImages' | 'outputImages' | null>(null);
 
   const savedToastTimerRef = useRef<number | null>(null);
+  const utilityTools = useWorkspaceUtilityTools(300_000);
 
   // Sync storage when account switches or DB workspace state hydrates
   const hydratingRef = useRef(false);
@@ -762,6 +768,7 @@ export const ComputerLabView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <WorkspaceUtilityBar tools={utilityTools} compact />
           <button
             type="button"
             onClick={() => navigateTo('home')}
@@ -2822,6 +2829,8 @@ export const ComputerLabView: React.FC = () => {
           )}
         </div>
       )}
+
+      <WorkspaceUtilityPopups tools={utilityTools} scopeLabel="Computer Lab" />
     </div>
   );
 };

@@ -121,7 +121,6 @@ export const SubscriptionsView: React.FC = () => {
   const [detailExtendUnits, setDetailExtendUnits] = useState(1);
   const [detailCouponInput, setDetailCouponInput] = useState('');
   const [detailValidatedCoupon, setDetailValidatedCoupon] = useState<CouponItem | null>(null);
-  const [detailCancelType, setDetailCancelType] = useState<'timed' | 'non_timed'>('timed');
   const [detailCancelReason, setDetailCancelReason] = useState('');
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
@@ -442,7 +441,6 @@ export const SubscriptionsView: React.FC = () => {
     setDetailExtendUnits(1);
     setDetailCouponInput('');
     setDetailValidatedCoupon(null);
-    setDetailCancelType('timed');
     setDetailCancelReason('');
     setConfirmCancelOpen(false);
   };
@@ -490,7 +488,7 @@ export const SubscriptionsView: React.FC = () => {
         noRefund: isNoRefund,
         startedAt: startsAt,
         expiresAt,
-        purchaseType: detailCancelType,
+        purchaseType: 'timed',
       });
 
       return {
@@ -593,7 +591,6 @@ export const SubscriptionsView: React.FC = () => {
   }, [
     dbUser?.id,
     dbUser?.role,
-    detailCancelType,
     detailExtendTerm,
     detailExtendUnits,
     detailTarget,
@@ -694,7 +691,7 @@ export const SubscriptionsView: React.FC = () => {
           method: 'POST',
           body: JSON.stringify({
             reason: detailCancelReason.trim(),
-            purchaseType: detailCancelType,
+            purchaseType: 'timed',
             tier: detailMeta.tier,
           }),
         });
@@ -1879,22 +1876,9 @@ export const SubscriptionsView: React.FC = () => {
                   </span>
                 </div>
                 {(detailMeta.kind === 'plan' || detailMeta.kind === 'key') && !detailMeta.isNoRefund && (
-                  <div className="flex flex-wrap gap-2">
-                    {(['timed', 'non_timed'] as const).map((pt) => (
-                      <button
-                        key={pt}
-                        type="button"
-                        onClick={() => setDetailCancelType(pt)}
-                        className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold ${
-                          detailCancelType === pt
-                            ? 'border-red-500 bg-white dark:bg-slate-900 text-red-700 dark:text-red-300'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        {pt === 'timed' ? 'Time-Dependent (Remaining% − 5%)' : 'Non-Timed (Flat 60%)'}
-                      </button>
-                    ))}
-                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    Refund Policy: Time-Dependent (Remaining% − 5% · platform fee non-refundable).
+                  </p>
                 )}
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input

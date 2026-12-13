@@ -5,17 +5,21 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   Camera,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
+  Copy,
   Crop,
   Download,
   FileText,
   FolderOpen,
   GripVertical,
+  Home,
   Layers,
+  Plus,
   Printer,
   RefreshCw,
   RotateCw,
@@ -25,7 +29,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
+import {
+  WORKSPACE_STATES_HYDRATED_EVENT,
+  getHydratedWorkspaceState,
+  saveWorkspaceStateToDb,
+} from '../lib/workspaceStateSync';
+import { InlineAppDocsPanel } from './AppGuideModal';
 import {
   buildImposedBookletPdf,
   computeImpositionSheets,
@@ -34,6 +45,68 @@ import {
   PdfSlotItem,
   shareOrDownloadPdf,
 } from '../lib/pdfGenerator';
+
+interface PdfProjectRecord {
+  id: string;
+  title: string;
+  updatedAt: string;
+  pages: PdfSlotItem[];
+  options: ImpositionSheetOptions;
+}
+
+const DEFAULT_IMPOSITION_OPTIONS: ImpositionSheetOptions = {
+  pagesPerSide: 2,
+  foldVertically: true,
+  cutVertically: false,
+  foldHorizontally: false,
+  cutHorizontally: false,
+  showGuidelineMarks: true,
+  showTinyPageId: true,
+};
+
+function createStarterSlots(perSide: PagesPerSideOption = 2): PdfSlotItem[] {
+  if (perSide === 1) {
+    return [
+      { id: makeSlotId(), label: '0X', kind: 'cover' },
+      { id: makeSlotId(), label: '1', kind: 'blank' },
+      { id: makeSlotId(), label: '2', kind: 'blank' },
+      { id: makeSlotId(), label: 'XX', kind: 'back' },
+    ];
+  }
+  return [
+    { id: makeSlotId(), label: '0X', kind: 'cover' },
+    { id: makeSlotId(), label: '1A', kind: 'blank' },
+    { id: makeSlotId(), label: '1B', kind: 'blank' },
+    { id: makeSlotId(), label: '2A', kind: 'blank' },
+    { id: makeSlotId(), label: '2B', kind: 'blank' },
+    { id: makeSlotId(), label: 'XX', kind: 'back' },
+  ];
+}
+
+function pdfProjectsStorageKey(userKey: string): string {
+  return `asan_pdf_studio_projects_v1_${userKey}`;
+}
+
+function readStoredPdfProjects(userKey: string): PdfProjectRecord[] {
+  try {
+    const raw = localStorage.getItem(pdfProjectsStorageKey(userKey));
+    if (raw) {
+      const parsed = JSON.parse(raw) as PdfProjectRecord[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [
+    {
+      id: 'pdf_proj_default',
+      title: 'ASAN_A4_Booklet',
+      updatedAt: new Date().toISOString(),
+      pages: createStarterSlots(2),
+      options: { ...DEFAULT_IMPOSITION_OPTIONS },
+    },
+  ];
+}
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -162,16 +235,28 @@ async function cropImageDataUrl(dataUrl: string, rect: CropRectPct): Promise<str
 }
 
 export const PdfStudioView: React.FC = () => {
-  const [pages, setPages] = useState<PdfSlotItem[]>([
-    { id: 'init-0x', label: '0X', kind: 'cover' },
-    { id: 'init-1a', label: '1A', kind: 'blank' },
-    { id: 'init-1b', label: '1B', kind: 'blank' },
-    { id: 'init-2a', label: '2A', kind: 'blank' },
-    { id: 'init-2b', label: '2B', kind: 'blank' },
-    { id: 'init-xx', label: 'XX', kind: 'back' },
-  ]);
+  const { dbUser, firebaseUser, isGuest } = useAuth();
+  const userKey = dbUser?.uid || firebaseUser?.uid || 'guest';
 
-  const [selectedSlotId, setSelectedSlotId] = useState<string | null>('init-1a');
+  const [projects, setProjects] = useState<PdfProjectRecord[]>(() =>
+    readStoredPdfProjects(userKey)
+  );
+  const [activeProjectId, setActiveProjectId] = useState<string>(
+    () => readStoredPdfProjects(userKey)[0]?.id || 'pdf_proj_default'
+  );
+  const initialProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) || projects[0],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const [pages, setPages] = useState<PdfSlotItem[]>(
+    () => initialProject?.pages || createStarterSlots(2)
+  );
+
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(
+    () => initialProject?.pages?.[1]?.id || initialProject?.pages?.[0]?.id || null
+  );
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [lastCheckedIndex, setLastCheckedIndex] = useState<number | null>(null);
   const [draggedSlotId, setDraggedSlotId] = useState<string | null>(null);
@@ -179,37 +264,62 @@ export const PdfStudioView: React.FC = () => {
   const [insertPosition, setInsertPosition] = useState<'end' | 'beginning' | 'after'>('end');
 
   // Sheet & Assembly Setup
-  const [pagesPerSide, setPagesPerSide] = useState<PagesPerSideOption>(2);
-  const [foldVertically, setFoldVertically] = useState(true);
-  const [cutVertically, setCutVertically] = useState(false);
-  const [foldHorizontally, setFoldHorizontally] = useState(false);
-  const [cutHorizontally, setCutHorizontally] = useState(false);
-  const [showGuidelineMarks, setShowGuidelineMarks] = useState(true);
-  const [showTinyPageId, setShowTinyPageId] = useState(true);
+  const [pagesPerSide, setPagesPerSide] = useState<PagesPerSideOption>(
+    initialProject?.options?.pagesPerSide || 2
+  );
+  const [foldVertically, setFoldVertically] = useState(
+    initialProject?.options?.foldVertically ?? true
+  );
+  const [cutVertically, setCutVertically] = useState(
+    initialProject?.options?.cutVertically ?? false
+  );
+  const [foldHorizontally, setFoldHorizontally] = useState(
+    initialProject?.options?.foldHorizontally ?? false
+  );
+  const [cutHorizontally, setCutHorizontally] = useState(
+    initialProject?.options?.cutHorizontally ?? false
+  );
+  const [showGuidelineMarks, setShowGuidelineMarks] = useState(
+    initialProject?.options?.showGuidelineMarks ?? true
+  );
+  const [showTinyPageId, setShowTinyPageId] = useState(
+    initialProject?.options?.showTinyPageId ?? true
+  );
 
-  const [renderedOptions, setRenderedOptions] = useState<ImpositionSheetOptions>({
-    pagesPerSide: 2,
-    foldVertically: true,
-    cutVertically: false,
-    foldHorizontally: false,
-    cutHorizontally: false,
-    showGuidelineMarks: true,
-    showTinyPageId: true,
-  });
+  const [renderedOptions, setRenderedOptions] = useState<ImpositionSheetOptions>(
+    initialProject?.options || { ...DEFAULT_IMPOSITION_OPTIONS }
+  );
 
   const { subViewByApp, lastAction, setAppSubView } = useSuperNav();
-  // Page View, Scroll & Responsive Fit Zoom
-  const [viewMode, setViewMode] = useState<'scroll' | 'single'>(() =>
-    subViewByApp['pdf-tool'] === 'single' ? 'single' : 'scroll'
+  type PdfSection = 'home' | 'scroll' | 'single' | 'docs';
+  const [pdfSection, setPdfSection] = useState<PdfSection>(() => {
+    const sv = subViewByApp['pdf-tool'];
+    return sv === 'scroll' || sv === 'single' || sv === 'docs' ? sv : 'home';
+  });
+  const viewMode: 'scroll' | 'single' = pdfSection === 'single' ? 'single' : 'scroll';
+
+  const setPdfView = useCallback(
+    (next: PdfSection) => {
+      setPdfSection(next);
+      setAppSubView('pdf-tool', next, { triggerAction: false });
+    },
+    [setAppSubView]
   );
+
   const superPdfSub = subViewByApp['pdf-tool'];
   useEffect(() => {
-    if (superPdfSub === 'scroll' || superPdfSub === 'single') {
-      setViewMode(superPdfSub);
+    if (
+      superPdfSub === 'home' ||
+      superPdfSub === 'scroll' ||
+      superPdfSub === 'single' ||
+      superPdfSub === 'docs'
+    ) {
+      setPdfSection(superPdfSub);
     }
   }, [superPdfSub]);
   useEffect(() => {
     if (lastAction?.appId === 'pdf-tool' && lastAction.subId === 'camera') {
+      setPdfSection('scroll');
       setCameraOpen(true);
     }
   }, [lastAction]);
@@ -217,11 +327,120 @@ export const PdfStudioView: React.FC = () => {
   const [zoomPercent, setZoomPercent] = useState<number>(60);
   const [autoFitDone, setAutoFitDone] = useState(false);
 
-  const [pdfTitle, setPdfTitle] = useState('ASAN_A4_Booklet');
+  const [pdfTitle, setPdfTitle] = useState(
+    () => initialProject?.title || 'ASAN_A4_Booklet'
+  );
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [importingFiles, setImportingFiles] = useState(false);
   const [autoRenumber, setAutoRenumber] = useState(true);
+
+  const persistProjectsList = useCallback(
+    (next: PdfProjectRecord[]) => {
+      setProjects(next);
+      try {
+        localStorage.setItem(pdfProjectsStorageKey(userKey), JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      saveWorkspaceStateToDb(userKey, 'pdf_studio_projects', next, { isGuest, debounceMs: 800 });
+    },
+    [isGuest, userKey]
+  );
+
+  const loadProjectIntoEditor = useCallback(
+    (proj: PdfProjectRecord, targetView: PdfSection = 'scroll') => {
+      setActiveProjectId(proj.id);
+      setPdfTitle(proj.title);
+      setPages(proj.pages);
+      const opts = proj.options || DEFAULT_IMPOSITION_OPTIONS;
+      setPagesPerSide(opts.pagesPerSide);
+      setFoldVertically(opts.foldVertically);
+      setCutVertically(opts.cutVertically);
+      setFoldHorizontally(opts.foldHorizontally);
+      setCutHorizontally(opts.cutHorizontally);
+      setShowGuidelineMarks(opts.showGuidelineMarks);
+      setShowTinyPageId(opts.showTinyPageId);
+      setRenderedOptions(opts);
+      setSelectedSlotId(proj.pages[0]?.id || null);
+      setCheckedIds(new Set());
+      setActiveSheetIdx(0);
+      setPdfView(targetView);
+    },
+    [setPdfView]
+  );
+
+  const handleCreatePdfProject = useCallback(
+    (perSide: PagesPerSideOption, titlePrefix: string) => {
+      const id = `pdf_proj_${Date.now().toString(36)}`;
+      const title = `${titlePrefix}_${projects.length + 1}`;
+      const opts: ImpositionSheetOptions = {
+        pagesPerSide: perSide,
+        foldVertically: perSide === 2,
+        cutVertically: false,
+        foldHorizontally: perSide === 4,
+        cutHorizontally: false,
+        showGuidelineMarks: true,
+        showTinyPageId: true,
+      };
+      const nextProj: PdfProjectRecord = {
+        id,
+        title,
+        updatedAt: new Date().toISOString(),
+        pages: createStarterSlots(perSide),
+        options: opts,
+      };
+      persistProjectsList([nextProj, ...projects]);
+      loadProjectIntoEditor(nextProj, 'scroll');
+    },
+    [loadProjectIntoEditor, persistProjectsList, projects]
+  );
+
+  // Sync active editor changes back into active project record
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setProjects((prev) => {
+        const idx = prev.findIndex((p) => p.id === activeProjectId);
+        if (idx === -1) return prev;
+        const updated: PdfProjectRecord = {
+          ...prev[idx],
+          title: pdfTitle || 'Untitled_Booklet',
+          updatedAt: new Date().toISOString(),
+          pages,
+          options: renderedOptions,
+        };
+        const next = [...prev];
+        next[idx] = updated;
+        try {
+          localStorage.setItem(pdfProjectsStorageKey(userKey), JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        saveWorkspaceStateToDb(userKey, 'pdf_studio_projects', next, {
+          isGuest,
+          debounceMs: 1200,
+        });
+        return next;
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [activeProjectId, isGuest, pages, pdfTitle, renderedOptions, userKey]);
+
+  // Rehydrate projects when workspace states sync
+  useEffect(() => {
+    const applyHydrated = () => {
+      const dbList = getHydratedWorkspaceState<PdfProjectRecord[]>(
+        userKey,
+        'pdf_studio_projects'
+      );
+      if (Array.isArray(dbList) && dbList.length > 0) {
+        setProjects(dbList);
+      }
+    };
+    applyHydrated();
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, applyHydrated);
+    return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, applyHydrated);
+  }, [userKey]);
 
   // Camera Capture Modal State
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -1010,11 +1229,20 @@ export const PdfStudioView: React.FC = () => {
       {/* Studio Top Bar */}
       <div className="no-print asan-pro-card asan-card-hover flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#141518] px-3 sm:px-4 py-2.5 text-white">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="font-display text-sm font-semibold tracking-tight truncate">
+          <button
+            type="button"
+            onClick={() => setPdfView('home')}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors shrink-0 ${
+              pdfSection === 'home'
+                ? 'border-blue-500 bg-blue-600 text-white'
+                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+            }`}
+          >
+            <Home className="h-3.5 w-3.5" />
+            Projects Home
+          </button>
+          <span className="font-display text-sm font-semibold tracking-tight truncate hidden md:inline">
             A4 Booklet &amp; Imposition Studio
-          </span>
-          <span className="asan-pro-badge rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shrink-0">
-            Pro Studio
           </span>
           <input
             type="text"
@@ -1030,27 +1258,31 @@ export const PdfStudioView: React.FC = () => {
           <div className="inline-flex items-center rounded border border-slate-700 bg-slate-800 p-0.5">
             <button
               type="button"
-              onClick={() => {
-                setViewMode('scroll');
-                setAppSubView('pdf-tool', 'scroll', { triggerAction: false });
-              }}
+              onClick={() => setPdfView('scroll')}
               className={`rounded px-2 py-1 text-[11px] font-medium ${
-                viewMode === 'scroll' ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
+                pdfSection === 'scroll' ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
               }`}
             >
               Scroll All
             </button>
             <button
               type="button"
-              onClick={() => {
-                setViewMode('single');
-                setAppSubView('pdf-tool', 'single', { triggerAction: false });
-              }}
+              onClick={() => setPdfView('single')}
               className={`rounded px-2 py-1 text-[11px] font-medium ${
-                viewMode === 'single' ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
+                pdfSection === 'single' ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
               }`}
             >
               Single Page
+            </button>
+            <button
+              type="button"
+              onClick={() => setPdfView('docs')}
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
+                pdfSection === 'docs' ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <BookOpen className="h-3 w-3" />
+              Docs
             </button>
           </div>
 
@@ -1135,7 +1367,172 @@ export const PdfStudioView: React.FC = () => {
         </div>
       )}
 
+      {/* VIEW: PDF PROJECTS HOME */}
+      {pdfSection === 'home' && (
+        <div className="no-print space-y-5">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-cyan-400">
+                PDF Booklet Studio · Projects Home
+              </div>
+              <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                Saved PDF Documents &amp; Print Booklets ({projects.length})
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                Resume a saved PDF imposition booklet or start a new Full-A4, Half-A4, or Quarter-A4 booklet. Clicking any project card opens it directly in the interactive editor.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleCreatePdfProject(1, 'Full_A4_Doc')}
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                Blank Full A4 (1-up)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCreatePdfProject(2, 'Half_A4_Booklet')}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4 text-emerald-500" />
+                Half-A4 Booklet (2-up)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCreatePdfProject(4, 'Quarter_A4_Booklet')}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4 text-sky-500" />
+                Quarter-A4 (4-up)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPdfView('scroll');
+                  window.setTimeout(() => fileInputRef.current?.click(), 80);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/35 text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5"
+              >
+                <FolderOpen className="w-4 h-4" />
+                Import PDF / Images
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPdfView('scroll');
+                  setCameraOpen(true);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/35 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5"
+              >
+                <Camera className="w-4 h-4" />
+                Camera Scan
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {projects.map((proj) => {
+              const isCurrent = proj.id === activeProjectId;
+              const layoutTag =
+                proj.options.pagesPerSide === 1
+                  ? 'Full A4 (1-up)'
+                  : proj.options.pagesPerSide === 2
+                    ? 'Half A4 (2-up)'
+                    : 'Quarter A4 (4-up)';
+              return (
+                <div
+                  key={proj.id}
+                  className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                    isCurrent
+                      ? 'border-blue-400 dark:border-cyan-500/70 bg-white dark:bg-slate-900'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => loadProjectIntoEditor(proj, 'scroll')}
+                    className="w-full text-left space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white truncate">
+                        {proj.title}
+                      </h3>
+                      <span className="text-[11px] font-mono text-blue-600 dark:text-cyan-400 shrink-0">
+                        {proj.pages.length} slots
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {layoutTag} · Updated {new Date(proj.updatedAt).toLocaleDateString()}
+                      {isCurrent ? ' · Active' : ''}
+                    </div>
+                  </button>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => loadProjectIntoEditor(proj, 'scroll')}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                    >
+                      Open in Editor
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const dup: PdfProjectRecord = {
+                            ...proj,
+                            id: `pdf_proj_${Date.now().toString(36)}`,
+                            title: `${proj.title}_Copy`,
+                            updatedAt: new Date().toISOString(),
+                          };
+                          persistProjectsList([dup, ...projects]);
+                        }}
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-blue-500"
+                        title="Duplicate project"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      {projects.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = projects.filter((p) => p.id !== proj.id);
+                            persistProjectsList(next);
+                            if (activeProjectId === proj.id && next[0]) {
+                              loadProjectIntoEditor(next[0], 'home');
+                            }
+                          }}
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                          title="Delete project"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* VIEW: APP DOCUMENTATION */}
+      {pdfSection === 'docs' && (
+        <div className="no-print">
+          <InlineAppDocsPanel
+            appId="pdf-tool"
+            onBackToHome={() => setPdfView('home')}
+            onOpenEditor={() => setPdfView('scroll')}
+            editorButtonLabel="Open Booklet Studio"
+          />
+        </div>
+      )}
+
       {/* Split Studio Body: Left Controls + Right Dark Preview Canvas */}
+      {(pdfSection === 'scroll' || pdfSection === 'single') && (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
         {/* Left Control Column */}
         <div className="no-print lg:col-span-4 space-y-4">
@@ -1880,6 +2277,7 @@ export const PdfStudioView: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* Interactive Image Crop & Rotate Modal */}
       {cropSlotId && cropImageSrc && (

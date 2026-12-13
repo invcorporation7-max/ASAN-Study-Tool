@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   CloudUpload,
@@ -16,6 +17,7 @@ import {
   FileText,
   FileUp,
   Hand,
+  Home,
   ImagePlus,
   Layers,
   Link2,
@@ -44,8 +46,13 @@ import {
 } from 'lucide-react';
 import { useSuperNav } from '../context/SuperNavContext';
 import { apiOptionalAuthFetch, uploadWorkspaceVaultFile } from '../lib/api';
-import { saveWorkspaceStateToDb } from '../lib/workspaceStateSync';
+import {
+  WORKSPACE_STATES_HYDRATED_EVENT,
+  getHydratedWorkspaceState,
+  saveWorkspaceStateToDb,
+} from '../lib/workspaceStateSync';
 import type { NavSection } from '../types';
+import { InlineAppDocsPanel } from './AppGuideModal';
 import {
   clipStrokeAgainstLockedTools,
   isPointInsideAnyLockedTool,
@@ -430,6 +437,13 @@ function buildConnectorSvgPath(
   return `M ${ax} ${ay} L ${bx} ${by}`;
 }
 
+export interface SavedWhiteboardRoomSummary {
+  roomId: string;
+  title: string;
+  updatedAt: string;
+  pageCount?: number;
+}
+
 export const WhiteboardsView: React.FC<{
   userKey?: string;
   displayName?: string;
@@ -437,13 +451,19 @@ export const WhiteboardsView: React.FC<{
   onNavigate?: (section: NavSection) => void;
 }> = ({ userKey = 'guest', displayName: propDisplayName, isSignedIn = false }) => {
   const { getActiveSubView, setAppSubView } = useSuperNav();
-  const modeRaw = getActiveSubView('whiteboards') as StudioModeTab;
+  const modeRaw = getActiveSubView('whiteboards');
+  const wbSection: 'home' | 'docs' | StudioModeTab =
+    modeRaw === 'home' || modeRaw === 'docs'
+      ? modeRaw
+      : ['ink', 'geometry', 'shapes', 'tables', 'insert', 'paper'].includes(modeRaw)
+        ? (modeRaw as StudioModeTab)
+        : 'home';
   const activeMode: StudioModeTab = ['ink', 'geometry', 'shapes', 'tables', 'insert', 'paper'].includes(
-    modeRaw
+    wbSection
   )
-    ? modeRaw
+    ? (wbSection as StudioModeTab)
     : 'ink';
-  const setMode = (m: StudioModeTab) => setAppSubView('whiteboards', m);
+  const setMode = (m: 'home' | 'docs' | StudioModeTab) => setAppSubView('whiteboards', m);
 
   const initialRoomId = useMemo(() => {
     if (typeof window !== 'undefined') {
@@ -511,6 +531,128 @@ export const WhiteboardsView: React.FC<{
     Record<string, { name: string; color: string; x: number; y: number; pageId?: string }>
   >({});
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [joinRoomInput, setJoinRoomInput] = useState('');
+  const [savedRooms, setSavedRooms] = useState<SavedWhiteboardRoomSummary[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(`asan_whiteboard_rooms_v1_${userKey}`);
+      const parsed = raw ? (JSON.parse(raw) as SavedWhiteboardRoomSummary[]) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Sync saved rooms index from workspace state sync & backend
+  useEffect(() => {
+    const syncRooms = () => {
+      try {
+        const dbRooms = getHydratedWorkspaceState<SavedWhiteboardRoomSummary[]>(
+          userKey,
+          'whiteboard_rooms'
+        );
+        const raw = window.localStorage.getItem(`asan_whiteboard_rooms_v1_${userKey}`);
+        const localRooms = raw ? (JSON.parse(raw) as SavedWhiteboardRoomSummary[]) : [];
+        const mergedMap = new Map<string, SavedWhiteboardRoomSummary>();
+        [...(Array.isArray(dbRooms) ? dbRooms : []), ...(Array.isArray(localRooms) ? localRooms : [])].forEach(
+          (r) => {
+            if (r?.roomId) mergedMap.set(r.roomId, r);
+          }
+        );
+        if (!mergedMap.has(state.roomId)) {
+          mergedMap.set(state.roomId, {
+            roomId: state.roomId,
+            title: state.title || 'Untitled Notebook',
+            updatedAt: new Date().toISOString(),
+            pageCount: state.pages.length,
+          });
+        }
+        setSavedRooms(
+          Array.from(mergedMap.values()).sort((a, b) =>
+            (b.updatedAt || '').localeCompare(a.updatedAt || '')
+          )
+        );
+      } catch {
+        // ignore
+      }
+    };
+    syncRooms();
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, syncRooms);
+    return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, syncRooms);
+  }, [userKey, state.roomId, state.title, state.pages.length]);
+
+  const openOrCreateNotebook = useCallback(
+    async (
+      targetRoomId: string,
+      preset?: { title: string; template: PaperTemplateId; interleaf?: boolean }
+    ) => {
+      const cleanRoom = targetRoomId.trim().slice(0, 64) || `asan-board-${Date.now().toString(36)}`;
+      // Check session/offline storage first unless explicit fresh preset requested
+      if (!preset) {
+        try {
+          const sess = window.sessionStorage.getItem(`asan_paper_session_v1_${cleanRoom}`);
+          if (sess) {
+            const parsed = JSON.parse(sess) as WhiteboardState;
+            if (Array.isArray(parsed.pages)) {
+              isRemoteUpdateRef.current = true;
+              setState(parsed);
+              setMode('ink');
+              return;
+            }
+          }
+          const qRaw = window.localStorage.getItem(`asan_paper_offline_queue_v1_${cleanRoom}`);
+          if (qRaw) {
+            const qParsed = JSON.parse(qRaw) as { state?: WhiteboardState };
+            if (qParsed?.state && Array.isArray(qParsed.state.pages)) {
+              isRemoteUpdateRef.current = true;
+              setState(qParsed.state);
+              setMode('ink');
+              return;
+            }
+          }
+        } catch {
+          // ignore
+        }
+        try {
+          const remote = await apiOptionalAuthFetch<{ exists?: boolean; state?: WhiteboardState }>(
+            `/api/whiteboard/rooms/${encodeURIComponent(cleanRoom)}`
+          );
+          if (remote?.exists && remote.state && Array.isArray(remote.state.pages)) {
+            isRemoteUpdateRef.current = true;
+            setState(remote.state);
+            setMode('ink');
+            return;
+          }
+        } catch {
+          // fallback to fresh state
+        }
+      }
+
+      const fresh = createInitialWhiteboardState(cleanRoom);
+      if (preset) {
+        fresh.title = preset.title;
+        if (preset.interleaf) {
+          const p1 = createBlankPage('blank', 'white');
+          const p2 = createBlankPage('ruled', 'white');
+          fresh.pages = [p1, p2];
+          fresh.activePageId = p1.id;
+        } else {
+          const p1 = createBlankPage(preset.template, 'white');
+          fresh.pages = [p1];
+          fresh.activePageId = p1.id;
+        }
+      }
+      isRemoteUpdateRef.current = true;
+      setState(fresh);
+      setHistoryPast([]);
+      setHistoryFuture([]);
+      setSelectedElementId(null);
+      setSelectedConnectorId(null);
+      setMode('ink');
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
   // Laser state & scroll/pan ref
   const [laserPts, setLaserPts] = useState<{ pageId: string; x: number; y: number; ts: number }[]>([]);
@@ -572,6 +714,25 @@ export const WhiteboardsView: React.FC<{
     } catch {
       // ignore quota
     }
+    try {
+      const listKey = `asan_whiteboard_rooms_v1_${userKey}`;
+      const prevRaw = window.localStorage.getItem(listKey);
+      const prevList: SavedWhiteboardRoomSummary[] = prevRaw ? JSON.parse(prevRaw) : [];
+      const nextList: SavedWhiteboardRoomSummary[] = [
+        {
+          roomId: state.roomId,
+          title: state.title || 'Untitled Notebook',
+          updatedAt: new Date().toISOString(),
+          pageCount: state.pages.length,
+        },
+        ...prevList.filter((r) => r.roomId !== state.roomId),
+      ].slice(0, 25);
+      window.localStorage.setItem(listKey, JSON.stringify(nextList));
+      setSavedRooms(nextList);
+    } catch {
+      // ignore room list error
+    }
+
     if (isRemoteUpdateRef.current) {
       isRemoteUpdateRef.current = false;
       return;
@@ -605,17 +766,10 @@ export const WhiteboardsView: React.FC<{
           try {
             const listKey = `asan_whiteboard_rooms_v1_${userKey}`;
             const prevRaw = window.localStorage.getItem(listKey);
-            const prevList: { roomId: string; title: string; updatedAt: string }[] = prevRaw
-              ? JSON.parse(prevRaw)
-              : [];
-            const nextList = [
-              { roomId: state.roomId, title: state.title || 'Untitled Notebook', updatedAt: new Date().toISOString() },
-              ...prevList.filter((r) => r.roomId !== state.roomId),
-            ].slice(0, 25);
-            window.localStorage.setItem(listKey, JSON.stringify(nextList));
-            saveWorkspaceStateToDb(userKey, 'whiteboard_rooms', nextList, { isGuest: !isSignedIn });
+            const prevList: SavedWhiteboardRoomSummary[] = prevRaw ? JSON.parse(prevRaw) : [];
+            saveWorkspaceStateToDb(userKey, 'whiteboard_rooms', prevList, { isGuest: !isSignedIn });
           } catch {
-            // ignore room list error
+            // ignore room list sync error
           }
         }
       } catch {
@@ -1396,17 +1550,29 @@ export const WhiteboardsView: React.FC<{
       <header className="h-13 px-3 sm:px-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 no-print">
         {/* 1. LEFT ZONE */}
         <div className="flex items-center gap-2 min-w-0">
-          <img src="/icon.svg" alt="ASAN Paper" className="w-6 h-6 shrink-0" />
-          <span className="font-semibold text-sm tracking-tight hidden sm:inline">ASAN Paper</span>
+          <button
+            type="button"
+            onClick={() => setMode('home')}
+            className={`px-2 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
+              wbSection === 'home'
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title="Whiteboards Home"
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Home</span>
+          </button>
+          <span className="font-semibold text-sm tracking-tight hidden xl:inline">ASAN Paper</span>
           <span className="text-slate-300 dark:text-slate-600 hidden sm:inline">/</span>
           <input
             value={state.title}
             onChange={(e) => commitState((prev) => ({ ...prev, title: e.target.value }), false)}
-            className="px-2 py-1 rounded-md border border-transparent hover:border-slate-200 dark:hover:border-slate-700 focus:border-blue-500 bg-transparent text-xs sm:text-sm font-medium outline-none w-36 sm:w-48 truncate"
+            className="px-2 py-1 rounded-md border border-transparent hover:border-slate-200 dark:hover:border-slate-700 focus:border-blue-500 bg-transparent text-xs sm:text-sm font-medium outline-none w-32 sm:w-44 truncate"
           />
         </div>
 
-        {/* 2. CENTER ZONE (6 Studio Mode Tabs) */}
+        {/* 2. CENTER ZONE (Studio Mode Tabs + Docs) */}
         <div className="hidden lg:flex items-center gap-1 overflow-x-auto">
           {(
             [
@@ -1416,14 +1582,15 @@ export const WhiteboardsView: React.FC<{
               ['tables', 'Tables & Graphs'],
               ['insert', 'Insert & Printout'],
               ['paper', 'Paper'],
-            ] as [StudioModeTab, string][]
+              ['docs', 'Docs'],
+            ] as ['ink' | 'geometry' | 'shapes' | 'tables' | 'insert' | 'paper' | 'docs', string][]
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setMode(id)}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                activeMode === id
+                wbSection === id
                   ? 'bg-blue-600 text-white'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
@@ -1545,7 +1712,177 @@ export const WhiteboardsView: React.FC<{
         </div>
       </header>
 
+      {/* HOME VIEW: SAVED WHITEBOARD NOTEBOOKS & ROOMS */}
+      {wbSection === 'home' && (
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 select-text">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-cyan-400">
+                ASAN Paper Whiteboards · Notebooks &amp; Rooms Home
+              </div>
+              <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                Open a Whiteboard Notebook or Create a New Sheet
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                Resume any local or synchronized collaborative room below, start a blank/ruled/interleaf/graph A4 notebook, or import an exported .asan.json file.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMode('ink')}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5"
+              >
+                <PenTool className="w-4 h-4" />
+                Resume Active Board
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void openOrCreateNotebook(`board-${Date.now().toString(36)}`, {
+                    title: `Blank A4 Notebook`,
+                    template: 'blank',
+                  })
+                }
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                New Blank
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void openOrCreateNotebook(`ruled-${Date.now().toString(36)}`, {
+                    title: `Ruled Register`,
+                    template: 'ruled',
+                  })
+                }
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100"
+              >
+                + Ruled
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void openOrCreateNotebook(`interleaf-${Date.now().toString(36)}`, {
+                    title: `Practical Interleaf Notebook`,
+                    template: 'blank',
+                    interleaf: true,
+                  })
+                }
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100"
+              >
+                + Interleaf
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void openOrCreateNotebook(`graph-${Date.now().toString(36)}`, {
+                    title: `Millimeter Graph Book`,
+                    template: 'graph',
+                  })
+                }
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100"
+              >
+                + Graph
+              </button>
+              <button
+                type="button"
+                onClick={() => jsonInputRef.current?.click()}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-500 text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                Import .asan.json
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('docs')}
+                className="px-3.5 py-2 rounded-xl border border-blue-200 dark:border-cyan-800 bg-blue-50 dark:bg-cyan-950/40 text-xs font-semibold text-blue-700 dark:text-cyan-300 flex items-center gap-1.5"
+              >
+                <BookOpen className="w-4 h-4" />
+                Docs
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center gap-2.5">
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+              Join or Open Room by ID:
+            </span>
+            <input
+              type="text"
+              value={joinRoomInput}
+              onChange={(e) => setJoinRoomInput(e.target.value)}
+              placeholder="Enter room code (e.g. physics-batch-a)"
+              className="flex-1 min-w-[200px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (!joinRoomInput.trim()) return;
+                void openOrCreateNotebook(joinRoomInput.trim());
+                setJoinRoomInput('');
+              }}
+              className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+            >
+              Open Room Canvas
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {savedRooms.map((rm) => {
+              const isCurrent = rm.roomId === state.roomId;
+              return (
+                <button
+                  key={rm.roomId}
+                  type="button"
+                  onClick={() => void openOrCreateNotebook(rm.roomId)}
+                  className={`text-left rounded-2xl border p-4 space-y-2 transition-colors ${
+                    isCurrent
+                      ? 'border-blue-500 dark:border-cyan-400 bg-white dark:bg-slate-900'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-400 dark:hover:border-cyan-500/60'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-display text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {rm.title || 'Untitled Notebook'}
+                    </div>
+                    <span className="text-[11px] font-mono text-blue-600 dark:text-cyan-400 shrink-0">
+                      {rm.pageCount || 1} pg
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                    Room: {rm.roomId}
+                  </div>
+                  <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {rm.updatedAt ? new Date(rm.updatedAt).toLocaleDateString() : 'Local'}
+                    </span>
+                    <span className="font-semibold text-blue-600 dark:text-cyan-400">
+                      Open Ink Canvas →
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* DOCS VIEW */}
+      {wbSection === 'docs' && (
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 select-text">
+          <InlineAppDocsPanel
+            appId="whiteboards"
+            onBackToHome={() => setMode('home')}
+            onOpenEditor={() => setMode('ink')}
+            editorButtonLabel="Open Ink Canvas"
+          />
+        </div>
+      )}
+
       {/* B. CONTEXTUAL RIBBON BAR (h-12) */}
+      {wbSection !== 'home' && wbSection !== 'docs' && (
+      <>
       <div className="min-h-12 px-3 py-1.5 bg-slate-50 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto text-xs shrink-0 no-print">
         {activeMode === 'ink' && (
           <>
@@ -4820,6 +5157,8 @@ export const WhiteboardsView: React.FC<{
           </aside>
         )}
       </div>
+      </>
+      )}
 
       {/* Hidden file inputs */}
       <input

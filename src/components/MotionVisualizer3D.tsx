@@ -3,23 +3,19 @@ import type { Edge } from '@xyflow/react';
 import {
   Activity,
   Blocks,
+  BookOpen,
   Box,
   Check,
-  ChevronDown,
-  ChevronUp,
   Compass,
   Download,
   Eraser,
   Eye,
   EyeOff,
   FolderOpen,
+  Home,
   Layers,
   Lock,
-  Maximize2,
-  Minimize2,
   Network,
-  PanelRightClose,
-  PanelRightOpen,
   Pause,
   Pencil,
   Play,
@@ -41,6 +37,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
+import { InlineAppDocsPanel } from './AppGuideModal';
 import {
   WORKSPACE_STATES_HYDRATED_EVENT,
   getHydratedWorkspaceState,
@@ -99,12 +96,49 @@ import {
   ObjectEditAttachment,
   ObjectOverride,
   ReferenceFrameSpec,
-  RightTab,
   SceneObjectSpec,
   SlicePlaneState,
   Vec2Tuple,
   Vec3Tuple,
 } from '../types/studio';
+
+type LabSection =
+  | 'home'
+  | 'view3d'
+  | 'slice2d'
+  | 'plane'
+  | 'blocks'
+  | 'nodes'
+  | 'graph'
+  | 'objects'
+  | 'frames'
+  | 'docs';
+
+const VALID_LAB_SECTIONS: LabSection[] = [
+  'home',
+  'view3d',
+  'slice2d',
+  'plane',
+  'blocks',
+  'nodes',
+  'graph',
+  'objects',
+  'frames',
+  'docs',
+];
+
+const STUDIO_SECTIONS: { id: LabSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'view3d', label: '3D Viewport', icon: Box },
+  { id: 'slice2d', label: '2D Slice', icon: SquareDashedBottomCode },
+  { id: 'plane', label: 'Slice Plane', icon: Compass },
+  { id: 'blocks', label: 'Motion Blocks', icon: Blocks },
+  { id: 'nodes', label: 'Node Flow', icon: Network },
+  { id: 'graph', label: 'Telemetry Graph', icon: Activity },
+  { id: 'objects', label: '3D Objects', icon: Sliders },
+  { id: 'frames', label: 'Reference Frames', icon: Compass },
+  { id: 'docs', label: 'Docs', icon: BookOpen },
+];
 
 const SPEED_PRESETS = [0.05, 0.1, 0.5, 1, 2, 5, 10, 20];
 
@@ -309,24 +343,10 @@ export const MotionVisualizer3D: React.FC = () => {
   const [dragRotateEnabled, setDragRotateEnabled] = useState(true);
   const [sceneGravityEnabled, setSceneGravityEnabled] = useState(false);
   const [sceneSolidifyGround, setSceneSolidifyGround] = useState(false);
-  const [showLauncher, setShowLauncher] = useState(true);
-  const [launcherCollapsed, setLauncherCollapsed] = useState(false);
-  const [rightPaneOpen, setRightPaneOpen] = useState(true);
-  const [rightPaneExpanded, setRightPaneExpanded] = useState(false);
-  const [rightPaneWidth, setRightPaneWidth] = useState(445);
-  const [rightPaneHeight, setRightPaneHeight] = useState(540);
-  const [isResizingRightPane, setIsResizingRightPane] = useState(false);
   const { subViewByApp, setAppSubView } = useSuperNav();
-  const [rightTab, setRightTab] = useState<RightTab>(() => {
-    const sv = subViewByApp['motion-3d'];
-    return sv === 'plane' ||
-      sv === 'blocks' ||
-      sv === 'nodes' ||
-      sv === 'graph' ||
-      sv === 'objects' ||
-      sv === 'frames'
-      ? sv
-      : 'slice2d';
+  const [activeSection, setActiveSection] = useState<LabSection>(() => {
+    const sv = subViewByApp['motion-3d'] as LabSection | undefined;
+    return sv && VALID_LAB_SECTIONS.includes(sv) ? sv : 'home';
   });
   const [cameraCommand, setCameraCommand] = useState<{ preset: CameraPreset; nonce: number } | null>(
     null
@@ -776,12 +796,26 @@ export const MotionVisualizer3D: React.FC = () => {
     return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
   }, [userKey, applyParsedXML]);
 
+  const selectSection = useCallback(
+    (section: LabSection) => {
+      setActiveSection(section);
+      setAppSubView('motion-3d', section, { triggerAction: false });
+      if (section === 'blocks' && generatorSource === 'nodes') {
+        setGeneratorSource('blocks');
+      } else if (section === 'nodes' && generatorSource === 'blocks') {
+        setGeneratorSource('nodes');
+      }
+    },
+    [generatorSource, setAppSubView]
+  );
+
   const handleLoadSavedModel = (entry: SavedModelEntry) => {
     const parsed = parseStudioFromXML(entry.xml);
     if (parsed) {
       applyParsedXML(parsed);
       setModelName(entry.name);
       setModelsModalOpen(false);
+      selectSection('view3d');
     }
   };
 
@@ -814,6 +848,7 @@ export const MotionVisualizer3D: React.FC = () => {
     setModelName(cleanName);
     setNewModelNameInput('');
     setModelsModalOpen(false);
+    selectSection('view3d');
   };
 
   const triggerCamera = useCallback((preset: CameraPreset) => {
@@ -834,41 +869,18 @@ export const MotionVisualizer3D: React.FC = () => {
       simTimeRef.current = 0;
       setDisplayTime(0);
       setIsPlaying(true);
-      setShowLauncher(false);
       if (generatorSource === 'nodes') {
         setGeneratorSource('blocks');
       }
+      selectSection('view3d');
     },
-    [generatorSource]
+    [generatorSource, selectSection]
   );
 
-  const handleSelectRightTab = useCallback(
-    (tab: RightTab) => {
-      setRightTab(tab);
-      setRightPaneOpen(true);
-      setAppSubView('motion-3d', tab, { triggerAction: false });
-      if (tab === 'blocks' && generatorSource === 'nodes') {
-        setGeneratorSource('blocks');
-      } else if (tab === 'nodes' && generatorSource === 'blocks') {
-        setGeneratorSource('nodes');
-      }
-    },
-    [generatorSource, setAppSubView]
-  );
-
-  const superMotionSub = subViewByApp['motion-3d'];
+  const superMotionSub = subViewByApp['motion-3d'] as LabSection | undefined;
   useEffect(() => {
-    if (
-      superMotionSub === 'slice2d' ||
-      superMotionSub === 'plane' ||
-      superMotionSub === 'blocks' ||
-      superMotionSub === 'nodes' ||
-      superMotionSub === 'graph' ||
-      superMotionSub === 'objects' ||
-      superMotionSub === 'frames'
-    ) {
-      setRightTab(superMotionSub);
-      setRightPaneOpen(true);
+    if (superMotionSub && VALID_LAB_SECTIONS.includes(superMotionSub)) {
+      setActiveSection(superMotionSub);
     }
   }, [superMotionSub]);
 
@@ -1038,8 +1050,7 @@ export const MotionVisualizer3D: React.FC = () => {
       setEditingObjectId(id);
       if (id) {
         setSelectedId(id);
-        setRightPaneOpen(true);
-        setRightTab('slice2d');
+        selectSection('slice2d');
         const spec = allObjects.find((o) => o.id === id);
         if (spec) {
           const ev = evaluateObjectAtTime(spec, overrides[id], simTimeRef.current);
@@ -1060,7 +1071,7 @@ export const MotionVisualizer3D: React.FC = () => {
         triggerCamera('focus');
       }
     },
-    [allObjects, overrides, triggerCamera]
+    [allObjects, overrides, triggerCamera, selectSection]
   );
 
   const handleAddAttachment = useCallback((objectId: string, att: ObjectEditAttachment) => {
@@ -1276,82 +1287,34 @@ export const MotionVisualizer3D: React.FC = () => {
     setCameraLockToFrame((v) => !v);
   };
 
-  const handleStartRightPaneResizeX = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = rightPaneWidth;
-    setIsResizingRightPane(true);
-    const prevCursor = document.body.style.cursor;
-    document.body.style.cursor = 'col-resize';
-
-    const onMove = (ev: PointerEvent) => {
-      // Dragging left edge: moving left increases pane width
-      const next = Math.max(330, Math.min(760, Math.round(startW + (startX - ev.clientX))));
-      setRightPaneWidth(next);
-      setRightPaneExpanded(next >= 540);
-    };
-    const onUp = () => {
-      setIsResizingRightPane(false);
-      document.body.style.cursor = prevCursor;
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  };
-
-  const handleStartRightPaneResizeY = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = rightPaneHeight;
-    setIsResizingRightPane(true);
-    const prevCursor = document.body.style.cursor;
-    document.body.style.cursor = 'row-resize';
-
-    const onMove = (ev: PointerEvent) => {
-      const next = Math.max(320, Math.min(780, Math.round(startH + (startY - ev.clientY))));
-      setRightPaneHeight(next);
-    };
-    const onUp = () => {
-      setIsResizingRightPane(false);
-      document.body.style.cursor = prevCursor;
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  };
-
-  const syncSliceToFrame = useCallback((frame: ReferenceFrameSpec, simT: number) => {
-    const fs = evaluateReferenceFrameAtTime(frame, simT);
-    const q: [number, number, number, number] = [
-      fs.quaternion.x,
-      fs.quaternion.y,
-      fs.quaternion.z,
-      fs.quaternion.w,
-    ];
-    const euler = quatTupleToEulerDeg(q);
-    setSlicePlane((prev) => ({
-      ...prev,
-      visible: true,
-      position: [
-        Number(fs.origin[0].toFixed(3)),
-        Number(fs.origin[1].toFixed(3)),
-        Number(fs.origin[2].toFixed(3)),
-      ],
-      quaternion: q,
-      rotation: euler,
-      lineBasePosition: [...fs.origin],
-      lineBaseQuaternion: q,
-      lineAngle: 0,
-    }));
-    setRightPaneOpen(true);
-    setRightTab('slice2d');
-  }, []);
+  const syncSliceToFrame = useCallback(
+    (frame: ReferenceFrameSpec, simT: number) => {
+      const fs = evaluateReferenceFrameAtTime(frame, simT);
+      const q: [number, number, number, number] = [
+        fs.quaternion.x,
+        fs.quaternion.y,
+        fs.quaternion.z,
+        fs.quaternion.w,
+      ];
+      const euler = quatTupleToEulerDeg(q);
+      setSlicePlane((prev) => ({
+        ...prev,
+        visible: true,
+        position: [
+          Number(fs.origin[0].toFixed(3)),
+          Number(fs.origin[1].toFixed(3)),
+          Number(fs.origin[2].toFixed(3)),
+        ],
+        quaternion: q,
+        rotation: euler,
+        lineBasePosition: [...fs.origin],
+        lineBaseQuaternion: q,
+        lineAngle: 0,
+      }));
+      selectSection('slice2d');
+    },
+    [selectSection]
+  );
 
   // Automatically track any block-defined frame marked with "2D Slice" (`syncToSlice2D`)
   const syncedSliceFrame = useMemo(
@@ -1392,375 +1355,387 @@ export const MotionVisualizer3D: React.FC = () => {
 
   return (
     <div className="w-full space-y-3">
-      {/* ASAN-Consistent Top Tool Description & Controls Bar */}
-      <header className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        {/* Title & Active Model Info */}
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-cyan-500/15 border border-blue-200 dark:border-cyan-400/35 flex items-center justify-center shrink-0">
-            <Box className="w-5 h-5 text-blue-600 dark:text-cyan-400" />
+      {/* Top Studio Header & Controls Bar */}
+      <header className="asan-tool-top-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Title & Active Model Info */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-cyan-500/15 border border-blue-200 dark:border-cyan-400/35 flex items-center justify-center shrink-0">
+              <Box className="w-5 h-5 text-blue-600 dark:text-cyan-400" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="asan-elite-badge rounded px-2 py-0.5 text-[10px] font-bold">
+                  3D STUDIO
+                </span>
+                <span className="text-xs font-mono text-blue-700 dark:text-cyan-400 truncate max-w-[200px]">
+                  {modelName}
+                </span>
+              </div>
+              <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                3D Motion &amp; Slice Studio
+              </h1>
+            </div>
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="asan-elite-badge rounded px-2 py-0.5 text-[10px] font-bold">
-                3D STUDIO
-              </span>
-              <span className="text-xs font-mono text-blue-700 dark:text-cyan-400 truncate max-w-[180px]">
-                {modelName}
+
+          {/* Engine Mode Switch */}
+          <div className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            {(
+              [
+                { id: 'blocks', label: 'Code Blocks' },
+                { id: 'nodes', label: 'Node Graph' },
+                { id: 'combined', label: 'Combined' },
+              ] as const
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => {
+                  setGeneratorSource(mode.id);
+                  if (mode.id === 'blocks') selectSection('blocks');
+                  if (mode.id === 'nodes') selectSection('nodes');
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  generatorSource === mode.id
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Action Strip: Undo, Redo, AutoSave, Models, XML, Reset */}
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={undoStack.length === 0}
+              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors"
+              title="Undo (Ctrl+Z)"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={redoStack.length === 0}
+              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors"
+              title="Redo (Ctrl+Y)"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAutoSaveEnabled((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
+                autoSaveEnabled
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+              }`}
+              title={lastSavedAt ? `AutoSave XML to session & local storage (Last: ${lastSavedAt})` : 'Toggle XML AutoSave'}
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{autoSaveEnabled ? 'AutoSave On' : 'AutoSave Off'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setModelsModalOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-cyan-800 bg-blue-50 dark:bg-cyan-950/40 text-blue-700 dark:text-cyan-300 text-xs font-semibold flex items-center gap-1.5 hover:bg-blue-100 dark:hover:bg-cyan-900/50 transition-colors whitespace-nowrap"
+              title="Manage saved models or create a new model (Blank or Template)"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>Save / Models ({savedModels.length})</span>
+            </button>
+
+            <div className="hidden xl:flex items-center gap-2 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <ZoomIn className="w-3.5 h-3.5 text-blue-600 dark:text-cyan-400" />
+              <input
+                type="range"
+                min={0.6}
+                max={2.0}
+                step={0.05}
+                value={zoomScale}
+                onChange={(e) => setZoomScale(parseFloat(e.target.value))}
+                className="cad-slider w-14"
+                title="3D Camera Optical Zoom"
+              />
+              <span className="text-[11px] font-mono-tabular text-slate-700 dark:text-cyan-300 w-7 text-right">
+                {zoomScale.toFixed(1)}x
               </span>
             </div>
-            <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate">
-              3D Motion &amp; Slice Studio
-            </h1>
-          </div>
-        </div>
 
-        {/* Engine Mode Switch */}
-        <div className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-          {(
-            [
-              { id: 'blocks', label: 'Code Blocks' },
-              { id: 'nodes', label: 'Node Graph' },
-              { id: 'combined', label: 'Combined' },
-            ] as const
-          ).map((mode) => (
-            <button
-              key={mode.id}
-              type="button"
-              onClick={() => {
-                setGeneratorSource(mode.id);
-                if (mode.id === 'blocks') setRightTab('blocks');
-                if (mode.id === 'nodes') setRightTab('nodes');
-              }}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                generatorSource === mode.id
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              {mode.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Action Strip: Undo, Redo, AutoSave, Models, XML, Reset, Pane */}
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={undoStack.length === 0}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors"
-            title="Undo (Ctrl+Z)"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleRedo}
-            disabled={redoStack.length === 0}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors"
-            title="Redo (Ctrl+Y)"
-          >
-            <Redo2 className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setAutoSaveEnabled((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
-              autoSaveEnabled
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
-                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
-            }`}
-            title={lastSavedAt ? `AutoSave XML to session & local storage (Last: ${lastSavedAt})` : 'Toggle XML AutoSave'}
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{autoSaveEnabled ? 'AutoSave On' : 'AutoSave Off'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (!showLauncher) {
-                setShowLauncher(true);
-                setLauncherCollapsed(false);
-              } else {
-                setLauncherCollapsed((c) => !c);
-              }
-            }}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-              showLauncher && !launcherCollapsed
-                ? 'bg-sky-600 border-sky-500 text-white'
-                : 'border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50'
-            }`}
-            title="Show or collapse built-in examples and your saved 3D models"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Examples</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setModelsModalOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-cyan-800 bg-blue-50 dark:bg-cyan-950/40 text-blue-700 dark:text-cyan-300 text-xs font-semibold flex items-center gap-1.5 hover:bg-blue-100 dark:hover:bg-cyan-900/50 transition-colors whitespace-nowrap"
-            title="Manage saved models or create a new model (Blank or Template)"
-          >
-            <FolderOpen className="w-3.5 h-3.5" />
-            <span>Models ({savedModels.length})</span>
-          </button>
-
-          <div className="hidden xl:flex items-center gap-2 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-            <ZoomIn className="w-3.5 h-3.5 text-blue-600 dark:text-cyan-400" />
             <input
-              type="range"
-              min={0.6}
-              max={2.0}
-              step={0.05}
-              value={zoomScale}
-              onChange={(e) => setZoomScale(parseFloat(e.target.value))}
-              className="cad-slider w-14"
-              title="3D Camera Optical Zoom"
+              ref={xmlInputRef}
+              type="file"
+              accept=".xml,application/xml,text/xml"
+              onChange={handleImportXMLFile}
+              className="hidden"
             />
-            <span className="text-[11px] font-mono-tabular text-slate-700 dark:text-cyan-300 w-7 text-right">
-              {zoomScale.toFixed(1)}x
-            </span>
+
+            <button
+              type="button"
+              onClick={handleDownloadXML}
+              className="px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-300 dark:border-amber-400/40 text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+              title="Download full studio scene as XML"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">XML</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => xmlInputRef.current?.click()}
+              className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 transition-colors shrink-0"
+              title="Import XML project"
+            >
+              <Upload className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClearScreen}
+              className="px-2 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/12 hover:bg-rose-100 dark:hover:bg-rose-500/25 border border-rose-200 dark:border-rose-500/30 text-xs font-medium text-rose-700 dark:text-rose-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+              title="Clear canvas"
+            >
+              <Eraser className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetAll}
+              className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+              title="Reset preset"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+
+            <PWAInstallButton />
           </div>
-
-          <input
-            ref={xmlInputRef}
-            type="file"
-            accept=".xml,application/xml,text/xml"
-            onChange={handleImportXMLFile}
-            className="hidden"
-          />
-
-          <button
-            type="button"
-            onClick={handleDownloadXML}
-            className="px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-300 dark:border-amber-400/40 text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
-            title="Download full studio scene as XML"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">XML</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => xmlInputRef.current?.click()}
-            className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 transition-colors shrink-0"
-            title="Import XML project"
-          >
-            <Upload className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleClearScreen}
-            className="px-2 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/12 hover:bg-rose-100 dark:hover:bg-rose-500/25 border border-rose-200 dark:border-rose-500/30 text-xs font-medium text-rose-700 dark:text-rose-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
-            title="Clear canvas"
-          >
-            <Eraser className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleResetAll}
-            className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
-            title="Reset preset"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-
-          <PWAInstallButton />
-
-          <button
-            type="button"
-            onClick={() => setRightPaneOpen((v) => !v)}
-            className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-          >
-            {rightPaneOpen ? (
-              <>
-                <PanelRightClose className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Hide Pane</span>
-              </>
-            ) : (
-              <>
-                <PanelRightOpen className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Studio Pane</span>
-              </>
-            )}
-          </button>
         </div>
+
+        {/* Individual Studio Section Navigation Strip */}
+        <nav
+          aria-label="3D Studio sections"
+          className="flex items-center gap-1 pt-2 border-t border-slate-200 dark:border-slate-800 overflow-x-auto studio-scroll-x"
+        >
+          {STUDIO_SECTIONS.map((sec) => {
+            const Icon = sec.icon;
+            const active = activeSection === sec.id;
+            const suffix =
+              sec.id === 'objects'
+                ? ` (${allObjects.length})`
+                : sec.id === 'frames'
+                  ? ` (${allObserverFrames.length})`
+                  : '';
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => selectSection(sec.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {sec.label}
+                  {suffix}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
-      {/* Start Feature: Collapsible Built-in Examples & User-Made Models Launcher */}
-      {showLauncher && (
-        <section className="rounded-2xl border border-slate-200 dark:border-sky-400/25 bg-white dark:bg-[#081020] p-3.5 sm:p-4 space-y-3 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setLauncherCollapsed((c) => !c)}
-              className="flex items-center gap-2 text-left min-w-0 group"
-              title={launcherCollapsed ? 'Expand examples & saved models' : 'Collapse examples & saved models'}
-            >
-              <span className="p-1 rounded-md bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 group-hover:bg-sky-100 dark:group-hover:bg-sky-500/25 transition-colors shrink-0">
-                {launcherCollapsed ? (
-                  <ChevronDown className="w-4 h-4" />
-                ) : (
-                  <ChevronUp className="w-4 h-4" />
-                )}
-              </span>
-              <div className="min-w-0">
-                <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2 truncate">
-                  <Sparkles className="w-4 h-4 text-sky-500 shrink-0" />
-                  <span className="truncate">Start with an Example or Saved 3D Model</span>
-                  {launcherCollapsed && (
-                    <span className="text-[11px] font-mono font-medium text-sky-600 dark:text-sky-400 shrink-0">
-                      · {modelName} ({STUDIO_PRESETS.length} examples · {savedModels.length} saved)
-                    </span>
-                  )}
-                </h2>
-                {!launcherCollapsed && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Launch interactive physics/kinematics examples (including x=ut, y=ut-½gt² &amp; curvilinear frames) or resume your saved models.
-                  </p>
-                )}
+      {/* SECTION: PROJECTS HOME */}
+      {activeSection === 'home' && (
+        <section className="space-y-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-cyan-400">
+                3D Projects Home · Active Scene: {modelName}
               </div>
-            </button>
-            <div className="flex items-center gap-2 shrink-0">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                Launch a 3D Simulation or Resume Your Saved Models
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                Click any saved model or kinematics example below to open it directly inside the full-screen 3D Viewport, or switch individually into 2D Slice, Motion Blocks, Node Flow, Telemetry Graph, or Reference Frames.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => selectSection('view3d')}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+              >
+                <Box className="w-4 h-4" />
+                Open Active 3D Viewport
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   handleClearScreen();
                   setModelName('Blank Studio Model');
-                  setLauncherCollapsed(true);
+                  selectSection('view3d');
                 }}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1"
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5"
               >
-                <Plus className="w-3.5 h-3.5" />
-                Start Blank
+                <Plus className="w-4 h-4" />
+                New Blank Model
               </button>
               <button
                 type="button"
-                onClick={() => setLauncherCollapsed((c) => !c)}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold flex items-center gap-1"
+                onClick={() => selectSection('docs')}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5"
               >
-                {launcherCollapsed ? (
-                  <>
-                    <ChevronDown className="w-3.5 h-3.5" />
-                    Expand
-                  </>
-                ) : (
-                  <>
-                    <ChevronUp className="w-3.5 h-3.5" />
-                    Collapse
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowLauncher(false)}
-                className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
-              >
-                Hide
+                <BookOpen className="w-4 h-4 text-blue-600 dark:text-cyan-400" />
+                Documentation
               </button>
             </div>
           </div>
 
-          {!launcherCollapsed && (
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-            <div className="lg:col-span-2 space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-sky-400">
-                Built-in Examples ({STUDIO_PRESETS.length})
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {/* Saved 3D Models */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Your Saved 3D Models ({savedModels.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Synced across sessions as XML models
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModelsModalOpen(true)}
+                  className="text-xs font-semibold text-blue-600 dark:text-cyan-400 hover:underline"
+                >
+                  Save Current
+                </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-52 sm:max-h-none overflow-y-auto studio-scroll pr-1 sm:pr-0">
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newModelNameInput}
+                  onChange={(e) => setNewModelNameInput(e.target.value)}
+                  placeholder="Save current scene as..."
+                  className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveCurrentToModels}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Save
+                </button>
+              </div>
+
+              {savedModels.length === 0 ? (
+                <div className="p-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 text-center">
+                  No saved 3D models yet. Save your active scene above or launch any preset on the right.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[420px] overflow-y-auto studio-scroll pr-1">
+                  {savedModels.map((m) => (
+                    <div
+                      key={m.id}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 flex items-center justify-between gap-2 hover:border-blue-400 dark:hover:border-cyan-500/60 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSavedModel(m)}
+                        className="text-left min-w-0 flex-1"
+                      >
+                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {m.name}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                          {m.objectCount} objects · {m.updatedAt}
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadSavedModel(m)}
+                          className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold"
+                        >
+                          Open
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            persistSavedModelsList(savedModels.filter((item) => item.id !== m.id))
+                          }
+                          className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                          title="Delete saved model"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Built-in Kinematics & Physics Examples */}
+            <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-sky-500" />
+                    Built-in Kinematics &amp; 3D Physics Presets ({STUDIO_PRESETS.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Click any preset card to load its blocks and open the 3D Viewport
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
                 {STUDIO_PRESETS.map((preset) => {
                   const isActive = preset.id === activePresetId;
                   return (
                     <button
                       key={preset.id}
                       type="button"
-                      onClick={() => {
-                        handleLoadPreset(preset.id);
-                        if (preset.id === 'projectile_equations') {
-                          setRightPaneOpen(true);
-                          setRightTab('graph');
-                        }
-                      }}
-                      className={`text-left p-2.5 rounded-xl border transition-all ${
+                      onClick={() => handleLoadPreset(preset.id)}
+                      className={`text-left p-3.5 rounded-xl border transition-all ${
                         isActive
                           ? 'bg-blue-50 dark:bg-sky-500/15 border-blue-500 dark:border-sky-400 text-slate-900 dark:text-white'
-                          : 'bg-slate-50 dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-sky-500/50 text-slate-800 dark:text-slate-200'
+                          : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-sky-500/60 text-slate-800 dark:text-slate-200'
                       }`}
                     >
                       <div className="text-xs font-bold line-clamp-2">{preset.name}</div>
-                      <div className="mt-1 text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                        {preset.blocks.length} top blocks
+                      <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {preset.blocks.length} kinematic scene blocks · Ready for 3D simulation
+                      </div>
+                      <div className="mt-2 flex items-center justify-between text-[10px] font-mono text-blue-600 dark:text-sky-400">
+                        <span>{preset.blocks.length} root blocks</span>
+                        <span>Open 3D Viewport →</span>
                       </div>
                     </button>
                   );
                 })}
               </div>
             </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-amber-400">
-                  Your Saved Models ({savedModels.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setModelsModalOpen(true)}
-                  className="text-[11px] font-semibold text-blue-600 dark:text-sky-400 hover:underline"
-                >
-                  Save / Manage
-                </button>
-              </div>
-              {savedModels.length === 0 ? (
-                <div className="p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
-                  No user models saved yet. Use &quot;Models&quot; to save your scenes locally.
-                </div>
-              ) : (
-                <div className="space-y-1.5 max-h-44 overflow-y-auto studio-scroll pr-1">
-                  {savedModels.map((m) => (
-                    <div
-                      key={m.id}
-                      className="flex items-center justify-between gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold truncate text-slate-900 dark:text-slate-100">
-                          {m.name}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-500">
-                          {m.objectCount} objs · {m.updatedAt}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleLoadSavedModel(m);
-                          setShowLauncher(false);
-                        }}
-                        className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold shrink-0"
-                      >
-                        Open
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
-          )}
         </section>
       )}
 
-      {/* Main Studio Dual-View Container */}
-      <div className="w-full h-auto lg:h-[calc(100dvh-10rem)] lg:min-h-[620px] rounded-2xl border border-slate-200 dark:border-sky-400/25 bg-[#060a14] text-slate-100 flex flex-col lg:flex-row lg:overflow-hidden p-2.5 gap-2.5">
-        {/* Left / Primary Column: 3D Scene Viewport + Time & Kinematics Deck */}
-        <div className="flex-1 flex flex-col gap-2.5 min-w-0 min-h-0">
-          {/* 3D WebGL Viewport Card */}
-          <div className="relative flex-1 min-h-[340px] sm:min-h-[400px] lg:min-h-[280px] rounded-xl border border-sky-400/25 bg-[#060a14] overflow-hidden">
+      {/* SECTION: ONLY 3D VIEWPORT + TIMELINE / KINEMATICS BAR */}
+      {activeSection === 'view3d' && (
+        <div className="w-full h-auto lg:h-[calc(100dvh-13rem)] lg:min-h-[600px] rounded-2xl border border-slate-200 dark:border-sky-400/25 bg-[#060a14] text-slate-100 flex flex-col p-2.5 gap-2.5">
+          <div className="relative flex-1 min-h-[380px] sm:min-h-[440px] rounded-xl border border-sky-400/25 bg-[#060a14] overflow-hidden">
             <Viewport3D
               objects={allObjects}
               overrides={effectiveOverrides}
@@ -2084,7 +2059,7 @@ export const MotionVisualizer3D: React.FC = () => {
                       ? 'bg-amber-500 border-amber-300 text-slate-950'
                       : 'bg-[#060b16] border-violet-500/30 text-violet-200 hover:bg-violet-500/20'
                   }`}
-                  title="Mount the 3D camera on the selected reference frame (or detach to preview the moving frame from a stationary world camera without altering object paths)"
+                  title="Mount the 3D camera on the selected reference frame"
                 >
                   {cameraLockToFrame && activeViewFrame ? (
                     <Lock className="w-3 h-3" />
@@ -2105,25 +2080,18 @@ export const MotionVisualizer3D: React.FC = () => {
                       ? 'bg-violet-600 border-violet-400 text-white'
                       : 'bg-[#060b16] border-violet-500/30 text-violet-300 hover:bg-violet-500/20'
                   }`}
-                  title="Toggle an upward-accelerating reference frame (ay = +9.81 m/s²) to observe apparent downward acceleration without altering object paths"
+                  title="Toggle an upward-accelerating reference frame (ay = +9.81 m/s²)"
                 >
                   g Frame
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setRightPaneOpen(true);
-                    handleSelectRightTab('frames');
-                  }}
-                  className={`px-2 py-0.5 rounded text-[10px] font-semibold border flex items-center gap-1 whitespace-nowrap transition-colors ${
-                    rightPaneOpen && rightTab === 'frames'
-                      ? 'bg-sky-600 border-sky-400 text-white'
-                      : 'bg-[#060b16] border-sky-500/30 text-sky-300 hover:bg-sky-500/20'
-                  }`}
-                  title="Open Frame Definition panel to create or edit camera reference frames"
+                  onClick={() => selectSection('frames')}
+                  className="px-2 py-0.5 rounded text-[10px] font-semibold border bg-[#060b16] border-sky-500/30 text-sky-300 hover:bg-sky-500/20 flex items-center gap-1 whitespace-nowrap transition-colors"
+                  title="Open Reference Frames section"
                 >
                   <Compass className="w-3 h-3" />
-                  Define
+                  Define Frame
                 </button>
               </div>
 
@@ -2249,259 +2217,215 @@ export const MotionVisualizer3D: React.FC = () => {
             })()}
           </div>
         </div>
+      )}
 
-        {/* Resizable & Collapsible Right Studio Side Pane */}
-        {rightPaneOpen && (
-          <>
-            {/* Desktop Horizontal Splitter */}
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize studio side pane"
-              title="Drag to resize studio pane · Double-click to reset width"
-              onPointerDown={handleStartRightPaneResizeX}
-              onDoubleClick={() => {
-                setRightPaneWidth(445);
-                setRightPaneExpanded(false);
-              }}
-              className="hidden lg:flex w-2 -mx-1 cursor-col-resize items-center justify-center group shrink-0 select-none z-10"
-            >
-              <div className="w-0.5 h-16 rounded-full bg-sky-500/25 group-hover:bg-sky-400 group-hover:w-1 transition-all" />
+      {/* INDIVIDUAL WORKSPACE SECTIONS (slice2d, plane, blocks, nodes, graph, objects, frames) */}
+      {(activeSection === 'slice2d' ||
+        activeSection === 'plane' ||
+        activeSection === 'blocks' ||
+        activeSection === 'nodes' ||
+        activeSection === 'graph' ||
+        activeSection === 'objects' ||
+        activeSection === 'frames') && (
+        <div className="w-full h-auto lg:h-[calc(100dvh-13rem)] lg:min-h-[600px] rounded-2xl border border-slate-200 dark:border-sky-400/25 bg-[#0a1222] text-slate-100 flex flex-col overflow-hidden">
+          <div className="px-4 py-2.5 bg-[#070d1a] border-b border-sky-500/20 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-bold uppercase tracking-wider text-sky-400">
+                {STUDIO_SECTIONS.find((s) => s.id === activeSection)?.label}
+              </span>
+              <span className="text-xs text-slate-400 truncate">· {modelName} · t = {displayTime.toFixed(2)}s</span>
             </div>
-
-            {/* Mobile Vertical Splitter */}
-            <div
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label="Resize studio side pane height"
-              onPointerDown={handleStartRightPaneResizeY}
-              onDoubleClick={() => setRightPaneHeight(540)}
-              className="lg:hidden h-2.5 -my-1 cursor-row-resize flex items-center justify-center group shrink-0 select-none z-10"
-            >
-              <div className="h-0.5 w-16 rounded-full bg-sky-500/30 group-hover:bg-sky-400 transition-all" />
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                className="px-2.5 py-1 rounded-lg bg-[#0d1930] hover:bg-sky-900/50 border border-sky-500/30 text-[11px] font-semibold text-sky-200 flex items-center gap-1"
+              >
+                {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                {isPlaying ? 'Pause' : 'Play'}
+              </button>
+              <button
+                type="button"
+                onClick={() => selectSection('view3d')}
+                className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold flex items-center gap-1"
+              >
+                <Box className="w-3.5 h-3.5" />
+                Open 3D Viewport
+              </button>
             </div>
+          </div>
 
-            <aside
-              style={
-                {
-                  '--studio-right-w': `${rightPaneWidth}px`,
-                  '--studio-right-h': `${rightPaneHeight}px`,
-                } as React.CSSProperties
-              }
-              className={`w-full h-[var(--studio-right-h)] lg:h-auto lg:w-[var(--studio-right-w)] shrink-0 flex flex-col rounded-xl border border-sky-400/25 bg-[#0a1222] overflow-hidden min-h-0 ${
-                isResizingRightPane ? 'transition-none select-none' : 'transition-[width,height] duration-150'
-              }`}
-            >
-              <div className="flex items-center gap-1 p-1.5 bg-[#070d1a] border-b border-sky-500/20 overflow-x-auto studio-scroll-x shrink-0">
-                {(
-                  [
-                    { id: 'slice2d', label: '2D Slice', icon: SquareDashedBottomCode },
-                    { id: 'plane', label: 'Plane', icon: Compass },
-                    { id: 'blocks', label: 'Blocks', icon: Blocks },
-                    { id: 'nodes', label: 'Nodes', icon: Network },
-                    { id: 'graph', label: 'Graph', icon: Activity },
-                    { id: 'objects', label: `Objs (${allObjects.length})`, icon: Sliders },
-                    { id: 'frames', label: `Frames (${allObserverFrames.length})`, icon: Compass },
-                  ] as const
-                ).map((tab) => {
-                  const Icon = tab.icon;
-                  const active = rightTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => handleSelectRightTab(tab.id)}
-                      className={`flex-1 min-w-fit px-2 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-sky-600 text-white'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      {tab.label}
-                    </button>
-                  );
-                })}
+          <div
+            className={`flex-1 min-h-0 flex flex-col ${
+              activeSection === 'nodes'
+                ? 'p-3 overflow-hidden'
+                : activeSection === 'blocks' || activeSection === 'objects' || activeSection === 'frames'
+                  ? 'p-4 overflow-hidden'
+                  : 'p-4 overflow-y-auto studio-scroll'
+            }`}
+          >
+            {activeSection === 'slice2d' && (
+              <OrthoSliceCanvas2D
+                objects={allObjects}
+                overrides={effectiveOverrides}
+                slicePlane={slicePlane}
+                onUpdateSlicePlane={(patch) =>
+                  setSlicePlane((prev) => ({ ...prev, ...patch }))
+                }
+                selectedId={selectedId}
+                onSelectObject={setSelectedId}
+                simTime={displayTime}
+                onTranslateObjectInPlane={handleTranslateObjectInPlane}
+                onRotateObjectAroundNormal={handleRotateObjectAroundNormal}
+                onScaleObjectUniform={handleScaleObjectUniform}
+                onImprintPathTo3D={handleImprintPathTo3D}
+                onUpdateCustomPathPoint={handleUpdateCustomPathPoint}
+                editingObjectId={editingObjectId}
+                onAddAttachment={handleAddAttachment}
+                onExitEditMode={() => handleToggleEditMode(null)}
+                showMotionCurves={showMotionCurves}
+              />
+            )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextExpanded = !rightPaneExpanded;
-                    setRightPaneExpanded(nextExpanded);
-                    setRightPaneWidth(nextExpanded ? 590 : 445);
-                  }}
-                  className="hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-sky-300 hover:bg-white/[0.06] shrink-0 transition-colors"
-                  title={rightPaneExpanded ? 'Compact studio side pane width' : 'Widen studio side pane'}
-                >
-                  {rightPaneExpanded ? (
-                    <Minimize2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRightPaneOpen(false)}
-                  className="flex p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-white/[0.06] shrink-0 transition-colors"
-                  title="Collapse studio side pane"
-                >
-                  <PanelRightClose className="w-3.5 h-3.5" />
-                </button>
-              </div>
+            {activeSection === 'plane' && (
+              <SliceControlsPanel
+                slicePlane={slicePlane}
+                onChangeSlicePlane={setSlicePlane}
+                selectedObjectPos={selectedEvaluated ? selectedEvaluated.position : null}
+                onAlignCameraToSlice={() => {
+                  triggerCamera('slice');
+                  selectSection('view3d');
+                }}
+              />
+            )}
 
-            <div
-              className={`flex-1 min-h-0 flex flex-col ${
-                rightTab === 'nodes'
-                  ? 'p-2.5 overflow-hidden'
-                  : rightTab === 'blocks' || rightTab === 'objects' || rightTab === 'frames'
-                    ? 'p-3 overflow-hidden'
-                    : 'p-3 overflow-y-auto studio-scroll'
-              }`}
-            >
-              {rightTab === 'slice2d' && (
-                <OrthoSliceCanvas2D
-                  objects={allObjects}
-                  overrides={effectiveOverrides}
-                  slicePlane={slicePlane}
-                  onUpdateSlicePlane={(patch) =>
-                    setSlicePlane((prev) => ({ ...prev, ...patch }))
-                  }
-                  selectedId={selectedId}
-                  onSelectObject={setSelectedId}
-                  simTime={displayTime}
-                  onTranslateObjectInPlane={handleTranslateObjectInPlane}
-                  onRotateObjectAroundNormal={handleRotateObjectAroundNormal}
-                  onScaleObjectUniform={handleScaleObjectUniform}
-                  onImprintPathTo3D={handleImprintPathTo3D}
-                  onUpdateCustomPathPoint={handleUpdateCustomPathPoint}
-                  editingObjectId={editingObjectId}
-                  onAddAttachment={handleAddAttachment}
-                  onExitEditMode={() => handleToggleEditMode(null)}
-                  showMotionCurves={showMotionCurves}
-                />
-              )}
+            {activeSection === 'blocks' && (
+              <BlockWorkspace
+                blocks={blocks}
+                onChangeBlocks={setBlocks}
+                activePresetId={activePresetId}
+                onLoadPreset={handleLoadPreset}
+                generatedCount={blockObjects.length}
+                compiledVars={liveCompiledVars.variables}
+                compiledArrays={liveCompiledVars.arrays}
+                executionLog={liveCompiledVars.executionLog}
+                availableObjectNames={availableObjectNames}
+                availableFrameNames={availableFrameNames}
+                sceneObjects={allObjects}
+                selectedObjectId={selectedId}
+                onSelectObjectId={setSelectedId}
+              />
+            )}
 
-              {rightTab === 'plane' && (
-                <SliceControlsPanel
-                  slicePlane={slicePlane}
-                  onChangeSlicePlane={setSlicePlane}
-                  selectedObjectPos={selectedEvaluated ? selectedEvaluated.position : null}
-                  onAlignCameraToSlice={() => triggerCamera('slice')}
-                />
-              )}
+            {activeSection === 'nodes' && (
+              <NodeGraphWorkspace
+                nodes={flowNodes}
+                edges={flowEdges}
+                onChangeGraph={(n, e) => {
+                  setFlowNodes(n);
+                  setFlowEdges(e);
+                }}
+                generatedCount={nodeObjects.length}
+              />
+            )}
 
-              {rightTab === 'blocks' && (
-                <BlockWorkspace
-                  blocks={blocks}
-                  onChangeBlocks={setBlocks}
-                  activePresetId={activePresetId}
-                  onLoadPreset={handleLoadPreset}
-                  generatedCount={blockObjects.length}
-                  compiledVars={liveCompiledVars.variables}
-                  compiledArrays={liveCompiledVars.arrays}
-                  executionLog={liveCompiledVars.executionLog}
-                  availableObjectNames={availableObjectNames}
-                  availableFrameNames={availableFrameNames}
-                  sceneObjects={allObjects}
-                  selectedObjectId={selectedId}
-                  onSelectObjectId={setSelectedId}
-                />
-              )}
+            {activeSection === 'graph' && (
+              <KinematicsGraphPanel
+                objects={allObjects}
+                overrides={effectiveOverrides}
+                blockFrames={compiledBlocks.referenceFrames}
+                customFrames={customFrames}
+                onChangeCustomFrames={setCustomFrames}
+                simTime={displayTime}
+                selectedFrameId={
+                  selectedViewFrameId === 'auto'
+                    ? compiledBlocks.defaultViewFrameId || 'world'
+                    : selectedViewFrameId
+                }
+                onSelectFrameId={(fid) => setSelectedViewFrameId(fid)}
+                onSyncSliceToFrame={syncSliceToFrame}
+              />
+            )}
 
-              {rightTab === 'nodes' && (
-                <NodeGraphWorkspace
-                  nodes={flowNodes}
-                  edges={flowEdges}
-                  onChangeGraph={(n, e) => {
-                    setFlowNodes(n);
-                    setFlowEdges(e);
-                  }}
-                  generatedCount={nodeObjects.length}
-                />
-              )}
+            {activeSection === 'objects' && (
+              <ObjectSelectionPanel
+                objects={allObjects}
+                overrides={effectiveOverrides}
+                selectedId={selectedId}
+                onSelectObject={setSelectedId}
+                onUpdateOverride={handleUpdateOverride}
+                onCreateManualObject={handleCreateManualObject}
+                onDeleteObject={handleDeleteObject}
+                deletedCount={deletedIds.length}
+                onRestoreDeleted={handleRestoreDeleted}
+                editingObjectId={editingObjectId}
+                onToggleEditMode={handleToggleEditMode}
+                onDeleteAttachment={handleDeleteAttachment}
+                onClearAttachments={handleClearAttachments}
+                onFocusSelected={() => {
+                  triggerCamera('focus');
+                  selectSection('view3d');
+                }}
+                onSnapSliceToObject={(pos) =>
+                  setSlicePlane((prev) => ({
+                    ...prev,
+                    position: [
+                      Number(pos[0].toFixed(3)),
+                      Number(pos[1].toFixed(3)),
+                      Number(pos[2].toFixed(3)),
+                    ],
+                    lineBasePosition: [
+                      Number(pos[0].toFixed(3)),
+                      Number(pos[1].toFixed(3)),
+                      Number(pos[2].toFixed(3)),
+                    ],
+                    lineAngle: 0,
+                    visible: true,
+                  }))
+                }
+                showMotionCurves={showMotionCurves}
+                simTime={displayTime}
+                compiledVars={liveCompiledVars.variables}
+                compiledArrays={liveCompiledVars.arrays}
+                objectVariables={liveCompiledVars.objectVariables}
+                coordMode={coordMode}
+                onChangeCoordMode={setCoordMode}
+                activeViewFrameName={activeViewFrame?.name || 'World'}
+              />
+            )}
 
-              {rightTab === 'graph' && (
-                <KinematicsGraphPanel
-                  objects={allObjects}
-                  overrides={effectiveOverrides}
-                  blockFrames={compiledBlocks.referenceFrames}
-                  customFrames={customFrames}
-                  onChangeCustomFrames={setCustomFrames}
-                  simTime={displayTime}
-                  selectedFrameId={selectedViewFrameId === 'auto' ? (compiledBlocks.defaultViewFrameId || 'world') : selectedViewFrameId}
-                  onSelectFrameId={(fid) => setSelectedViewFrameId(fid)}
-                  onSyncSliceToFrame={syncSliceToFrame}
-                />
-              )}
+            {activeSection === 'frames' && (
+              <FrameDefinitionPanel
+                blockFrames={compiledBlocks.referenceFrames}
+                customFrames={customFrames}
+                observerFrames={QUICK_OBSERVER_FRAMES}
+                onChangeCustomFrames={setCustomFrames}
+                selectedFrameId={selectedViewFrameId}
+                activeFrame={activeViewFrame}
+                onSelectFrameId={(fid) => setSelectedViewFrameId(fid)}
+                cameraLockToFrame={cameraLockToFrame}
+                onSetCameraLock={setCameraLockToFrame}
+                onSyncSliceToFrame={syncSliceToFrame}
+                simTime={displayTime}
+                showReferenceFrames={showReferenceFrames}
+                onToggleShowReferenceFrames={() => setShowReferenceFrames((v) => !v)}
+                hiddenFrameIds={hiddenFrameIds}
+                onToggleFrameVisibility={handleToggleFrameVisibility}
+              />
+            )}
+          </div>
+        </div>
+      )}
 
-              {rightTab === 'objects' && (
-                <ObjectSelectionPanel
-                  objects={allObjects}
-                  overrides={effectiveOverrides}
-                  selectedId={selectedId}
-                  onSelectObject={setSelectedId}
-                  onUpdateOverride={handleUpdateOverride}
-                  onCreateManualObject={handleCreateManualObject}
-                  onDeleteObject={handleDeleteObject}
-                  deletedCount={deletedIds.length}
-                  onRestoreDeleted={handleRestoreDeleted}
-                  editingObjectId={editingObjectId}
-                  onToggleEditMode={handleToggleEditMode}
-                  onDeleteAttachment={handleDeleteAttachment}
-                  onClearAttachments={handleClearAttachments}
-                  onFocusSelected={() => triggerCamera('focus')}
-                  onSnapSliceToObject={(pos) =>
-                    setSlicePlane((prev) => ({
-                      ...prev,
-                      position: [
-                        Number(pos[0].toFixed(3)),
-                        Number(pos[1].toFixed(3)),
-                        Number(pos[2].toFixed(3)),
-                      ],
-                      lineBasePosition: [
-                        Number(pos[0].toFixed(3)),
-                        Number(pos[1].toFixed(3)),
-                        Number(pos[2].toFixed(3)),
-                      ],
-                      lineAngle: 0,
-                      visible: true,
-                    }))
-                  }
-                  showMotionCurves={showMotionCurves}
-                  simTime={displayTime}
-                  compiledVars={liveCompiledVars.variables}
-                  compiledArrays={liveCompiledVars.arrays}
-                  objectVariables={liveCompiledVars.objectVariables}
-                  coordMode={coordMode}
-                  onChangeCoordMode={setCoordMode}
-                  activeViewFrameName={activeViewFrame?.name || 'World'}
-                />
-              )}
-
-              {rightTab === 'frames' && (
-                <FrameDefinitionPanel
-                  blockFrames={compiledBlocks.referenceFrames}
-                  customFrames={customFrames}
-                  observerFrames={QUICK_OBSERVER_FRAMES}
-                  onChangeCustomFrames={setCustomFrames}
-                  selectedFrameId={selectedViewFrameId}
-                  activeFrame={activeViewFrame}
-                  onSelectFrameId={(fid) => setSelectedViewFrameId(fid)}
-                  cameraLockToFrame={cameraLockToFrame}
-                  onSetCameraLock={setCameraLockToFrame}
-                  onSyncSliceToFrame={syncSliceToFrame}
-                  simTime={displayTime}
-                  showReferenceFrames={showReferenceFrames}
-                  onToggleShowReferenceFrames={() => setShowReferenceFrames((v) => !v)}
-                  hiddenFrameIds={hiddenFrameIds}
-                  onToggleFrameVisibility={handleToggleFrameVisibility}
-                />
-              )}
-            </div>
-          </aside>
-          </>
-        )}
-      </div>
+      {/* SECTION: IN-APP DOCUMENTATION */}
+      {activeSection === 'docs' && (
+        <InlineAppDocsPanel
+          appId="motion-3d"
+          onBackToHome={() => selectSection('home')}
+          onOpenEditor={() => selectSection('view3d')}
+          editorButtonLabel="Open 3D Viewport"
+        />
+      )}
 
       {/* Saved Models Library & Create New Model Modal */}
       {modelsModalOpen && (

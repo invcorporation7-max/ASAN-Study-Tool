@@ -144,26 +144,131 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function getSubjectCatalogEntries(subj: string, catalog: Record<string, string[]>): string[] {
+  const norm = subj.trim().toLowerCase();
+  const result: string[] = [];
+  for (const [key, list] of Object.entries(catalog)) {
+    const [keySubj] = key.split('::');
+    const keyNorm = keySubj.trim().toLowerCase();
+    const isMatch =
+      keyNorm === norm ||
+      (norm.includes('math') && keyNorm.includes('math')) ||
+      (norm.includes('phys') && keyNorm.includes('phys')) ||
+      (norm.includes('chem') && keyNorm.includes('chem')) ||
+      (norm.includes('bio') && keyNorm.includes('bio')) ||
+      (norm.includes('comp') && keyNorm.includes('comp')) ||
+      (norm.includes('scien') && keyNorm.includes('scien')) ||
+      (norm.includes('social') && keyNorm.includes('social'));
+    if (isMatch && Array.isArray(list)) {
+      result.push(...list);
+    }
+  }
+  return result;
+}
+
+function isStandardCatalogChapter(chName: string, subj: string, catalog: Record<string, string[]>): boolean {
+  const clean = chName.replace(/\*+$/, '').trim().toLowerCase();
+  const entries = getSubjectCatalogEntries(subj, catalog);
+  return entries.some((entry) => {
+    const eNorm = entry.trim().toLowerCase();
+    if (eNorm === clean) return true;
+    const parts = eNorm
+      .split(/[,&/()]+/)
+      .map((p) => p.trim())
+      .filter((p) => p.length >= 3);
+    if (parts.some((p) => p === clean || clean.includes(p) || p.includes(clean))) {
+      return true;
+    }
+    return false;
+  });
+}
+
+function resolveChapterSubject(
+  chName: string,
+  subjects: string[],
+  catalog: Record<string, string[]>,
+  currentSubject: string
+): string {
+  if (subjects.length <= 1) return subjects[0] || 'Mathematics';
+
+  // 1. Tag or prefix check: [Physics] or Physics:
+  for (const s of subjects) {
+    const sLower = s.toLowerCase();
+    if (
+      chName.toLowerCase().startsWith(`[${sLower}]`) ||
+      chName.toLowerCase().startsWith(`${sLower}:`) ||
+      chName.toLowerCase().startsWith(`${sLower} -`)
+    ) {
+      return s;
+    }
+  }
+
+  // 2. Catalog inclusion check
+  for (const s of subjects) {
+    if (isStandardCatalogChapter(chName, s, catalog)) {
+      return s;
+    }
+  }
+
+  // 3. Subject keyword heuristics
+  const clean = chName.toLowerCase();
+  const hasSubj = (k: string) => subjects.find((s) => s.toLowerCase().includes(k));
+  if (
+    /phys|thermodynam|kinemat|motion|gravitat|matter|wave|optic|capacit|electr|magnet|induct|semicond/.test(clean) &&
+    hasSubj('phys')
+  ) {
+    return hasSubj('phys')!;
+  }
+  if (
+    /chem|hydrocarbon|mole|stoich|atomic|bond|vsepr|equilib|redox|goc|isomer|solut|electroch|kinet|coordin|alcohol|acid|base/.test(
+      clean
+    ) &&
+    hasSubj('chem')
+  ) {
+    return hasSubj('chem')!;
+  }
+  if (
+    /math|algebra|hyperbol|parabol|ellip|conic|circle|line|calculus|deriv|integr|matrix|determ|permut|combin|binom|seq|ser|relat|funct|trig|probab|vector|statist/.test(
+      clean
+    ) &&
+    hasSubj('math')
+  ) {
+    return hasSubj('math')!;
+  }
+  if (/bio|cell|plant|photosyn|digest|breath|circul|inherit|biotech|reprod|organism/.test(clean) && hasSubj('bio')) {
+    return hasSubj('bio')!;
+  }
+
+  // 4. Fallback to current subject in list order or first subject
+  return currentSubject || subjects[0] || 'Mathematics';
+}
+
 export function formatExamTeacherMessage(ex: ExamRecord, options: CustomOptionsState): string {
   const dateObj = ddMmYyyyToIso(ex.date) ? new Date(ddMmYyyyToIso(ex.date) as string) : new Date();
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const dayName = days[dateObj.getDay()] || 'Wednesday';
 
   let timeFormatted = ex.time || '09:00';
-  const [hhStr, mmStr] = timeFormatted.split(':');
-  let hh = parseInt(hhStr || '9', 10);
-  const mm = mmStr || '00';
-  const ampm = hh >= 12 ? 'pm' : 'am';
-  if (hh === 0) hh = 12;
-  else if (hh > 12) hh -= 12;
-  timeFormatted = `${hh}:${mm}${ampm}`;
+  if (/^[0-9]{1,2}:[0-9]{2}\s*(am|pm)$/i.test(timeFormatted.trim())) {
+    timeFormatted = timeFormatted.trim().toLowerCase();
+  } else {
+    const [hhStr, mmStr] = timeFormatted.split(':');
+    let hh = parseInt(hhStr || '9', 10);
+    const mm = mmStr || '00';
+    const ampm = hh >= 12 ? 'pm' : 'am';
+    if (hh === 0) hh = 12;
+    else if (hh > 12) hh -= 12;
+    timeFormatted = `${hh}:${mm}${ampm}`;
+  }
 
   const classNumMap: Record<string, string> = {
     '1': 'I', '2': 'II', '3': 'III', '4': 'IV', '5': 'V', '6': 'VI',
     '7': 'VII', '8': 'VIII', '9': 'IX', '10': 'X', '11': 'XI', '12': 'XII'
   };
-  const classStr = (ex.class || ['11']).map(c => classNumMap[c] || c).join('+');
-  const subjectName = (ex.subject || ['Mathematics']).join(', ');
+  const classStr = (ex.class || ['11']).map((c) => classNumMap[c] || c).join('+');
+  const subjectList = ex.subject && ex.subject.length > 0 ? ex.subject : ['Mathematics'];
+  const subjectName = subjectList.join(', ');
+
   const scopeMap: Record<string, string> = {
     CHAPTER: 'CHAPTER TEST',
     MODULE: 'MODULE TEST',
@@ -173,21 +278,74 @@ export function formatExamTeacherMessage(ex: ExamRecord, options: CustomOptionsS
   };
   const scopeStr = scopeMap[ex.typeScope] || 'MODULE TEST';
 
-  const writingMins = ex.writingTime || 180;
-  const readingMins = ex.readingTime || 10;
+  const writingMins = typeof ex.writingTime === 'number' && ex.writingTime > 0 ? ex.writingTime : 180;
+  const readingMins = typeof ex.readingTime === 'number' ? ex.readingTime : 0;
   const hours = Math.floor(writingMins / 60);
   const remMins = writingMins % 60;
-  const durationText = hours > 0 
-    ? `${hours} hour${hours > 1 ? 's' : ''}${remMins > 0 ? ` and ${remMins} Minutes` : ''}`
-    : `${writingMins} Minutes`;
-  const marksText = `${ex.fullMarks || 40} (${durationText}+ ${readingMins} minutes reading time)`;
+
+  let durationText = '';
+  if (hours > 0 && remMins > 0) {
+    durationText = `${hours} hour${hours > 1 ? 's' : ''} and ${remMins} Minutes`;
+  } else if (hours > 0 && remMins === 0) {
+    durationText = `${hours} hour${hours > 1 ? 's' : ''}`;
+  } else {
+    durationText = `${writingMins} Minutes`;
+  }
+
+  const readingText = readingMins > 0 ? `+ ${readingMins} minutes reading time` : '';
+  const marksText = `${ex.fullMarks ?? (subjectList.length > 1 ? 180 : 40)} (${durationText}${readingText})`;
   const modeText = `${ex.statusMode}${ex.statusMode === 'OFFLINE' ? ` at ${ex.centre || 'TNC Centre'}` : ''}`;
 
-  const stdCatalog = options.syllabusCatalog[subjectName] || INITIAL_SYLLABUS_CATALOG[subjectName] || [];
-  const syllabusLines = (ex.syllabus || []).map((ch, idx) => {
-    const isUserDefined = !stdCatalog.some(s => s.toLowerCase() === ch.toLowerCase());
-    return `${idx + 1}. ${ch}${isUserDefined ? '*' : ''}`;
-  });
+  const mergedCatalog: Record<string, string[]> = {
+    ...INITIAL_SYLLABUS_CATALOG,
+    ...(options?.syllabusCatalog || {}),
+  };
+
+  // Group chapters by subject
+  const isMultiSubject = subjectList.length > 1;
+  const subjectChapterMap: Record<string, string[]> = {};
+  for (const s of subjectList) {
+    subjectChapterMap[s] = [];
+  }
+
+  let activeSubject = subjectList[0];
+  for (const ch of ex.syllabus || []) {
+    const rawCh = String(ch || '').trim();
+    if (!rawCh) continue;
+    activeSubject = resolveChapterSubject(rawCh, subjectList, mergedCatalog, activeSubject);
+    if (!subjectChapterMap[activeSubject]) {
+      subjectChapterMap[activeSubject] = [];
+    }
+    // Clean chapter title by stripping any explicit [Subject] prefix
+    const strippedCh = rawCh.replace(/^\[[^\]]+\]\s*|^[A-Za-z]+:\s*|^[A-Za-z]+\s*-\s*/, '').trim();
+    const cleanCh = strippedCh.replace(/\*+$/, '').trim();
+    const isStandard = isStandardCatalogChapter(cleanCh, activeSubject, mergedCatalog);
+    const finalName = isStandard ? cleanCh : `${cleanCh}*`;
+    subjectChapterMap[activeSubject].push(finalName);
+  }
+
+  let syllabusBlock = '';
+  if (isMultiSubject) {
+    const subjectSections: string[] = [];
+    for (const subj of subjectList) {
+      const chList = subjectChapterMap[subj] || [];
+      if (chList.length === 0) continue;
+      const lines = chList.map((ch, idx) => `${idx + 1}. ${ch}`).join('\n');
+      subjectSections.push(`${subj.toUpperCase()}\n${lines}`);
+    }
+    // Fallback if all lists were empty
+    if (subjectSections.length === 0) {
+      const lines = (ex.syllabus || []).map((ch, idx) => `${idx + 1}. ${ch}`).join('\n');
+      syllabusBlock = `[${subjectName.toUpperCase()}]\n${lines}`;
+    } else {
+      syllabusBlock = subjectSections.join('\n\n');
+    }
+  } else {
+    const singleSubj = subjectList[0];
+    const chList = subjectChapterMap[singleSubj] || ex.syllabus || [];
+    const lines = chList.map((ch, idx) => `${idx + 1}. ${ch}`).join('\n');
+    syllabusBlock = `[${singleSubj.toUpperCase()}]\n${lines}`;
+  }
 
   return `Test Plan - "${ex.name}":
 Class: ${classStr}
@@ -200,8 +358,7 @@ Marks: ${marksText}
 Mode: ${modeText}
 
 Syllabus:
-[${subjectName.toUpperCase()}]
-${syllabusLines.join('\n')}
+${syllabusBlock}
 
 <Ref: ${ex.code}>`;
 }
@@ -2153,6 +2310,19 @@ export const ExamTrackerView: React.FC<{
                           className="text-blue-600 hover:underline font-medium inline-flex items-center gap-1"
                         >
                           <Timer className="w-3 h-3" /> Arm Online Timer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const msg = formatExamTeacherMessage(ex, options);
+                            navigator.clipboard?.writeText(msg).catch(() => {});
+                            setShareMsg(`Copied teacher message for "${ex.name}"!`);
+                            setTimeout(() => setShareMsg(null), 3500);
+                          }}
+                          className="text-emerald-600 hover:underline font-medium inline-flex items-center gap-1"
+                          title="Copy scheduled exam message for teachers"
+                        >
+                          <Share2 className="w-3 h-3" /> Teacher Msg
                         </button>
                         <button
                           type="button"

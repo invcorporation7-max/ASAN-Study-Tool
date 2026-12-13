@@ -29,7 +29,10 @@ export type WorkspaceStateKey =
   | 'pdm_autodetect_prefs'
   | 'pdm_print_specs'
   | 'whiteboard_rooms'
-  | 'chem_lab_state';
+  | 'chem_lab_state'
+  | 'chem_sessions'
+  | 'pdf_studio_projects'
+  | 'physics_projects';
 
 export const WORKSPACE_STATES_HYDRATED_EVENT = 'asan:workspace-states-hydrated';
 
@@ -104,6 +107,9 @@ function getLocalMirrorsForBootstrap(userKey: string): {
     { stateKey: 'pdm_print_specs', storageKey: `asan_pdm_printspecs_v1_${userKey}`, rawIsJson: true },
     { stateKey: 'whiteboard_rooms', storageKey: `asan_whiteboard_rooms_v1_${userKey}`, rawIsJson: true },
     { stateKey: 'chem_lab_state', storageKey: `asan_chem_lab_v1_${userKey}`, rawIsJson: true },
+    { stateKey: 'chem_sessions', storageKey: `asan_chem_sessions_v1_${userKey}`, rawIsJson: true },
+    { stateKey: 'pdf_studio_projects', storageKey: `asan_pdf_studio_projects_v1_${userKey}`, rawIsJson: true },
+    { stateKey: 'physics_projects', storageKey: `asan_physics_projects_v1_${userKey}`, rawIsJson: true },
   ];
 }
 

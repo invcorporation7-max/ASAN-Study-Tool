@@ -107,9 +107,15 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
   'computer-lab': {
     appId: 'computer-lab',
     title: 'PDM',
-    subtitle: 'v1.14 · Computer Virtual Lab',
-    defaultSubView: 'progress',
+    subtitle: 'v1.1 · Computer Virtual Lab',
+    defaultSubView: 'home',
     items: [
+      {
+        id: 'home',
+        label: 'Projects Home',
+        icon: FolderOpen,
+        group: 'Workspace',
+      },
       {
         id: 'progress',
         label: 'Progress Tracker',
@@ -160,6 +166,13 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
         group: 'Workspace',
       },
       {
+        id: 'docs',
+        label: 'PDM v1.1 Java Guide',
+        shortHint: 'Spec & Requirements',
+        icon: BookOpen,
+        group: 'Documentation',
+      },
+      {
         id: 'save',
         label: 'Save',
         icon: Download,
@@ -177,8 +190,14 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
     appId: 'physics-lab',
     title: 'Physics Virtual Lab',
     subtitle: '7 Apparatus Bench',
-    defaultSubView: 'vernier',
+    defaultSubView: 'home',
     items: [
+      {
+        id: 'home',
+        label: 'Lab Projects Home',
+        icon: FolderOpen,
+        group: 'Workspace',
+      },
       {
         id: 'vernier',
         label: 'Vernier Callipers',
@@ -233,14 +252,27 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
         icon: Blocks,
         group: 'Workspace Mode',
       },
+      {
+        id: 'docs',
+        label: 'Lab Documentation',
+        icon: BookOpen,
+        group: 'Documentation',
+      },
     ],
   },
   'chemistry-lab': {
     appId: 'chemistry-lab',
     title: 'Chemistry Virtual Lab',
     subtitle: 'v1.14 · Qualitative & Titration',
-    defaultSubView: 'station:ws',
+    defaultSubView: 'home',
     items: [
+      {
+        id: 'home',
+        label: 'Bench Sessions Home',
+        shortHint: 'Saved & Quick Labs',
+        icon: FolderOpen,
+        group: 'Workspace',
+      },
       {
         id: 'station:ws',
         label: 'Workspace Bench',
@@ -332,21 +364,31 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
         icon: Blocks,
         group: 'Workstations',
       },
+      {
+        id: 'docs',
+        label: 'Lab Documentation',
+        shortHint: 'Workflow & Reference',
+        icon: BookOpen,
+        group: 'Documentation',
+      },
     ],
   },
   'motion-3d': {
     appId: 'motion-3d',
     title: '3D Motion Visualizer',
     subtitle: 'WebGL Spatial Studio',
-    defaultSubView: 'slice2d',
+    defaultSubView: 'home',
     items: [
-      { id: 'slice2d', label: '2D Cross-Section', icon: SquareDashedBottomCode, group: 'Inspectors' },
-      { id: 'plane', label: 'Slice Plane', icon: Compass, group: 'Inspectors' },
-      { id: 'blocks', label: 'Motion Blocks', icon: Blocks, group: 'Inspectors' },
-      { id: 'nodes', label: 'Node Flow', icon: Network, group: 'Inspectors' },
-      { id: 'graph', label: 'Telemetry Graph', icon: Activity, group: 'Inspectors' },
-      { id: 'objects', label: '3D Scene Objects', icon: Box, group: 'Inspectors' },
-      { id: 'frames', label: 'Reference Frames', icon: Compass, group: 'Inspectors' },
+      { id: 'home', label: '3D Projects Home', icon: FolderOpen, group: 'Studio' },
+      { id: 'view3d', label: '3D Viewport', icon: Box, group: 'Individual Views' },
+      { id: 'slice2d', label: '2D Cross-Section', icon: SquareDashedBottomCode, group: 'Individual Views' },
+      { id: 'plane', label: 'Slice Plane', icon: Compass, group: 'Individual Views' },
+      { id: 'blocks', label: 'Motion Blocks', icon: Blocks, group: 'Individual Views' },
+      { id: 'nodes', label: 'Node Flow', icon: Network, group: 'Individual Views' },
+      { id: 'graph', label: 'Telemetry Graph', icon: Activity, group: 'Individual Views' },
+      { id: 'objects', label: '3D Scene Objects', icon: Sliders, group: 'Individual Views' },
+      { id: 'frames', label: 'Reference Frames', icon: Compass, group: 'Individual Views' },
+      { id: 'docs', label: 'Documentation', icon: BookOpen, group: 'Documentation' },
     ],
   },
   calendar: {
@@ -390,14 +432,16 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
     appId: 'whiteboards',
     title: 'ASAN Paper',
     subtitle: 'Scientific Whiteboard (PRO)',
-    defaultSubView: 'ink',
+    defaultSubView: 'home',
     items: [
+      { id: 'home', label: 'Whiteboards Home', icon: FolderOpen, group: 'Workspace' },
       { id: 'ink', label: 'Ink & Pen', icon: PenTool, group: 'Studio Modes' },
       { id: 'geometry', label: 'Geometry Box', icon: Compass, group: 'Studio Modes' },
       { id: 'shapes', label: 'Shapes & Lab', icon: Shapes, group: 'Studio Modes' },
       { id: 'tables', label: 'Tables & Graphs', icon: Table2, group: 'Studio Modes' },
       { id: 'insert', label: 'Insert & Printout', icon: FileUp, group: 'Studio Modes' },
       { id: 'paper', label: 'Paper Templates', icon: FileText, group: 'Studio Modes' },
+      { id: 'docs', label: 'Whiteboard Guide', icon: BookOpen, group: 'Documentation' },
     ],
   },
   tasks: {
@@ -416,8 +460,14 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
     appId: 'notes',
     title: 'My Notes',
     subtitle: 'OneNote A4 Studio',
-    defaultSubView: 'notebooks',
+    defaultSubView: 'home',
     items: [
+      {
+        id: 'home',
+        label: 'Notebooks Home',
+        icon: FolderOpen,
+        group: 'Workspace',
+      },
       {
         id: 'notebooks',
         label: 'Notebooks & Pages',
@@ -438,6 +488,12 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
         icon: Share2,
         group: 'Workspace',
         scrollTargetId: 'supernav-notes-actions',
+      },
+      {
+        id: 'docs',
+        label: 'Notes Guide',
+        icon: BookOpen,
+        group: 'Documentation',
       },
     ],
   },
@@ -523,11 +579,13 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
     appId: 'pdf-tool',
     title: 'PDF Booklet Studio',
     subtitle: 'A4 Imposition & Scans',
-    defaultSubView: 'scroll',
+    defaultSubView: 'home',
     items: [
+      { id: 'home', label: 'PDF Projects Home', icon: FolderOpen, group: 'Workspace' },
       { id: 'scroll', label: 'Continuous Sheet View', icon: Layers, group: 'Layout' },
       { id: 'single', label: 'Single Sheet Focus', icon: FileText, group: 'Layout' },
       { id: 'camera', label: 'Camera / Page Scan', icon: Camera, group: 'Import' },
+      { id: 'docs', label: 'Studio Documentation', icon: BookOpen, group: 'Documentation' },
     ],
   },
   workspace: {
@@ -774,11 +832,15 @@ const SuperNavContext = createContext<SuperNavContextValue | null>(null);
 
 export const SuperNavProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [subViewByApp, setSubViewByApp] = useState<Partial<Record<string, string>>>({
-    'computer-lab': 'progress',
-    'physics-lab': 'vernier',
+    'computer-lab': 'home',
+    'physics-lab': 'home',
     'physics-lab:mode': 'apparatus',
+    'chemistry-lab': 'home',
+    'motion-3d': 'home',
+    'pdf-tool': 'home',
     'exam-tracker': 'overview',
-    whiteboards: 'ink',
+    whiteboards: 'home',
+    notes: 'home',
     'contributor-console': 'hub',
   });
   const [lastAction, setLastAction] = useState<SuperNavAction | null>(null);
@@ -807,7 +869,11 @@ export const SuperNavProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     (appId: NavSection, subId: string, opts?: { triggerAction?: boolean }) => {
       if (appId === 'physics-lab' && subId.startsWith('mode:')) {
         const mode = subId.slice(5) || 'apparatus';
-        setSubViewByApp((prev) => ({ ...prev, 'physics-lab:mode': mode }));
+        setSubViewByApp((prev) => ({
+          ...prev,
+          'physics-lab:mode': mode,
+          'physics-lab': prev['physics-lab'] === 'home' || prev['physics-lab'] === 'docs' ? 'vernier' : prev['physics-lab'] || 'vernier',
+        }));
       } else {
         setSubViewByApp((prev) => ({ ...prev, [appId]: subId }));
       }
@@ -832,10 +898,6 @@ export const SuperNavProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const cfg = SUPERNAV_MENUS[appId];
     if (!cfg) return;
     setSubViewByApp((prev) => {
-      if (appId === 'computer-lab') {
-        // Always open Progress Tracker when entering Computer Lab
-        return { ...prev, [appId]: 'progress' };
-      }
       if (prev[appId]) return prev;
       return { ...prev, [appId]: cfg.defaultSubView };
     });

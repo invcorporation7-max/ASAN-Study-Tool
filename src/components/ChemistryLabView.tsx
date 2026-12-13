@@ -9,9 +9,11 @@ import {
   FileText,
   Flame,
   FlaskConical,
+  FolderOpen,
   Gauge,
   GripHorizontal,
   Hand,
+  Home,
   Maximize2,
   Minimize2,
   Pause,
@@ -19,6 +21,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Save,
   ShieldAlert,
   Sparkles,
   Split,
@@ -31,6 +34,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { InlineAppDocsPanel } from './AppGuideModal';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import {
@@ -821,6 +825,24 @@ function readLocalChemState(storageKey: string): PersistedChemLabState | null {
   }
 }
 
+interface ChemSessionEntry {
+  id: string;
+  title: string;
+  updatedAt: string;
+  snapshot: PersistedChemLabState;
+}
+
+function loadChemSessions(userKey: string): ChemSessionEntry[] {
+  try {
+    const raw = localStorage.getItem(`asan_chem_sessions_v1_${userKey}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 // ============================================================================
 // Crisp SVG Illustrations matching Sketch AP Visual Grid
 // ============================================================================
@@ -1055,12 +1077,25 @@ export const ChemistryLabView: React.FC = () => {
   const storageKey = `asan_chem_lab_v1_${userKey}`;
   const { subViewByApp, setAppSubView } = useSuperNav();
 
+  // Top Studio View Section ('home' | 'bench' | 'docs')
+  const [chemSection, setChemSection] = useState<'home' | 'bench' | 'docs'>(() => {
+    const sv = subViewByApp['chemistry-lab'];
+    if (sv === 'docs') return 'docs';
+    if (!sv || sv === 'home') return 'home';
+    return 'bench';
+  });
+
   // Left-Rail Station Navigation (WS, SS, TS, TL, AP, BN, SK, PT, IN)
   const [station, setStation] = useState<StationCode>('WS');
   // Aux secondary modal/drawer views (Question Paper / Experiments / Code Blocks / Notebook / Customizer)
   const [modalMode, setModalMode] = useState<
     null | 'notebook' | 'question_paper' | 'codeblocks' | 'contributor_fx'
   >(null);
+
+  const [savedChemSessions, setSavedChemSessions] = useState<ChemSessionEntry[]>(() => {
+    const hydrated = getHydratedWorkspaceState<ChemSessionEntry[]>(userKey, 'chem_sessions');
+    return Array.isArray(hydrated) ? hydrated : loadChemSessions(userKey);
+  });
 
   const initialState = useMemo(
     () => readLocalChemState(storageKey) || defaultPersistedChemState(),
@@ -1187,37 +1222,52 @@ export const ChemistryLabView: React.FC = () => {
   // Sync with SuperNav secondary drawer commands cleanly (both Stations and Workstations)
   const superChemSub = subViewByApp['chemistry-lab'];
   useEffect(() => {
-    if (superChemSub === 'station:ws' || superChemSub === 'bench') {
+    if (superChemSub === 'home') {
+      setChemSection('home');
+    } else if (superChemSub === 'docs') {
+      setChemSection('docs');
+    } else if (superChemSub === 'station:ws' || superChemSub === 'bench') {
       setStation('WS');
       setModalMode(null);
+      setChemSection('bench');
     } else if (superChemSub === 'station:ss') {
       setStation('SS');
       setModalMode(null);
+      setChemSection('bench');
     } else if (superChemSub === 'station:ts') {
       setStation('TS');
       setModalMode(null);
+      setChemSection('bench');
     } else if (superChemSub === 'station:tl') {
       setStation('TL');
       setModalMode(null);
+      setChemSection('bench');
     } else if (superChemSub === 'station:ap') {
       setStation('AP');
       setModalMode(null);
+      setChemSection('bench');
     } else if (superChemSub === 'station:bn') {
       setStation('BN');
       setModalMode(null);
+      setChemSection('bench');
     } else if (superChemSub === 'station:sk') {
       setStation('SK');
       setModalMode(null);
+      setChemSection('bench');
     } else if (superChemSub === 'station:pt' || superChemSub === 'apparatus') {
       setStation(hasPipetteOrBurette ? 'PT' : 'TL');
       setModalMode(null);
+      setChemSection('bench');
     } else if (superChemSub === 'station:in') {
       setStation('IN');
       setModalMode(null);
+      setChemSection('bench');
     } else if (superChemSub === 'experiments') {
       setModalMode('question_paper');
+      setChemSection('bench');
     } else if (superChemSub === 'codeblocks') {
       setModalMode('codeblocks');
+      setChemSection('bench');
     }
   }, [superChemSub, hasPipetteOrBurette]);
 
@@ -1277,15 +1327,107 @@ export const ChemistryLabView: React.FC = () => {
       const local = readLocalChemState(storageKey);
       if (local) applyHydratedChemState(local);
     }
+    const hydratedSessions = getHydratedWorkspaceState<ChemSessionEntry[]>(userKey, 'chem_sessions');
+    if (Array.isArray(hydratedSessions)) {
+      setSavedChemSessions(hydratedSessions);
+    } else {
+      setSavedChemSessions(loadChemSessions(userKey));
+    }
     const onHydrated = () => {
       const remote = getHydratedWorkspaceState<PersistedChemLabState>(userKey, 'chem_lab_state');
       if (remote && Array.isArray(remote.uprightSlots)) {
         applyHydratedChemState(remote);
       }
+      const remoteSessions = getHydratedWorkspaceState<ChemSessionEntry[]>(userKey, 'chem_sessions');
+      if (Array.isArray(remoteSessions)) {
+        setSavedChemSessions(remoteSessions);
+      }
     };
     window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
     return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onHydrated);
   }, [userKey, storageKey, applyHydratedChemState]);
+
+  const persistChemSessions = useCallback(
+    (next: ChemSessionEntry[]) => {
+      setSavedChemSessions(next);
+      try {
+        localStorage.setItem(`asan_chem_sessions_v1_${userKey}`, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      saveWorkspaceStateToDb(userKey, 'chem_sessions', next, { isGuest });
+    },
+    [userKey, isGuest]
+  );
+
+  const handleSaveChemSessionSnapshot = () => {
+    const snapshot: PersistedChemLabState = {
+      uprightSlots,
+      invertedPegs,
+      lhsTube,
+      rhsTube,
+      activeHand,
+      lhsSourceSlot,
+      rhsSourceSlot,
+      inventory,
+      buretteVolumeMl,
+      flaskAcidVolumeMl,
+      titrationIndicator,
+      pipetteDrawMl,
+      pipetteReagentId,
+      notebookText,
+      burnerFlameType,
+      divideCount,
+    };
+    const activeSaltName = lhsTube?.salt?.label || rhsTube?.salt?.label || 'Bench';
+    const entry: ChemSessionEntry = {
+      id: `chem-${Date.now()}`,
+      title: `${activeSaltName} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+      updatedAt: new Date().toISOString(),
+      snapshot,
+    };
+    persistChemSessions([entry, ...savedChemSessions].slice(0, 20));
+    setBenchNotice(`Saved bench snapshot "${entry.title}" to Bench Sessions Home.`);
+  };
+
+  const handleLoadPredefinedExperiment = (exp: DefinedExperiment) => {
+    const salt = [...KNOWN_SALTS, ...UNKNOWN_SALTS].find((s) => s.id === exp.suggestedSalt) || null;
+    setLhsTube({
+      id: Date.now(),
+      salt,
+      waterMl: 5,
+      reagents: [],
+      indicator: null,
+      isHeating: false,
+      burnerFlameType: 'blue',
+      notes: exp.title,
+    });
+    setActiveHand('LHS');
+    setStation('WS');
+    setModalMode(null);
+    setChemSection('bench');
+    setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+    setBenchNotice(`Loaded ${exp.title} into LHS test tube.`);
+  };
+
+  const handleLoadUnknownSalt = (salt: SaltItem) => {
+    setLhsTube({
+      id: Date.now(),
+      salt,
+      waterMl: salt.type === 'acid_beaker' || salt.type === 'base_beaker' ? 8 : 5,
+      reagents: [],
+      indicator: null,
+      isHeating: false,
+      burnerFlameType: 'blue',
+      notes: `Qualitative practical: ${salt.label}`,
+    });
+    setActiveHand('LHS');
+    setStation('WS');
+    setModalMode(null);
+    setChemSection('bench');
+    setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+    setBenchNotice(`Mounted ${salt.name} into LHS holder.`);
+  };
 
   // Persist Chemistry Lab state to localStorage + DB
   useEffect(() => {
@@ -2300,6 +2442,234 @@ export const ChemistryLabView: React.FC = () => {
 
   return (
     <div className="space-y-3">
+      {/* Studio Top Bar: Sessions Home | Live Workbench | Save Snapshot | Docs */}
+      <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <FlaskConical className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+          <span className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate">
+            ASAN Chemistry Lab v1.14
+          </span>
+          <span className="hidden sm:inline text-[11px] text-slate-500 dark:text-slate-400">
+            · Qualitative Salt Analysis &amp; Volumetric Titration
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setChemSection('home');
+              setAppSubView('chemistry-lab', 'home', { triggerAction: false });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              chemSection === 'home'
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <Home className="h-3.5 w-3.5" />
+            Sessions Home
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setChemSection('bench');
+              setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              chemSection === 'bench'
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            Lab Workbench
+          </button>
+          <button
+            type="button"
+            onClick={handleSaveChemSessionSnapshot}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 whitespace-nowrap"
+          >
+            <Save className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+            Save Snapshot
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setChemSection('docs');
+              setAppSubView('chemistry-lab', 'docs', { triggerAction: false });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              chemSection === 'docs'
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Docs
+          </button>
+        </div>
+      </div>
+
+      {chemSection === 'home' && (
+        <div className="space-y-5">
+          <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <FolderOpen className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                  Saved Bench Sessions ({savedChemSessions.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Resume a saved test-tube rack snapshot or enter the live chemistry bench directly.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setChemSection('bench');
+                  setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white"
+              >
+                Open Active Bench
+              </button>
+            </div>
+
+            {savedChemSessions.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 p-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                No saved bench snapshots yet. Click &ldquo;Save Snapshot&rdquo; while mixing solutions to bookmark your test-tube rack, titration state, and observation notes.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {savedChemSessions.map((sess) => {
+                  const occupied = (sess.snapshot.uprightSlots || []).filter((s) => Boolean(s.tube)).length;
+                  return (
+                    <div
+                      key={sess.id}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 flex flex-col justify-between gap-3 hover:border-blue-500 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          applyHydratedChemState(sess.snapshot);
+                          setChemSection('bench');
+                          setStation('WS');
+                          setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+                        }}
+                        className="text-left space-y-1"
+                      >
+                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                          {sess.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {occupied}/5 upright tubes · Burette {sess.snapshot.buretteVolumeMl?.toFixed(1) ?? '0.0'} mL
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {new Date(sess.updatedAt).toLocaleDateString()}
+                        </div>
+                      </button>
+                      <div className="flex items-center justify-between border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyHydratedChemState(sess.snapshot);
+                            setChemSection('bench');
+                            setStation('WS');
+                            setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+                          }}
+                          className="text-xs font-semibold text-blue-600 dark:text-cyan-400 hover:underline"
+                        >
+                          Restore to Bench →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            persistChemSessions(savedChemSessions.filter((item) => item.id !== sess.id))
+                          }
+                          aria-label={`Delete ${sess.title}`}
+                          className="text-slate-400 hover:text-rose-600 p-1"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Predefined Qualitative Practicals
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Launch any syllabus radical confirmation practical directly on the LHS bench clamp.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {PREDEFINED_EXPERIMENTS.map((exp) => (
+                <button
+                  key={exp.id}
+                  type="button"
+                  onClick={() => handleLoadPredefinedExperiment(exp)}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 text-left hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 transition-colors flex flex-col justify-between gap-2"
+                >
+                  <div className="space-y-1">
+                    <div className="text-sm font-bold text-slate-900 dark:text-white">{exp.title}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">{exp.aim}</div>
+                  </div>
+                  <div className="text-[11px] font-semibold text-blue-600 dark:text-cyan-400 pt-1">
+                    Mount on Bench →
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div className="pt-2 space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Unknown Sample Sachets (C-10 to C-15)
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                {UNKNOWN_SALTS.map((salt) => (
+                  <button
+                    key={salt.id}
+                    type="button"
+                    onClick={() => handleLoadUnknownSalt(salt)}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 text-left hover:border-blue-500 transition-colors space-y-1"
+                  >
+                    <div className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                      {salt.label}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {salt.category}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {chemSection === 'docs' && (
+        <InlineAppDocsPanel
+          appId="chemistry-lab"
+          onBackToHome={() => {
+            setChemSection('home');
+            setAppSubView('chemistry-lab', 'home', { triggerAction: false });
+          }}
+          onOpenEditor={() => {
+            setChemSection('bench');
+            setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+          }}
+          editorButtonLabel="Open Lab Workbench"
+        />
+      )}
+
+      {chemSection === 'bench' && (
+      <>
       {/* Main Workbench Grid Container matching the v1.14 Architectural Wireframe */}
       <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
         <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[680px]">
@@ -4264,6 +4634,8 @@ export const ChemistryLabView: React.FC = () => {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* ================= AUXILIARY PANELS: NOTEBOOK / QUESTION PAPER / CODE BLOCKS / CUSTOM SPEC ================= */}
       {modalMode === 'notebook' && (

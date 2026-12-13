@@ -5,6 +5,8 @@ import {
   CloudUpload,
   Download,
   FileText,
+  FolderOpen,
+  Home,
   Image as ImageIcon,
   Mail,
   Plus,
@@ -14,6 +16,7 @@ import {
   Type,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSuperNav } from '../context/SuperNavContext';
 import {
   apiFetch,
   downloadWorkspaceVaultFile,
@@ -35,6 +38,7 @@ import type {
   StudyNotebook,
   StudyNotePage,
 } from '../types';
+import { InlineAppDocsPanel } from './AppGuideModal';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface NotesViewProps {
@@ -64,6 +68,25 @@ export const NotesView: React.FC<NotesViewProps> = ({
     refreshProfile,
   } = useAuth();
   const isProOrAdmin = isEffectiveProOrAdmin;
+  const { subViewByApp, setAppSubView } = useSuperNav();
+
+  const [notesSection, setNotesSection] = useState<'home' | 'editor' | 'docs'>(() => {
+    const sv = subViewByApp['notes'];
+    if (sv === 'docs') return 'docs';
+    if (!sv || sv === 'home') return 'home';
+    return 'editor';
+  });
+
+  const superNotesSub = subViewByApp['notes'];
+  useEffect(() => {
+    if (superNotesSub === 'home') {
+      setNotesSection('home');
+    } else if (superNotesSub === 'docs') {
+      setNotesSection('docs');
+    } else if (superNotesSub === 'notebooks' || superNotesSub === 'editor' || superNotesSub === 'export') {
+      setNotesSection('editor');
+    }
+  }, [superNotesSub]);
 
   const [selectedNotebookId, setSelectedNotebookId] = useState<number | null>(
     notebooks[0]?.id ?? null
@@ -212,6 +235,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
           });
       await onRefresh();
       setSelectedDocId(created.id);
+      setNotesSection('editor');
+      setAppSubView('notes', 'editor', { triggerAction: false });
       if (!isGuest && created.pointsAwarded && created.pointsAwarded > 0) {
         setStatusMsg(
           `Created A4 document · +${created.pointsAwarded} points awarded!`
@@ -586,7 +611,52 @@ export const NotesView: React.FC<NotesViewProps> = ({
         </div>
 
         <div id="supernav-notes-actions" className="scroll-mt-6 flex flex-wrap items-center gap-2">
-          {!isGuest && isWorkspaceEnabled && workspacePermissions.driveSync && (
+          <button
+            type="button"
+            onClick={() => {
+              setNotesSection('home');
+              setAppSubView('notes', 'home', { triggerAction: false });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              notesSection === 'home'
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <Home className="h-3.5 w-3.5" />
+            Notebooks Home
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNotesSection('editor');
+              setAppSubView('notes', 'editor', { triggerAction: false });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              notesSection === 'editor'
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            A4 Studio
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNotesSection('docs');
+              setAppSubView('notes', 'docs', { triggerAction: false });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              notesSection === 'docs'
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Docs
+          </button>
+          {notesSection === 'editor' && !isGuest && isWorkspaceEnabled && workspacePermissions.driveSync && (
             <button
               type="button"
               onClick={handleSaveNotesTxtToDrive}
@@ -597,7 +667,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
               Save Notes (.txt) to Vault
             </button>
           )}
-          {activeDoc && (
+          {notesSection === 'editor' && activeDoc && (
             <>
               <button
                 type="button"
@@ -684,7 +754,189 @@ export const NotesView: React.FC<NotesViewProps> = ({
         </div>
       )}
 
+      {notesSection === 'home' && (
+        <div className="space-y-5">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <FolderOpen className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                  Your Notebooks ({notebooks.length}) &amp; A4 Documents ({notePages.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Select a notebook or click any A4 note document below to open it directly in the OneNote A4 Studio.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewNotebook((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  New Notebook
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCreateDoc}
+                  disabled={!selectedNotebookId}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  New A4 Document
+                </button>
+              </div>
+            </div>
+
+            {showNewNotebook && (
+              <form
+                onSubmit={handleCreateNotebook}
+                className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3"
+              >
+                <input
+                  type="text"
+                  required
+                  value={newNotebookTitle}
+                  onChange={(e) => setNewNotebookTitle(e.target.value)}
+                  placeholder="Notebook title"
+                  className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+                <input
+                  type="text"
+                  value={newNotebookSubject}
+                  onChange={(e) => setNewNotebookSubject(e.target.value)}
+                  placeholder="Subject (e.g., Chemistry)"
+                  className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="submit"
+                  className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  Create Notebook
+                </button>
+              </form>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {notebooks.map((nb) => {
+                const count = notePages.filter((p) => p.notebookId === nb.id).length;
+                const active = nb.id === selectedNotebookId;
+                return (
+                  <button
+                    key={nb.id}
+                    type="button"
+                    onClick={() => setSelectedNotebookId(nb.id)}
+                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-cyan-300'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>{nb.title}</span>
+                    <span className="text-[10px] opacity-70 tabular-nums">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {notePages.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                No A4 documents yet. Click &ldquo;New A4 Document&rdquo; above to create your first note sheet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {notePages
+                  .filter((doc) => !selectedNotebookId || doc.notebookId === selectedNotebookId)
+                  .map((doc) => {
+                    const nb = notebooks.find((n) => n.id === doc.notebookId);
+                    const firstTextBlock = doc.pagesData?.[0]?.blocks?.find((b) => b.content?.trim());
+                    return (
+                      <div
+                        key={doc.id}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 flex flex-col justify-between gap-3 hover:border-blue-500 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedNotebookId(doc.notebookId);
+                            setSelectedDocId(doc.id);
+                            setNotesSection('editor');
+                            setAppSubView('notes', 'editor', { triggerAction: false });
+                          }}
+                          className="text-left space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="font-semibold text-blue-600 dark:text-cyan-400 truncate">
+                              {nb?.title || 'Notebook'} · {doc.sectionName}
+                            </span>
+                            <span className="tabular-nums shrink-0">
+                              {doc.pagesData?.length || 1} A4 pg
+                            </span>
+                          </div>
+                          <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                            {doc.title}
+                          </div>
+                          {firstTextBlock && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                              {firstTextBlock.content}
+                            </p>
+                          )}
+                        </button>
+                        <div className="flex items-center justify-between border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedNotebookId(doc.notebookId);
+                              setSelectedDocId(doc.id);
+                              setNotesSection('editor');
+                              setAppSubView('notes', 'editor', { triggerAction: false });
+                            }}
+                            className="text-xs font-semibold text-blue-600 dark:text-cyan-400 hover:underline"
+                          >
+                            Open in A4 Studio →
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteTarget({
+                                type: 'doc',
+                                id: doc.id,
+                                label: doc.title,
+                              })
+                            }
+                            aria-label={`Delete ${doc.title}`}
+                            className="text-slate-400 hover:text-rose-600 p-1"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {notesSection === 'docs' && (
+        <InlineAppDocsPanel
+          appId="notes"
+          onBackToHome={() => {
+            setNotesSection('home');
+            setAppSubView('notes', 'home', { triggerAction: false });
+          }}
+          onOpenEditor={() => {
+            setNotesSection('editor');
+            setAppSubView('notes', 'editor', { triggerAction: false });
+          }}
+          editorButtonLabel="Open A4 Studio"
+        />
+      )}
+
       {/* OneNote Three-Pane Layout: Notebooks/Sections | A4 Page Canvas */}
+      {notesSection === 'editor' && (
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
         {/* Left Navigation Tree (Notebooks + Pages) */}
         <aside id="supernav-notes-notebooks" className="scroll-mt-6 asan-card-hover lg:col-span-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-5 h-fit">
@@ -1094,6 +1346,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Delete confirmation */}
 

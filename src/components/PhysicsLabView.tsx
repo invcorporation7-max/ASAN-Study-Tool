@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  BookOpen,
   Compass,
   Cpu,
   Eye,
+  FolderOpen,
   Gauge,
+  Home,
   Layers,
   Minus,
   Pause,
@@ -12,12 +15,15 @@ import {
   Plus,
   RefreshCcw,
   RotateCw,
+  Save,
   Sliders,
   Sparkles,
   Target,
+  Trash2,
   Volume2,
   ZoomIn,
 } from 'lucide-react';
+import { InlineAppDocsPanel } from './AppGuideModal';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import {
@@ -149,6 +155,42 @@ const EXPERIMENT_OBS_COLUMNS: Record<PhysicsExpId, ObsColumnDef[]> = {
 
 type ObservationRow = Record<string, string>;
 type ObservationTableStore = Record<PhysicsExpId, [ObservationRow, ObservationRow, ObservationRow]>;
+
+interface PhysicsProjectEntry {
+  id: string;
+  title: string;
+  apparatusId: PhysicsExpId;
+  viewMode: 'apparatus' | 'codeblocks';
+  specimenValue?: number;
+  zeroErrorMm?: number;
+  updatedAt: string;
+}
+
+const PHYSICS_APPARATUS_CARDS: Array<{
+  id: PhysicsExpId;
+  title: string;
+  desc: string;
+  icon: typeof Sliders;
+}> = [
+  { id: 'vernier', title: 'Vernier Callipers', desc: 'Fixed wire specimen, rotary wheel & loupe', icon: Sliders },
+  { id: 'screw_gauge', title: 'Screw Gauge (Micrometer)', desc: 'Fixed sphere, ratchet dial & datum loupe', icon: Gauge },
+  { id: 'spherometer', title: 'Spherometer', desc: 'Curved lens sagitta & circular disc dial', icon: Target },
+  { id: 'pendulum', title: 'Simple Pendulum', desc: 'Oscillating bob & gravity verification', icon: Compass },
+  { id: 'hookes_law', title: 'Hooke’s Law Apparatus', desc: 'Retort stand, coil spring & ruler loupe', icon: Activity },
+  { id: 'stokes_law', title: 'Stokes’ Law & Viscosity', desc: 'Glass cylinder, glycerine & falling ball', icon: Layers },
+  { id: 'resonance_tube', title: 'Acoustic Resonance Tube', desc: 'Water column, scale loupe & tuning fork', icon: Cpu },
+];
+
+function loadPhysicsProjects(userKey: string): PhysicsProjectEntry[] {
+  try {
+    const raw = localStorage.getItem(`asan_physics_projects_v1_${userKey}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 function createEmptyObsStore(): ObservationTableStore {
   return {
@@ -558,6 +600,12 @@ export const PhysicsLabView: React.FC = () => {
   }, [userKey]);
 
   const { subViewByApp, setAppSubView } = useSuperNav();
+  const [physicsSection, setPhysicsSection] = useState<'home' | 'bench' | 'docs'>(() => {
+    const sv = subViewByApp['physics-lab'];
+    if (sv === 'docs') return 'docs';
+    if (!sv || sv === 'home') return 'home';
+    return 'bench';
+  });
   const [activeExp, setActiveExp] = useState<PhysicsExpId>(() => {
     const sv = subViewByApp['physics-lab'];
     if (
@@ -575,13 +623,20 @@ export const PhysicsLabView: React.FC = () => {
   const superExpSub = subViewByApp['physics-lab'];
   const superModeSub = subViewByApp['physics-lab:mode'];
   useEffect(() => {
-    if (
+    if (superExpSub === 'home') {
+      setPhysicsSection('home');
+    } else if (superExpSub === 'docs') {
+      setPhysicsSection('docs');
+    } else if (
       superExpSub &&
       ['pendulum', 'vernier', 'screw_gauge', 'spherometer', 'hookes_law', 'stokes_law', 'resonance_tube'].includes(
         superExpSub
       )
     ) {
       setActiveExp(superExpSub as PhysicsExpId);
+      setPhysicsSection('bench');
+    } else if (superExpSub === 'bench' || superExpSub?.startsWith('mode:')) {
+      setPhysicsSection('bench');
     }
   }, [superExpSub]);
   useEffect(() => {
@@ -620,6 +675,12 @@ export const PhysicsLabView: React.FC = () => {
 
   const dbUserKey = dbUser?.uid || 'guest';
 
+  // Saved Physics Lab Project Sessions (localStorage + DB)
+  const [savedPhysicsProjects, setSavedPhysicsProjects] = useState<PhysicsProjectEntry[]>(() => {
+    const hydrated = getHydratedWorkspaceState<PhysicsProjectEntry[]>(dbUserKey, 'physics_projects');
+    return Array.isArray(hydrated) ? hydrated : loadPhysicsProjects(userKey);
+  });
+
   // 3-Row Manual Observation Log persisted per user (localStorage + DB)
   const [obsStore, setObsStore] = useState<ObservationTableStore>(() => {
     const hydrated = getHydratedWorkspaceState<ObservationTableStore>(dbUserKey, 'physics_obs_rows');
@@ -634,11 +695,30 @@ export const PhysicsLabView: React.FC = () => {
       } else {
         setObsStore(loadObsStore(userKey));
       }
+      const hydratedProjects = getHydratedWorkspaceState<PhysicsProjectEntry[]>(dbUserKey, 'physics_projects');
+      if (Array.isArray(hydratedProjects)) {
+        setSavedPhysicsProjects(hydratedProjects);
+      } else {
+        setSavedPhysicsProjects(loadPhysicsProjects(userKey));
+      }
     };
     refreshFromStore();
     window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, refreshFromStore);
     return () => window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, refreshFromStore);
   }, [userKey, dbUserKey]);
+
+  const persistPhysicsProjects = useCallback(
+    (next: PhysicsProjectEntry[]) => {
+      setSavedPhysicsProjects(next);
+      try {
+        localStorage.setItem(`asan_physics_projects_v1_${userKey}`, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      saveWorkspaceStateToDb(dbUserKey, 'physics_projects', next, { isGuest: dbUserKey === 'guest' });
+    },
+    [userKey, dbUserKey]
+  );
 
   const handleUpdateObsCell = useCallback(
     (expId: PhysicsExpId, rowIdx: 0 | 1 | 2, key: string, value: string) => {
@@ -1264,6 +1344,69 @@ export const PhysicsLabView: React.FC = () => {
     }
   };
 
+  const handleSaveCurrentLabSession = () => {
+    const meta = PHYSICS_APPARATUS_CARDS.find((c) => c.id === activeExp);
+    let specimenVal: number | undefined;
+    let zeMm: number | undefined;
+    if (activeExp === 'vernier') {
+      specimenVal = vernierObjectTrueMm;
+      zeMm = vernierZeroErrorMm;
+    } else if (activeExp === 'screw_gauge') {
+      specimenVal = screwObjectTrueMm;
+      zeMm = screwZeroErrorMm;
+    } else if (activeExp === 'spherometer') {
+      specimenVal = spheroTrueSagittaMm;
+      zeMm = spheroZeroErrorMm;
+    } else if (activeExp === 'pendulum') {
+      specimenVal = pendulumLength;
+    } else if (activeExp === 'hookes_law') {
+      specimenVal = springConstant;
+    } else if (activeExp === 'stokes_law') {
+      specimenVal = ballRadiusMm;
+    } else if (activeExp === 'resonance_tube') {
+      specimenVal = tuningFrequencyHz;
+    }
+    const entry: PhysicsProjectEntry = {
+      id: `phys-${Date.now()}`,
+      title: `${meta?.title || activeExp} Session`,
+      apparatusId: activeExp,
+      viewMode,
+      specimenValue: specimenVal,
+      zeroErrorMm: zeMm,
+      updatedAt: new Date().toISOString(),
+    };
+    persistPhysicsProjects([entry, ...savedPhysicsProjects].slice(0, 24));
+    setCodeStatus(`Saved "${entry.title}" to Physics Lab Projects.`);
+    setTimeout(() => setCodeStatus(null), 3500);
+  };
+
+  const handleOpenSavedPhysicsProject = (proj: PhysicsProjectEntry) => {
+    setActiveExp(proj.apparatusId);
+    setViewMode(proj.viewMode);
+    if (proj.specimenValue !== undefined && Number.isFinite(proj.specimenValue)) {
+      if (proj.apparatusId === 'vernier') {
+        setVernierObjectTrueMm(proj.specimenValue);
+        if (proj.zeroErrorMm !== undefined) setVernierRandomZeMm(proj.zeroErrorMm);
+      } else if (proj.apparatusId === 'screw_gauge') {
+        setScrewObjectTrueMm(proj.specimenValue);
+        if (proj.zeroErrorMm !== undefined) setScrewRandomZeMm(proj.zeroErrorMm);
+      } else if (proj.apparatusId === 'spherometer') {
+        setSpheroTrueSagittaMm(proj.specimenValue);
+        if (proj.zeroErrorMm !== undefined) setSpheroRandomZeMm(proj.zeroErrorMm);
+      } else if (proj.apparatusId === 'pendulum') {
+        setPendulumLength(proj.specimenValue);
+      } else if (proj.apparatusId === 'hookes_law') {
+        setSpringConstant(proj.specimenValue);
+      } else if (proj.apparatusId === 'stokes_law') {
+        setBallRadiusMm(proj.specimenValue);
+      } else if (proj.apparatusId === 'resonance_tube') {
+        setTuningFrequencyHz(proj.specimenValue);
+      }
+    }
+    setPhysicsSection('bench');
+    setAppSubView('physics-lab', proj.apparatusId, { triggerAction: false });
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -1284,16 +1427,35 @@ export const PhysicsLabView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPhysicsSection('home');
+              setAppSubView('physics-lab', 'home', { triggerAction: false });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              physicsSection === 'home'
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <Home className="h-3.5 w-3.5" />
+            Projects Home
+          </button>
+
           <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 p-1 bg-slate-50 dark:bg-slate-950 text-xs">
             <button
               type="button"
               onClick={() => {
                 setViewMode('apparatus');
+                setPhysicsSection('bench');
                 setAppSubView('physics-lab', 'mode:apparatus', { triggerAction: false });
               }}
               className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
-                viewMode === 'apparatus' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                physicsSection === 'bench' && viewMode === 'apparatus'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
               }`}
             >
               Visual Bench
@@ -1302,10 +1464,13 @@ export const PhysicsLabView: React.FC = () => {
               type="button"
               onClick={() => {
                 setViewMode('codeblocks');
+                setPhysicsSection('bench');
                 setAppSubView('physics-lab', 'mode:codeblocks', { triggerAction: false });
               }}
               className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
-                viewMode === 'codeblocks' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                physicsSection === 'bench' && viewMode === 'codeblocks'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
               }`}
             >
               Apparatus Code Blocks
@@ -1314,16 +1479,222 @@ export const PhysicsLabView: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setIsSimRunning(!isSimRunning)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 whitespace-nowrap"
+            onClick={handleSaveCurrentLabSession}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 shrink-0 whitespace-nowrap"
           >
-            {isSimRunning ? <Pause className="h-4 w-4 text-amber-500" /> : <Play className="h-4 w-4 text-emerald-500" />}
-            {isSimRunning ? 'Pause Dynamics' : 'Resume'}
+            <Save className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+            Save Session
+          </button>
+
+          {physicsSection === 'bench' && (
+            <button
+              type="button"
+              onClick={() => setIsSimRunning(!isSimRunning)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 whitespace-nowrap"
+            >
+              {isSimRunning ? <Pause className="h-4 w-4 text-amber-500" /> : <Play className="h-4 w-4 text-emerald-500" />}
+              {isSimRunning ? 'Pause Dynamics' : 'Resume'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setPhysicsSection('docs');
+              setAppSubView('physics-lab', 'docs', { triggerAction: false });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              physicsSection === 'docs'
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Docs
           </button>
         </div>
       </div>
 
-      {viewMode === 'codeblocks' && (
+      {codeStatus && physicsSection !== 'bench' && (
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200">
+          {codeStatus}
+        </div>
+      )}
+
+      {physicsSection === 'home' && (
+        <div className="space-y-6">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <FolderOpen className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                  Saved Lab Sessions ({savedPhysicsProjects.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Open a saved apparatus session directly in the workbench, or launch any precision instrument below.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPhysicsSection('bench');
+                  setAppSubView('physics-lab', activeExp, { triggerAction: false });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white"
+              >
+                Resume Active Instrument
+              </button>
+            </div>
+
+            {savedPhysicsProjects.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                No saved instrument snapshots yet. Open any apparatus below and click &ldquo;Save Session&rdquo; to bookmark its specimen and zero-error calibration.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {savedPhysicsProjects.map((proj) => {
+                  const meta = PHYSICS_APPARATUS_CARDS.find((c) => c.id === proj.apparatusId);
+                  return (
+                    <div
+                      key={proj.id}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 flex flex-col justify-between gap-3 hover:border-blue-500 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSavedPhysicsProject(proj)}
+                        className="text-left space-y-1"
+                      >
+                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                          {proj.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {meta?.title || proj.apparatusId} · {proj.viewMode === 'codeblocks' ? 'Code Blocks' : 'Visual Bench'}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {proj.specimenValue !== undefined ? `Specimen: ${proj.specimenValue} · ` : ''}
+                          {new Date(proj.updatedAt).toLocaleDateString()}
+                        </div>
+                      </button>
+                      <div className="flex items-center justify-between border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSavedPhysicsProject(proj)}
+                          className="text-xs font-semibold text-blue-600 dark:text-cyan-400 hover:underline"
+                        >
+                          Open Apparatus →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            persistPhysicsProjects(savedPhysicsProjects.filter((p) => p.id !== proj.id))
+                          }
+                          aria-label={`Delete ${proj.title}`}
+                          className="text-slate-400 hover:text-rose-600 p-1"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                7 Precision Apparatus Benchmarks
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Select any laboratory apparatus to open directly into its interactive measurement bench and 3-trial observation log.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+              {PHYSICS_APPARATUS_CARDS.map((card) => {
+                const Icon = card.icon;
+                const filledTrials = (obsStore[card.id] || []).filter(
+                  (row) => Object.values(row).some((val) => String(val || '').trim().length > 0)
+                ).length;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveExp(card.id);
+                      setViewMode('apparatus');
+                      setPhysicsSection('bench');
+                      setAppSubView('physics-lab', card.id, { triggerAction: false });
+                    }}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60 p-4 text-left hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 transition-colors flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                          {card.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {card.desc}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200/70 dark:border-slate-800 pt-2 tabular-nums">
+                      <span>{filledTrials}/3 trials logged</span>
+                      <span className="font-semibold text-blue-600 dark:text-cyan-400">Open Bench →</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {contribPhysicsExps.length > 0 && (
+              <div className="pt-2 space-y-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Community Contributed Practicals ({contribPhysicsExps.length})
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {contribPhysicsExps.map((exp) => (
+                    <button
+                      key={exp.id}
+                      type="button"
+                      onClick={() => {
+                        applyContributedPhysicsExp(exp);
+                        setPhysicsSection('bench');
+                      }}
+                      className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 p-3.5 text-left hover:border-amber-500 transition-colors space-y-1"
+                    >
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">{exp.title}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {exp.apparatusId} · {exp.specimenParamLabel}: {exp.specimenValue} · @{exp.authorUsername}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {physicsSection === 'docs' && (
+        <InlineAppDocsPanel
+          appId="physics-lab"
+          onBackToHome={() => {
+            setPhysicsSection('home');
+            setAppSubView('physics-lab', 'home', { triggerAction: false });
+          }}
+          onOpenEditor={() => {
+            setPhysicsSection('bench');
+            setAppSubView('physics-lab', activeExp, { triggerAction: false });
+          }}
+          editorButtonLabel="Open Apparatus Bench"
+        />
+      )}
+
+      {physicsSection === 'bench' && viewMode === 'codeblocks' && (
         <div className="space-y-5">
           <LabBlockWorkspace
             mode="physics"
@@ -1393,7 +1764,7 @@ export const PhysicsLabView: React.FC = () => {
         </div>
       )}
 
-      {viewMode === 'apparatus' && (
+      {physicsSection === 'bench' && viewMode === 'apparatus' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Navigation: Experiment Selector */}
           <div className="lg:col-span-4 space-y-2">

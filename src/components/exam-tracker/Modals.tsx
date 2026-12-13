@@ -689,10 +689,13 @@ export const ExamFormModal: React.FC<{
         classes,
         subjects,
         date,
+        time,
+        writingTime,
         statusMode,
+        syllabusCount: syllabus.length,
         existingCodes: existingCodes.filter((c) => c !== initialExam?.code),
       }),
-    [typeBoard, typeScope, classes, subjects, date, statusMode, existingCodes, initialExam]
+    [typeBoard, typeScope, classes, subjects, date, time, writingTime, statusMode, syllabus.length, existingCodes, initialExam]
   );
 
   const effectiveCode = manualCodeOverride && manualCode.trim() ? manualCode.trim().toUpperCase().slice(0, 16) : generatedCode;

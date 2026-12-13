@@ -34,6 +34,83 @@ const REVERSE_SUBJECT_CHAR: Record<string, string> = Object.fromEntries(
   Object.entries(SUBJECT_CHAR_MAP).map(([k, v]) => [v, k])
 );
 
+export function encodeSubjectToken(subjects: string[]): string {
+  if (!subjects || subjects.length === 0) return '3';
+  if (subjects.length === 1) {
+    const s = subjects[0].trim();
+    for (const [k, v] of Object.entries(SUBJECT_CHAR_MAP)) {
+      if (k.toLowerCase() === s.toLowerCase()) return v;
+    }
+    const lower = s.toLowerCase();
+    if (lower.includes('phys')) return '1';
+    if (lower.includes('chem')) return '2';
+    if (lower.includes('math')) return '3';
+    if (lower.includes('bio')) return '4';
+    if (lower.includes('eng')) return '5';
+    if (lower.includes('comp')) return '6';
+    if (lower.includes('econ')) return '7';
+    if (lower.includes('hist')) return '8';
+    if (lower.includes('geog')) return '9';
+    if (lower.includes('scien')) return 'A';
+    if (lower.includes('social')) return 'B';
+    return '*';
+  }
+
+  // Multi-subject combinations
+  const lower = subjects.map((s) => s.toLowerCase().trim());
+  const hasPhys = lower.some((s) => s.includes('phys'));
+  const hasChem = lower.some((s) => s.includes('chem'));
+  const hasMath = lower.some((s) => s.includes('math'));
+  const hasBio = lower.some((s) => s.includes('bio'));
+  const hasEng = lower.some((s) => s.includes('eng'));
+  const hasCS = lower.some((s) => s.includes('comp'));
+  const hasSci = lower.some((s) => s.includes('scien'));
+
+  if (hasPhys && hasChem && hasMath && hasBio) return 'E'; // PCMB
+  if (hasPhys && hasChem && hasMath) return 'C'; // PCM
+  if (hasPhys && hasChem && hasBio) return 'D'; // PCB
+  if (hasPhys && hasChem && lower.length === 2) return 'F'; // PC
+  if (hasPhys && hasMath && lower.length === 2) return 'G'; // PM
+  if (hasChem && hasMath && lower.length === 2) return 'H'; // CM
+  if (hasBio && hasChem && lower.length === 2) return 'N'; // BC
+  if (hasCS && hasMath) return 'P';
+  if (hasSci && hasMath) return 'I';
+  if (hasEng && hasMath && hasSci) return 'J';
+  if (lower.some((s) => s.includes('hist')) && lower.some((s) => s.includes('geog'))) return 'K';
+
+  return '*';
+}
+
+export function decodeSubjectToken(tok: string): string[] {
+  const t = (tok || '').trim().toUpperCase();
+  switch (t) {
+    case '1': return ['Physics'];
+    case '2': return ['Chemistry'];
+    case '3': return ['Mathematics'];
+    case '4': return ['Biology'];
+    case '5': return ['English'];
+    case '6': return ['Computer Science'];
+    case '7': return ['Economics'];
+    case '8': return ['History'];
+    case '9': return ['Geography'];
+    case 'A': return ['Science'];
+    case 'B': return ['Social Studies'];
+    case 'C': return ['Physics', 'Chemistry', 'Mathematics'];
+    case 'D': return ['Physics', 'Chemistry', 'Biology'];
+    case 'E': return ['Physics', 'Chemistry', 'Mathematics', 'Biology'];
+    case 'F': return ['Physics', 'Chemistry'];
+    case 'G': return ['Physics', 'Mathematics'];
+    case 'H': return ['Chemistry', 'Mathematics'];
+    case 'I': return ['Science', 'Mathematics'];
+    case 'J': return ['English', 'Mathematics', 'Science'];
+    case 'K': return ['History', 'Geography', 'Social Studies'];
+    case 'N': return ['Biology', 'Chemistry'];
+    case 'P': return ['Computer Science', 'Mathematics'];
+    case '*': return ['Custom Subject / Combo'];
+    default: return [REVERSE_SUBJECT_CHAR[t] || `Subject ${t}`];
+  }
+}
+
 const MODE_CHAR_MAP: Record<StatusMode, string> = {
   ONLINE: 'O',
   OFFLINE: 'F',
@@ -96,42 +173,63 @@ function decodeDay(ch: string): string {
   return idx >= 0 ? String(idx + 1).padStart(2, '0') : '16';
 }
 
+const DURATION_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 function encodeDuration(mins: number): string {
-  const intervals = Math.max(0, Math.min(ALPHANUM_SEQ.length - 1, Math.floor(mins / 15)));
-  return ALPHANUM_SEQ[intervals] || 'C';
+  const intervals = Math.max(0, Math.min(DURATION_CHARS.length - 1, Math.floor(mins / 15)));
+  return DURATION_CHARS[intervals] || 'C';
 }
 function decodeDurationMins(ch: string): number {
-  const idx = ALPHANUM_SEQ.indexOf(ch.toUpperCase());
+  const c = ch.toUpperCase();
+  if (c === 'D') return 180; // legacy alignment
+  const idx = DURATION_CHARS.indexOf(c);
   return idx >= 0 ? idx * 15 : 180;
 }
 
+const CHAPTER_CHARS = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 function encodeChapterCount(count: number): string {
-  const idx = Math.max(0, Math.min(ALPHANUM_SEQ.length - 1, count - 1));
-  return ALPHANUM_SEQ[idx] || 'A';
+  const c = Math.max(1, count || 1);
+  const idx = Math.max(0, Math.min(CHAPTER_CHARS.length - 1, c - 1));
+  return CHAPTER_CHARS[idx] || '1';
 }
 function decodeChapterCount(ch: string): number {
-  const idx = ALPHANUM_SEQ.indexOf(ch.toUpperCase());
-  return idx >= 0 ? idx + 1 : 10;
+  const idx = CHAPTER_CHARS.indexOf(ch.toUpperCase());
+  return idx >= 0 ? idx + 1 : 1;
+}
+
+export function parseTimeTo24Hour(timeStr: string): { hour: number; minute: number } {
+  const clean = String(timeStr || '09:00').trim().toLowerCase();
+  const isPm = clean.includes('pm') || clean.includes('p.m.');
+  const isAm = clean.includes('am') || clean.includes('a.m.');
+  const match = clean.match(/(\d{1,2})(?::(\d{1,2}))?/);
+  if (!match) return { hour: 9, minute: 0 };
+  let hour = parseInt(match[1], 10);
+  const minute = match[2] ? parseInt(match[2], 10) : 0;
+  if (isPm && hour < 12) hour += 12;
+  if (isAm && hour === 12) hour = 0;
+  return { hour: Math.max(0, Math.min(23, hour)), minute: Math.max(0, Math.min(59, minute)) };
 }
 
 function encodeSeating(timeStr: string, board: string): string {
-  const clean = String(timeStr || '09:00').trim();
+  const { hour } = parseTimeTo24Hour(timeStr);
   const upperBoard = String(board || '').toUpperCase();
-  if (upperBoard.includes('JEE ADV') || upperBoard.includes('ADVANCED')) {
-    if (clean.startsWith('09') || clean.startsWith('9:')) return 'A';
-    if (clean.startsWith('14') || clean.startsWith('15') || clean.startsWith('2:')) return 'B';
+
+  // Special seating for JEE / Entrance formats
+  if (upperBoard.includes('JEE') || upperBoard.includes('ADVANCED') || upperBoard.includes('MAIN')) {
+    if (hour >= 8 && hour < 12) return 'A'; // 9:00 AM First Seating
+    if (hour >= 13 && hour <= 17) return 'B'; // 2:30 PM / 3:30 PM Second Seating
   }
-  const hr = parseInt(clean.split(':')[0] || '9', 10);
-  if (hr < 5) return '1';
-  if (hr >= 23) return '9';
-  const slot = Math.floor((hr - 5) / 2) + 1;
+
+  // 2-hour window intervals starting at 5:00 AM (5-7, 7-9, 9-11, ... 21-23)
+  if (hour < 5) return '1';
+  if (hour >= 23) return '9';
+  const slot = Math.floor((hour - 5) / 2) + 1;
   return String(Math.max(1, Math.min(9, slot)));
 }
 
 function decodeSeatingWindow(ch: string): string {
   const c = ch.toUpperCase();
-  if (c === 'A') return 'JEE Advanced First Seating (9:00 AM)';
-  if (c === 'B') return 'JEE Advanced Second Seating (2:30 PM)';
+  if (c === 'A') return 'JEE First Seating (9:00 AM)';
+  if (c === 'B') return 'JEE Second Seating (2:30 PM / 3:30 PM)';
   const n = Number(c);
   if (Number.isFinite(n) && n >= 1 && n <= 9) {
     const startHour = 5 + (n - 1) * 2;
@@ -147,7 +245,8 @@ export function generateExamCode(params: {
   classes: string[];
   subjects: string[];
   date: string; // DD-MM-YYYY
-  time?: string; // HH:MM
+  time?: string; // HH:MM or 12h like 3:30pm
+  writingTime?: number;
   statusMode: StatusMode;
   syllabusCount?: number;
   existingCodes?: string[];
@@ -157,10 +256,7 @@ export function generateExamCode(params: {
     (params.typeBoard.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 2) || 'EX').padEnd(2, 'X');
 
   const classChar = encodeClassToken(params.classes);
-  const subjChar =
-    params.subjects.length > 0 && SUBJECT_CHAR_MAP[params.subjects[0]]
-      ? SUBJECT_CHAR_MAP[params.subjects[0]]
-      : '*';
+  const subjChar = encodeSubjectToken(params.subjects);
 
   const iso = ddMmYyyyToIso(params.date) || new Date().toISOString().slice(0, 10);
   const yy = iso.slice(2, 4);
@@ -169,8 +265,8 @@ export function generateExamCode(params: {
   const monthChar = encodeMonth(monthNum);
   const dayChar = encodeDay(dayNum);
 
-  const durationChar = encodeDuration(180);
-  const chapterChar = encodeChapterCount(params.syllabusCount || 10);
+  const durationChar = encodeDuration(typeof params.writingTime === 'number' ? params.writingTime : 180);
+  const chapterChar = encodeChapterCount(typeof params.syllabusCount === 'number' ? params.syllabusCount : 1);
   const modeChar = MODE_CHAR_MAP[params.statusMode] || 'F';
   const seatingChar = encodeSeating(params.time || '09:00', params.typeBoard);
 
@@ -278,7 +374,7 @@ export function decodeExamCode(code: string): DecodedExamCode {
 
   const board = REVERSE_BOARD_MAP[boardRaw] || `${boardRaw} (Custom Board)`;
   const classes = decodeClassToken(classChar);
-  const subjectName = REVERSE_SUBJECT_CHAR[subjChar] || (subjChar === '*' ? 'Custom Subject' : `Subject ${subjChar}`);
+  const subjects = decodeSubjectToken(subjChar);
   const mm = decodeMonth(monthChar);
   const dd = decodeDay(dayChar);
   const dateFormatted = `${dd}-${mm}-20${yy}`;
@@ -292,7 +388,7 @@ export function decodeExamCode(code: string): DecodedExamCode {
     board,
     scope: 'Full Syllabus / Practice',
     classes,
-    subjects: [subjectName],
+    subjects,
     dateFormatted,
     writingDurationMins,
     chaptersCount,

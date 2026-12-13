@@ -111,6 +111,7 @@ import type {
   UiDensityOption,
   WorkspacePermissionsConfig,
 } from '../types';
+import { APP_DOCS_CATALOG } from '../lib/appDocs';
 import { CouponSuggestionsBar } from './CouponSuggestionsBar';
 import { TechnicalLoadingScreen } from './TechnicalLoadingScreen';
 import { ELITE_RING_STYLE_OPTIONS, UserAvatarBadge } from './UserAvatarBadge';
@@ -155,416 +156,6 @@ export const SpectraView: React.FC = () => {
 interface MoreFeaturesViewProps {
   onNavigate?: (section: NavSection) => void;
 }
-
-interface AppDocGuide {
-  id: NavSection;
-  title: string;
-  category:
-    | 'Core Study'
-    | 'STEM & Labs'
-    | 'Community & Notes'
-    | 'Workspace & Storage'
-    | 'Account & Customization';
-  tier: 'All Users' | 'Pro / Elite' | 'Elite' | 'Admin / Super';
-  summary: string;
-  steps: string[];
-  features: string[];
-}
-
-const APP_DOCS_CATALOG: AppDocGuide[] = [
-  {
-    id: 'dashboard',
-    title: 'Dashboard & Smart Global Bar',
-    category: 'Core Study',
-    tier: 'All Users',
-    summary:
-      'Your command center showing daily login points, pending tasks, upcoming exams, notebooks, and live global search across all study items and @users.',
-    steps: [
-      'Sign in daily to automatically receive your +10 daily login reward points (credited strictly once per UTC calendar day).',
-      'Use the top search bar to filter Notes, Tasks, Calendar events, Mail, Notifications, and @usernames or short UIDs.',
-      'Click any stat tile or recent item to jump directly into that module through the ASAN Gateway transition.',
-    ],
-    features: [
-      'Automatic newest-build detection banner when a new release deploys',
-      'Unread notification bell popover & live point balance badge',
-      'Theme-aware card animations & plan visual styling',
-    ],
-  },
-  {
-    id: 'all-apps',
-    title: 'All Apps & Custom Sidebar Pins',
-    category: 'Core Study',
-    tier: 'All Users',
-    summary:
-      'Browse every study module, pin/unpin favorite apps to the left sidebar, and drag-and-drop or arrow-reorder their exact sequence.',
-    steps: [
-      'Open All Apps from the top of the sidebar.',
-      'Toggle Pin to Sidebar on the modules you use most (or click Pin All / Reset Default).',
-      'Drag chips in the Sidebar Order strip (or click the up/down arrows) to match your ideal study workflow.',
-    ],
-    features: [
-      'Persistent sidebar order saved locally',
-      'Clear tier indicators (All Users, Pro, Elite)',
-      'Instant keyboard shortcut link to bind hotkeys',
-    ],
-  },
-  {
-    id: 'calendar',
-    title: 'Infinite Monthly Calendar & Study Events',
-    category: 'Core Study',
-    tier: 'All Users',
-    summary:
-      'Navigate any month indefinitely, schedule single or multi-day study sessions, view exam dates alongside daily plans, and earn verified study-event points.',
-    steps: [
-      'Click any calendar day or use Add Event / Bulk Add to schedule revision blocks, deadlines, or mock exams.',
-      'Verify study-related titles (e.g., Physics revision, JEE mock) to qualify for daily study event reward points.',
-      'Sync schedules directly to Google Sheets inside Google Workspace or save snapshots locally.',
-    ],
-    features: [
-      'Color-coded Study, Exam, Deadline, and General events',
-      'Linked exam dates and task deadlines on date cells',
-      'Session & Local backup preservation',
-    ],
-  },
-  {
-    id: 'tasks',
-    title: 'My Tasks & Priority Tracker',
-    category: 'Core Study',
-    tier: 'All Users',
-    summary:
-      'Organize subject-tagged assignments and revision goals with Low/Medium/High priority, due dates/times, and fast status filtering.',
-    steps: [
-      'Create a task with title, subject tag, priority level, and optional due date & time.',
-      'Advance status from To-Do -> In Progress -> Done to track completion.',
-      'Back up or export tasks as JSON locally or export snapshots into Workspace.',
-    ],
-    features: [
-      'Subject & priority filtering',
-      'Automatic sessionStorage anti-data-loss protection',
-      'Instant global search indexing',
-    ],
-  },
-  {
-    id: 'notes',
-    title: 'A4 Structured Notebooks & Pages',
-    category: 'Community & Notes',
-    tier: 'All Users',
-    summary:
-      'OneNote-style subject notebooks paired with ISO 210 x 297 mm print-ready A4 pages supporting headings, rich text, checklists, formula blocks, and images.',
-    steps: [
-      'Create a Notebook (by subject) and add structured Sections/Pages.',
-      'Compose with Heading, Body Text, Checklist, Formula, and Image blocks formatted directly to A4 proportions.',
-      'Click Print / Save PDF (uses 0.5 cm A4 margins) or click Share via Tool Mail to attach a note for a peer.',
-    ],
-    features: [
-      'Strict A4 pagination with clean print stylesheet',
-      'Checklist checkboxes and formula styling',
-      'Instant peer sharing in Tool Mail',
-    ],
-  },
-  {
-    id: 'timers',
-    title: 'Test Timer, Countdowns & Stopwatch',
-    category: 'Core Study',
-    tier: 'All Users',
-    summary:
-      'Distraction-free fullscreen exam hall countdown timer, shared & personal exam countdowns, and a precision microsecond lap stopwatch.',
-    steps: [
-      'Pick a duration preset or custom exam length and enter Fullscreen Mode for realistic exam conditions.',
-      'Complete verified 30+ minute study timer sessions to record study logs and earn reward points.',
-      'Track upcoming board/competitive exam countdowns set by Admins or add personal milestones.',
-    ],
-    features: [
-      'Fullscreen focus overlay with clean typography',
-      'Microsecond-precision lap & split stopwatch',
-      'Study log history saved in session/local backups',
-    ],
-  },
-  {
-    id: 'calculator',
-    title: 'Casio fx-82MS Scientific Calculator',
-    category: 'STEM & Labs',
-    tier: 'All Users',
-    summary:
-      'Familiar fx-82MS key layout supporting trigonometric functions, logarithms, exponents, factorials, combinations/permutations, fractions, and degree/radian modes.',
-    steps: [
-      'Use SHIFT and ALPHA modifiers just like a physical fx-82MS scientific calculator.',
-      'Toggle DEG/RAD angle modes and recall previous expressions or memory registers (M+, STO).',
-    ],
-    features: [
-      'Dual-line dot-matrix style expression & result display',
-      'Zero external network dependency — works 100% offline',
-      'Full keyboard number-pad friendly buttons',
-    ],
-  },
-  {
-    id: 'formula-calculator',
-    title: 'Auto-Detect Formula Calculator',
-    category: 'STEM & Labs',
-    tier: 'All Users',
-    summary:
-      'Enter Physics, Chemistry, or Mathematics equations and let ASAN auto-detect matching standard formulas, solve unknown variables, and show clean step-by-step substitution.',
-    steps: [
-      'Select a subject or enter known variables (e.g., u, a, t or P, V, n, T).',
-      'Review auto-matched formulas, switch target variable to solve for, and read the unit-verified output.',
-    ],
-    features: [
-      'Deterministic formula matching with zero guesswork',
-      'Case-based equation variants across mechanics, electrostatics, thermo, and kinematics',
-    ],
-  },
-  {
-    id: 'specialized-calculators',
-    title: 'Specialized STEM Calculators Suite',
-    category: 'STEM & Labs',
-    tier: 'Pro / Elite',
-    summary:
-      'Five dedicated deterministic math engines for Calculus, Coordinate Geometry, Algebra, Vectors & 3D Geometry, and Trigonometry.',
-    steps: [
-      'Choose a branch tab (Calculus, Co-ordinate Geometry, Algebra, Vectors & 3D, or Trigonometry).',
-      'Input coefficients, functions, points, or matrices to compute exact roots, derivatives, integrals, dot/cross products, and conic properties.',
-    ],
-    features: [
-      'Calculus: limits, symbolic derivatives, definite integrals',
-      'Coordinate Geometry: line intersections, circles, parabolas, ellipses',
-      'Vectors & 3D: magnitude, angles, planes, shortest skew-line distance',
-    ],
-  },
-  {
-    id: 'chemistry-lab',
-    title: 'Virtual Chemistry Lab & 3D Code Blocks',
-    category: 'STEM & Labs',
-    tier: 'Elite',
-    summary:
-      'Interactive qualitative salt & volumetric analysis workbench with 10-slot test tube rack, C-10 salts, reagents, indicators, Bunsen burner, and 3D Studio Code Blocks.',
-    steps: [
-      'Select a known or unknown C-10 salt, dispense into numbered test tubes, and add reagents or heat over the Bunsen burner.',
-      'Observe precipitate colors, effervescence, flame colors, and gas tests, or switch to the 3D Code Blocks workspace to script pouring/reaction animations with millisecond delays and XML autosave.',
-    ],
-    features: [
-      '10-slot rack, burette, pipette, & reagent shelf',
-      'Per-object Studio code blocks with Undo/Redo & XML local autosave',
-      'Divide-into-N-parts vessel splitting & liquid level telemetry',
-    ],
-  },
-  {
-    id: 'physics-lab',
-    title: 'Virtual Physics Lab & Experiments',
-    category: 'STEM & Labs',
-    tier: 'Elite',
-    summary:
-      'Visual interactive instruments for Simple Pendulum, Vernier Callipers, Screw Gauge, Spherometer, Hooke’s Law, Stokes’ Law, and Resonance Tube plus programmable Studio blocks.',
-    steps: [
-      'Pick any of the 7 apparatus tabs and adjust physical parameters (length, mass, vernier pitch, frequency, viscosity).',
-      'Read direct scale / micrometer readings, plot real-time graphs, or customize objects via Studio Code Blocks.',
-    ],
-    features: [
-      'Authentic vernier & circular scale zero-error visualization',
-      'Harmonic oscillation, terminal velocity, and resonance column graphs',
-      'Unified block programming & model templates',
-    ],
-  },
-  {
-    id: 'computer-lab',
-    title: 'Computer Virtual Lab · Program Documentation Manager (PDM)',
-    category: 'STEM & Labs',
-    tier: 'Elite',
-    summary:
-      'Complete academic Computer Science practical lab supporting Java, Python 3, and QBasic/QB64 with Progress Tracker, multi-class editors, virtual file I/O, AI Flowchart Studio, VDT extractor, authentic IDE terminals, and PDF export/sharing.',
-    steps: [
-      'Track practical completion across Question, Algorithm, Flowchart, Program, VDT, Output, and Comments in the Progress Index.',
-      'Write or run single/multi-class code inside Section 02 with Auto-Generate Main Driver, Smart Test Cases, Random Input Generator, and Virtual Data Files.',
-      'Generate Low / Moderate AST / High AI algorithms & interactive SVG flowcharts, auto-extract VDT tables, run in BlueJ/Eclipse/VS Code/IDLE/QB64 consoles, and export or share record PDFs.',
-    ],
-    features: [
-      'Client + server sandboxed execution for Java, Python 3 REPL, and QBasic/QB64',
-      'Live interactive console input typing (pause-on-EOF) & synced workspace data files',
-      'Granular PDF record export, PNG sheets ZIP, XML/JSON backup & 24h inline PDF sharing',
-    ],
-  },
-  {
-    id: 'motion-3d',
-    title: '3D Motion Visualizer & Reference Frames',
-    category: 'STEM & Labs',
-    tier: 'Elite',
-    summary:
-      'Full 3D WebGL kinematics arena featuring translational, rotational, non-inertial gravity, curvilinear, and custom code-block reference frames plus a 2D Slice Plane.',
-    steps: [
-      'Select an example trajectory or add custom objects with x(t), y(t), z(t) equations and Solidify Ground physics.',
-      'Move the camera with Arrow keys / WASD, O (up), L (down), and rotate axes with I / Alt+I (X), J / Alt+J (Y), K / Alt+K (Z) — all customizable in Settings -> Keyboard Shortcuts.',
-      'Toggle Reference Frames visibility in the top bar, pinch/wheel zoom the isolated 2D Slice Plane, or click Restart to reset cleanly from t = 0.00s.',
-    ],
-    features: [
-      'Camera-mounted non-inertial & rotating reference frames',
-      'Animated velocity/acceleration/net-force vector arrows',
-      'Collapsible launcher, resizable side studio pane, and XML local/session autosave',
-    ],
-  },
-  {
-    id: 'pdf-tool',
-    title: 'PDF Tool · A4 Booklet & Imposition Studio',
-    category: 'Workspace & Storage',
-    tier: 'Pro / Elite',
-    summary:
-      'Design printable Full, Half, and Quarter A4 imposed duplex booklets with clipboard image pasting, 10pt text blocks, Autocorrect, fold guides, and direct PDF/PNG export.',
-    steps: [
-      'Choose imposition layout (Full A4, Half-A4 2-up, or Quarter-A4 4-up booklet).',
-      'Paste images or type crisp 10pt text placeholders, toggle fold/cut lines, and export print-ready PDF or PNG sheets.',
-    ],
-    features: [
-      'Automatic duplex booklet page reordering',
-      'Smart autocorrect & fold/cut alignment guides',
-      'Immediate browser PDF print & PNG export',
-    ],
-  },
-  {
-    id: 'forum',
-    title: 'Real-Time Study Forum',
-    category: 'Community & Notes',
-    tier: 'All Users',
-    summary:
-      'Collaborate live across subject rooms over Socket.IO with rich question templates and moderator-awarded satisfactory answer points.',
-    steps: [
-      'Join a subject room, post doubts with structured competitive exam context, or answer peers.',
-      'Earn +25 points when an Admin or Super marks your explanation as a Satisfactory Answer.',
-    ],
-    features: [
-      'Real-time WebSocket message delivery',
-      'Animated Elite/Admin avatar rings on member replies',
-      'Direct peer doubt resolution',
-    ],
-  },
-  {
-    id: 'study-materials',
-    title: 'Study Material Repository & Contributors',
-    category: 'Community & Notes',
-    tier: 'All Users',
-    summary:
-      'Browse multi-format curated study materials (PDFs, images, videos, audio, office docs, notes), rent hourly or buy lifetime with coupons, or manage uploads in the Contributors’ Console.',
-    steps: [
-      'Filter materials by subject or media format and preview details before renting hourly or buying permanently.',
-      'Apply for Contributor access to upload structured subject folders and earn weekly contributor rewards & royalties.',
-      'All repository uploads and contributor files mirror automatically into the owner’s centralized ASAN-user-content Google Drive archive.',
-    ],
-    features: [
-      'Hourly rent & lifetime unlock with Super Console coupons',
-      'Tier discounts (50% Elite, 5% Admin/Super) on paid packs',
-      'Server + centralized Google Drive backup sync',
-    ],
-  },
-  {
-    id: 'messages',
-    title: 'Tool Mail & Instant Notifications',
-    category: 'Community & Notes',
-    tier: 'All Users',
-    summary:
-      'Send rich HTML internal study messages with attached A4 notes, view Elite animated rings when composing to Elite/Admin recipients, and track coupon/reward alerts.',
-    steps: [
-      'Search any user by @username or UID in Tool Mail, compose formatted HTML notes, and optionally attach a notebook page.',
-      'Check Notifications for Admin/Super coupon announcements, weekly contributor grants, and plan updates.',
-    ],
-    features: [
-      'Rich Summernote-style formatting & competitive question attachments',
-      'Live recipient Elite/Admin ring preview before sending',
-      'Real-time unread bell alerts',
-    ],
-  },
-  {
-    id: 'workspace',
-    title: 'Google Workspace + Offline/Session Storage',
-    category: 'Workspace & Storage',
-    tier: 'Pro / Elite',
-    summary:
-      'Connect your personal opt-in ASAN-user-content Drive folder, save/open files, export Docs & Sheets, launch Meet — now reinforced with sessionStorage anti-data-loss and full localStorage backup.',
-    steps: [
-      'Opt in only to the Workspace permissions you want (Drive Sync, Docs Export, Sheets Sync, Meet Rooms). Zero OAuth tokens are ever written to browser storage.',
-      'Every study task, event, notebook, exam blueprint, and Workspace draft auto-saves continuously to sessionStorage so sudden refreshes never lose work.',
-      'Use Save All to Local Storage or Download JSON Backup anytime inside Google Workspace or Settings -> Offline & Local Backup.',
-    ],
-    features: [
-      'Single-scope drive.file privacy protection',
-      'Local Docs draft archive, Drive file cache, and JSON export',
-      'Full offline resilience across all Workspace & Study tools',
-    ],
-  },
-  {
-    id: 'plans',
-    title: 'Settings, Colors, Shortcuts & 30-Pt Loading Studio',
-    category: 'Account & Customization',
-    tier: 'All Users',
-    summary:
-      'Customize display name, @username, password, bio, study goal, UI density, typography, 16+ visual color palettes, card animations, keyboard shortcuts, and the 30-pt Loading Screen Studio.',
-    steps: [
-      'In Personalize Account, set your Profile Bio, Study Goal, Status, UI Density (Comfortable/Compact), Font (Sans/Serif/Mono), and Card Radius.',
-      'Select up to 2 free Card Animations (Glow & Shine are separate!) or unlock a 3rd simultaneous slot for 20 points.',
-      'Page Gateway Transitions (tech-circles zoom-out -> gateway open -> zoom-in) are on by default; pay 30 points once to unlock 5 Loading Screen styles, 5 Transition Effects, and custom loading colors.',
-      'Use Keyboard Shortcuts -> General & App-Specific (plus 3D Studio motion keys) to rebind any hotkey.',
-    ],
-    features: [
-      '16 curated dual-tone color palettes + custom hex pickers',
-      'Optional animated profile rings for Elite, Admin & Super',
-      '30-Pt Loading Screen & Gateway Transition Studio with live preview',
-    ],
-  },
-  {
-    id: 'subscriptions',
-    title: 'Subscriptions, Points, Coupons & Consoles',
-    category: 'Account & Customization',
-    tier: 'All Users',
-    summary:
-      'Upgrade to Pro or Elite (Monthly or Annual) using earned points and coupons, redeem 8/12-character license keys, or manage users/analytics in Admin & Super Consoles.',
-    steps: [
-      'View your full Points Ledger, claim Pro/Elite terms, and enter Super Console coupon codes to discount plans.',
-      'Admins review repository items, view live Google Analytics 4 metrics & user theme colors, and run centralized Drive syncs.',
-      'Super Console broadcasts coupon notifications, adjusts points, and oversees platform settings.',
-    ],
-    features: [
-      'Transparent itemized point breakdown & cancellation refund rules',
-      'Live GA4 diagnostic ping & telemetry dashboard for Admins',
-      'Centralized ASAN-user-content Drive sync status checks',
-    ],
-  },
-  {
-    id: 'exam-tracker',
-    title: 'ExamLedger · Offline Exam Tracker (Basic Plan)',
-    category: 'Core Study',
-    tier: 'All Users',
-    summary:
-      '7-screen ExamLedger system with offline IndexedDB vault, deterministic <=16-char exam codes, PDF scanner, Web Share Level 2, 5-signal priority score, and automated .txt/.xml/.json/.csv exports into ASAN-Master-Folder.',
-    steps: [
-      'Enter an upcoming exam in Overview or Exam Records to auto-generate a deterministic <=16-character code (e.g. ISC26-MAT-TH-01).',
-      'Upload question papers or scan photos with the built-in PDF Scanner to store offline in the IndexedDB vault.',
-      'Review your 5-signal priority ranking (Urgency 35%, Weightage 25%, Syllabus 20%, Confidence 15%, Performance 5%) to tackle high-yield topics first.',
-      'Export complete records as JSON, CSV, XML, or TXT into ASAN-Master-Folder or download locally.',
-    ],
-    features: [
-      '100% offline-ready IndexedDB vault storage with zero network dependency',
-      'Deterministic <=16-char exam code generation',
-      'Auto-synced with Academic Calendar and Online Exam Hall timers',
-      'Built-in PDF scanner and Web Share Level 2 link sharing',
-    ],
-  },
-  {
-    id: 'whiteboards',
-    title: 'ASAN Paper · Scientific Whiteboards Studio (PRO Plan)',
-    category: 'STEM & Labs',
-    tier: 'Pro / Elite',
-    summary:
-      'Pro multi-page A4 (794×1123px) scientific whiteboard with 6 SuperNav studio modes, 5 pen styles, dual laser pointer, Virtual Geometry Box with Locked Geometry Tool Ink Barrier, 65 interactive lab presets, zero-eval math parser, and Save PDF to Master Drive.',
-    steps: [
-      'Select a studio mode from SuperNav (Ink & Pen, Geometry Box, Shapes & Lab, Tables & Graphs, Insert & Printout, Paper Templates).',
-      'Use the Virtual Geometry Box (15cm Ruler, 180° Protractor, 45°/30° Set Squares, Compass); when locked, the physical edges act as an impenetrable ink barrier.',
-      'Insert interactive apparatus (pulley systems, circuits, optical benches) with live kinematics, or parse math formulas recursively.',
-      'Click "Save PDF to Master Drive" to archive your multi-page session directly into ASAN-Master-Folder.',
-    ],
-    features: [
-      'Multi-page A4 canvas with 9 independent rendering layers',
-      'Locked Geometry Tool Ink Barrier clipping strokes at exact physical tool edges',
-      '65 STEM laboratory and geometry presets with live physics kinematic readouts',
-      'Save PDF directly to Master Drive vault or export as .asan.json',
-    ],
-  },
-];
 
 export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }) => {
   const upcoming = [
@@ -630,18 +221,19 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }
           </div>
           <div className="space-y-2 flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-cyan-300">
-                Documentation Relocated
+              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-cyan-300">
+                In-App Documentation
               </span>
+              <span aria-hidden="true">·</span>
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 Standard v1.14 Architecture
               </span>
             </div>
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-              Complete App Documentation is Exclusively in &ldquo;About the Creators&rdquo;
+              Dedicated Documentation Inside Every App
             </h2>
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              To keep your study workspace organized, full interactive documentation, how-to guides, and feature references for all {APP_DOCS_CATALOG.length} applications and virtual laboratories (including ExamLedger, ASAN Paper Whiteboards, Computer Lab PDM, and Physics/Chemistry simulations) are now housed strictly under <strong>About the Creators</strong>.
+              Every app and virtual lab now embeds its own complete guide directly inside its workspace (via <strong>App Docs</strong> and SuperNav Documentation views, including the full <strong>PDM v1.1 Java Specification</strong> inside Computer Lab). You can also search all {APP_DOCS_CATALOG.length} app manuals together in <strong>About the Creators</strong>.
             </p>
             <div className="pt-1">
               <button
@@ -650,7 +242,7 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }
                 className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-blue-700 active:scale-95 transition-all cursor-pointer"
               >
                 <BookOpen className="h-4 w-4" />
-                <span>Open Documentation in About the Creators</span>
+                <span>Browse All {APP_DOCS_CATALOG.length} Manuals</span>
               </button>
             </div>
           </div>
@@ -4365,7 +3957,7 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         )}
       </div>
 
-      {/* Official Complete App Documentation Section (Accessible ONLY in About Creators) */}
+      {/* Official Complete App Documentation Reference */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
           <div className="flex items-start gap-3">

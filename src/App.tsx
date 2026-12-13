@@ -56,6 +56,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminView } from './components/AdminView';
+import { AppGuideButton } from './components/AppGuideModal';
 import { AuthGate } from './components/AuthGate';
 import { CalendarView } from './components/CalendarView';
 import { CasioFx82MsView } from './components/CasioFx82MsView';
@@ -2822,8 +2823,28 @@ const MainShell: React.FC = () => {
             )}
           </div>
 
-          {/* Right: Theme Toggle + Notification Bell + Switch + Points/Plan CTA */}
+          {/* Right: App Docs + Theme Toggle + Notification Bell + Switch + Points/Plan CTA */}
           <div className="flex items-center gap-2 shrink-0">
+            <AppGuideButton
+              appId={section}
+              compact
+              onOpenExtendedDocs={
+                [
+                  'computer-lab',
+                  'physics-lab',
+                  'chemistry-lab',
+                  'motion-3d',
+                  'pdf-tool',
+                  'whiteboards',
+                  'notes',
+                ].includes(section)
+                  ? () => setAppSubView(section, 'docs')
+                  : undefined
+              }
+              extendedLabel={
+                section === 'computer-lab' ? 'PDM v1.1 Java Guide' : 'Open Docs View'
+              }
+            />
             <button
               type="button"
               onClick={toggleTheme}

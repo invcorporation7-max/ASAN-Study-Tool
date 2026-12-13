@@ -1003,7 +1003,10 @@ export const TimersView: React.FC<TimersViewProps> = ({
         classes: existingLedger?.class || ['11'],
         subjects: finalSubjects,
         date: formattedDate,
+        time: seatTime || '09:00',
+        writingTime: Math.max(1, Number(writingMinutes || 180)),
         statusMode: 'ONLINE',
+        syllabusCount: (existingLedger?.syllabus || []).length || 1,
         existingCodes: ledgerExamQueue.map((item) => item.code),
       });
 

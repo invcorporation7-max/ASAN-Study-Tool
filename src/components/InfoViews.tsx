@@ -1,12 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   Check,
   ChevronDown,
   CloudUpload,
+  Code2,
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
+  FlaskConical,
   Gauge,
   Gift,
   Globe,
@@ -14,6 +19,7 @@ import {
   KeyRound,
   Keyboard,
   Layers,
+  LayoutDashboard,
   Lock,
   Mail,
   Moon,
@@ -67,9 +73,19 @@ import {
 import { buildAllLocalBackupBundle, loadBootVisualPrefs, saveBootVisualPrefs } from '../lib/localWorkspaceStore';
 import {
   APP_SHORTCUT_CATALOG,
+  CHEM_LAB_SPECS_UPDATED_EVENT,
+  COMPUTER_LAB_COMPONENT_META,
+  COMPUTER_LAB_LAYOUT_UPDATED_EVENT,
+  DASHBOARD_PREFS_UPDATED_EVENT,
+  DASHBOARD_WIDGET_META,
+  DEFAULT_DASHBOARD_WIDGET_ORDER,
   DEFAULT_GENERAL_ACTION_SHORTCUTS,
+  DEFAULT_HIDDEN_WIDGETS,
   DEFAULT_STUDIO_SHORTCUTS,
+  DEFAULT_WIDGET_SIZES,
   GENERAL_ACTION_SHORTCUT_CATALOG,
+  SIDENAV_ANIMATION_OPTIONS,
+  SIDENAV_PREFS_UPDATED_EVENT,
   STUDIO_SHORTCUT_CATALOG,
   SUGGESTED_APP_SHORTCUTS,
   type GeneralActionShortcutId,
@@ -83,30 +99,48 @@ import {
   formatLeastCountLabel,
   getEffectiveStopwatchLeastCountUs,
   loadAppShortcuts,
+  loadChemLabSpecs,
+  loadComputerLabLayoutPrefs,
+  loadDashboardPrefs,
   loadGeneralActionShortcuts,
   loadMeasurementLeastCounts,
+  loadSidenavPrefs,
   loadStopwatchPrefs,
   loadStudioShortcuts,
   loadSuperNavHoverPrefs,
   remeasureComputerStopwatchLeastCount,
+  resetChemLabSpecs,
+  resetComputerLabLayoutPrefs,
   resetMeasurementLeastCounts,
+  resetSidenavPrefs,
   saveAppShortcuts,
+  saveChemLabSpecs,
+  saveComputerLabLayoutPrefs,
+  saveDashboardPrefs,
   saveGeneralActionShortcuts,
   saveManualStopwatchLeastCount,
   saveMeasurementLeastCounts,
+  saveSidenavPrefs,
   saveStudioShortcuts,
   saveSuperNavHoverPrefs,
 } from '../lib/workspacePrefs';
 import type {
   AppShortcutMap,
   CardRadiusOption,
+  ChemistryLabSpecs,
+  ComputerLabComponentId,
+  ComputerLabComponentSize,
+  ComputerLabLayoutPrefs,
   ContactMessageItem,
   CreditContributorItem,
+  DashboardPreferences,
+  DashboardWidgetId,
   FontStyleOption,
   LoadingScreenStyle,
   NavSection,
   PointRewardsConfig,
   ProfileStatusOption,
+  SidenavAppearancePrefs,
   TransitionEffectStyle,
   UiDensityOption,
   WorkspacePermissionsConfig,
@@ -552,9 +586,43 @@ export const PlansView: React.FC<PlansViewProps> = ({
   const [superNavHoverPrefs, setSuperNavHoverPrefs] = useState<SuperNavHoverPrefs>(() =>
     loadSuperNavHoverPrefs(userKey)
   );
+  const [sidenavPrefs, setSidenavPrefs] = useState<SidenavAppearancePrefs>(() =>
+    loadSidenavPrefs(userKey)
+  );
+  const [dashboardPrefs, setDashboardPrefs] = useState<DashboardPreferences>(() =>
+    loadDashboardPrefs(userKey)
+  );
+  const [computerLabLayout, setComputerLabLayout] = useState<ComputerLabLayoutPrefs>(() =>
+    loadComputerLabLayoutPrefs(userKey)
+  );
+  const [chemSpecs, setChemSpecs] = useState<ChemistryLabSpecs>(() =>
+    loadChemLabSpecs(userKey)
+  );
+  const [labSpecsNotice, setLabSpecsNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
+    setSidenavPrefs(loadSidenavPrefs(userKey));
+    setDashboardPrefs(loadDashboardPrefs(userKey));
+    setComputerLabLayout(loadComputerLabLayoutPrefs(userKey));
+    setChemSpecs(loadChemLabSpecs(userKey));
+  }, [userKey]);
+
+  useEffect(() => {
+    const syncDash = () => setDashboardPrefs(loadDashboardPrefs(userKey));
+    const syncSide = () => setSidenavPrefs(loadSidenavPrefs(userKey));
+    const syncComp = () => setComputerLabLayout(loadComputerLabLayoutPrefs(userKey));
+    const syncChem = () => setChemSpecs(loadChemLabSpecs(userKey));
+    window.addEventListener(DASHBOARD_PREFS_UPDATED_EVENT, syncDash);
+    window.addEventListener(SIDENAV_PREFS_UPDATED_EVENT, syncSide);
+    window.addEventListener(COMPUTER_LAB_LAYOUT_UPDATED_EVENT, syncComp);
+    window.addEventListener(CHEM_LAB_SPECS_UPDATED_EVENT, syncChem);
+    return () => {
+      window.removeEventListener(DASHBOARD_PREFS_UPDATED_EVENT, syncDash);
+      window.removeEventListener(SIDENAV_PREFS_UPDATED_EVENT, syncSide);
+      window.removeEventListener(COMPUTER_LAB_LAYOUT_UPDATED_EVENT, syncComp);
+      window.removeEventListener(CHEM_LAB_SPECS_UPDATED_EVENT, syncChem);
+    };
   }, [userKey]);
 
   // Keyboard Shortcuts state (General vs. App-Specific)
@@ -1593,6 +1661,604 @@ export const PlansView: React.FC<PlansViewProps> = ({
                 }`}
               />
             </button>
+          </div>
+        </div>
+
+        {/* Sidenav Open Animations, Theme Edge Glow & Background Dimming */}
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                Sidenav Open &amp; Close Animations, Theme Glow &amp; Backdrop Dimming
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Customize how the left navigation drawer reveals, highlights its edges in your active Light/Dark or custom visual theme, and dims the workspace behind it.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSidenavPrefs(resetSidenavPrefs(userKey))}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              <RotateCcw className="h-3 w-3" /> Reset Sidenav
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            {SIDENAV_ANIMATION_OPTIONS.map((opt) => {
+              const selected = sidenavPrefs.animation === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSidenavPrefs(saveSidenavPrefs(userKey, { animation: opt.id }))}
+                  className={`rounded-lg border p-2.5 text-left transition ${
+                    selected
+                      ? 'border-blue-600 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 ring-1 ring-blue-500/40'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-blue-400'
+                  }`}
+                >
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {opt.label}
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                    {opt.description}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Theme-Matched Sidenav Edge Glow
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Illuminates the right edge of the navigation drawer using your active Light/Dark or custom FX theme accent.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Theme-Matched Sidenav Edge Glow"
+                  aria-checked={sidenavPrefs.glowEnabled}
+                  onClick={() =>
+                    setSidenavPrefs(saveSidenavPrefs(userKey, { glowEnabled: !sidenavPrefs.glowEnabled }))
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                    sidenavPrefs.glowEnabled
+                      ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 dark:bg-cyan-500'
+                      : 'border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                      sidenavPrefs.glowEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+              {sidenavPrefs.glowEnabled && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mr-1">
+                    Glow Intensity:
+                  </span>
+                  {(['subtle', 'medium', 'vivid'] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() =>
+                        setSidenavPrefs(saveSidenavPrefs(userKey, { glowIntensity: lvl }))
+                      }
+                      className={`rounded-md border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                        sidenavPrefs.glowIntensity === lvl
+                          ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 text-white'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Dim Background When Sidenav Opens
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Softly dims the main workspace canvas when you open or expand the navigation drawer.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Dim Background When Sidenav Opens"
+                  aria-checked={sidenavPrefs.dimBackground}
+                  onClick={() =>
+                    setSidenavPrefs(saveSidenavPrefs(userKey, { dimBackground: !sidenavPrefs.dimBackground }))
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                    sidenavPrefs.dimBackground
+                      ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 dark:bg-cyan-500'
+                      : 'border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                      sidenavPrefs.dimBackground ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+              {sidenavPrefs.dimBackground && (
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Dim Opacity:
+                  </span>
+                  <input
+                    type="range"
+                    min={0.12}
+                    max={0.68}
+                    step={0.04}
+                    value={sidenavPrefs.dimOpacity}
+                    onChange={(e) =>
+                      setSidenavPrefs(
+                        saveSidenavPrefs(userKey, { dimOpacity: Number(e.target.value) })
+                      )
+                    }
+                    className="flex-1 accent-blue-600"
+                    aria-label="Sidenav background dim opacity"
+                  />
+                  <span className="w-10 text-right font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                    {Math.round(sidenavPrefs.dimOpacity * 100)}%
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Dashboard Layout Customization inside Settings */}
+      <div
+        id="supernav-plans-dashboard"
+        className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 asan-card-hover"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <LayoutDashboard className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+              <span>Dashboard Customization</span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Show or hide dashboard widgets, reorder cards, and set half/full column width or 1x/2x height directly from Settings.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const reset: DashboardPreferences = {
+                order: [...DEFAULT_DASHBOARD_WIDGET_ORDER],
+                hidden: [...DEFAULT_HIDDEN_WIDGETS],
+                sizes: { ...DEFAULT_WIDGET_SIZES },
+              };
+              setDashboardPrefs(reset);
+              saveDashboardPrefs(userKey, reset);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Reset Dashboard Default
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {dashboardPrefs.order.map((wId, idx) => {
+            const meta = DASHBOARD_WIDGET_META[wId];
+            if (!meta) return null;
+            const isHidden = dashboardPrefs.hidden.includes(wId);
+            const size = dashboardPrefs.sizes?.[wId] || DEFAULT_WIDGET_SIZES[wId] || { colSpan: 1, rowSpan: 1 };
+            const updateDash = (next: DashboardPreferences) => {
+              setDashboardPrefs(next);
+              saveDashboardPrefs(userKey, next);
+            };
+            const moveDash = (dir: -1 | 1) => {
+              const target = idx + dir;
+              if (target < 0 || target >= dashboardPrefs.order.length) return;
+              const nextOrder = [...dashboardPrefs.order];
+              const [moved] = nextOrder.splice(idx, 1);
+              nextOrder.splice(target, 0, moved);
+              updateDash({ ...dashboardPrefs, order: nextOrder });
+            };
+            return (
+              <div
+                key={wId}
+                className={`rounded-lg border p-3 flex flex-col justify-between gap-2 ${
+                  isHidden
+                    ? 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 opacity-75'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {meta.label}
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                      #{idx + 1} · {size.colSpan === 2 ? 'Full' : 'Half'} W · {size.rowSpan === 2 ? '2x' : '1x'} H
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const hidden = isHidden
+                        ? dashboardPrefs.hidden.filter((x) => x !== wId)
+                        : [...dashboardPrefs.hidden, wId];
+                      updateDash({ ...dashboardPrefs, hidden });
+                    }}
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium shrink-0 ${
+                      isHidden
+                        ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        : 'border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    }`}
+                  >
+                    {isHidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                    {isHidden ? 'Show' : 'Hide'}
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-200/70 dark:border-slate-700/60 pt-2">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateDash({
+                          ...dashboardPrefs,
+                          sizes: {
+                            ...(dashboardPrefs.sizes || {}),
+                            [wId]: { ...size, colSpan: size.colSpan === 2 ? 1 : 2 },
+                          },
+                        })
+                      }
+                      className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      {size.colSpan === 2 ? 'Full W' : 'Half W'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateDash({
+                          ...dashboardPrefs,
+                          sizes: {
+                            ...(dashboardPrefs.sizes || {}),
+                            [wId]: { ...size, rowSpan: size.rowSpan === 2 ? 1 : 2 },
+                          },
+                        })
+                      }
+                      className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      {size.rowSpan === 2 ? '2x H' : '1x H'}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveDash(-1)}
+                      aria-label={`Move ${meta.label} up`}
+                      className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-slate-600 dark:text-slate-300 disabled:opacity-35"
+                    >
+                      <ArrowUp className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === dashboardPrefs.order.length - 1}
+                      onClick={() => moveDash(1)}
+                      aria-label={`Move ${meta.label} down`}
+                      className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-slate-600 dark:text-slate-300 disabled:opacity-35"
+                    >
+                      <ArrowDown className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Computer Lab Component Customization & Chemistry Lab Apparatus Specifications */}
+      <div
+        id="supernav-plans-labs"
+        className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-6 asan-card-hover"
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <Code2 className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+                <span>Computer Lab Component Customization</span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Show or hide Computer Lab panels, reorder them in the Customizable Workbench, and set panel sizes (Compact / Normal / Large) and column spans.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setComputerLabLayout(resetComputerLabLayoutPrefs(userKey));
+                setLabSpecsNotice('Reset Computer Lab components to default layout.');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Reset Computer Lab
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {computerLabLayout.order.map((compId, idx) => {
+              const meta = COMPUTER_LAB_COMPONENT_META[compId];
+              const item = computerLabLayout.items[compId];
+              if (!meta || !item) return null;
+              const moveComp = (dir: -1 | 1) => {
+                const target = idx + dir;
+                if (target < 0 || target >= computerLabLayout.order.length) return;
+                const nextOrder = [...computerLabLayout.order];
+                const [moved] = nextOrder.splice(idx, 1);
+                nextOrder.splice(target, 0, moved);
+                setComputerLabLayout(
+                  saveComputerLabLayoutPrefs(userKey, { ...computerLabLayout, order: nextOrder })
+                );
+              };
+              const updateItemPref = (
+                patch: Partial<{ visible: boolean; size: ComputerLabComponentSize; span: 'half' | 'full' }>
+              ) => {
+                setComputerLabLayout(
+                  saveComputerLabLayoutPrefs(userKey, {
+                    ...computerLabLayout,
+                    items: {
+                      ...computerLabLayout.items,
+                      [compId]: { ...item, ...patch },
+                    },
+                  })
+                );
+              };
+              return (
+                <div
+                  key={compId}
+                  className={`rounded-lg border p-3 space-y-2 ${
+                    item.visible
+                      ? 'border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-950/40 opacity-70'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        #{idx + 1} · {meta.label}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {meta.description}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => updateItemPref({ visible: !item.visible })}
+                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-semibold shrink-0 ${
+                        item.visible
+                          ? 'border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {item.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                      {item.visible ? 'Shown' : 'Hidden'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 dark:border-slate-700/60 pt-2">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(['compact', 'normal', 'large'] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => updateItemPref({ size: sz })}
+                          className={`rounded border px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                            item.size === sz
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateItemPref({ span: item.span === 'full' ? 'half' : 'full' })
+                        }
+                        className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        {item.span === 'full' ? 'Full Width' : 'Half Width'}
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveComp(-1)}
+                        aria-label={`Move ${meta.label} up`}
+                        className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-slate-600 dark:text-slate-300 disabled:opacity-35"
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === computerLabLayout.order.length - 1}
+                        onClick={() => moveComp(1)}
+                        aria-label={`Move ${meta.label} down`}
+                        className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-slate-600 dark:text-slate-300 disabled:opacity-35"
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Chemistry Lab Apparatus Capacities & Least Counts */}
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <FlaskConical className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Chemistry Lab Apparatus Capacities &amp; Least Counts</span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Configure glassware volume limits and least counts for test tubes, pipettes, burettes, beakers, and reagent droppers.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setChemSpecs(resetChemLabSpecs(userKey));
+                setLabSpecsNotice('Reset Chemistry Lab capacities and least counts to standard ISC defaults.');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Reset Chemistry Defaults
+            </button>
+          </div>
+
+          {labSpecsNotice && (
+            <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+              {labSpecsNotice}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {(
+              [
+                {
+                  key: 'testTubeCapacityMl',
+                  label: 'Test Tube Capacity (mL)',
+                  presets: [15, 20, 25],
+                  min: 5,
+                  max: 50,
+                  step: '1',
+                },
+                {
+                  key: 'pipetteCapacityMl',
+                  label: 'Pipette Capacity (mL)',
+                  presets: [10, 20, 25],
+                  min: 5,
+                  max: 50,
+                  step: '1',
+                },
+                {
+                  key: 'buretteCapacityMl',
+                  label: 'Burette Capacity (mL)',
+                  presets: [25, 50, 100],
+                  min: 10,
+                  max: 100,
+                  step: '5',
+                },
+                {
+                  key: 'buretteLeastCountMl',
+                  label: 'Burette Least Count (mL)',
+                  presets: [0.05, 0.1, 0.2],
+                  min: 0.01,
+                  max: 1,
+                  step: '0.01',
+                },
+                {
+                  key: 'beakerCapacityMl',
+                  label: 'Beaker Capacity (mL)',
+                  presets: [100, 250, 500],
+                  min: 50,
+                  max: 1000,
+                  step: '25',
+                },
+                {
+                  key: 'beakerLeastCountMl',
+                  label: 'Beaker Least Count (mL)',
+                  presets: [1, 5, 10],
+                  min: 0.5,
+                  max: 50,
+                  step: '0.5',
+                },
+                {
+                  key: 'dropVolumeMl',
+                  label: 'Dropper Volume per Drop (mL)',
+                  presets: [0.04, 0.05, 0.1],
+                  min: 0.01,
+                  max: 0.25,
+                  step: '0.01',
+                },
+              ] as const
+            ).map((item) => {
+              const cur = chemSpecs[item.key];
+              return (
+                <div
+                  key={item.key}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {item.label}
+                    </span>
+                    <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                      {cur} mL
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {item.presets.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => {
+                          const updated = saveChemLabSpecs(userKey, { [item.key]: p });
+                          setChemSpecs(updated);
+                          setLabSpecsNotice(`Set ${item.label} to ${updated[item.key]} mL.`);
+                        }}
+                        className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                          Math.abs(cur - p) < 1e-6
+                            ? 'border-emerald-600 dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {p} mL
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={item.min}
+                      max={item.max}
+                      step={item.step}
+                      value={cur}
+                      aria-label={item.label}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (Number.isFinite(val) && val > 0) {
+                          const updated = saveChemLabSpecs(userKey, { [item.key]: val });
+                          setChemSpecs(updated);
+                        }
+                      }}
+                      className="w-24 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-xs text-slate-900 dark:text-slate-100"
+                    />
+                    <span className="text-[11px] font-mono text-slate-500">mL</span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -3987,42 +4653,53 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
 
 
 
-      {/* About Site & Release Tag v1.14 */}
+      {/* About Site & Release Tag v1.15 */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 asan-card-hover asan-elite-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.14</span>
+              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.15</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Current production release highlights and active under-development roadmap for ASAN-Study_tool.
+              Current production release highlights for ASAN-Study_tool v1.15.
             </p>
           </div>
-          <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-400 px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800">
-            ASAN v1.14
+          <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800">
+            ASAN v1.15
           </span>
         </div>
 
         <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-5">
           <li>
-            <strong>Computer Lab v1.14 Upgrade · Token Highlighting &amp; IPO Dry-Run Debugger:</strong> Legend-matched syntax highlighting in Section 02 (Data Types, Keywords, Methods, Strings &amp; Numbers, Comments / Javadoc), step-by-step IPO Cycle analyzer (Input variables &amp; mismatch offsets, Process variable deltas &amp; type verification, Error-creating assignments, Output types &amp; emphasized output lines), Method Jumps call-chain recording across methods, and Logical Error Dry-Run diagnostics.
+            <strong>Virtual Practical Labs Suite · 3-Mode Architecture (Exam, Learning, &amp; Practice):</strong> Full-spectrum modes deployed across Physics, Chemistry, and Computer Virtual Labs:
+            <ul className="list-circle pl-5 mt-1 space-y-1 text-slate-500 dark:text-slate-400">
+              <li>
+                <strong>Exam Mode:</strong> Immediate user-defined Full Marks prompt modal; official ASAN Practical Question Paper (Computer ISC 1-out-of-3 selection, Chemistry compulsory Titration &amp; Salt Analysis, Physics 6&times;10 set-grid selection); blank dedicated workspace lockdown; strict proctoring overlay (notification mute and exit warning barrier); digital Answer Booklet with whiteboard tools and data tables graded against answer key (&plusmn;2% numerical tolerance, consecutive titration concordance penalty); and single-chance program execution with contributor &amp; user test cases.
+              </li>
+              <li>
+                <strong>Learning Mode:</strong> Standard unconstrained lab workbench with live coincided values, observation formulas, auto-generated algorithms and VDT, and interactive IPO debugger.
+              </li>
+              <li>
+                <strong>Practice Mode:</strong> Rapid objective drills (Vernier calliper readings, reagent observations, algorithm trace quizzes), live elapsed time-spent counter, and debugger disabled.
+              </li>
+            </ul>
           </li>
           <li>
-            <strong>Chemistry Lab v1.14 Renovation · Divided Shelves, Volumetric Titration &amp; Popups:</strong> Full-form station navigation &amp; 8-slot Apparatus Inventory placed ahead of Workstations, divided Students&apos; Shelf &amp; Teachers&apos; Shelf 3-tier racks with Drop Wise (Hold) &amp; Pinch (Solid), calibrated 20 mL Pipette (Press / Hold &amp; vessel swap) and 100 mL Burette (rotary valve, shake, meniscus scaling), and resizable Casio fx-82MS Scientific Calculator &amp; Countdown Timer popups.
+            <strong>ASAN Paper · Real-Time Collaborative Whiteboard &amp; Sharing (v1.15):</strong> Multi-user room creation, live peer synchronization across ASAN students, collaborative ink canvas, and one-click shareable session codes.
           </li>
           <li>
-            <strong>ASAN Paper v1.14 Precision Fixes:</strong> Calibrated cm scale conversion (37.795 px/cm) across inspector &amp; compass readouts, vertical-dominant orthogonal wiring, lead-spaced springs, lateral/vertical string slack droop, exact Snell&apos;s-law &amp; TIR optics inside Physics Prism, mount-aware pulley brackets, clean margin-cut silhouettes, and dashed hidden back-edges on 3D solids.
+            <strong>Universal Floating Popup Utilities:</strong> Floating, resizable, and draggable Casio fx-82MS Scientific Calculator, Stopwatch, and Countdown Timers integrated across Physics, Chemistry, Computer Lab, and ASAN Paper, with dedicated popout support.
           </li>
           <li>
-            <strong>Smooth Drawer Animations &amp; Loading Screen Hold-to-Read:</strong> Fluid CSS-accelerated SuperNav drawer transitions, persistent ExamLedger Supabase syllabus pack editing &amp; cloud saves, and interactive hold-down pause with constant per-load Words of Wisdom and live percentage readout.
+            <strong>Exam Calendar Master Card Combiner:</strong> Merge multiple scheduled practicals and theory exams into a unified master timetable card with automated conflict and syllabus tracking.
           </li>
           <li>
-            <strong>Under Development (Upcoming Extensions):</strong> Calculator Feature Extension, next-generation AI-powered Formula Calculator engine (Limited access), Specialized Calculators Suite programmable feature, and exam-style Practical Specimen Paper Generation &amp; Practice.
+            <strong>Dedicated Contributor Practical Console:</strong> Granular console panel for contributors to author ISC practical questions, test cases, qualitative schemes, and objective practice drills.
           </li>
         </ul>
       </div>
 
-      {/* Previous Releases Accordion (v1.13, v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 & v1.6) */}
+      {/* Previous Releases Accordion (v1.14 down to v1.6) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 asan-card-hover">
         <button
           type="button"
@@ -4032,10 +4709,10 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         >
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.13, v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 &amp; v1.6</span>
+              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.14 to v1.6</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click to {olderVersionsOpen ? 'collapse' : 'expand'} update headings from earlier releases v1.13, v1.12, v1.11, v1.10, v1.9, v1.8, v1.7 and v1.6.
+              Click to {olderVersionsOpen ? 'collapse' : 'expand'} archive headings from previous releases.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -4051,95 +4728,33 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         </button>
 
         {olderVersionsOpen && (
-          <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-4 text-xs text-slate-700 dark:text-slate-300">
-            <div>
-              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
-                Release v1.13
-              </div>
-              <ul className="space-y-1.5 font-medium list-disc pl-5">
-                <li>EXAMLEDGER · Exam Tracker (Basic Plan): Complete 7-screen offline exam management suite with IndexedDB &amp; Supabase persistence, &le;16-char exam codes, PDF scanner, Web Share Level 2, 5-signal priority score, and multi-format exports.</li>
-                <li>ASAN PAPER · Scientific Whiteboards Studio (PRO Plan): 9-layer A4 canvas (794&times;1123px), Virtual Geometry Box with Locked Geometry Tool Ink Barrier, 65 STEM presets, and Save PDF to Master Drive.</li>
-                <li>SuperNav Dual-Pane Sidenav &amp; Customizable Splash Screen Transition Timing with interactive evening/morning welcome screen.</li>
-              </ul>
+          <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.14:</span> Token Highlighting, IPO Dry-Run Debugger, Divided Chemistry Shelves, Volumetric Titration &amp; Popups, ASAN Paper Precision Fixes, SuperNav Drawer Animations
             </div>
-            <div>
-              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
-                Release v1.12
-              </div>
-              <ul className="space-y-1.5 font-medium list-disc pl-5">
-                <li>Computer Virtual Lab · PDM (Elite): Full Java, Python 3, and QBasic/QB64 practical record workbench featuring Progress Tracker, Multi-Class Code &amp; Virtual Data Files, Auto-Generate Main Driver, Offline Smart Test Cases &amp; Safe Random Input Generator, Bidirectional Scratch Blocks &amp; Interactive SVG Flowcharts (Low / Moderate AST / High Gemini AI), Multi-Class VDT Extractor, Authentic IDE Consoles (BlueJ, Eclipse, VS Code, IDLE, Python REPL, QB64), and Practical PDF / PNG ZIP / 24h Shareable PDF Export.</li>
-                <li>Physics Virtual Lab Specimen &amp; Magnifier Upgrade: Randomized physical specimen dimensions across Vernier Callipers, Screw Gauge, and Spherometer; default near-0 partial jaw closure with true random Zero Error; scrollable optical magnifying lenses across reading scales; and 3-row persisted Observation Tables across all 7 experiments.</li>
-                <li>SameSite=None Partitioned Session Cookies &amp; Auth Diagnostics: Signed HttpOnly session cookies issued on login, registration, and /api/me sync so direct browser tab navigation to authenticated diagnostics works cleanly alongside Bearer tokens.</li>
-              </ul>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.13:</span> EXAMLEDGER Offline Exam Management Suite, ASAN Paper Scientific Whiteboards Studio &amp; Virtual Geometry Box, SuperNav Dual-Pane Sidenav
             </div>
-            <div>
-              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
-                Release v1.11
-              </div>
-              <ul className="space-y-1.5 font-medium list-disc pl-5">
-                <li>Tech-Circles Gateway Zoom Transitions &amp; 30-Pt Loading Studio with 5 custom loading styles and transition effects</li>
-                <li>Session Anti-Data-Loss &amp; Full LocalStorage Persistence with one-click JSON export backups</li>
-                <li>Centralized Repository &amp; Contributor Master Drive Archive mirroring under immutable UID folders</li>
-                <li>Google Analytics 4 live beacon diagnostics, 16 dual-tone color presets &amp; complete per-app documentation</li>
-              </ul>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.12:</span> Computer Virtual Lab PDM (Java/Python/QBasic), Physics Specimen &amp; Magnifier Upgrade, Partitioned Session Cookies
             </div>
-            <div>
-              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
-                Release v1.10
-              </div>
-              <ul className="space-y-1.5 font-medium list-disc pl-5">
-                <li>Camera-Mounted Reference Frames (togglable) driving the 3D camera&apos;s motion and orientation without distorting objects</li>
-                <li>Resizable navigation sidebar &amp; 3D Studio side pane, non-destructive Restart from t = 0.00s, and collapsible Examples launcher</li>
-                <li>Per-object code blocks with x(t), y(t), z(t) kinematics graphing, Solidify Ground, and isolated 2D Slice canvas pinch/wheel zoom</li>
-                <li>Unified Physics &amp; Chemistry Lab Code Blocks with pouring animations, divide-into-n-parts, millisecond delays, and XML autosave</li>
-              </ul>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.11:</span> Tech-Circles Gateway Zoom Transitions, 30-Pt Loading Studio, Anti-Data-Loss LocalStorage Persistence, Contributor Master Drive Archive
             </div>
-            <div>
-              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
-                Release v1.9
-              </div>
-              <ul className="space-y-1.5 font-medium list-disc pl-5">
-                <li>Virtual Chemistry Lab &amp; Qualitative Analysis Workbench with 10-slot test tube rack, salts, indicators, and Bunsen burner</li>
-                <li>Virtual Physics Lab visual instruments suite (Simple Pendulum, Vernier Callipers, Screw Gauge, Spherometer, Hooke&apos;s Law, Stokes&apos; Law, Resonance Tube)</li>
-                <li>3D Motion Visualizer with editable 2D slice plane, coordinate transformations, and animated vector arrows</li>
-                <li>Elite styling glow cards and expanded visual theme accents</li>
-              </ul>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.10:</span> Camera-Mounted 3D Reference Frames, Resizable Navigation Sidebar, Kinematics Graphing, Unified Lab Pouring Animations
             </div>
-            <div>
-              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
-                Release v1.8
-              </div>
-              <ul className="space-y-1.5 font-medium list-disc pl-5">
-                <li>Real-Time Study Forum &amp; Upgraded Tool Mail with Summernote editor and competitive question fields</li>
-                <li>Multi-Format Study Material Repository (Photos, Videos, Text, PDFs, Office docs, Audio)</li>
-                <li>Case-Based &amp; Auto-Detect Formula Calculator + Specialized Calculators Lite</li>
-                <li>Elite Membership Tier with animated Navy/Aqua visual effects and 50% discount</li>
-                <li>Customizable Dashboard Widgets for forum, materials, and admin consoles</li>
-              </ul>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.9:</span> Virtual Chemistry Qualitative Analysis Workbench, Physics Visual Instruments Suite, 3D Motion Visualizer
             </div>
-            <div>
-              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
-                Release v1.7
-              </div>
-              <ul className="space-y-1.5 font-medium list-disc pl-5">
-                <li>Specialized STEM Calculators Suite (Pro &amp; Admin): Calculus, Coordinate Geometry, Algebra, Vector &amp; 3D, Trigonometry</li>
-                <li>Exam Countdown Timers &amp; Dashboard Pinning</li>
-                <li>Customizable Dashboard Widgets &amp; Full Dark Theme Mode</li>
-                <li>Multi-Date &amp; Recurring Calendar Scheduler</li>
-                <li>Admin Contributor Credits, Tool Scrolling Polish &amp; Spectra AI Status</li>
-              </ul>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.8:</span> Real-Time Study Forum, Tool Mail, Multi-Format Study Material Repository, Case-Based Formula Calculator, Elite Membership Tier
             </div>
-            <div>
-              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mb-1.5">
-                Release v1.6
-              </div>
-              <ul className="space-y-1.5 font-medium list-disc pl-5">
-                <li>Casio fx-82MS Scientific Calculator Simulator</li>
-                <li>Admin Point Verification &amp; Super Action Point Control</li>
-                <li>PDF Studio Whole-PDF Import, Camera Scan &amp; Auto-Renumbering</li>
-                <li>Custom Sidebar App Pinning &amp; Workspace Function Permissions</li>
-                <li>Study Material 70% Owner Royalty &amp; Mobile/Tablet Layout Fixes</li>
-              </ul>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.7:</span> Specialized STEM Calculators Suite (Calculus, Vectors, Coordinate Geometry), Exam Countdown Timers, Multi-Date Calendar Scheduler
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.6:</span> Casio fx-82MS Scientific Calculator Simulator, Whole-PDF Studio &amp; Camera Scan, Admin Super Action Point Control
             </div>
           </div>
         )}

@@ -3,10 +3,13 @@ import {
   Check,
   CloudUpload,
   Copy,
+  ExternalLink,
+  Eye,
   Globe,
   Inbox,
   Lock,
   Mail,
+  Pencil,
   Send,
   Shield,
   Trash2,
@@ -26,6 +29,8 @@ import type {
   InAppMessageItem,
   StudyNotePage,
   ToolUserSummary,
+  WhiteboardShareMailSpec,
+  WhiteboardSharePermission,
 } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ForumAttachmentGrid } from './ForumAttachmentViewer';
@@ -50,11 +55,13 @@ function stripHtmlPlain(html: string): string {
 interface MessagesViewProps {
   notePages: StudyNotePage[];
   preselectedNoteId?: number | null;
+  onOpenWhiteboard?: (roomId: string, permission: WhiteboardSharePermission) => void;
 }
 
 export const MessagesView: React.FC<MessagesViewProps> = ({
   notePages,
   preselectedNoteId = null,
+  onOpenWhiteboard,
 }) => {
   const {
     dbUser,
@@ -1192,6 +1199,61 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                         {m.attachments && m.attachments.length > 0 && (
                           <ForumAttachmentGrid attachments={m.attachments} />
                         )}
+                        {m.questionSpec &&
+                          (m.questionSpec as { kind?: string }).kind === 'whiteboard_share' && (
+                            <div className="mt-2 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/30 p-3 flex flex-wrap items-center justify-between gap-3">
+                              <div className="space-y-0.5 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                                  <span>
+                                    {(m.questionSpec as WhiteboardShareMailSpec).boardTitle ||
+                                      'Shared Whiteboard'}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400">
+                                    Room: {(m.questionSpec as WhiteboardShareMailSpec).roomId}
+                                  </span>
+                                  {(m.questionSpec as WhiteboardShareMailSpec).permission === 'view' ? (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                                      <Eye className="h-3 w-3" /> View Only
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                      <Pencil className="h-3 w-3" /> Collaborate (Edit)
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (tab === 'inbox' && !m.isRead) handleMarkRead(m.id);
+                                  const spec = m.questionSpec as WhiteboardShareMailSpec;
+                                  const perm: WhiteboardSharePermission =
+                                    spec.permission === 'view' ? 'view' : 'collab';
+                                  if (onOpenWhiteboard) {
+                                    onOpenWhiteboard(spec.roomId, perm);
+                                  } else if (typeof window !== 'undefined') {
+                                    window.history.replaceState(
+                                      {},
+                                      '',
+                                      `/?room=${encodeURIComponent(spec.roomId)}&access=${perm}`
+                                    );
+                                    window.dispatchEvent(
+                                      new CustomEvent('asan-open-whiteboard', {
+                                        detail: { roomId: spec.roomId, permission: perm },
+                                      })
+                                    );
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white shrink-0"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                {(m.questionSpec as WhiteboardShareMailSpec).permission === 'view'
+                                  ? 'Open View-Only Board'
+                                  : 'Collaborate on Board'}
+                              </button>
+                            </div>
+                          )}
                         {m.attachmentTitle && (
                           <div className="text-xs font-medium text-blue-600 dark:text-blue-400">
                             Attached A4 Note: {m.attachmentTitle}
@@ -1200,19 +1262,33 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                       </div>
                     </div>
 
-                    {(m.senderId === dbUser?.id || m.recipientId === dbUser?.id) && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeleteMsgTarget(m);
-                        }}
-                        className="rounded p-1.5 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400 shrink-0"
-                        aria-label="Delete message"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {tab === 'inbox' && !m.isRead && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMarkRead(m.id);
+                          }}
+                          className="rounded-md border border-blue-200 dark:border-blue-800 px-2 py-1 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 whitespace-nowrap"
+                        >
+                          Mark read
+                        </button>
+                      )}
+                      {(m.senderId === dbUser?.id || m.recipientId === dbUser?.id) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteMsgTarget(m);
+                          }}
+                          className="rounded p-1.5 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400 shrink-0"
+                          aria-label="Delete message"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}

@@ -51,7 +51,7 @@ import {
   getHydratedWorkspaceState,
   saveWorkspaceStateToDb,
 } from '../lib/workspaceStateSync';
-import type { NavSection } from '../types';
+import type { NavSection, WhiteboardSharePermission } from '../types';
 import { InlineAppDocsPanel } from './AppGuideModal';
 import {
   useWorkspaceUtilityTools,
@@ -479,6 +479,19 @@ export const WhiteboardsView: React.FC<{
     return 'asan-studio-room';
   }, []);
 
+  const initialRoomAccess = useMemo<WhiteboardSharePermission>(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('access') === 'view') return 'view';
+    }
+    return 'collab';
+  }, []);
+
+  const [roomAccess, setRoomAccess] = useState<WhiteboardSharePermission>(initialRoomAccess);
+  const isViewOnly = roomAccess === 'view';
+  const isViewOnlyRef = useRef(isViewOnly);
+  isViewOnlyRef.current = isViewOnly;
+
   const [state, setState] = useState<WhiteboardState>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -498,7 +511,9 @@ export const WhiteboardsView: React.FC<{
   const clientIdRef = useRef(`wb-${Math.random().toString(36).slice(2, 9)}`);
 
   // Studio UI tool state
-  const [leftTool, setLeftTool] = useState<LeftTool>('pen');
+  const [leftTool, setLeftTool] = useState<LeftTool>(() =>
+    initialRoomAccess === 'view' ? 'pan' : 'pen'
+  );
   const [penStyle, setPenStyle] = useState<PenStyle>('ballpoint');
   const [penColor, setPenColor] = useState('#0F172A');
   const [customSwatches, setCustomSwatches] = useState<string[]>([]);
@@ -660,6 +675,20 @@ export const WhiteboardsView: React.FC<{
     []
   );
 
+  useEffect(() => {
+    const onOpenWhiteboard = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ roomId?: string; permission?: WhiteboardSharePermission }>)
+        .detail;
+      if (!detail?.roomId) return;
+      const perm: WhiteboardSharePermission = detail.permission === 'view' ? 'view' : 'collab';
+      setRoomAccess(perm);
+      setLeftTool(perm === 'view' ? 'pan' : 'pen');
+      void openOrCreateNotebook(detail.roomId);
+    };
+    window.addEventListener('asan-open-whiteboard', onOpenWhiteboard);
+    return () => window.removeEventListener('asan-open-whiteboard', onOpenWhiteboard);
+  }, [openOrCreateNotebook]);
+
   // Laser state & scroll/pan ref
   const [laserPts, setLaserPts] = useState<{ pageId: string; x: number; y: number; ts: number }[]>([]);
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -680,6 +709,7 @@ export const WhiteboardsView: React.FC<{
 
   const commitState = useCallback(
     (updater: (prev: WhiteboardState) => WhiteboardState, recordUndo = true) => {
+      if (isViewOnlyRef.current) return;
       setState((prev) => {
         const next = updater(prev);
         if (next === prev) return prev;
@@ -693,7 +723,39 @@ export const WhiteboardsView: React.FC<{
     []
   );
 
+  const selectActivePage = useCallback((pageId: string) => {
+    if (isViewOnlyRef.current) {
+      isRemoteUpdateRef.current = true;
+      setState((prev) => (prev.activePageId === pageId ? prev : { ...prev, activePageId: pageId }));
+      return;
+    }
+    commitState((prev) => ({ ...prev, activePageId: pageId }), false);
+  }, [commitState]);
+
+  const handleDuplicateAsEditableCopy = useCallback(() => {
+    const nextRoomId = `wb-copy-${Date.now().toString(36)}`;
+    const cloned: WhiteboardState = {
+      ...JSON.parse(JSON.stringify(state)),
+      roomId: nextRoomId,
+      title: `${state.title || 'Shared Board'} (Copy)`,
+    };
+    setRoomAccess('collab');
+    isViewOnlyRef.current = false;
+    setLeftTool('pen');
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    setState(cloned);
+    if (typeof window !== 'undefined') {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('room', nextRoomId);
+      nextUrl.searchParams.set('access', 'collab');
+      window.history.replaceState({}, '', `${nextUrl.pathname}${nextUrl.search}`);
+    }
+    notify('Editable copy created in your workspace.');
+  }, [state]);
+
   const undo = () => {
+    if (isViewOnlyRef.current) return;
     setHistoryPast((past) => {
       if (past.length === 0) return past;
       const last = past[past.length - 1];
@@ -704,6 +766,7 @@ export const WhiteboardsView: React.FC<{
   };
 
   const redo = () => {
+    if (isViewOnlyRef.current) return;
     setHistoryFuture((fut) => {
       if (fut.length === 0) return fut;
       const next = fut[0];
@@ -741,6 +804,10 @@ export const WhiteboardsView: React.FC<{
 
     if (isRemoteUpdateRef.current) {
       isRemoteUpdateRef.current = false;
+      return;
+    }
+
+    if (isViewOnly) {
       return;
     }
 
@@ -1719,6 +1786,26 @@ export const WhiteboardsView: React.FC<{
         </div>
       </header>
 
+      {isViewOnly && (
+        <div className="px-3 sm:px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
+          <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-medium">
+            <Eye className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              <strong>View-Only Mode</strong> — You can pan, zoom, flip pages, and export PDFs, while edits to Room{' '}
+              <span className="font-mono">{state.roomId}</span> are locked.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDuplicateAsEditableCopy}
+            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold inline-flex items-center gap-1.5 shrink-0"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            Duplicate as Editable Copy
+          </button>
+        </div>
+      )}
+
       {/* HOME VIEW: SAVED WHITEBOARD NOTEBOOKS & ROOMS */}
       {wbSection === 'home' && (
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 select-text">
@@ -1745,12 +1832,13 @@ export const WhiteboardsView: React.FC<{
               </button>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setRoomAccess('collab');
                   void openOrCreateNotebook(`board-${Date.now().toString(36)}`, {
                     title: `Blank A4 Notebook`,
                     template: 'blank',
-                  })
-                }
+                  });
+                }}
                 className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
@@ -1758,37 +1846,40 @@ export const WhiteboardsView: React.FC<{
               </button>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setRoomAccess('collab');
                   void openOrCreateNotebook(`ruled-${Date.now().toString(36)}`, {
                     title: `Ruled Register`,
                     template: 'ruled',
-                  })
-                }
+                  });
+                }}
                 className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100"
               >
                 + Ruled
               </button>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setRoomAccess('collab');
                   void openOrCreateNotebook(`interleaf-${Date.now().toString(36)}`, {
                     title: `Practical Interleaf Notebook`,
                     template: 'blank',
                     interleaf: true,
-                  })
-                }
+                  });
+                }}
                 className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100"
               >
                 + Interleaf
               </button>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setRoomAccess('collab');
                   void openOrCreateNotebook(`graph-${Date.now().toString(36)}`, {
                     title: `Millimeter Graph Book`,
                     template: 'graph',
-                  })
-                }
+                  });
+                }}
                 className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100"
               >
                 + Graph
@@ -1826,6 +1917,7 @@ export const WhiteboardsView: React.FC<{
               type="button"
               onClick={() => {
                 if (!joinRoomInput.trim()) return;
+                setRoomAccess('collab');
                 void openOrCreateNotebook(joinRoomInput.trim());
                 setJoinRoomInput('');
               }}
@@ -1842,7 +1934,10 @@ export const WhiteboardsView: React.FC<{
                 <button
                   key={rm.roomId}
                   type="button"
-                  onClick={() => void openOrCreateNotebook(rm.roomId)}
+                  onClick={() => {
+                    setRoomAccess('collab');
+                    void openOrCreateNotebook(rm.roomId);
+                  }}
                   className={`text-left rounded-2xl border p-4 space-y-2 transition-colors ${
                     isCurrent
                       ? 'border-blue-500 dark:border-cyan-400 bg-white dark:bg-slate-900'
@@ -2557,6 +2652,7 @@ export const WhiteboardsView: React.FC<{
               <A4SheetCanvas
                 key={pg.id}
                 page={pg}
+                readOnly={isViewOnly}
                 pageIndex={state.pages.findIndex((p) => p.id === pg.id)}
                 isActive={pg.id === activePage.id}
                 zoom={zoom}
@@ -2580,7 +2676,7 @@ export const WhiteboardsView: React.FC<{
                 pendingPort={pendingPort?.pageId === pg.id ? pendingPort : null}
                 connectCursor={connectCursor}
                 remoteCursors={Object.values(remoteCursors).filter((c) => !c.pageId || c.pageId === pg.id)}
-                onFocusPage={() => commitState((prev) => ({ ...prev, activePageId: pg.id }), false)}
+                onFocusPage={() => selectActivePage(pg.id)}
                 onAddStroke={(st) => {
                   commitState((prev) => ({
                     ...prev,
@@ -2814,7 +2910,7 @@ export const WhiteboardsView: React.FC<{
               type="button"
               onClick={() => {
                 const idx = state.pages.findIndex((p) => p.id === activePage.id);
-                if (idx > 0) commitState((p) => ({ ...p, activePageId: p.pages[idx - 1].id }), false);
+                if (idx > 0) selectActivePage(state.pages[idx - 1].id);
               }}
               className="p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"
             >
@@ -2828,23 +2924,25 @@ export const WhiteboardsView: React.FC<{
               onClick={() => {
                 const idx = state.pages.findIndex((p) => p.id === activePage.id);
                 if (idx < state.pages.length - 1) {
-                  commitState((p) => ({ ...p, activePageId: p.pages[idx + 1].id }), false);
+                  selectActivePage(state.pages[idx + 1].id);
                 }
               }}
               className="p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                const np = createBlankPage(activePage.template, activePage.tint);
-                commitState((p) => ({ ...p, pages: [...p.pages, np], activePageId: np.id }));
-              }}
-              className="px-2 py-0.5 rounded-full bg-blue-600 text-white font-medium whitespace-nowrap"
-            >
-              + Add
-            </button>
+            {!isViewOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  const np = createBlankPage(activePage.template, activePage.tint);
+                  commitState((p) => ({ ...p, pages: [...p.pages, np], activePageId: np.id }));
+                }}
+                className="px-2 py-0.5 rounded-full bg-blue-600 text-white font-medium whitespace-nowrap"
+              >
+                + Add
+              </button>
+            )}
             <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
             {(
               [
@@ -2856,7 +2954,14 @@ export const WhiteboardsView: React.FC<{
               <button
                 key={tr}
                 type="button"
-                onClick={() => commitState((p) => ({ ...p, traversal: tr }), false)}
+                onClick={() => {
+                  if (isViewOnly) {
+                    isRemoteUpdateRef.current = true;
+                    setState((p) => ({ ...p, traversal: tr }));
+                  } else {
+                    commitState((p) => ({ ...p, traversal: tr }), false);
+                  }
+                }}
                 className={`px-2 py-0.5 rounded-full whitespace-nowrap hidden sm:inline-block ${
                   state.traversal === tr ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : ''
                 }`}
@@ -5095,7 +5200,7 @@ export const WhiteboardsView: React.FC<{
                     {state.pages.map((pg, idx) => (
                       <div
                         key={pg.id}
-                        onClick={() => commitState((p) => ({ ...p, activePageId: pg.id }), false)}
+                        onClick={() => selectActivePage(pg.id)}
                         className={`p-2.5 rounded-lg border cursor-pointer flex items-center justify-between ${
                           pg.id === activePage.id
                             ? 'border-blue-600 bg-blue-50/40 dark:bg-blue-950/20'
@@ -5217,7 +5322,10 @@ export const WhiteboardsView: React.FC<{
         collaborators={collaborators}
         isSignedIn={isSignedIn}
         onChangeDisplayName={setUserName}
-        onJoinRoom={(nextRoom) => commitState((p) => ({ ...p, roomId: nextRoom }), false)}
+        onJoinRoom={(nextRoom) => {
+          setRoomAccess('collab');
+          void openOrCreateNotebook(nextRoom);
+        }}
         onSharePdf={handleSharePdf}
         onSavePdfToMasterDrive={handleSavePdfToMasterDrive}
         onDirectPrint={() => window.print()}
@@ -5240,6 +5348,7 @@ export const WhiteboardsView: React.FC<{
 // ============================================================================
 const A4SheetCanvas: React.FC<{
   page: WhiteboardPage;
+  readOnly?: boolean;
   pageIndex: number;
   isActive: boolean;
   zoom: number;
@@ -5373,6 +5482,7 @@ const A4SheetCanvas: React.FC<{
   const handlePointerDown = (e: React.PointerEvent) => {
     props.onFocusPage();
     if (leftTool === 'pan' || e.button === 1) return;
+    if (props.readOnly) return;
     if (e.target !== sheetRef.current && e.target !== inkCanvasRef.current) return;
     const raw = toPaperCoords(e.clientX, e.clientY);
 
@@ -5424,6 +5534,7 @@ const A4SheetCanvas: React.FC<{
   const handlePointerMove = (e: React.PointerEvent) => {
     const raw = toPaperCoords(e.clientX, e.clientY);
     props.onCursorMove(raw.x, raw.y);
+    if (props.readOnly) return;
     if (props.pendingPort) {
       props.onUpdateConnectCursor(raw.x, raw.y);
     }
@@ -5447,6 +5558,10 @@ const A4SheetCanvas: React.FC<{
   };
 
   const handlePointerUp = () => {
+    if (props.readOnly) {
+      setLiveStroke(null);
+      return;
+    }
     if ((leftTool === 'laser' || props.penStyle === 'laser') && props.laserBehavior === 'hold') {
       props.onLaserPoint(0, 0, true);
     }
@@ -5503,6 +5618,7 @@ const A4SheetCanvas: React.FC<{
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
+            if (props.readOnly) return;
             const pt = toPaperCoords(e.clientX, e.clientY);
             const presetId = e.dataTransfer.getData('application/x-asan-preset');
             if (presetId) {

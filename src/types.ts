@@ -197,6 +197,13 @@ export interface CreditContributorItem {
   visualEffectSecondaryColor?: string;
 }
 
+export interface WhiteboardShareMailSpec {
+  kind: 'whiteboard_share';
+  roomId: string;
+  boardTitle: string;
+  permission: WhiteboardSharePermission;
+}
+
 export interface InAppMessageItem {
   id: number;
   senderId: number;
@@ -212,7 +219,7 @@ export interface InAppMessageItem {
   body: string;
   bodyHtml?: string;
   attachments?: ForumAttachmentItem[];
-  questionSpec?: ForumQuestionSpec | null;
+  questionSpec?: ForumQuestionSpec | WhiteboardShareMailSpec | null;
   attachmentTitle: string;
   attachmentNoteId: number | null;
   isRead: boolean;
@@ -934,3 +941,56 @@ export interface UserVaultStatusResponse {
   masterFolderPath: string;
   masterFolderSegments: string[];
 }
+
+export type SidenavAnimationStyle =
+  | 'slide'
+  | 'zoom'
+  | 'bounce'
+  | 'elastic'
+  | 'fade-scale';
+
+export interface SidenavAppearancePrefs {
+  animation: SidenavAnimationStyle;
+  glowEnabled: boolean;
+  glowIntensity: 'subtle' | 'medium' | 'vivid';
+  dimBackground: boolean;
+  dimOpacity: number;
+}
+
+export type ComputerLabComponentId =
+  | 'blueprint'
+  | 'problem'
+  | 'algorithm'
+  | 'code-editor'
+  | 'vdt-checker'
+  | 'dry-run'
+  | 'execution-cases'
+  | 'console-io';
+
+export type ComputerLabComponentSize = 'compact' | 'normal' | 'large';
+
+export interface ComputerLabComponentPref {
+  id: ComputerLabComponentId;
+  visible: boolean;
+  size: ComputerLabComponentSize;
+  span: 'half' | 'full';
+}
+
+export interface ComputerLabLayoutPrefs {
+  order: ComputerLabComponentId[];
+  items: Record<ComputerLabComponentId, ComputerLabComponentPref>;
+}
+
+export interface ChemistryLabSpecs {
+  testTubeCapacityMl: number;
+  pipetteCapacityMl: number;
+  buretteCapacityMl: number;
+  buretteLeastCountMl: number;
+  beakerCapacityMl: number;
+  beakerLeastCountMl: number;
+  dropVolumeMl: number;
+  updatedAt: string;
+}
+
+export type WhiteboardSharePermission = 'collab' | 'view';
+

@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellRing, Check, Lock, Send } from 'lucide-react';
+import { Bell, BellOff, BellRing, Check, Lock, Send } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
+import { EXAM_LOCK_EVENT, isGlobalExamLockActive } from '../lib/examLock';
 import type { NotificationItem, ToolUserSummary } from '../types';
 
 interface NotificationsViewProps {
@@ -28,6 +29,26 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   const [browserPerm, setBrowserPerm] = useState<string>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
+  const [examLocked, setExamLocked] = useState<boolean>(() => isGlobalExamLockActive());
+
+  useEffect(() => {
+    const syncLock = () => setExamLocked(isGlobalExamLockActive());
+    window.addEventListener(EXAM_LOCK_EVENT, syncLock);
+    return () => window.removeEventListener(EXAM_LOCK_EVENT, syncLock);
+  }, []);
+
+  const autoMarkedRef = React.useRef(false);
+
+  const handleMarkAllRead = useCallback(async () => {
+    if (isGuest || !dbUser) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    onCountChange?.(0);
+    try {
+      await apiFetch('/api/notifications/read-all', { method: 'PATCH' });
+    } catch {
+      // keep optimistic update
+    }
+  }, [dbUser, isGuest, onCountChange]);
 
   const loadNotifications = useCallback(async () => {
     if (isGuest || !dbUser) {
@@ -40,9 +61,17 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         apiFetch<NotificationItem[]>('/api/notifications'),
         apiFetch<ToolUserSummary[]>('/api/tool-users'),
       ]);
-      setNotifications(rows);
+      const hasUnread = rows.some((n) => !n.isRead);
+      if (hasUnread && !autoMarkedRef.current && !isGlobalExamLockActive()) {
+        autoMarkedRef.current = true;
+        setNotifications(rows.map((n) => ({ ...n, isRead: true })));
+        onCountChange?.(0);
+        void apiFetch('/api/notifications/read-all', { method: 'PATCH' }).catch(() => {});
+      } else {
+        setNotifications(rows);
+        onCountChange?.(rows.filter((n) => !n.isRead).length);
+      }
       setToolUsers(users);
-      onCountChange?.(rows.filter((n) => !n.isRead).length);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load notifications');
     } finally {
@@ -66,7 +95,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     if (typeof Notification === 'undefined') return;
     const perm = await Notification.requestPermission();
     setBrowserPerm(perm);
-    if (perm === 'granted') {
+    if (perm === 'granted' && !isGlobalExamLockActive()) {
       new Notification('ASAN-Study_tool Notifications Enabled', {
         body: 'You will receive desktop alerts for new mail, points, and study reminders.',
       });
@@ -137,6 +166,13 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {examLocked && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs font-semibold text-amber-800 dark:text-amber-200">
+          <BellOff className="h-4 w-4 shrink-0" />
+          <span>Notifications &amp; desktop alerts are muted while Exam Mode is active.</span>
+        </div>
+      )}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
@@ -251,10 +287,20 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
 
         {/* Notification Inbox */}
         <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 asan-card-hover">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
               Your Alerts ({notifications.length})
             </h2>
+            {notifications.some((n) => !n.isRead) && (
+              <button
+                type="button"
+                onClick={() => void handleMarkAllRead()}
+                className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 hover:bg-blue-100"
+              >
+                <Check className="h-3 w-3" />
+                Mark all as read
+              </button>
+            )}
           </div>
 
           {loading ? (
@@ -301,7 +347,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                       className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
                     >
                       <Check className="h-3 w-3" />
-                      Read
+                      Mark as read
                     </button>
                   )}
                 </div>

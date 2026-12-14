@@ -50,6 +50,7 @@ import { FREE_TIER_MAX_NOTES, FREE_TIER_MAX_TASKS } from '../lib/guestStore';
 import { INFINITE_POINTS_SENTINEL } from '../lib/pricing';
 import {
   CountdownPinState,
+  DASHBOARD_PREFS_UPDATED_EVENT,
   DASHBOARD_WIDGET_META,
   DEFAULT_DASHBOARD_WIDGET_ORDER,
   DEFAULT_HIDDEN_WIDGETS,
@@ -61,6 +62,7 @@ import {
   saveDashboardPrefs,
   toggleCountdownPin,
 } from '../lib/workspacePrefs';
+import { WORKSPACE_STATES_HYDRATED_EVENT } from '../lib/workspaceStateSync';
 import type {
   AdminPointTransactionsResponse,
   CalendarEventItem,
@@ -196,8 +198,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, []);
 
   useEffect(() => {
-    setPrefs(loadDashboardPrefs(userKey));
-    setPinState(loadCountdownPins(userKey));
+    const reload = () => {
+      setPrefs(loadDashboardPrefs(userKey));
+      setPinState(loadCountdownPins(userKey));
+    };
+    reload();
+    window.addEventListener(DASHBOARD_PREFS_UPDATED_EVENT, reload);
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, reload);
+    return () => {
+      window.removeEventListener(DASHBOARD_PREFS_UPDATED_EVENT, reload);
+      window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, reload);
+    };
   }, [userKey]);
 
   useEffect(() => {
@@ -1734,15 +1745,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setCustomizeOpen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              customizeOpen
-                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
+            onClick={() => {
+              onNavigate('plans');
+              requestAnimationFrame(() => {
+                document.getElementById('supernav-plans-dashboard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              });
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            Customize Dashboard
+            Customize in Settings
           </button>
 
           {isGuest ? (

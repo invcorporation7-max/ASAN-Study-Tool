@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Check, CloudUpload, Copy, Printer, Share2, Users, X } from 'lucide-react';
+import { Check, CloudUpload, Copy, Eye, Mail, Pencil, Printer, Send, Share2, Users, X } from 'lucide-react';
 import QRCode from 'qrcode';
+import { apiFetch } from '../../lib/api';
+import type { WhiteboardSharePermission } from '../../types';
 
 export const CollaborateShareModal: React.FC<{
   open: boolean;
@@ -35,11 +37,17 @@ export const CollaborateShareModal: React.FC<{
   const [joinInput, setJoinInput] = useState('');
   const [copied, setCopied] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [accessMode, setAccessMode] = useState<WhiteboardSharePermission>('collab');
+  const [mailRecipient, setMailRecipient] = useState('');
+  const [mailNote, setMailNote] = useState('');
+  const [mailPermission, setMailPermission] = useState<WhiteboardSharePermission>('collab');
+  const [mailBusy, setMailBusy] = useState(false);
+  const [mailFeedback, setMailFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const liveLink =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/?room=${encodeURIComponent(roomId)}`
-      : `/?room=${encodeURIComponent(roomId)}`;
+      ? `${window.location.origin}/?room=${encodeURIComponent(roomId)}&access=${accessMode}`
+      : `/?room=${encodeURIComponent(roomId)}&access=${accessMode}`;
 
   useEffect(() => {
     if (!open) return;
@@ -65,7 +73,10 @@ export const CollaborateShareModal: React.FC<{
       try {
         await navigator.share({
           title: `ASAN Paper · ${boardTitle}`,
-          text: `Join collaborative whiteboard room ${roomId}`,
+          text:
+            accessMode === 'view'
+              ? `View-only whiteboard link for room ${roomId}`
+              : `Join collaborative whiteboard room ${roomId}`,
           url: liveLink,
         });
         return;
@@ -74,16 +85,65 @@ export const CollaborateShareModal: React.FC<{
       }
     }
     await copyLink();
-    setStatusMsg('Collaborative link copied to clipboard.');
+    setStatusMsg(
+      accessMode === 'view'
+        ? 'View-only whiteboard link copied to clipboard.'
+        : 'Collaborative link copied to clipboard.'
+    );
+  };
+
+  const sendViaToolMail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = mailRecipient.trim();
+    if (!target) {
+      setMailFeedback({ kind: 'err', text: 'Enter recipient @username, UID, or email.' });
+      return;
+    }
+    setMailBusy(true);
+    setMailFeedback(null);
+    try {
+      const modeLabel = mailPermission === 'view' ? 'View Only' : 'Collaborate (Edit)';
+      const cleanTitle = boardTitle.trim() || 'Shared Whiteboard';
+      await apiFetch('/api/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          recipients: [target],
+          visibility: 'direct',
+          subject: `Whiteboard Share (${modeLabel}): ${cleanTitle}`,
+          body: `${displayName || 'A teammate'} shared the whiteboard "${cleanTitle}" (Room: ${roomId}) with ${modeLabel} access.${
+            mailNote.trim() ? `\n\nNote: ${mailNote.trim()}` : ''
+          }`,
+          questionSpec: {
+            kind: 'whiteboard_share',
+            roomId,
+            boardTitle: cleanTitle,
+            permission: mailPermission,
+          },
+        }),
+      });
+      setMailFeedback({
+        kind: 'ok',
+        text: `Sent ${modeLabel} whiteboard invite to ${target} via Tool Mail.`,
+      });
+      setMailRecipient('');
+      setMailNote('');
+    } catch (err) {
+      setMailFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Unable to send Tool Mail invite.',
+      });
+    } finally {
+      setMailBusy(false);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-3 sm:p-5 no-print">
-      <div className="w-full max-w-xl rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xl">
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+      <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between sticky top-0 bg-white dark:bg-slate-900 z-10">
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-900 dark:text-slate-100">
             <Users className="w-4 h-4 text-blue-600" />
-            <span>Collaborate, Share & Print</span>
+            <span>Collaborate, Share &amp; Print</span>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
             <X className="w-4 h-4" />
@@ -109,7 +169,33 @@ export const CollaborateShareModal: React.FC<{
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Live Collaborative Link</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-slate-500">Share Link Access</label>
+                  <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-950">
+                    <button
+                      type="button"
+                      onClick={() => setAccessMode('collab')}
+                      className={`px-2 py-0.5 rounded-md inline-flex items-center gap-1 font-medium ${
+                        accessMode === 'collab'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Pencil className="w-3 h-3" /> Collaborate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAccessMode('view')}
+                      className={`px-2 py-0.5 rounded-md inline-flex items-center gap-1 font-medium ${
+                        accessMode === 'view'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Eye className="w-3 h-3" /> View Only
+                    </button>
+                  </div>
+                </div>
                 <div className="flex gap-1.5">
                   <input
                     readOnly
@@ -133,7 +219,9 @@ export const CollaborateShareModal: React.FC<{
               ) : (
                 <div className="w-32 h-32 flex items-center justify-center text-slate-400">QR</div>
               )}
-              <span className="mt-1 text-[10px] font-mono text-slate-500">Scan to Join</span>
+              <span className="mt-1 text-[10px] font-mono text-slate-500">
+                {accessMode === 'view' ? 'Scan · View Only' : 'Scan · Collaborate'}
+              </span>
             </div>
           </div>
 
@@ -188,6 +276,92 @@ export const CollaborateShareModal: React.FC<{
             <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{statusMsg}</div>
           )}
 
+          {/* Share via Tool Mail */}
+          <form
+            onSubmit={sendViaToolMail}
+            className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+                <Mail className="w-3.5 h-3.5 text-blue-600" />
+                <span>Share Whiteboard via Tool Mail</span>
+              </div>
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-950">
+                <button
+                  type="button"
+                  onClick={() => setMailPermission('collab')}
+                  className={`px-2 py-0.5 rounded-md inline-flex items-center gap-1 font-medium ${
+                    mailPermission === 'collab'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Pencil className="w-3 h-3" /> Collaborate (Edit)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMailPermission('view')}
+                  className={`px-2 py-0.5 rounded-md inline-flex items-center gap-1 font-medium ${
+                    mailPermission === 'view'
+                      ? 'bg-amber-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Eye className="w-3 h-3" /> View Only
+                </button>
+              </div>
+            </div>
+
+            {!isSignedIn ? (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Sign in to send direct whiteboard collaboration or view-only invites through Tool Mail.
+              </p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    value={mailRecipient}
+                    onChange={(e) => setMailRecipient(e.target.value)}
+                    placeholder="Recipient @username, UID, or email..."
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                  <input
+                    value={mailNote}
+                    onChange={(e) => setMailNote(e.target.value)}
+                    placeholder="Optional message note..."
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {mailPermission === 'view'
+                      ? 'Recipient can open and read all pages & copy to own board, without editing yours.'
+                      : 'Recipient can edit strokes, diagrams, and pages live with you.'}
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={mailBusy}
+                    className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {mailBusy ? 'Sending...' : 'Send Invite'}
+                  </button>
+                </div>
+                {mailFeedback && (
+                  <div
+                    className={`text-[11px] font-medium ${
+                      mailFeedback.kind === 'ok'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {mailFeedback.text}
+                  </div>
+                )}
+              </>
+            )}
+          </form>
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -227,3 +401,4 @@ export const CollaborateShareModal: React.FC<{
     </div>
   );
 };
+

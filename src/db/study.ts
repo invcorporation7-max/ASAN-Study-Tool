@@ -1486,6 +1486,33 @@ export async function markNotificationRead(userId: number, notificationId: numbe
   }
 }
 
+export async function markAllNotificationsRead(userId: number) {
+  try {
+    await db
+      .update(notifications)
+      .set({ isRead: true })
+      .where(
+        and(
+          eq(notifications.isRead, false),
+          or(eq(notifications.userId, userId), isNull(notifications.userId))
+        )
+      );
+  } catch (error) {
+    if (!isDbUnavailableError(error)) throw error;
+    const store = getLocalStore();
+    let changed = false;
+    for (const item of store.notifications) {
+      if ((item.userId === userId || item.userId === null) && !item.isRead) {
+        item.isRead = true;
+        changed = true;
+      }
+    }
+    if (changed) {
+      persistLocalStore();
+    }
+  }
+}
+
 // --- STUDY MATERIAL NOTES & QUESTION PAPERS (+75 pts per question paper upload) ---
 export async function listStudyMaterials() {
   try {

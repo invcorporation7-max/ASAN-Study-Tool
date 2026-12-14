@@ -9,6 +9,7 @@ export function setGlobalExamLock(active: boolean, labLabel = ''): void {
     delete document.documentElement.dataset.examLock;
     delete document.documentElement.dataset.examLab;
   }
+  (window as unknown as { __asanExamLockActive?: boolean }).__asanExamLockActive = active;
   window.dispatchEvent(
     new CustomEvent<{ active: boolean; labLabel: string }>(EXAM_LOCK_EVENT, {
       detail: { active, labLabel },

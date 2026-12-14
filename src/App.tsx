@@ -5,6 +5,7 @@ import {
   ArrowUp,
   BarChart3,
   Bell,
+  BellOff,
   BookOpen,
   Box,
   Calculator,
@@ -100,6 +101,7 @@ import { SUPERNAV_MENUS, SuperNavProvider, useSuperNav } from './context/SuperNa
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { initGoogleAnalytics, trackGa4PageView } from './lib/analytics';
 import { apiFetch, apiOptionalAuthFetch, getPasswordSessionToken } from './lib/api';
+import { EXAM_LOCK_EVENT, isGlobalExamLockActive } from './lib/examLock';
 import { useForumSocket } from './lib/forumSocket';
 import { loadGuestWorkspace } from './lib/guestStore';
 import {
@@ -120,12 +122,14 @@ import {
   GENERAL_ACTION_SHORTCUT_EVENT,
   type GeneralActionShortcutMap,
   SHORTCUT_UPDATED_EVENT,
+  SIDENAV_PREFS_UPDATED_EVENT,
   SUPERNAV_HOVER_PREFS_UPDATED_EVENT,
   type SuperNavHoverPrefs,
   formatKeyboardEventCombo,
   isEditableTarget,
   loadAppShortcuts,
   loadGeneralActionShortcuts,
+  loadSidenavPrefs,
   loadSuperNavHoverPrefs,
 } from './lib/workspacePrefs';
 import {
@@ -145,6 +149,7 @@ import type {
   MaterialPurchaseItem,
   NavSection,
   NotificationItem,
+  SidenavAppearancePrefs,
   StudyLogItem,
   StudyMaterialItem,
   StudyNotebook,
@@ -506,6 +511,10 @@ const MainShell: React.FC = () => {
   const ACTIVE_SECTION_STORAGE_KEY = 'asan_active_section_v1';
   const [section, setSection] = useState<NavSection>(() => {
     try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('room')?.trim()) {
+        return 'whiteboards';
+      }
       const saved = sessionStorage.getItem(ACTIVE_SECTION_STORAGE_KEY) as NavSection | null;
       if (saved && Object.prototype.hasOwnProperty.call(SECTION_LABELS, saved)) {
         return saved;
@@ -531,6 +540,11 @@ const MainShell: React.FC = () => {
   const [superNavHoverPrefs, setSuperNavHoverPrefs] = useState<SuperNavHoverPrefs>(() =>
     loadSuperNavHoverPrefs(userKey)
   );
+  const [sidenavPrefs, setSidenavPrefs] = useState<SidenavAppearancePrefs>(() =>
+    loadSidenavPrefs(userKey)
+  );
+  const [sidenavAnimNonce, setSidenavAnimNonce] = useState(0);
+  const [desktopSidenavDimActive, setDesktopSidenavDimActive] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [desktopSidebarWidth, setDesktopSidebarWidth] = useState(256);
@@ -791,6 +805,7 @@ const MainShell: React.FC = () => {
     setAppShortcuts(loadAppShortcuts(userKey));
     setGeneralActionShortcuts(loadGeneralActionShortcuts(userKey));
     setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
+    setSidenavPrefs(loadSidenavPrefs(userKey));
   }, [userKey]);
 
   useEffect(() => {
@@ -804,6 +819,7 @@ const MainShell: React.FC = () => {
       setAppShortcuts(loadAppShortcuts(userKey));
       setGeneralActionShortcuts(loadGeneralActionShortcuts(userKey));
       setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
+      setSidenavPrefs(loadSidenavPrefs(userKey));
     };
     const onWorkspaceStatesHydrated = () => {
       onShortcutUpdate();
@@ -816,12 +832,14 @@ const MainShell: React.FC = () => {
     window.addEventListener(SHORTCUT_UPDATED_EVENT, onShortcutUpdate);
     window.addEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
     window.addEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
+    window.addEventListener(SIDENAV_PREFS_UPDATED_EVENT, onShortcutUpdate);
     window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onWorkspaceStatesHydrated);
     window.addEventListener('storage', onShortcutUpdate);
     return () => {
       window.removeEventListener(SHORTCUT_UPDATED_EVENT, onShortcutUpdate);
       window.removeEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
       window.removeEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
+      window.removeEventListener(SIDENAV_PREFS_UPDATED_EVENT, onShortcutUpdate);
       window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onWorkspaceStatesHydrated);
       window.removeEventListener('storage', onShortcutUpdate);
     };
@@ -1019,8 +1037,53 @@ const MainShell: React.FC = () => {
   const [searchCategory, setSearchCategory] = useState<SearchCategory>('all');
   const [searchOpen, setSearchOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  const [examLocked, setExamLocked] = useState(() => isGlobalExamLockActive());
   const searchRef = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncExamLock = () => {
+      const locked = isGlobalExamLockActive();
+      setExamLocked(locked);
+      if (locked) setBellOpen(false);
+    };
+    window.addEventListener(EXAM_LOCK_EVENT, syncExamLock);
+    return () => window.removeEventListener(EXAM_LOCK_EVENT, syncExamLock);
+  }, []);
+
+  useEffect(() => {
+    const onNavigateSection = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ section?: NavSection; scrollTargetId?: string }>).detail;
+      if (!detail?.section || !Object.prototype.hasOwnProperty.call(SECTION_LABELS, detail.section)) {
+        return;
+      }
+      navigateWithGateway(detail.section);
+      if (detail.scrollTargetId) {
+        window.setTimeout(() => {
+          document.getElementById(detail.scrollTargetId!)?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        }, 320);
+      }
+    };
+    window.addEventListener('asan-navigate-section', onNavigateSection);
+    return () => window.removeEventListener('asan-navigate-section', onNavigateSection);
+  }, [navigateWithGateway]);
+
+  const markSingleNotificationRead = useCallback((id: number) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    setUnreadNotifCount((prev) => Math.max(0, prev - 1));
+    void apiFetch(`/api/notifications/${id}/read`, { method: 'PATCH' }).catch(() => {});
+  }, []);
+
+  const markAllBellNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadNotifCount(0);
+    if (!isGuest && !examLocked) {
+      void apiFetch('/api/notifications/read-all', { method: 'PATCH' }).catch(() => {});
+    }
+  }, [isGuest, examLocked]);
 
   // Guard inaccessible routes only AFTER account profile or guest session finishes hydrating
   useEffect(() => {
@@ -1524,6 +1587,24 @@ const MainShell: React.FC = () => {
     return base.slice(0, 18);
   }, [searchResults, searchCategory]);
 
+  const canUseCustomFx = !isGuest && Boolean(dbUser?.visualEffectColor);
+  const defaultThemeSidenavVars: React.CSSProperties = useMemo(
+    () =>
+      canUseCustomFx
+        ? buildVisualEffectCssVars(dbUser?.visualEffectColor, dbUser?.visualEffectSecondaryColor, theme)
+        : ({
+            '--asan-fx-primary': theme === 'dark' ? '#38bdf8' : '#2563eb',
+            '--asan-fx-glow':
+              theme === 'dark' ? 'rgba(56, 189, 248, 0.45)' : 'rgba(37, 99, 235, 0.34)',
+            '--asan-fx-glow-soft':
+              theme === 'dark' ? 'rgba(56, 189, 248, 0.24)' : 'rgba(37, 99, 235, 0.2)',
+          } as React.CSSProperties),
+    [canUseCustomFx, dbUser?.visualEffectColor, dbUser?.visualEffectSecondaryColor, theme]
+  );
+  const shellFxStyle = canUseCustomFx
+    ? buildVisualEffectCssVars(dbUser?.visualEffectColor, dbUser?.visualEffectSecondaryColor, theme)
+    : undefined;
+
   if (loading || !bootMinElapsed || isHoldingToRead) {
     return (
       <TechnicalLoadingScreen
@@ -1966,7 +2047,7 @@ const MainShell: React.FC = () => {
                   }`}
                 >
                   <Icon className="h-4.5 w-4.5" />
-                  {item.id === 'notifications' && unreadNotifCount > 0 && (
+                  {item.id === 'notifications' && unreadNotifCount > 0 && !examLocked && (
                     <span className="absolute right-0.5 top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-blue-600 px-1 text-[9px] font-bold text-white tabular-nums">
                       {unreadNotifCount}
                     </span>
@@ -1993,7 +2074,7 @@ const MainShell: React.FC = () => {
                   />
                   <span className="truncate">{item.label}</span>
                 </span>
-                {item.id === 'notifications' && unreadNotifCount > 0 && (
+                {item.id === 'notifications' && unreadNotifCount > 0 && !examLocked && (
                   <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums">
                     {unreadNotifCount}
                   </span>
@@ -2571,10 +2652,16 @@ const MainShell: React.FC = () => {
     </div>
   );
 
-  const canUseCustomFx = !isGuest && Boolean(dbUser?.visualEffectColor);
-  const shellFxStyle = canUseCustomFx
-    ? buildVisualEffectCssVars(dbUser?.visualEffectColor, dbUser?.visualEffectSecondaryColor, theme)
-    : undefined;
+  const sidenavAnimClass = `asan-sidenav-anim-${sidenavPrefs.animation || 'slide'}`;
+  const sidenavEdgeGlowClass = !sidenavPrefs.glowEnabled
+    ? ''
+    : sidenavPrefs.glowIntensity === 'subtle'
+      ? 'asan-sidenav-edge-glow-subtle'
+      : sidenavPrefs.glowIntensity === 'vivid'
+        ? 'asan-sidenav-edge-glow-vivid'
+        : 'asan-sidenav-edge-glow';
+  const showDesktopDimOverlay =
+    sidenavPrefs.dimBackground && desktopSidebarOpen && (desktopSidenavDimActive || forceExpandAppsRail);
 
   const activeCardAnims =
     !isGuest && dbUser
@@ -2614,18 +2701,45 @@ const MainShell: React.FC = () => {
           : ''
       } ${cardAnimClasses} ${densityClass} ${fontStyleClass} ${radiusClass}`}
     >
+      {/* Desktop Dimming Backdrop when Sidenav Opens or Expands Primary Rail */}
+      {showDesktopDimOverlay && (
+        <div
+          aria-hidden="true"
+          onClick={() => {
+            setDesktopSidenavDimActive(false);
+            if (forceExpandAppsRail) setForceExpandAppsRail(false);
+          }}
+          style={{
+            left: `${effectiveDesktopSidebarWidth}px`,
+            backgroundColor: `rgba(15, 23, 42, ${sidenavPrefs.dimOpacity})`,
+          }}
+          className="no-print hidden lg:block fixed inset-y-0 right-0 z-20 backdrop-blur-[1.5px] transition-opacity duration-300"
+        />
+      )}
+
       {/* Smooth Collapsible & Resizable Desktop SuperNav Drawer */}
       <aside
-        style={{ '--app-sidebar-w': `${effectiveDesktopSidebarWidth}px` } as React.CSSProperties}
+        style={{
+          ...defaultThemeSidenavVars,
+          '--app-sidebar-w': `${effectiveDesktopSidebarWidth}px`,
+        } as React.CSSProperties}
+        onMouseEnter={() => {
+          if (sidenavPrefs.dimBackground && desktopSidebarOpen) {
+            setDesktopSidenavDimActive(true);
+          }
+        }}
         onMouseLeave={() => {
           clearHoverIntentTimer();
+          setDesktopSidenavDimActive(false);
           if (isSuperNavSplit && forceExpandAppsRail && superNavHoverPrefs.hoverToOpenSecondary) {
             hoverIntentTimerRef.current = window.setTimeout(() => {
               setForceExpandAppsRail(false);
             }, 110);
           }
         }}
-        className={`relative no-print hidden lg:block shrink-0 h-full overflow-hidden ${
+        className={`relative z-30 no-print hidden lg:block shrink-0 h-full overflow-hidden border-r border-slate-200 dark:border-slate-800 ${
+          desktopSidebarOpen ? sidenavEdgeGlowClass : ''
+        } ${
           isResizingSidebar
             ? 'transition-none select-none'
             : 'asan-drawer-ease will-change-[width,opacity]'
@@ -2637,12 +2751,11 @@ const MainShell: React.FC = () => {
         aria-hidden={!desktopSidebarOpen}
       >
         <div
+          key={`desktop-sidenav-${desktopSidebarOpen ? sidenavAnimNonce : 'closed'}`}
           style={{ width: 'var(--app-sidebar-w)' }}
           className={`h-full shrink-0 ${
-            isResizingSidebar
-              ? 'transition-none'
-              : 'asan-drawer-ease will-change-transform'
-          } ${desktopSidebarOpen ? 'translate-x-0 opacity-100' : '-translate-x-8 opacity-0'}`}
+            desktopSidebarOpen ? sidenavAnimClass : 'opacity-0 pointer-events-none'
+          }`}
         >
           {renderSidebarContent()}
         </div>
@@ -2661,27 +2774,34 @@ const MainShell: React.FC = () => {
         )}
       </aside>
 
-      {/* Smooth Slide-In Mobile SuperNav Drawer */}
+      {/* Smooth Slide/Zoom/Bounce/Elastic Mobile SuperNav Drawer */}
       <div
-        className={`no-print fixed inset-0 z-50 flex lg:hidden transition-opacity duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`no-print fixed inset-0 z-50 flex lg:hidden transition-opacity duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
         aria-hidden={!mobileMenuOpen}
       >
         <div
-          className={`fixed inset-0 bg-slate-900/45 transition-[opacity,backdrop-filter] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            mobileMenuOpen ? 'opacity-100 backdrop-blur-[2px]' : 'opacity-0 backdrop-blur-0'
+          style={{
+            backgroundColor: sidenavPrefs.dimBackground
+              ? `rgba(15, 23, 42, ${sidenavPrefs.dimOpacity})`
+              : 'rgba(15, 23, 42, 0.14)',
+          }}
+          className={`fixed inset-0 transition-[opacity,backdrop-filter] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            mobileMenuOpen
+              ? sidenavPrefs.dimBackground
+                ? 'opacity-100 backdrop-blur-[2px]'
+                : 'opacity-100 backdrop-blur-0'
+              : 'opacity-0 backdrop-blur-0'
           }`}
           onClick={() => setMobileMenuOpen(false)}
         />
         <div
-          className={`relative z-10 h-full asan-drawer-ease will-change-transform ${
+          key={`mobile-sidenav-${mobileMenuOpen ? sidenavAnimNonce : 'closed'}`}
+          style={defaultThemeSidenavVars}
+          className={`relative z-10 h-full border-r border-slate-200 dark:border-slate-800 ${
             isSuperNavSplit ? 'w-[88vw] max-w-[340px]' : 'w-64'
-          } ${
-            mobileMenuOpen
-              ? 'translate-x-0 opacity-100 shadow-2xl'
-              : '-translate-x-full opacity-90 shadow-none'
-          }`}
+          } ${mobileMenuOpen ? `${sidenavAnimClass} ${sidenavEdgeGlowClass} shadow-2xl` : '-translate-x-full opacity-90 shadow-none'}`}
         >
           {renderSidebarContent()}
         </div>
@@ -2694,7 +2814,13 @@ const MainShell: React.FC = () => {
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
+              onClick={() => {
+                setMobileMenuOpen((v) => {
+                  const next = !v;
+                  if (next) setSidenavAnimNonce((n) => n + 1);
+                  return next;
+                });
+              }}
               className="lg:hidden rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
               aria-label="Toggle navigation menu"
             >
@@ -2702,7 +2828,18 @@ const MainShell: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setDesktopSidebarOpen((v) => !v)}
+              onClick={() => {
+                setDesktopSidebarOpen((v) => {
+                  const next = !v;
+                  if (next) {
+                    setSidenavAnimNonce((n) => n + 1);
+                    setDesktopSidenavDimActive(true);
+                  } else {
+                    setDesktopSidenavDimActive(false);
+                  }
+                  return next;
+                });
+              }}
               className="hidden lg:inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
               title={desktopSidebarOpen ? 'Hide Sidebar' : 'Show Sidebar'}
               aria-label={desktopSidebarOpen ? 'Hide Sidebar' : 'Show Sidebar'}
@@ -2862,31 +2999,57 @@ const MainShell: React.FC = () => {
             <div ref={bellRef} className="relative">
               <button
                 type="button"
-                onClick={() => setBellOpen((v) => !v)}
-                aria-label="Notifications"
-                className="relative rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900"
+                disabled={examLocked}
+                onClick={() => {
+                  if (examLocked) return;
+                  setBellOpen((prev) => {
+                    const next = !prev;
+                    if (next && !isGuest && unreadNotifCount > 0) {
+                      markAllBellNotificationsRead();
+                    }
+                    return next;
+                  });
+                }}
+                aria-label={examLocked ? 'Notifications muted during Exam Mode' : 'Notifications'}
+                title={examLocked ? 'Notifications muted during Exam Mode' : 'Notifications'}
+                className={`relative rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 ${
+                  examLocked
+                    ? 'text-amber-600 dark:text-amber-400 opacity-70 cursor-not-allowed'
+                    : 'text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900'
+                }`}
               >
-                <Bell className="h-4 w-4" />
-                {unreadNotifCount > 0 && (
+                {examLocked ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                {unreadNotifCount > 0 && !examLocked && (
                   <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-bold text-white tabular-nums">
                     {unreadNotifCount}
                   </span>
                 )}
               </button>
 
-              {bellOpen && (
+              {bellOpen && !examLocked && (
                 <div className="fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full mt-2 sm:w-80 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg z-40 overflow-hidden">
-                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-4 py-2.5">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-4 py-2.5 gap-2">
                     <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                       Notifications
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleNavClick('notifications')}
-                      className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                    >
-                      Send / View All
-                    </button>
+                    <div className="flex items-center gap-2.5">
+                      {notifications.some((n) => !n.isRead) && (
+                        <button
+                          type="button"
+                          onClick={markAllBellNotificationsRead}
+                          className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleNavClick('notifications')}
+                        className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        Send / View All
+                      </button>
+                    </div>
                   </div>
                   {isGuest ? (
                     <div className="p-4 text-xs text-slate-500 dark:text-slate-400 space-y-2">
@@ -2912,9 +3075,13 @@ const MainShell: React.FC = () => {
                               {n.title}
                             </span>
                             {!n.isRead && (
-                              <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
-                                New
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => markSingleNotificationRead(n.id)}
+                                className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0"
+                              >
+                                Mark as read
+                              </button>
                             )}
                           </div>
                           <p className="line-clamp-2 text-[11px] text-slate-600 dark:text-slate-400">
@@ -3312,7 +3479,7 @@ const MainShell: React.FC = () => {
                                         )}
                                       </div>
                                     </div>
-                                    {tool.id === 'notifications' && unreadNotifCount > 0 && (
+                                    {tool.id === 'notifications' && unreadNotifCount > 0 && !examLocked && (
                                       <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums shrink-0">
                                         {unreadNotifCount} unread
                                       </span>
@@ -3425,6 +3592,23 @@ const MainShell: React.FC = () => {
                 <MessagesView
                   notePages={notePages}
                   preselectedNoteId={preselectedMessageNoteId}
+                  onOpenWhiteboard={(roomId, permission) => {
+                    if (typeof window !== 'undefined') {
+                      window.history.replaceState(
+                        {},
+                        '',
+                        `/?room=${encodeURIComponent(roomId)}&access=${permission}`
+                      );
+                    }
+                    navigateWithGateway('whiteboards');
+                    window.setTimeout(() => {
+                      window.dispatchEvent(
+                        new CustomEvent('asan-open-whiteboard', {
+                          detail: { roomId, permission },
+                        })
+                      );
+                    }, 180);
+                  }}
                 />
               )}
               {section === 'study-materials' && <StudyMaterialView />}

@@ -699,7 +699,7 @@ interface AnswerBookletNotebookProps {
   questions: LabExamQuestion[];
   isChemistryWithTitration: boolean;
   onExamGraded?: (result: ExamEvaluationResult) => void;
-  defaultTablePreset?: 'titration' | 'physics' | 'general';
+  defaultTablePreset?: 'titration' | 'physics' | 'computer' | 'general';
 }
 
 export const AnswerBookletNotebook: React.FC<AnswerBookletNotebookProps> = ({
@@ -742,6 +742,29 @@ export const AnswerBookletNotebook: React.FC<AnswerBookletNotebookProps> = ({
             ['1', '', '', '', ''],
             ['2', '', '', '', ''],
             ['3', '', '', '', ''],
+          ],
+        },
+      ];
+    }
+    if (defaultTablePreset === 'computer') {
+      return [
+        {
+          id: 'tbl-vdt-1',
+          title: 'Variable Declaration Table (VDT)',
+          headers: ['Variable Name', 'Data Type', 'Scope / Description'],
+          rows: [
+            ['', '', ''],
+            ['', '', ''],
+            ['', '', ''],
+          ],
+        },
+        {
+          id: 'tbl-dryrun-1',
+          title: 'Dry-Run / Test Case Trace Table',
+          headers: ['Test Case Input', 'Intermediate Trace', 'Expected / Actual Output'],
+          rows: [
+            ['', '', ''],
+            ['', '', ''],
           ],
         },
       ];
@@ -1563,12 +1586,74 @@ const BUILTIN_PRACTICE_PROMPTS: ContributorPracticePrompt[] = [
     id: 'builtin-pp-chem-2',
     lab: 'chemistry',
     promptType: 'numeric',
-    topic: 'Titration Concordance',
+    topic: 'Titration · Manual Exp 1 (NaOH vs HCl)',
     marks: 2,
-    questionText: 'Given burette initial reading = 1.20 mL and final endpoint reading = 24.70 mL, what is the titre volume (mL)?',
-    correctAnswer: '23.5',
+    questionText: 'In Manual Exp 1 (20 mL of 0.425 M NaOH vs Dil. HCl with Methyl Orange), what is the concordant HCl titre volume (mL)?',
+    correctAnswer: '28.2',
     tolerancePct: 2,
-    explanation: 'Titre Volume = Final Reading − Initial Reading = 24.70 − 1.20 = 23.50 mL.',
+    explanation: 'From the manual titration table (0.425 M NaOH × 20 mL), the Methyl Orange endpoint is at 28.20 mL (0.301 M HCl).',
+    authorUsername: 'ASAN',
+    createdAt: '2026-01-01',
+  },
+  {
+    id: 'builtin-pp-chem-3',
+    lab: 'chemistry',
+    promptType: 'numeric',
+    topic: 'Titration · Manual Exp 2 (Na₂CO₃ vs H₂SO₄)',
+    marks: 2,
+    questionText: 'In Manual Exp 2 (20 mL of 0.098 M Na₂CO₃ vs Dil. H₂SO₄ with Methyl Orange), what is the concordant H₂SO₄ titre volume (mL)?',
+    correctAnswer: '21.1',
+    tolerancePct: 2,
+    explanation: 'The Methyl Orange endpoint for 20 mL of 0.098 M Na₂CO₃ occurs at 21.10 mL (0.093 M H₂SO₄, 87.6% purity).',
+    authorUsername: 'ASAN',
+    createdAt: '2026-01-01',
+  },
+  {
+    id: 'builtin-pp-chem-4',
+    lab: 'chemistry',
+    promptType: 'mcq',
+    topic: 'Anion · Nitrate Brown Ring Test',
+    marks: 2,
+    questionText: 'In the Brown Ring Test for Nitrate (NO₃⁻) using freshly prepared FeSO₄ and conc. H₂SO₄, which dark brown complex forms at the junction?',
+    options: ['[Fe(H₂O)₅NO]SO₄', 'Fe₄[Fe(CN)₆]₃', 'PbCrO₄', 'Ag(NH₃)₂Cl'],
+    correctAnswer: '[Fe(H₂O)₅NO]SO₄',
+    explanation: 'Nitrosoferrous sulfate [Fe(H₂O)₅NO]SO₄ forms a dark brown ring at the acid-aqueous junction.',
+    authorUsername: 'ASAN',
+    createdAt: '2026-01-01',
+  },
+  {
+    id: 'builtin-pp-chem-5',
+    lab: 'chemistry',
+    promptType: 'mcq',
+    topic: 'Cation · Group 0 & Group III Confirmatory Tests',
+    marks: 2,
+    questionText: "Adding Nessler's reagent (K₂HgI₄) to alkaline NH₄⁺ produces what precipitate, and what does Al³⁺ yield with Blue Litmus + NH₄OH?",
+    options: [
+      'Reddish-brown ppt for NH₄⁺; Floating Blue Lake for Al³⁺',
+      'Curdy white ppt for NH₄⁺; Canary yellow ppt for Al³⁺',
+      'Chocolate brown ppt for NH₄⁺; Rose-red ppt for Al³⁺',
+      'White crystalline ppt for NH₄⁺; Apple green ppt for Al³⁺',
+    ],
+    correctAnswer: 'Reddish-brown ppt for NH₄⁺; Floating Blue Lake for Al³⁺',
+    explanation: "NH₄⁺ gives reddish-brown Millon's base iodide with Nessler's reagent; Al(OH)₃ adsorbs blue litmus forming a floating Blue Lake.",
+    authorUsername: 'ASAN',
+    createdAt: '2026-01-01',
+  },
+  {
+    id: 'builtin-pp-chem-6',
+    lab: 'chemistry',
+    promptType: 'mcq',
+    topic: 'Group V Flame Tests & Halide Solubility',
+    marks: 2,
+    questionText: 'Identify the flame test colours for Ba²⁺ and Sr²⁺, plus which silver halide dissolves completely in dilute NH₄OH:',
+    options: [
+      'Ba²⁺ Grassy Green, Sr²⁺ Crimson Red; AgCl dissolves in NH₄OH',
+      'Ba²⁺ Brick Red, Sr²⁺ Golden Yellow; AgI dissolves in NH₄OH',
+      'Ba²⁺ Bluish Green, Sr²⁺ Grassy Green; AgBr dissolves completely',
+      'Ba²⁺ Crimson Red, Sr²⁺ Brick Red; None dissolve in NH₄OH',
+    ],
+    correctAnswer: 'Ba²⁺ Grassy Green, Sr²⁺ Crimson Red; AgCl dissolves in NH₄OH',
+    explanation: 'Ba²⁺ burns Grassy Green, Sr²⁺ burns Crimson Red (Ca²⁺ is Brick Red), and curdy white AgCl dissolves completely in NH₄OH.',
     authorUsername: 'ASAN',
     createdAt: '2026-01-01',
   },
@@ -1846,13 +1931,150 @@ export function buildPhysicsExamPaperForSet(
 
 export function buildChemExamPaper(
   fullMarks: number,
-  contribChem: ContributorChemPractical[]
+  contribChem: ContributorChemPractical[],
+  variantIndex = 0
 ): LabExamQuestion[] {
   const contribTitrations = contribChem.filter((c) => c.kind === 'titration');
   const contribSalts = contribChem.filter((c) => c.kind === 'salt_analysis');
 
-  const titrSource = contribTitrations[0];
-  const saltSource = contribSalts[0];
+  const builtinTitrations: LabExamQuestion[] = [
+    {
+      id: 'chem-manual-titr-1',
+      title: 'Volumetric Titration: Std NaOH (0.425 M, 17 g/L) vs Unknown HCl',
+      marks: 15,
+      kind: 'titration',
+      aim: 'You are provided with 20.0 mL of Standard NaOH (17 g/L = 0.425 M, C-10) in the conical flask and Dilute HCl (C-11) in the burette. Titrate using Methyl Orange indicator until a permanent light pink endpoint appears; compute molarity and strength of HCl.',
+      steps: [
+        'Select Manual Exp 1 in Station PT and fill the 100 mL burette with Dil. HCl (C-11) to 0.00 mL.',
+        'Pipette 20.0 mL of NaOH (0.425 M) into the conical flask and add 2 drops of Methyl Orange (turns yellow).',
+        'Titrate dropwise until the colour changes permanently from yellow to light pink; record at least two consecutive identical concordant readings.',
+        'Calculate Molarity M₂ = (0.425 × 20) / V₂ and Strength = M₂ × 36.5 g/L.',
+      ],
+      concordantTitreMl: 28.2,
+      expectedReadings: [
+        { label: 'Concordant Titre Volume', value: 28.2, unit: 'mL' },
+        { label: 'Molarity of HCl', value: 0.301, unit: 'M' },
+      ],
+    },
+    {
+      id: 'chem-manual-titr-2',
+      title: 'Volumetric Titration: Impure Na₂CO₃ (10.4 g/L) vs Dilute H₂SO₄',
+      marks: 15,
+      kind: 'titration',
+      aim: 'Titrate 20.0 mL of impure Sodium Carbonate (10.4 g/L = 0.098 M, C-10) against Dilute H₂SO₄ (C-11) using Methyl Orange indicator. Determine concordant titre and molarity of H₂SO₄.',
+      steps: [
+        'Select Manual Exp 2 in Station PT and zero the 100 mL burette with Dil. H₂SO₄ (C-11).',
+        'Add 2 drops of Methyl Orange to 20.0 mL Na₂CO₃ solution in the conical flask.',
+        'Titrate slowly until permanent light pink endpoint and record two consecutive identical titre values.',
+        'Calculate Molarity M₂ = (0.098 × 20) / V₂.',
+      ],
+      concordantTitreMl: 21.1,
+      expectedReadings: [
+        { label: 'Concordant Titre Volume', value: 21.1, unit: 'mL' },
+        { label: 'Molarity of H₂SO₄', value: 0.093, unit: 'M' },
+      ],
+    },
+  ];
+
+  const builtinSalts: LabExamQuestion[] = [
+    {
+      id: 'chem-manual-salt-c11',
+      title: 'Qualitative Inorganic Salt Analysis (Sample C-11)',
+      marks: 15,
+      kind: 'salt_analysis',
+      aim: 'Perform systematic dry heating, flame test, and wet confirmatory reactions on Unknown Salt C-11 to identify one cation (basic radical) and one anion (acidic radical).',
+      steps: [
+        'Mount Sample C-11 from the Reagent Shelf into an active test tube and observe solubility in distilled water.',
+        'Test for acidic radical (Dil. H₂SO₄ / Conc. H₂SO₄ / BaCl₂ / AgNO₃) and basic radical (NaOH / NH₄OH / K₄[Fe(CN)₆]).',
+        'Record Experiment, Observation, and Inference in your Answer Booklet table and state the confirmed radicals.',
+      ],
+      expectedSaltId: 'c11',
+      expectedRadicals: 'Cu²⁺, SO₄²⁻',
+      expectedReadings: [],
+    },
+    {
+      id: 'chem-manual-salt-c10',
+      title: 'Qualitative Inorganic Salt Analysis (Sample C-10)',
+      marks: 15,
+      kind: 'salt_analysis',
+      aim: "Perform dry sublimation heating, NaOH / Nessler's reagent, AgNO₃, and Chromyl Chloride tests on Unknown Salt C-10 to identify one basic radical and one acidic radical.",
+      steps: [
+        'Mount Sample C-10 and test dry heating sublimation on the Bunsen Burner.',
+        "Perform Group 0 NaOH + Nessler's test for the cation and AgNO₃ (+ NH₄OH solubility) for the anion.",
+        'Record all observations and report the identified cation and anion.',
+      ],
+      expectedSaltId: 'c10',
+      expectedRadicals: 'NH₄⁺, Cl⁻',
+      expectedReadings: [],
+    },
+    {
+      id: 'chem-manual-salt-c13',
+      title: 'Qualitative Inorganic Salt Analysis (Sample C-13)',
+      marks: 15,
+      kind: 'salt_analysis',
+      aim: 'Analyze Unknown Salt C-13 using Brown Ring Test (fresh FeSO₄ + conc. H₂SO₄) and Group I/II reagents (KI / K₂CrO₄) to report one cation and one anion.',
+      steps: [
+        'Dissolve Sample C-13 in distilled water and perform Brown Ring / Cu turnings conc. H₂SO₄ test.',
+        'Perform Golden Rain (KI) and K₂CrO₄ confirmatory tests for the basic radical.',
+        'Tabulate every test, observation, and inference in the Answer Booklet.',
+      ],
+      expectedSaltId: 'c13',
+      expectedRadicals: 'Pb²⁺, NO₃⁻',
+      expectedReadings: [],
+    },
+    {
+      id: 'chem-manual-salt-c17',
+      title: 'Qualitative Inorganic Salt Analysis (Sample C-17)',
+      marks: 15,
+      kind: 'salt_analysis',
+      aim: 'Identify the cation and anion in Unknown Salt C-17 using Flame Test, Group V carbonate/chromate reagents, and halide tests.',
+      steps: [
+        'Perform Flame Test in the Bunsen Burner station and record the flame colour.',
+        'Carry out Group V (NH₄Cl + NH₄OH + (NH₄)₂CO₃ / K₂CrO₄) and AgNO₃ tests.',
+        'Enter observations and confirmed radicals in the Answer Booklet.',
+      ],
+      expectedSaltId: 'c17',
+      expectedRadicals: 'Ba²⁺, Cl⁻',
+      expectedReadings: [],
+    },
+    {
+      id: 'chem-manual-salt-c18',
+      title: 'Qualitative Inorganic Salt Analysis (Sample C-18)',
+      marks: 15,
+      kind: 'salt_analysis',
+      aim: 'Identify the basic and acidic radicals in Unknown Salt C-18 using Group III (Blue Lake) and BaCl₂ confirmatory tests.',
+      steps: [
+        'Dissolve Sample C-18 and perform Blue Litmus + NH₄OH (Blue Lake) and NaOH tests.',
+        'Test aqueous extract with BaCl₂ and Lead Acetate for the acidic radical.',
+        'Record complete inference table in the Answer Booklet.',
+      ],
+      expectedSaltId: 'c18',
+      expectedRadicals: 'Al³⁺, SO₄²⁻',
+      expectedReadings: [],
+    },
+    {
+      id: 'chem-manual-salt-c19',
+      title: 'Qualitative Inorganic Salt Analysis (Sample C-19)',
+      marks: 15,
+      kind: 'salt_analysis',
+      aim: 'Identify one basic radical and one acidic radical in Unknown Salt C-19 using Group VI (Na₂HPO₄) and BaCl₂ tests.',
+      steps: [
+        'Prepare original solution of Sample C-19 and test with NH₄Cl + NH₄OH + Na₂HPO₄.',
+        'Confirm the acidic radical using BaCl₂ (insoluble in conc. acids).',
+        'Tabulate observations and final radicals in the Answer Booklet.',
+      ],
+      expectedSaltId: 'c19',
+      expectedRadicals: 'Mg²⁺, SO₄²⁻',
+      expectedReadings: [],
+    },
+  ];
+
+  const titrSource = contribTitrations.length > 0
+    ? contribTitrations[variantIndex % contribTitrations.length]
+    : null;
+  const saltSource = contribSalts.length > 0
+    ? contribSalts[variantIndex % contribSalts.length]
+    : null;
 
   const q1: LabExamQuestion = titrSource
     ? {
@@ -1869,32 +2091,19 @@ export function buildChemExamPaper(
                 'Titrate conical flask solution until endpoint is reached; repeat until two consecutive concordant titre readings match.',
                 'Calculate the concordant titre volume (mL).',
               ],
-        concordantTitreMl: titrSource.concordantTitreMl ?? 23.5,
+        concordantTitreMl: titrSource.concordantTitreMl ?? 28.2,
         expectedReadings:
           titrSource.expectedReadings.length > 0
             ? titrSource.expectedReadings
             : [
                 {
                   label: 'Concordant Titre Volume',
-                  value: titrSource.concordantTitreMl ?? 23.5,
+                  value: titrSource.concordantTitreMl ?? 28.2,
                   unit: 'mL',
                 },
               ],
       }
-    : {
-        id: 'chem-builtin-titration',
-        title: 'Volumetric Acid–Base / Redox Titration',
-        marks: 15,
-        kind: 'titration',
-        aim: 'Determine the exact titre volume by titrating Unknown Acid C-14 / standard analyte in the conical flask using Phenolphthalein indicator until a permanent pale-pink endpoint appears.',
-        steps: [
-          'Fill the burette with NaOH titrant (0.1 M) and record Initial Reading in your Answer Booklet table.',
-          'Add 2 drops of Phenolphthalein indicator to the 20 mL analyte in the conical flask.',
-          'Titrate dropwise near endpoint and record at least two consecutive identical concordant readings.',
-        ],
-        concordantTitreMl: 20.0,
-        expectedReadings: [{ label: 'Concordant Titre Volume', value: 20.0, unit: 'mL' }],
-      };
+    : builtinTitrations[variantIndex % builtinTitrations.length];
 
   const q2: LabExamQuestion = saltSource
     ? {
@@ -1911,25 +2120,11 @@ export function buildChemExamPaper(
                 'Add Dil. HCl / NaOH / NH₄OH / BaCl₂ / AgNO₃ systematically in test tubes.',
                 'Record colour, precipitate, gas evolved, and report the identified basic & acidic radicals.',
               ],
-        expectedSaltId: saltSource.expectedSaltId || 'c10',
+        expectedSaltId: saltSource.expectedSaltId || 'c11',
         expectedRadicals: saltSource.expectedRadicals || 'Cu²⁺, SO₄²⁻',
         expectedReadings: saltSource.expectedReadings || [],
       }
-    : {
-        id: 'chem-builtin-salt',
-        title: 'Qualitative Inorganic Salt Analysis (Sample C-10)',
-        marks: 15,
-        kind: 'salt_analysis',
-        aim: 'Perform systematic dry and wet confirmatory tests on Unknown Salt C-10 to identify one cation (basic radical) and one anion (acidic radical).',
-        steps: [
-          'Take Sample C-10 in a clean test tube and dissolve in distilled water.',
-          'Perform group tests with NaOH, NH₄OH, BaCl₂, and AgNO₃.',
-          'Record each Experiment, Observation, and Inference in the Answer Booklet table.',
-        ],
-        expectedSaltId: 'c10',
-        expectedRadicals: 'Cu²⁺, SO₄²⁻',
-        expectedReadings: [],
-      };
+    : builtinSalts[variantIndex % builtinSalts.length];
 
   return scaleQuestionsToFullMarks([q1, q2], fullMarks);
 }

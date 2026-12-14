@@ -26,6 +26,7 @@ import { BasicTimerInAppPopup, useBasicTimerPopout } from './BasicTimerPopout';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import { apiFetch, apiPublicFetch } from '../lib/api';
+import { isGlobalExamLockActive } from '../lib/examLock';
 import {
   WORKSPACE_STATES_HYDRATED_EVENT,
   getHydratedWorkspaceState,
@@ -767,6 +768,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
 
   const triggerExamAlarmCue = useCallback(
     (fallbackFn: () => void) => {
+      if (isGlobalExamLockActive()) return;
       if (testAlarmSound === 'classic-bell') {
         fallbackFn();
       } else {
@@ -1230,7 +1232,9 @@ export const TimersView: React.FC<TimersViewProps> = ({
         setBasicRunning(false);
         setBasicTargetEndMs(null);
         setBasicRemainingSec(0);
-        playBasicTimerChime();
+        if (!isGlobalExamLockActive()) {
+          playBasicTimerChime();
+        }
         const payload = {
           mode: 'basic_timer',
           label: basicLabel || 'Study Timer',

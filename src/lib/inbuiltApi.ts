@@ -2882,6 +2882,17 @@ export async function handleInbuiltApiRequest<T>(
       return created as T;
     }
   }
+  if (path === '/api/notifications/read-all' && method === 'PATCH') {
+    let changed = false;
+    for (const item of store.notifications) {
+      if ((item.userId === user.id || item.userId === null) && !item.isRead) {
+        item.isRead = true;
+        changed = true;
+      }
+    }
+    if (changed) saveStore(store);
+    return { ok: true } as T;
+  }
   if (path.endsWith('/read') && path.startsWith('/api/notifications/') && method === 'PATCH') {
     const id = Number(path.split('/')[3]);
     const item = store.notifications.find((n) => n.id === id && (n.userId === user.id || n.userId === null));

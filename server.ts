@@ -153,6 +153,7 @@ import {
   listStudyMaterials,
   listUserVaultFiles,
   markNotificationRead,
+  markAllNotificationsRead,
   markToolMessageRead,
   reviewPointTransaction,
   sendNotification,
@@ -1923,6 +1924,17 @@ async function startServer() {
           ? 404
           : 500;
       res.status(status).json({ error: msg });
+    }
+  });
+
+  app.patch('/api/notifications/read-all', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await markAllNotificationsRead(req.dbUser!.id);
+      res.json({ ok: true });
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to mark notifications read',
+      });
     }
   });
 

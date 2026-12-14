@@ -11,21 +11,40 @@ import {
   Clock,
   Code2,
   FilePlus2,
+  FileSpreadsheet,
   FolderOpen,
   FolderPlus,
   GitBranch,
+  GraduationCap,
   HardDrive,
   Home,
   ImagePlus,
   Loader2,
+  Lock,
   Play,
+  PlayCircle,
   Plus,
   RotateCcw,
+  Send,
+  SlidersHorizontal,
   Sparkles,
   Terminal,
+  Timer as TimerIcon,
   Trash2,
   Upload,
 } from 'lucide-react';
+import {
+  AnswerBookletNotebook,
+  AsanQuestionPaperCard,
+  ExamProctorOverlay,
+  FullMarksSetupModal,
+  LabModeSwitcherBar,
+  PracticeModeRunner,
+  buildComputerIscExamOptions,
+  type LabExamQuestion,
+  type LabMode,
+} from './LabExamFramework';
+import { setGlobalExamLock } from '../lib/examLock';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import { generateAlgorithmForItem } from '../lib/pdm/blockEngine';
@@ -37,6 +56,7 @@ import {
 import { executePdmProgram } from '../lib/pdm/codeRunner';
 import { analyzeProgramForMain } from '../lib/pdm/mainMethodGenerator';
 import {
+  createEmptyStatuses,
   createStarterQuestionItem,
   defaultFormatForLanguage,
   loadAutoDetectPrefs,
@@ -83,13 +103,21 @@ import {
   fetchPublicContributorModules,
   type ContributorComputerLabProblem,
   type ContributorModulesBundle,
+  type ContributorPracticePrompt,
 } from '../lib/contributorModules';
 
+import {
+  COMPUTER_LAB_LAYOUT_UPDATED_EVENT,
+  loadComputerLabLayoutPrefs,
+} from '../lib/workspacePrefs';
+import type { ComputerLabComponentId, ComputerLabLayoutPrefs } from '../types';
+
 type SectionId = '01' | '02' | 'debug' | '03' | '04' | '05' | '06';
-type LabSubView = 'home' | 'progress' | SectionId | 'docs' | 'save' | 'share';
+type LabSubView = 'home' | 'workbench' | 'progress' | SectionId | 'docs' | 'save' | 'share';
 
 const VALID_SUBVIEWS: LabSubView[] = [
   'home',
+  'workbench',
   'progress',
   '01',
   '02',
@@ -119,6 +147,8 @@ function subViewBreadcrumbLabel(view: LabSubView): string {
   switch (view) {
     case 'home':
       return 'Projects Home';
+    case 'workbench':
+      return 'Custom Workbench';
     case 'progress':
       return 'Progress Tracker';
     case '01':
@@ -161,6 +191,9 @@ export const ComputerLabView: React.FC = () => {
     loadAutoDetectPrefs(userKey)
   );
   const [printSpecs, setPrintSpecs] = useState<PrintExportSpecs>(() => loadPrintSpecs(userKey));
+  const [compLayout, setCompLayout] = useState<ComputerLabLayoutPrefs>(() =>
+    loadComputerLabLayoutPrefs(userKey)
+  );
 
   const [activeClassId, setActiveClassId] = useState<string>('');
   const [skipPrefilledInput, setSkipPrefilledInput] = useState(false);
@@ -184,6 +217,37 @@ export const ComputerLabView: React.FC = () => {
   const savedToastTimerRef = useRef<number | null>(null);
   const utilityTools = useWorkspaceUtilityTools(300_000);
 
+  // 3-Mode Architecture: Learning (Default), Practice (No Debug + Stopwatch), Exam (Locked, ISC 1 of 3, Single Chance Run)
+  const [labMode, setLabMode] = useState<LabMode>('learning');
+  const [fullMarksPromptOpen, setFullMarksPromptOpen] = useState(false);
+  const [examConfig, setExamConfig] = useState<{ fullMarks: number; durationMin: number } | null>(null);
+  const [examOptions, setExamOptions] = useState<LabExamQuestion[]>([]);
+  const [selectedIscQuestionId, setSelectedIscQuestionId] = useState<string | null>(null);
+  const [examExecutedOnce, setExamExecutedOnce] = useState(false);
+  const [examPhase, setExamPhase] = useState<'phase1_draft' | 'phase2_run'>('phase1_draft');
+  const [examSubTab, setExamSubTab] = useState<'paper' | 'editor' | 'booklet'>('paper');
+  const [examPreLockWsId, setExamPreLockWsId] = useState<string | null>(null);
+  const [practiceElapsedSec, setPracticeElapsedSec] = useState(0);
+  const [practiceSubTab, setPracticeSubTab] = useState<'editor' | 'drills'>('editor');
+  const [userExamCase1, setUserExamCase1] = useState('');
+  const [userExamCase2, setUserExamCase2] = useState('');
+  const [examRunOutputs, setExamRunOutputs] = useState<{
+    label: string;
+    input: string;
+    output: string;
+    expected?: string;
+    passed?: boolean;
+  }[]>([]);
+
+  // Practice mode active stopwatch counter
+  useEffect(() => {
+    if (labMode !== 'practice') return;
+    const interval = setInterval(() => {
+      setPracticeElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [labMode]);
+
   // Sync storage when account switches or DB workspace state hydrates
   const hydratingRef = useRef(false);
   useEffect(() => {
@@ -194,14 +258,19 @@ export const ComputerLabView: React.FC = () => {
       setActiveWsId((prev) => (loaded.some((w) => w.id === prev) ? prev : loaded[0]?.id || ''));
       setAutoDetectPrefs(loadAutoDetectPrefs(userKey));
       setPrintSpecs(loadPrintSpecs(userKey));
+      setCompLayout(loadComputerLabLayoutPrefs(userKey));
       queueMicrotask(() => {
         hydratingRef.current = false;
       });
     };
+    const syncLayout = () => setCompLayout(loadComputerLabLayoutPrefs(userKey));
     applyLoaded();
-    const onHydrated = () => applyLoaded();
-    window.addEventListener('asan:workspace-states-hydrated', onHydrated);
-    return () => window.removeEventListener('asan:workspace-states-hydrated', onHydrated);
+    window.addEventListener('asan:workspace-states-hydrated', applyLoaded);
+    window.addEventListener(COMPUTER_LAB_LAYOUT_UPDATED_EVENT, syncLayout);
+    return () => {
+      window.removeEventListener('asan:workspace-states-hydrated', applyLoaded);
+      window.removeEventListener(COMPUTER_LAB_LAYOUT_UPDATED_EVENT, syncLayout);
+    };
   }, [userKey]);
 
   // Bidirectional SuperNav synchronization
@@ -291,16 +360,25 @@ export const ComputerLabView: React.FC = () => {
   };
 
   const [contribComputerProblems, setContribComputerProblems] = useState<ContributorComputerLabProblem[]>([]);
+  const [contribPracticePrompts, setContribPracticePrompts] = useState<ContributorPracticePrompt[]>([]);
 
   useEffect(() => {
     let active = true;
     void fetchPublicContributorModules().then((bundle) => {
-      if (active) setContribComputerProblems(bundle.computerProblems || []);
+      if (active) {
+        setContribComputerProblems(bundle.computerProblems || []);
+        setContribPracticePrompts(bundle.practicePrompts || []);
+      }
     });
     const onUpdated = (evt: Event) => {
       const detail = (evt as CustomEvent<ContributorModulesBundle>).detail;
-      if (detail && Array.isArray(detail.computerProblems)) {
-        setContribComputerProblems(detail.computerProblems);
+      if (detail) {
+        if (Array.isArray(detail.computerProblems)) {
+          setContribComputerProblems(detail.computerProblems);
+        }
+        if (Array.isArray(detail.practicePrompts)) {
+          setContribPracticePrompts(detail.practicePrompts);
+        }
       }
     };
     window.addEventListener(CONTRIBUTOR_MODULES_UPDATED_EVENT, onUpdated);
@@ -349,6 +427,240 @@ export const ComputerLabView: React.FC = () => {
     }));
     setActiveClassId(firstClsId);
     navigateTo('02');
+  };
+
+  const handleSelectLabMode = (next: LabMode) => {
+    if (next === 'exam') {
+      setFullMarksPromptOpen(true);
+      return;
+    }
+    if (labMode === 'exam') {
+      setGlobalExamLock(false);
+      if (examPreLockWsId && workspaces.some((w) => w.id === examPreLockWsId)) {
+        setActiveWsId(examPreLockWsId);
+      }
+    }
+    setLabMode(next);
+    setExamConfig(null);
+    setExamOptions([]);
+    setSelectedIscQuestionId(null);
+    setExamExecutedOnce(false);
+    setExamPhase('phase1_draft');
+    if (next === 'practice') {
+      setPracticeElapsedSec(0);
+      setPracticeSubTab('editor');
+      if (activeView === 'debug') {
+        navigateTo('02');
+      }
+    }
+  };
+
+  const handleConfirmExamSetup = (fullMarks: number, durationMin: number) => {
+    setFullMarksPromptOpen(false);
+    setLabMode('exam');
+    setExamConfig({ fullMarks, durationMin });
+    setExamPreLockWsId(activeWsId);
+    setShowInlineIpo(false);
+    setShowTestCases(false);
+    setShowRandomInput(false);
+    setShowMainGen(false);
+
+    const options = buildComputerIscExamOptions(fullMarks, contribComputerProblems);
+    setExamOptions(options);
+    const chosenQ = options[0];
+    const chosenId = chosenQ?.id || 'isc-opt-1';
+    setSelectedIscQuestionId(chosenId);
+
+    const examWsId = `exam-ws-${Date.now()}`;
+    const starterClsId = `exam-cls-${Date.now()}`;
+    const probLang: ProgrammingLanguage = chosenQ?.computerProblem?.language || 'java';
+    const clsName = chosenQ?.computerProblem?.className || 'CandidateExamSolution';
+    const starterBase = createStarterQuestionItem(1, probLang);
+    const starterCode =
+      chosenQ?.computerProblem?.starterCode ||
+`import java.util.Scanner;
+
+public class ${clsName} {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        // ISC Practical Candidate Solution
+        // Write complete algorithm and Java logic here
+    }
+}
+`;
+    const blankItem: ProgramQuestionItem = {
+      ...starterBase,
+      id: `exam-item-${Date.now()}`,
+      slNo: 1,
+      language: probLang,
+      architecture: 'single',
+      classes: [{ id: starterClsId, name: clsName, role: 'standalone' }],
+      algorithmMode: 'single',
+      statuses: createEmptyStatuses(),
+      questionText: chosenQ ? `${chosenQ.title}\n\n${chosenQ.aim}` : '',
+      questionNotes: chosenQ?.steps?.join(' ') || '',
+      questionImages: [],
+      sharedAlgorithm: '',
+      sharedBlocks: [],
+      flowchartNodes: [],
+      outputText: '',
+      outputImages: [],
+      sampleInputText: chosenQ?.computerProblem?.sampleInputText || '',
+      commentsText: '',
+      preferredOutputFormat: defaultFormatForLanguage(probLang),
+      executedOutput: null,
+      managedFiles: [],
+      terminalProjectName: 'ISCPracticalExam',
+      programsByClass: { [starterClsId]: starterCode },
+      vdtByClass: { [starterClsId]: [] },
+      algorithmsByClass: { [starterClsId]: '' },
+      blocksByClass: { [starterClsId]: [] },
+      updatedAt: new Date().toISOString(),
+    };
+
+    const examWs: PDMWorkspace = {
+      id: examWsId,
+      name: `ISC Examination Workspace (${fullMarks} Marks)`,
+      description: 'Locked proctored ISC computer practical workspace',
+      terminalUsername: 'Candidate',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      activeItemId: blankItem.id,
+      items: [blankItem],
+    };
+
+    setWorkspaces((prev) => [...prev, examWs]);
+    setActiveWsId(examWsId);
+    setActiveClassId(starterClsId);
+    setExamPhase('phase1_draft');
+    setExamExecutedOnce(false);
+    setExamRunOutputs([]);
+    setUserExamCase1('');
+    setUserExamCase2('');
+    setExamSubTab('paper');
+    navigateTo('02');
+    setGlobalExamLock(true, 'Computer Virtual Lab');
+  };
+
+  const handleSelectIscQuestionOption = (optId: string) => {
+    setSelectedIscQuestionId(optId);
+    const chosen = examOptions.find((o) => o.id === optId);
+    if (chosen && activeItem) {
+      const cls = activeItem.classes[0];
+      const nextClsName = chosen.computerProblem?.className || cls?.name || 'CandidateExamSolution';
+      const nextCode =
+        chosen.computerProblem?.starterCode ||
+        (cls ? activeItem.programsByClass[cls.id] : '') ||
+        '';
+      updateItem(activeItem.id, {
+        language: chosen.computerProblem?.language || activeItem.language,
+        classes: cls
+          ? [{ ...cls, name: nextClsName }, ...activeItem.classes.slice(1)]
+          : activeItem.classes,
+        questionText: `${chosen.title}\n\n${chosen.aim}`,
+        questionNotes: chosen.steps.join(' '),
+        sampleInputText: chosen.computerProblem?.sampleInputText || '',
+        ...(cls && chosen.computerProblem?.starterCode
+          ? {
+              programsByClass: {
+                ...activeItem.programsByClass,
+                [cls.id]: nextCode,
+              },
+            }
+          : {}),
+      });
+    }
+  };
+
+  const handleRunExamSingleChance = async () => {
+    if (examExecutedOnce || isRunning || !activeItem || !currentClass) return;
+    setIsRunning(true);
+    try {
+      const currentQuestion = examOptions.find((o) => o.id === selectedIscQuestionId);
+      const contribCases = currentQuestion?.computerProblem?.testCases || [];
+      const testCasesToRun: { label: string; input: string; expected?: string }[] = [
+        ...contribCases.map((tc, idx) => ({
+          label: tc.label || `Contributor Test Case ${idx + 1}`,
+          input: tc.input,
+          expected: tc.expectedOutput,
+        })),
+        {
+          label: 'Candidate Defined Case 1',
+          input: userExamCase1,
+          expected: undefined,
+        },
+        {
+          label: 'Candidate Defined Case 2',
+          input: userExamCase2,
+          expected: undefined,
+        },
+      ];
+
+      const results: {
+        label: string;
+        input: string;
+        output: string;
+        expected?: string;
+        passed?: boolean;
+      }[] = [];
+      let combinedStdout = '';
+      let lastRecord = activeItem.executedOutput;
+
+      const sources = activeItem.classes.map((cls) => ({
+        name: cls.name,
+        code: activeItem.programsByClass[cls.id] || '',
+      }));
+      const entryCls =
+        activeItem.classes.find((c) =>
+          /\bpublic\s+static\s+void\s+main\b/.test(activeItem.programsByClass[c.id] || '')
+        )?.name ||
+        currentClass.name ||
+        'CandidateExamSolution';
+      const fmt =
+        activeItem.preferredOutputFormat || defaultFormatForLanguage(activeItem.language);
+
+      for (const tc of testCasesToRun) {
+        const { record } = await executePdmProgram({
+          language: activeItem.language,
+          sources,
+          entryClassName: entryCls,
+          stdin: tc.input,
+          pauseOnEof: false,
+          workspaceFiles: activeItem.managedFiles || [],
+          format: fmt,
+        });
+        lastRecord = record;
+        const outStr = (record.stdout || '').trim();
+        combinedStdout += `=== [${tc.label}] ===\nInput:\n${tc.input || '(None)'}\nOutput:\n${record.stdout || '(None)'}\n${record.stderr ? `Error:\n${record.stderr}\n` : ''}\n`;
+        let passed: boolean | undefined = undefined;
+        if (tc.expected) {
+          passed = outStr.toLowerCase().includes(tc.expected.toLowerCase().trim());
+        }
+        results.push({
+          label: tc.label,
+          input: tc.input,
+          output: record.stdout || record.stderr || '(No output recorded)',
+          expected: tc.expected,
+          passed,
+        });
+      }
+
+      setExamRunOutputs(results);
+      setExamExecutedOnce(true);
+
+      updateItem(activeItem.id, {
+        outputText: combinedStdout,
+        executedOutput: lastRecord,
+        statuses: {
+          ...activeItem.statuses,
+          output: 'DONE',
+        },
+      });
+    } catch (err) {
+      console.error('Exam execution error:', err);
+    } finally {
+      setIsRunning(false);
+    }
   };
 
   const handleAddQuestion = (lang: ProgrammingLanguage) => {
@@ -475,7 +787,7 @@ export const ComputerLabView: React.FC = () => {
   const activeDebugStep = ipoReport.steps[debugStepIdx] || null;
 
   const handleRunProgram = async (overrideStdin?: string, extraReplCmds?: string[]) => {
-    if (!activeItem) return;
+    if (labMode === 'exam' || !activeItem) return;
     setIsRunning(true);
     const fmt =
       activeItem.preferredOutputFormat || defaultFormatForLanguage(activeItem.language);
@@ -541,7 +853,9 @@ export const ComputerLabView: React.FC = () => {
   const handleEditorKeyDown = (e: React.KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
-      void handleRunProgram();
+      if (labMode !== 'exam') {
+        void handleRunProgram();
+      }
     }
   };
 
@@ -624,6 +938,7 @@ export const ComputerLabView: React.FC = () => {
   };
 
   const handleAutoExtractVdt = () => {
+    if (labMode === 'exam') return;
     if (!activeItem || !currentClass) return;
     const extracted = extractVdtForClass(currentCode, activeItem.language);
     updateItem(activeItem.id, {
@@ -632,6 +947,7 @@ export const ComputerLabView: React.FC = () => {
   };
 
   const handleAutoGenerateAlgoFromSection02 = async () => {
+    if (labMode === 'exam') return;
     if (!activeItem || !currentClass) return;
     setIsGeneratingAlgo(true);
     try {
@@ -738,78 +1054,193 @@ export const ComputerLabView: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Top Breadcrumb Bar */}
+      {/* Top Controls & Lab Mode Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3 text-xs">
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => navigateTo('home')}
-            className="inline-flex items-center gap-1 font-semibold text-slate-800 dark:text-slate-100 hover:text-blue-600 dark:hover:text-cyan-400"
-          >
-            <Home className="h-3.5 w-3.5" />
-            PDM
-          </button>
-          <span className="text-slate-400">/</span>
-          <select
-            value={activeWorkspace.id}
-            onChange={(e) => setActiveWsId(e.target.value)}
-            aria-label="Select Active Workspace"
-            className="rounded-md border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-2 py-0.5 font-medium text-slate-700 dark:text-slate-200 focus:border-blue-500 focus:outline-none max-w-[230px] truncate"
-          >
-            {workspaces.map((ws) => (
-              <option key={ws.id} value={ws.id}>
-                {ws.name} ({ws.items.length})
-              </option>
-            ))}
-          </select>
-          <span className="text-slate-400">/</span>
-          <span className="font-semibold text-slate-900 dark:text-white truncate">
-            {subViewBreadcrumbLabel(activeView)}
-          </span>
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <LabModeSwitcherBar
+            mode={labMode}
+            onSelectMode={handleSelectLabMode}
+            examActive={labMode === 'exam' && Boolean(examConfig)}
+          />
+
+          {labMode === 'exam' ? (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold">
+              <Lock className="w-3.5 h-3.5 text-amber-600" />
+              <span>Exam Mode: Locked Blank Workspace ({examConfig?.fullMarks || 30} Marks)</span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => navigateTo('home')}
+                className="inline-flex items-center gap-1 font-semibold text-slate-800 dark:text-slate-100 hover:text-blue-600 dark:hover:text-cyan-400"
+              >
+                <Home className="h-3.5 w-3.5" />
+                PDM
+              </button>
+              <span className="text-slate-400">/</span>
+              <select
+                value={activeWorkspace.id}
+                onChange={(e) => setActiveWsId(e.target.value)}
+                aria-label="Select Active Workspace"
+                className="rounded-md border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-2 py-0.5 font-medium text-slate-700 dark:text-slate-200 focus:border-blue-500 focus:outline-none max-w-[230px] truncate"
+              >
+                {workspaces.map((ws) => (
+                  <option key={ws.id} value={ws.id}>
+                    {ws.name} ({ws.items.length})
+                  </option>
+                ))}
+              </select>
+              <span className="text-slate-400">/</span>
+              <span className="font-semibold text-slate-900 dark:text-white truncate">
+                {subViewBreadcrumbLabel(activeView)}
+              </span>
+            </div>
+          )}
+
+          {labMode === 'practice' && (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-semibold">
+              <TimerIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>Practice Time: {Math.floor(practiceElapsedSec / 60)}m {practiceElapsedSec % 60}s</span>
+              <button
+                type="button"
+                onClick={() => setPracticeElapsedSec(0)}
+                title="Reset stopwatch"
+                className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 ml-1"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <WorkspaceUtilityBar tools={utilityTools} compact />
-          <button
-            type="button"
-            onClick={() => navigateTo('home')}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-              activeView === 'home'
-                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
-            }`}
-          >
-            <Home className="h-3.5 w-3.5" /> Projects Home
-          </button>
-          <button
-            type="button"
-            onClick={() => navigateTo('docs')}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-              activeView === 'docs'
-                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" /> PDM v1.1 Java Guide
-          </button>
-          <button
-            type="button"
-            onClick={() => setCreatingWs((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
-          >
-            <FolderPlus className="h-3.5 w-3.5" /> New Workspace
-          </button>
-          <button
-            type="button"
-            onClick={handleSaveToDeviceNow}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white shadow-xs"
-          >
-            {savedToast ? (
-              <CheckCircle2 className="h-3.5 w-3.5" />
-            ) : (
-              <HardDrive className="h-3.5 w-3.5" />
-            )}
-            {savedToast ? 'Saved to Device' : 'Save to Device'}
-          </button>
+
+          {labMode === 'exam' ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setExamSubTab('paper')}
+                className={`px-3 py-1.5 rounded-lg border font-semibold text-xs transition ${
+                  examSubTab === 'paper'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                }`}
+              >
+                Question Paper (1 of 3)
+              </button>
+              <button
+                type="button"
+                onClick={() => setExamSubTab('editor')}
+                className={`px-3 py-1.5 rounded-lg border font-semibold text-xs transition ${
+                  examSubTab === 'editor'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                }`}
+              >
+                Solution Editor ({examPhase === 'phase1_draft' ? 'Phase 1' : 'Phase 2'})
+              </button>
+              <button
+                type="button"
+                onClick={() => setExamSubTab('booklet')}
+                className={`px-3 py-1.5 rounded-lg border font-semibold text-xs transition ${
+                  examSubTab === 'booklet'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                }`}
+              >
+                Answer Booklet Notebook
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectLabMode('learning')}
+                className="px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 font-semibold text-xs hover:bg-red-100"
+              >
+                Exit Exam
+              </button>
+            </div>
+          ) : labMode === 'practice' ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPracticeSubTab('editor')}
+                className={`px-3 py-1.5 rounded-lg border font-semibold text-xs transition ${
+                  practiceSubTab === 'editor'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                Practice Editor
+              </button>
+              <button
+                type="button"
+                onClick={() => setPracticeSubTab('drills')}
+                className={`px-3 py-1.5 rounded-lg border font-semibold text-xs transition ${
+                  practiceSubTab === 'drills'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                Objective Drills
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => navigateTo('home')}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  activeView === 'home'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                }`}
+              >
+                <Home className="h-3.5 w-3.5" /> Projects Home
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('workbench')}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  activeView === 'workbench'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" /> Custom Workbench
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('docs')}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  activeView === 'docs'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" /> PDM v1.1 Java Guide
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreatingWs((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
+              >
+                <FolderPlus className="h-3.5 w-3.5" /> New Workspace
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveToDeviceNow}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white shadow-xs"
+              >
+                {savedToast ? (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                ) : (
+                  <HardDrive className="h-3.5 w-3.5" />
+                )}
+                {savedToast ? 'Saved to Device' : 'Save to Device'}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -851,8 +1282,230 @@ export const ComputerLabView: React.FC = () => {
         </div>
       )}
 
-      {/* VIEW 0: COMPUTER LAB PROJECTS HOME */}
-      {activeView === 'home' && (
+      {/* EXAM MODE: QUESTION PAPER (1 OUT OF 3 SELECTION) */}
+      {labMode === 'exam' && examConfig && examSubTab === 'paper' && (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+              <div>
+                <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-400 uppercase tracking-wider">
+                  ISC Computer Science Practical Paper · 1 out of 3 Question Selection
+                </span>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Select one practical problem to attempt. Your locked exam workspace will load this problem&apos;s test cases and requirements.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExamSubTab('editor')}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1.5"
+              >
+                Open Solution Editor ({examPhase === 'phase1_draft' ? 'Phase 1: Code & VDT' : 'Phase 2: Execution'}) <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {examOptions.map((opt, idx) => {
+                const isSelected = selectedIscQuestionId === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectIscQuestionOption(opt.id)}
+                    className={`p-3.5 rounded-xl border text-left transition-all ${
+                      isSelected
+                        ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/60 ring-2 ring-blue-500/20'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:border-blue-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-400">
+                        Option {idx + 1}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200">
+                        {opt.marks} Marks
+                      </span>
+                    </div>
+                    <div className="font-bold text-xs text-slate-900 dark:text-white mb-1">
+                      {opt.title}
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-3">
+                      {opt.aim}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <AsanQuestionPaperCard
+            subjectTitle="COMPUTER SCIENCE (PRACTICAL) PAPER 2"
+            setCode="ISC-COMP-2026"
+            fullMarks={examConfig.fullMarks}
+            durationMinutes={examConfig.durationMin}
+            directive="Attempt any ONE question out of the three problems given below"
+            subDirective="First Half: Algorithm, Program & VDT only. Second Half: One Execution Attempt (Contributor + 2 Candidate Cases)."
+            questions={examOptions}
+            selectableChoice={true}
+            selectedQuestionId={selectedIscQuestionId}
+            onSelectQuestion={handleSelectIscQuestionOption}
+          />
+        </div>
+      )}
+
+      {/* EXAM MODE: ANSWER BOOKLET NOTEBOOK */}
+      {labMode === 'exam' && examConfig && examSubTab === 'booklet' && (
+        <AnswerBookletNotebook
+          questions={examOptions.filter((o) => o.id === selectedIscQuestionId)}
+          isChemistryWithTitration={false}
+          defaultTablePreset="computer"
+        />
+      )}
+
+      {/* PRACTICE MODE: OBJECTIVE DRILLS RUNNER */}
+      {labMode === 'practice' && practiceSubTab === 'drills' && (
+        <PracticeModeRunner
+          lab="computer"
+          contributorPrompts={contribPracticePrompts}
+        />
+      )}
+
+      {/* EXAM MODE: PHASE 1 / PHASE 2 BANNER & EXECUTION RUNNER */}
+      {labMode === 'exam' && examConfig && examSubTab === 'editor' && (
+        <div className="space-y-4">
+          {examPhase === 'phase1_draft' ? (
+            <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-blue-700 dark:text-cyan-400 shrink-0" />
+                <div>
+                  <span className="font-bold text-blue-900 dark:text-cyan-300">
+                    Phase 1 Active (Algorithm, Program &amp; VDT):
+                  </span>{' '}
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Per ISC Practical Exam specifications, write your complete source code, step-by-step logic, and variable table first. Auto-generation and debugger features are disabled.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExamPhase('phase2_run')}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-xs"
+              >
+                Submit First Half &amp; Proceed to Execution <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 dark:border-amber-800 pb-2.5">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">
+                      Phase 2: Official Single-Chance Execution &amp; Test Cases Verification
+                    </span>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-100">
+                      {examExecutedOnce ? '1 Chance Limit Reached' : '1 Chance Available'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Per ISC practical rules, candidates have exactly ONE execution attempt. Contributors&apos; test cases (3-5) and your 2 defined test cases will be run simultaneously.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRunExamSingleChance()}
+                  disabled={examExecutedOnce || isRunning}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold text-white shadow-xs flex items-center gap-1.5 ${
+                    examExecutedOnce
+                      ? 'bg-slate-400 cursor-not-allowed opacity-75'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  {isRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4" />}
+                  {examExecutedOnce ? 'Program Executed (Single-Chance Locked)' : 'Run Single-Chance Execution Now'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300">
+                    Candidate Defined Test Case 1 (Standard Input):
+                  </label>
+                  <input
+                    type="text"
+                    value={userExamCase1}
+                    disabled={examExecutedOnce}
+                    onChange={(e) => setUserExamCase1(e.target.value)}
+                    placeholder="e.g. 192 or 3 \n 1 2 3"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-800 dark:text-slate-100 disabled:opacity-60"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300">
+                    Candidate Defined Test Case 2 (Edge/Boundary Input):
+                  </label>
+                  <input
+                    type="text"
+                    value={userExamCase2}
+                    disabled={examExecutedOnce}
+                    onChange={(e) => setUserExamCase2(e.target.value)}
+                    placeholder="e.g. 0 or 273 or invalid input"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-800 dark:text-slate-100 disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              {examRunOutputs.length > 0 && (
+                <div className="space-y-2">
+                  <div className="font-bold text-xs text-slate-900 dark:text-white">
+                    Single-Chance Execution Results:
+                  </div>
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
+                        <tr>
+                          <th className="px-3 py-2">Test Case</th>
+                          <th className="px-3 py-2">Input</th>
+                          <th className="px-3 py-2">Expected</th>
+                          <th className="px-3 py-2">Program Output</th>
+                          <th className="px-3 py-2">Verdict</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-[11px]">
+                        {examRunOutputs.map((res, i) => (
+                          <tr key={i}>
+                            <td className="px-3 py-2 font-bold text-slate-800 dark:text-slate-200">{res.label}</td>
+                            <td className="px-3 py-2 whitespace-pre text-slate-600 dark:text-slate-400">{res.input || '—'}</td>
+                            <td className="px-3 py-2 text-slate-600 dark:text-slate-400">{res.expected || '—'}</td>
+                            <td className="px-3 py-2 whitespace-pre text-blue-700 dark:text-cyan-400">{res.output}</td>
+                            <td className="px-3 py-2">
+                              {res.passed === true ? (
+                                <span className="px-2 py-0.5 rounded font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                  PASS
+                                </span>
+                              ) : res.passed === false ? (
+                                <span className="px-2 py-0.5 rounded font-bold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">
+                                  FAIL
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                  RECORDED
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* VIEW 0: COMPUTER LAB PROJECTS HOME (Hidden during Exam Mode or Practice Drills) */}
+      {labMode !== 'exam' && !(labMode === 'practice' && practiceSubTab === 'drills') && activeView === 'home' && (
         <div className="space-y-5">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5 max-w-2xl">
@@ -1057,7 +1710,7 @@ export const ComputerLabView: React.FC = () => {
       )}
 
       {/* VIEW: PDM v1.1 JAVA SPECIFICATION & REQUIREMENTS + APP DOCUMENTATION */}
-      {activeView === 'docs' && (
+      {labMode !== 'exam' && !(labMode === 'practice' && practiceSubTab === 'drills') && activeView === 'docs' && (
         <div className="space-y-6">
           <PdmJavaSpecGuide
             onOpenProgressTracker={() => navigateTo('progress')}
@@ -1092,8 +1745,248 @@ export const ComputerLabView: React.FC = () => {
         </div>
       )}
 
+      {/* VIEW: CUSTOM WORKBENCH (User-Ordered, Toggled & Sized Panels from Settings) */}
+      {labMode !== 'exam' && !(labMode === 'practice' && practiceSubTab === 'drills') && activeView === 'workbench' && activeItem && currentClass && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Custom Computer Lab Workbench · {currentClass.name}
+                {langExt(activeItem.language)}
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Order, visibility, compact/normal/large height, and column width follow your Settings → Lab Layouts configuration.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('asan-navigate-section', { detail: { section: 'plans', scrollTargetId: 'supernav-plans-labs' } }));
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-cyan-300 hover:bg-blue-100"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" /> Customize in Settings
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {compLayout.order.map((compId: ComputerLabComponentId) => {
+              const pref = compLayout.items[compId];
+              if (!pref || !pref.visible) return null;
+              const colClass = pref.span === 'full' ? 'lg:col-span-2' : 'lg:col-span-1';
+              const boxHeightClass =
+                pref.size === 'compact'
+                  ? 'max-h-[250px] overflow-y-auto'
+                  : pref.size === 'large'
+                    ? 'min-h-[460px]'
+                    : '';
+              const editorRows = pref.size === 'compact' ? 10 : pref.size === 'large' ? 24 : 16;
+
+              if (compId === 'blueprint') {
+                return (
+                  <div key={compId} className={`${colClass} ${boxHeightClass} rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">Program Blueprint &amp; Specs</span>
+                      <span className="font-mono text-[11px] text-slate-500">{activeItem.architecture} · {langDisplayName(activeItem.language)}</span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                      <div className="rounded border border-slate-200 dark:border-slate-800 p-2">Classes: <strong>{activeItem.classes.length}</strong></div>
+                      <div className="rounded border border-slate-200 dark:border-slate-800 p-2">Comments: <strong>{inlineCommentCount}/{minCommentsRequired}</strong></div>
+                      <div className="rounded border border-slate-200 dark:border-slate-800 p-2">Variables: <strong>{vdtRows.length}</strong></div>
+                    </div>
+                  </div>
+                );
+              }
+              if (compId === 'problem') {
+                return (
+                  <div key={compId} className={`${colClass} ${boxHeightClass} rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2`}>
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">01 · Problem Statement</div>
+                    <textarea
+                      rows={pref.size === 'compact' ? 3 : pref.size === 'large' ? 8 : 5}
+                      value={activeItem.questionText}
+                      onChange={(e) => updateItem(activeItem.id, { questionText: e.target.value })}
+                      placeholder="Enter practical problem statement..."
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-xs text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                );
+              }
+              if (compId === 'algorithm') {
+                return (
+                  <div key={compId} className={`${colClass} ${boxHeightClass} rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">03 · Algorithm Steps</span>
+                      <button type="button" onClick={() => navigateTo('03')} className="text-[11px] font-semibold text-blue-600 dark:text-cyan-400 hover:underline">Open Full Studio</button>
+                    </div>
+                    <textarea
+                      rows={pref.size === 'compact' ? 4 : pref.size === 'large' ? 12 : 7}
+                      value={activeItem.algorithmMode === 'separate' ? (activeItem.algorithmsByClass[currentClass.id] || '') : activeItem.sharedAlgorithm}
+                      onChange={(e) =>
+                        updateItem(
+                          activeItem.id,
+                          activeItem.algorithmMode === 'separate'
+                            ? { algorithmsByClass: { ...activeItem.algorithmsByClass, [currentClass.id]: e.target.value } }
+                            : { sharedAlgorithm: e.target.value }
+                        )
+                      }
+                      placeholder="Step 1: Start..."
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 font-mono text-xs text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                );
+              }
+              if (compId === 'code-editor') {
+                return (
+                  <div key={compId} className={`${colClass} overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 shadow-sm`}>
+                    <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3.5 py-2 text-xs">
+                      <span className="font-mono font-bold text-slate-100">02 · {currentClass.name}{langExt(activeItem.language)}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRunProgram()}
+                        disabled={isRunning}
+                        className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white"
+                      >
+                        <Play className="h-3 w-3" /> Run
+                      </button>
+                    </div>
+                    <SyntaxHighlightedCodeEditor
+                      code={currentCode}
+                      language={activeItem.language}
+                      onKeyDown={handleEditorKeyDown}
+                      onChange={(next) =>
+                        updateItem(activeItem.id, {
+                          programsByClass: { ...activeItem.programsByClass, [currentClass.id]: next },
+                        })
+                      }
+                      activeDebugLine={null}
+                      errorLines={labMode === 'learning' ? ipoReport.errorLineNumbers : []}
+                      outputLines={labMode === 'learning' ? ipoReport.outputLineNumbers : []}
+                      focusLine={focusEditorLine}
+                      rows={editorRows}
+                    />
+                  </div>
+                );
+              }
+              if (compId === 'vdt-checker') {
+                return (
+                  <div key={compId} className={`${colClass} ${boxHeightClass} rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">05 · Variable Declaration Table ({vdtRows.length})</span>
+                      <button type="button" onClick={handleAutoExtractVdt} className="rounded bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">Auto-Update VDT</button>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-[11px]">
+                        <thead>
+                          <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                            <th className="py-1 pr-2">Name</th><th className="py-1 pr-2">Type</th><th className="py-1">Description</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {vdtRows.slice(0, pref.size === 'compact' ? 4 : pref.size === 'large' ? 16 : 8).map((r) => (
+                            <tr key={r.id}>
+                              <td className="py-1 pr-2 font-mono">{r.name}</td>
+                              <td className="py-1 pr-2 font-mono text-blue-600 dark:text-cyan-400">{r.dataType}</td>
+                              <td className="py-1">{r.description}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              }
+              if (compId === 'dry-run') {
+                return (
+                  <div key={compId} className={`${colClass} ${boxHeightClass} rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4`}>
+                    {labMode === 'learning' ? (
+                      <IpoDebuggerPanel
+                        report={ipoReport}
+                        activeStepIdx={debugStepIdx}
+                        onChangeStepIdx={setDebugStepIdx}
+                        onRerunTrace={() => {
+                          setDebugStepIdx(0);
+                          setDebugRunRev((r) => r + 1);
+                        }}
+                        onFocusLine={(ln) => setFocusEditorLine(ln)}
+                      />
+                    ) : (
+                      <div className="text-xs text-slate-500">Dry-run debugger is restricted in {labMode} mode. Switch to Learning Mode to inspect steps.</div>
+                    )}
+                  </div>
+                );
+              }
+              if (compId === 'execution-cases') {
+                return (
+                  <div key={compId} className={`${colClass} ${boxHeightClass} rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2`}>
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">Execution Test Cases</div>
+                    <TestCaseGeneratorPanel
+                      item={activeItem}
+                      code={currentCode}
+                      onUseStdin={(stdin, andRun) => {
+                        updateItem(activeItem.id, { sampleInputText: stdin });
+                        if (andRun) void handleRunProgram(stdin);
+                      }}
+                      onExecuteSingleTest={async (stdin) => {
+                        const sources = activeItem.classes.map((cls) => ({
+                          name: cls.name,
+                          code: activeItem.programsByClass[cls.id] || '',
+                        }));
+                        const { record } = await executePdmProgram({
+                          language: activeItem.language,
+                          sources,
+                          entryClassName: currentClass.name || 'Main',
+                          stdin,
+                          pauseOnEof: false,
+                          workspaceFiles: activeItem.managedFiles || [],
+                          format: activeItem.preferredOutputFormat || defaultFormatForLanguage(activeItem.language),
+                        });
+                        return { exitCode: record.exitCode, stdout: record.stdout, stderr: record.stderr, durationMs: record.durationMs };
+                      }}
+                    />
+                  </div>
+                );
+              }
+              if (compId === 'console-io') {
+                return (
+                  <div key={compId} className={`${colClass} ${boxHeightClass} rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3`}>
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">06 · Console Stdin &amp; Live Output</div>
+                    <textarea
+                      rows={pref.size === 'compact' ? 2 : 3}
+                      value={activeItem.sampleInputText}
+                      onChange={(e) => updateItem(activeItem.id, { sampleInputText: e.target.value })}
+                      placeholder="Program stdin values..."
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 font-mono text-xs"
+                    />
+                    <IdeOutputWindow
+                      language={activeItem.language}
+                      format={activeItem.preferredOutputFormat || defaultFormatForLanguage(activeItem.language)}
+                      onChangeFormat={(fmt) => updateItem(activeItem.id, { preferredOutputFormat: fmt })}
+                      executedOutput={activeItem.executedOutput}
+                      terminalUsername={activeWorkspace.terminalUsername || 'Student'}
+                      onChangeTerminalUsername={(val) =>
+                        updateWorkspace(activeWorkspace.id, (ws) => ({ ...ws, terminalUsername: val }))
+                      }
+                      terminalProjectName={activeItem.terminalProjectName || 'PracticalLab'}
+                      onChangeTerminalProjectName={(val) => updateItem(activeItem.id, { terminalProjectName: val })}
+                      skipPrefilledInput={skipPrefilledInput}
+                      onToggleSkipPrefilledInput={setSkipPrefilledInput}
+                      isRunning={isRunning}
+                      onRunProgram={() => void handleRunProgram()}
+                      onClearOutput={() => updateItem(activeItem.id, { executedOutput: null })}
+                      onSubmitInteractiveInput={handleSubmitInteractiveInput}
+                      onCopyToManualOutput={(txt) => updateItem(activeItem.id, { outputText: txt })}
+                    />
+                  </div>
+                );
+              }
+              return null;
+            })}
+          </div>
+        </div>
+      )}
+
       {/* VIEW 1: PROGRESS TRACKER */}
-      {activeView === 'progress' && (
+      {labMode !== 'exam' && !(labMode === 'practice' && practiceSubTab === 'drills') && activeView === 'progress' && (
         <ProgressTrackerView
           workspace={activeWorkspace}
           autoDetectPrefs={autoDetectPrefs}
@@ -1113,7 +2006,7 @@ export const ComputerLabView: React.FC = () => {
         />
       )}
 
-      {activeView === 'progress' && contribComputerProblems.length > 0 && (
+      {labMode !== 'exam' && !(labMode === 'practice' && practiceSubTab === 'drills') && activeView === 'progress' && contribComputerProblems.length > 0 && (
         <div className="rounded-xl border border-violet-200 dark:border-violet-900/60 bg-white dark:bg-slate-900 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1160,7 +2053,7 @@ export const ComputerLabView: React.FC = () => {
       )}
 
       {/* VIEW 2: SAVE & SHARE */}
-      {(activeView === 'save' || activeView === 'share') && (
+      {labMode !== 'exam' && !(labMode === 'practice' && practiceSubTab === 'drills') && (activeView === 'save' || activeView === 'share') && (
         <ShareExportView
           workspace={activeWorkspace}
           allWorkspaces={workspaces}
@@ -1194,19 +2087,58 @@ export const ComputerLabView: React.FC = () => {
       )}
 
       {/* VIEW 3: SECTIONS 01-06 */}
-      {isSectionView && (
+      {isSectionView && !(labMode === 'exam' && examSubTab !== 'editor') && !(labMode === 'practice' && practiceSubTab === 'drills') && (
         <div className="space-y-4">
+          {labMode === 'exam' && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-2 text-xs">
+              <span className="px-2 font-mono text-[11px] font-bold text-slate-500">
+                {examPhase === 'phase1_draft' ? 'Phase 1 Allowed:' : 'Phase 2 Sections:'}
+              </span>
+              {(examPhase === 'phase1_draft'
+                ? ([
+                    { id: '02', label: '02. Program' },
+                    { id: '03', label: '03. Algorithm' },
+                    { id: '05', label: '05. VDT' },
+                    { id: '01', label: '01. Question Ref' },
+                  ] as const)
+                : ([
+                    { id: '02', label: '02. Program' },
+                    { id: '03', label: '03. Algorithm' },
+                    { id: '05', label: '05. VDT' },
+                    { id: '06', label: '06. Execution Output' },
+                  ] as const)
+              ).map((secTab) => (
+                <button
+                  key={secTab.id}
+                  type="button"
+                  onClick={() => navigateTo(secTab.id)}
+                  className={`rounded-lg px-3 py-1 font-semibold transition ${
+                    activeSecIndex === secTab.id
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                  }`}
+                >
+                  {secTab.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Section Micro-Breadcrumb + Entry Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-1.5 text-slate-500 dark:text-slate-400">
-              <button
-                type="button"
-                onClick={() => navigateTo('progress')}
-                className="font-semibold text-blue-600 dark:text-cyan-400 hover:underline"
-              >
-                Progress Tracker
-              </button>
-              <span>/</span>
+              {labMode !== 'exam' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('progress')}
+                    className="font-semibold text-blue-600 dark:text-cyan-400 hover:underline"
+                  >
+                    Progress Tracker
+                  </button>
+                  <span>/</span>
+                </>
+              )}
               <span>Section {activeSecIndex} of 06</span>
               <span>·</span>
               <span>
@@ -1264,30 +2196,65 @@ export const ComputerLabView: React.FC = () => {
 
               {activeSecIndex === '02' && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('debug')}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-cyan-300 hover:border-blue-500"
-                  >
-                    <Bug className="h-3.5 w-3.5" />
-                    IPO &amp; Dry-Run Debug
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleRunProgram()}
-                    disabled={isRunning}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs"
-                  >
-                    {isRunning ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {labMode === 'learning' && (
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('debug')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-cyan-300 hover:border-blue-500"
+                    >
+                      <Bug className="h-3.5 w-3.5" />
+                      IPO &amp; Dry-Run Debug
+                    </button>
+                  )}
+                  {labMode === 'exam' ? (
+                    examPhase === 'phase1_draft' ? (
+                      <button
+                        type="button"
+                        onClick={() => setExamPhase('phase2_run')}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Finish Phase 1 &amp; Proceed to Execution (Phase 2)
+                      </button>
                     ) : (
-                      <Play className="h-3.5 w-3.5" />
-                    )}
-                    Run Program
-                    <span className="rounded bg-emerald-700/80 px-1.5 py-0.5 font-mono text-[10px]">
-                      Ctrl+Enter
-                    </span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRunExamSingleChance()}
+                        disabled={examExecutedOnce || isRunning}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold text-white shadow-xs ${
+                          examExecutedOnce
+                            ? 'bg-slate-500 cursor-not-allowed opacity-80'
+                            : 'bg-emerald-600 hover:bg-emerald-700'
+                        }`}
+                      >
+                        {isRunning ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <PlayCircle className="h-3.5 w-3.5" />
+                        )}
+                        {examExecutedOnce
+                          ? 'Execution Complete (1 Chance Limit Used)'
+                          : 'Execute Program (1 Chance Only)'}
+                      </button>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleRunProgram()}
+                      disabled={isRunning}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs"
+                    >
+                      {isRunning ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )}
+                      Run Program
+                      <span className="rounded bg-emerald-700/80 px-1.5 py-0.5 font-mono text-[10px]">
+                        Ctrl+Enter
+                      </span>
+                    </button>
+                  )}
                   {statusToggleButton('sourceCode', 'Source Code')}
                 </>
               )}
@@ -1325,72 +2292,78 @@ export const ComputerLabView: React.FC = () => {
 
               {activeSecIndex === '05' && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = {
-                        ...autoDetectPrefs,
-                        enabled: !autoDetectPrefs.enabled,
-                        vdt: true,
-                      };
-                      setAutoDetectPrefs(next);
-                      saveAutoDetectPrefs(userKey, next);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                      autoDetectPrefs.enabled && autoDetectPrefs.vdt
-                        ? 'border-blue-500/70 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-cyan-300'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Auto-Detect VDT: {autoDetectPrefs.enabled && autoDetectPrefs.vdt ? 'ON' : 'OFF'}
-                  </button>
+                  {labMode !== 'exam' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = {
+                          ...autoDetectPrefs,
+                          enabled: !autoDetectPrefs.enabled,
+                          vdt: true,
+                        };
+                        setAutoDetectPrefs(next);
+                        saveAutoDetectPrefs(userKey, next);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                        autoDetectPrefs.enabled && autoDetectPrefs.vdt
+                          ? 'border-blue-500/70 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-cyan-300'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Auto-Detect VDT: {autoDetectPrefs.enabled && autoDetectPrefs.vdt ? 'ON' : 'OFF'}
+                    </button>
+                  )}
                   {statusToggleButton('vdt', 'VDT')}
                 </>
               )}
 
               {activeSecIndex === '06' && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = {
-                        ...autoDetectPrefs,
-                        enabled: true,
-                        output: !autoDetectPrefs.output,
-                      };
-                      setAutoDetectPrefs(next);
-                      saveAutoDetectPrefs(userKey, next);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-                      autoDetectPrefs.enabled && autoDetectPrefs.output
-                        ? 'border-blue-500/70 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-cyan-300'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Auto Output: {autoDetectPrefs.enabled && autoDetectPrefs.output ? 'ON' : 'OFF'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = {
-                        ...autoDetectPrefs,
-                        enabled: true,
-                        comments: !autoDetectPrefs.comments,
-                      };
-                      setAutoDetectPrefs(next);
-                      saveAutoDetectPrefs(userKey, next);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-                      autoDetectPrefs.enabled && autoDetectPrefs.comments
-                        ? 'border-blue-500/70 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-cyan-300'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Auto Comments: {autoDetectPrefs.enabled && autoDetectPrefs.comments ? 'ON' : 'OFF'}
-                  </button>
+                  {labMode !== 'exam' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = {
+                            ...autoDetectPrefs,
+                            enabled: true,
+                            output: !autoDetectPrefs.output,
+                          };
+                          setAutoDetectPrefs(next);
+                          saveAutoDetectPrefs(userKey, next);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                          autoDetectPrefs.enabled && autoDetectPrefs.output
+                            ? 'border-blue-500/70 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-cyan-300'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Auto Output: {autoDetectPrefs.enabled && autoDetectPrefs.output ? 'ON' : 'OFF'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = {
+                            ...autoDetectPrefs,
+                            enabled: true,
+                            comments: !autoDetectPrefs.comments,
+                          };
+                          setAutoDetectPrefs(next);
+                          saveAutoDetectPrefs(userKey, next);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                          autoDetectPrefs.enabled && autoDetectPrefs.comments
+                            ? 'border-blue-500/70 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-cyan-300'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Auto Comments: {autoDetectPrefs.enabled && autoDetectPrefs.comments ? 'ON' : 'OFF'}
+                      </button>
+                    </>
+                  )}
                   {statusToggleButton('output', 'Output')}
                   {statusToggleButton('comments', 'Comments')}
                 </>
@@ -1599,39 +2572,41 @@ export const ComputerLabView: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowMainGen((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:border-blue-500"
-                  >
-                    <Code2 className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
-                    Auto-Generate Main
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleAutoExtractVdt}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" /> Auto-Update VDT
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleAutoGenerateAlgoFromSection02()}
-                    disabled={isGeneratingAlgo}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:border-blue-500 disabled:opacity-60"
-                  >
-                    {isGeneratingAlgo ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <GitBranch className="h-3.5 w-3.5 text-emerald-500" />
-                    )}
-                    Auto-Generate Algo &amp; Flowchart
-                  </button>
-                </div>
+                {labMode !== 'exam' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowMainGen((v) => !v)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:border-blue-500"
+                    >
+                      <Code2 className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+                      Auto-Generate Main
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAutoExtractVdt}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" /> Auto-Update VDT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleAutoGenerateAlgoFromSection02()}
+                      disabled={isGeneratingAlgo}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:border-blue-500 disabled:opacity-60"
+                    >
+                      {isGeneratingAlgo ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <GitBranch className="h-3.5 w-3.5 text-emerald-500" />
+                      )}
+                      Auto-Generate Algo &amp; Flowchart
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {(showMainGen || mainAnalysis.codeShape !== 'has-main') && (
+              {labMode !== 'exam' && (showMainGen || mainAnalysis.codeShape !== 'has-main') && (
                 <MainMethodGeneratorPanel
                   analysis={mainAnalysis}
                   code={currentCode}
@@ -1834,25 +2809,29 @@ export const ComputerLabView: React.FC = () => {
                       <span>
                         {inlineCommentCount} comments / {minCommentsRequired} min
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowInlineIpo((v) => !v)}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-sans font-semibold transition ${
-                          showInlineIpo
-                            ? 'border-cyan-400 bg-cyan-950/60 text-cyan-300'
-                            : 'border-slate-700 bg-slate-800 text-slate-200 hover:border-cyan-500'
-                        }`}
-                      >
-                        <Bug className="h-3 w-3" /> {showInlineIpo ? 'Hide IPO Trace' : 'Inspect IPO & Debug'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleRunProgram()}
-                        disabled={isRunning}
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-sans font-bold text-white"
-                      >
-                        <Play className="h-3 w-3" /> Run
-                      </button>
+                      {labMode === 'learning' && (
+                        <button
+                          type="button"
+                          onClick={() => setShowInlineIpo((v) => !v)}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-sans font-semibold transition ${
+                            showInlineIpo
+                              ? 'border-cyan-400 bg-cyan-950/60 text-cyan-300'
+                              : 'border-slate-700 bg-slate-800 text-slate-200 hover:border-cyan-500'
+                          }`}
+                        >
+                          <Bug className="h-3 w-3" /> {showInlineIpo ? 'Hide IPO Trace' : 'Inspect IPO & Debug'}
+                        </button>
+                      )}
+                      {labMode !== 'exam' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRunProgram()}
+                          disabled={isRunning}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-sans font-bold text-white"
+                        >
+                          <Play className="h-3 w-3" /> Run
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="border-b border-slate-800/80 bg-slate-900/60 px-3.5 py-1 text-[10px] font-mono text-slate-400 flex flex-wrap items-center justify-between gap-3">
@@ -1864,7 +2843,7 @@ export const ComputerLabView: React.FC = () => {
                       <span className="text-emerald-400">Strings &amp; Numbers</span>
                       <span className="text-slate-400">Comments / Javadoc</span>
                     </div>
-                    {ipoReport.outputLineNumbers.length > 0 && (
+                    {labMode === 'learning' && ipoReport.outputLineNumbers.length > 0 && (
                       <span className="text-emerald-400 tabular-nums">
                         Output lines highlighted ({ipoReport.outputLineNumbers.join(', ')})
                       </span>
@@ -1882,15 +2861,21 @@ export const ComputerLabView: React.FC = () => {
                         },
                       });
                     }}
-                    activeDebugLine={showInlineIpo ? activeDebugStep?.lineNo ?? null : null}
-                    errorLines={ipoReport.errorLineNumbers}
-                    outputLines={ipoReport.outputLineNumbers}
+                    activeDebugLine={labMode === 'learning' && showInlineIpo ? activeDebugStep?.lineNo ?? null : null}
+                    errorLines={labMode === 'learning' ? ipoReport.errorLineNumbers : []}
+                    outputLines={labMode === 'learning' ? ipoReport.outputLineNumbers : []}
                     focusLine={focusEditorLine}
-                    rows={16}
+                    rows={
+                      compLayout.items['code-editor']?.size === 'compact'
+                        ? 10
+                        : compLayout.items['code-editor']?.size === 'large'
+                          ? 24
+                          : 16
+                    }
                   />
                 </div>
 
-                {showInlineIpo && (
+                {labMode === 'learning' && showInlineIpo && (compLayout.items['dry-run']?.visible ?? true) && (
                   <IpoDebuggerPanel
                     report={ipoReport}
                     activeStepIdx={debugStepIdx}
@@ -1904,7 +2889,8 @@ export const ComputerLabView: React.FC = () => {
                 )}
               </div>
 
-              {/* Stacked Execute Program Console Card directly below Editor (Screenshot 3) */}
+              {/* Stacked Execute Program Console Card directly below Editor (Hidden during Exam Phase 1 & auto-generators locked in Exam) */}
+              {labMode !== 'exam' && (compLayout.items['console-io']?.visible ?? true) && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -2046,6 +3032,7 @@ export const ComputerLabView: React.FC = () => {
                   }
                 />
               </div>
+              )}
 
               {/* Bottom Step Bar */}
               <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">
@@ -2058,10 +3045,10 @@ export const ComputerLabView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigateTo('debug')}
+                  onClick={() => navigateTo(labMode === 'learning' ? 'debug' : '03')}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-semibold text-white"
                 >
-                  02b. IPO &amp; Dry-Run Debug <ArrowRight className="h-3.5 w-3.5" />
+                  {labMode === 'learning' ? '02b. IPO & Dry-Run Debug' : '03. Algorithm'} <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
@@ -2070,7 +3057,7 @@ export const ComputerLabView: React.FC = () => {
           {/* ============================================================== */}
           {/* SECTION DEBUG: IPO CYCLE & LOGICAL ERROR DRY-RUN DEBUGGER      */}
           {/* ============================================================== */}
-          {activeSecIndex === 'debug' && currentClass && (
+          {labMode === 'learning' && activeSecIndex === 'debug' && currentClass && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                 <div className="lg:col-span-5 space-y-2">
@@ -2293,6 +3280,7 @@ export const ComputerLabView: React.FC = () => {
                 activeClassId={currentClass.id}
                 onUpdateItem={(patch) => updateItem(activeItem.id, patch)}
                 focusTab={activeSecIndex === '04' ? 'flowchart' : 'algorithm'}
+                disableAutoGenerate={labMode === 'exam'}
               />
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">
@@ -2306,12 +3294,20 @@ export const ComputerLabView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigateTo(activeSecIndex === '03' ? '04' : '05')}
+                  onClick={() =>
+                    navigateTo(
+                      labMode === 'exam' && activeSecIndex === '03'
+                        ? '05'
+                        : activeSecIndex === '03'
+                          ? '04'
+                          : '05'
+                    )
+                  }
                   className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-semibold text-white"
                 >
-                  {activeSecIndex === '03'
-                    ? '04. Flowchart'
-                    : '05. Variable Declaration Table'}{' '}
+                  {labMode === 'exam' || activeSecIndex === '04'
+                    ? '05. Variable Declaration Table'
+                    : '04. Flowchart'}{' '}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -2356,13 +3352,15 @@ export const ComputerLabView: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleAutoExtractVdt}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" /> Auto-Update VDT
-                  </button>
+                  {labMode !== 'exam' && (
+                    <button
+                      type="button"
+                      onClick={handleAutoExtractVdt}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" /> Auto-Update VDT
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -2550,22 +3548,24 @@ export const ComputerLabView: React.FC = () => {
                       Live-linked with Section 02 Program
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowTestCases((v) => !v)}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
-                    >
-                      Auto Test Cases
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowRandomInput((v) => !v)}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
-                    >
-                      Random Value Generator
-                    </button>
-                  </div>
+                  {labMode !== 'exam' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowTestCases((v) => !v)}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
+                      >
+                        Auto Test Cases
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowRandomInput((v) => !v)}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500"
+                      >
+                        Random Value Generator
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {showTestCases && (
@@ -2829,6 +3829,23 @@ export const ComputerLabView: React.FC = () => {
           )}
         </div>
       )}
+
+      <FullMarksSetupModal
+        open={fullMarksPromptOpen}
+        onCancel={() => setFullMarksPromptOpen(false)}
+        onConfirm={handleConfirmExamSetup}
+        defaultMarks={30}
+        defaultDurationMin={180}
+        labTitle="ISC Computer Science Practical"
+      />
+
+      <ExamProctorOverlay
+        active={labMode === 'exam' && Boolean(examConfig)}
+        labName="Computer Science Practical"
+        durationMinutes={examConfig?.durationMin || 180}
+        onOpenCalculator={() => utilityTools.setCalcOpen(true)}
+        onExitExam={() => handleSelectLabMode('learning')}
+      />
 
       <WorkspaceUtilityPopups tools={utilityTools} scopeLabel="Computer Lab" />
     </div>

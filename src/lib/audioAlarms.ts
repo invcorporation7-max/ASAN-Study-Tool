@@ -245,6 +245,15 @@ export function playExamEndBell() {
 }
 
 export function playBasicTimerChime() {
+  if (typeof window !== 'undefined') {
+    try {
+      if ((window as unknown as { __asanExamLockActive?: boolean }).__asanExamLockActive) {
+        return;
+      }
+    } catch {
+      // ignore
+    }
+  }
   playTone(659.25, 0, 0.22, 'sine', 0.24);
   playTone(783.99, 0.2, 0.22, 'sine', 0.24);
   playTone(1046.5, 0.4, 0.5, 'sine', 0.26);

@@ -142,9 +142,36 @@ export function runPythonFallbackInterpreter(opts: {
       return s.slice(1, -1).replace(/\\n/g, '\n').replace(/\\t/g, '\t');
     }
     if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s);
+    const evalComprehension = (rawInner: string, activeScopes: PyScope[]): any[] | null => {
+      const m = rawInner.match(/^([\s\S]+?)\s+for\s+([A-Za-z_]\w*)\s+in\s+([\s\S]+)$/);
+      if (!m) return null;
+      const itemExpr = m[1].trim();
+      const varName = m[2].trim();
+      let iterPart = m[3].trim();
+      let condExpr: string | null = null;
+      const ifSplit = iterPart.match(/^([\s\S]+?)\s+if\s+([\s\S]+)$/);
+      if (ifSplit) {
+        iterPart = ifSplit[1].trim();
+        condExpr = ifSplit[2].trim();
+      }
+      const iter = evalPyExpr(iterPart, activeScopes);
+      if (!iter || typeof iter[Symbol.iterator] !== 'function') return [];
+      const res: any[] = [];
+      for (const el of iter) {
+        const nextScopes = [...activeScopes, { [varName]: el }];
+        if (!condExpr || evalPyExpr(condExpr, nextScopes)) {
+          res.push(evalPyExpr(itemExpr, nextScopes));
+        }
+      }
+      return res;
+    };
+
     if (s.startsWith('[') && s.endsWith(']')) {
       const inner = s.slice(1, -1).trim();
-      return inner ? splitArgs(inner).map((a) => evalPyExpr(a, scopes)) : [];
+      if (!inner) return [];
+      const comp = evalComprehension(inner, scopes);
+      if (comp !== null) return comp;
+      return splitArgs(inner).map((a) => evalPyExpr(a, scopes));
     }
 
     // Logical or / and / not
@@ -250,7 +277,16 @@ export function runPythonFallbackInterpreter(opts: {
     const callMatch = s.match(/^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)\(([\s\S]*)\)$/);
     if (callMatch) {
       const fnName = callMatch[1];
-      const args = callMatch[2].trim() ? splitArgs(callMatch[2]).map((a) => evalPyExpr(a, scopes)) : [];
+      const rawArgList = callMatch[2].trim();
+      const compArg =
+        rawArgList && ['sum', 'max', 'min', 'list', 'len'].includes(fnName)
+          ? evalComprehension(rawArgList, scopes)
+          : null;
+      const args = compArg !== null
+        ? [compArg]
+        : rawArgList
+          ? splitArgs(callMatch[2]).map((a) => evalPyExpr(a, scopes))
+          : [];
       if (fnName === 'input') {
         const prompt = args[0] !== undefined ? String(args[0]) : '';
         if (prompt) appendSeg('prompt', prompt);
@@ -266,6 +302,7 @@ export function runPythonFallbackInterpreter(opts: {
       if (fnName === 'float') return parseFloat(String(args[0] ?? '0')) || 0;
       if (fnName === 'str') return String(args[0] ?? '');
       if (fnName === 'bool') return Boolean(args[0]);
+      if (fnName === 'list') return Array.isArray(args[0]) ? [...args[0]] : args[0] && typeof args[0][Symbol.iterator] === 'function' ? [...args[0]] : [];
       if (fnName === 'len') return args[0]?.length ?? 0;
       if (fnName === 'abs') return Math.abs(Number(args[0]));
       if (fnName === 'max') return args.length === 1 && Array.isArray(args[0]) ? Math.max(...args[0]) : Math.max(...args.map(Number));

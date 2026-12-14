@@ -38,6 +38,7 @@ interface BlockFlowchartStudioProps {
   activeClassId: string;
   onUpdateItem: (patch: Partial<ProgramQuestionItem>) => void;
   focusTab?: 'algorithm' | 'flowchart';
+  disableAutoGenerate?: boolean;
 }
 
 type PaletteCategory = 'all' | 'events' | 'loops' | 'vars' | 'io' | 'notes';
@@ -278,6 +279,7 @@ export const BlockFlowchartStudio: React.FC<BlockFlowchartStudioProps> = ({
   activeClassId,
   onUpdateItem,
   focusTab = 'algorithm',
+  disableAutoGenerate = false,
 }) => {
   const [selectedTier, setSelectedTier] = useState<AlgoTier>('moderate');
   const [generatingTier, setGeneratingTier] = useState<AlgoTier | null>(null);
@@ -740,7 +742,8 @@ export const BlockFlowchartStudio: React.FC<BlockFlowchartStudioProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Tier Selector Card */}
+      {/* Top Tier Selector Card (Hidden during Exam Mode) */}
+      {!disableAutoGenerate && (
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -851,6 +854,7 @@ export const BlockFlowchartStudio: React.FC<BlockFlowchartStudioProps> = ({
           })}
         </div>
       </div>
+      )}
 
       {/* Scratch Block Studio Bar */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">

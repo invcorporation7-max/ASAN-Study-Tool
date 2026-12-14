@@ -1,12 +1,20 @@
 import type {
   AppShortcutMap,
+  ChemistryLabSpecs,
+  ComputerLabComponentId,
+  ComputerLabComponentPref,
+  ComputerLabLayoutPrefs,
   DashboardPreferences,
   DashboardTileSize,
   DashboardWidgetId,
   ExamCountdownItem,
   NavSection,
+  SidenavAnimationStyle,
+  SidenavAppearancePrefs,
 } from '../types';
 import { saveWorkspaceStateToDb } from './workspaceStateSync';
+
+export const DASHBOARD_PREFS_UPDATED_EVENT = 'asan-dashboard-prefs-updated';
 
 export const DEFAULT_DASHBOARD_WIDGET_ORDER: DashboardWidgetId[] = [
   'metrics',
@@ -238,6 +246,13 @@ export function loadDashboardPrefs(userKey: string): DashboardPreferences {
 export function saveDashboardPrefs(userKey: string, prefs: DashboardPreferences): void {
   try {
     localStorage.setItem(dashPrefKey(userKey), JSON.stringify(prefs));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(DASHBOARD_PREFS_UPDATED_EVENT, {
+          detail: { userKey, prefs },
+        })
+      );
+    }
   } catch {
     // ignore storage errors
   }
@@ -1139,3 +1154,333 @@ export function saveMinLoadingMs(userKey: string, ms: number): number {
   saveWorkspaceStateToDb(userKey, 'min_loading_ms', clamped);
   return clamped;
 }
+
+// --- SIDENAV ANIMATIONS, GLOW & BACKDROP PREFERENCES ---
+export const SIDENAV_PREFS_UPDATED_EVENT = 'asan-sidenav-prefs-updated';
+
+export const SIDENAV_ANIMATION_OPTIONS: {
+  id: SidenavAnimationStyle;
+  label: string;
+  description: string;
+}[] = [
+  { id: 'slide', label: 'Slide from Left', description: 'Crisp horizontal slide-in from the left edge.' },
+  { id: 'zoom', label: 'Zoom into Centre', description: 'Scales cleanly outward into view with smooth easing.' },
+  { id: 'bounce', label: 'Playful Bounce', description: 'Soft spring overshoot settle on drawer reveal.' },
+  { id: 'elastic', label: 'Elastic Glide', description: 'Expressive elastic expand with subtle depth reveal.' },
+  { id: 'fade-scale', label: 'Fade & Lift', description: 'Minimal vertical lift and opacity dissolve.' },
+];
+
+export const DEFAULT_SIDENAV_PREFS: SidenavAppearancePrefs = {
+  animation: 'slide',
+  glowEnabled: true,
+  glowIntensity: 'medium',
+  dimBackground: true,
+  dimOpacity: 0.32,
+};
+
+function sidenavPrefKey(userKey: string): string {
+  return `asan_sidenav_prefs_v1_${userKey || 'guest'}`;
+}
+
+export function loadSidenavPrefs(userKey: string): SidenavAppearancePrefs {
+  try {
+    const raw = localStorage.getItem(sidenavPrefKey(userKey));
+    if (!raw) return { ...DEFAULT_SIDENAV_PREFS };
+    const parsed = JSON.parse(raw) as Partial<SidenavAppearancePrefs>;
+    const validAnim: SidenavAnimationStyle[] = ['slide', 'zoom', 'bounce', 'elastic', 'fade-scale'];
+    const animation = validAnim.includes(parsed.animation as SidenavAnimationStyle)
+      ? (parsed.animation as SidenavAnimationStyle)
+      : DEFAULT_SIDENAV_PREFS.animation;
+    const glowIntensity =
+      parsed.glowIntensity === 'subtle' || parsed.glowIntensity === 'vivid'
+        ? parsed.glowIntensity
+        : 'medium';
+    const dimOpacity =
+      typeof parsed.dimOpacity === 'number' && Number.isFinite(parsed.dimOpacity)
+        ? Math.max(0.1, Math.min(0.75, Number(parsed.dimOpacity.toFixed(2))))
+        : DEFAULT_SIDENAV_PREFS.dimOpacity;
+    return {
+      animation,
+      glowEnabled: typeof parsed.glowEnabled === 'boolean' ? parsed.glowEnabled : true,
+      glowIntensity,
+      dimBackground: typeof parsed.dimBackground === 'boolean' ? parsed.dimBackground : true,
+      dimOpacity,
+    };
+  } catch {
+    return { ...DEFAULT_SIDENAV_PREFS };
+  }
+}
+
+export function saveSidenavPrefs(
+  userKey: string,
+  partial: Partial<SidenavAppearancePrefs>
+): SidenavAppearancePrefs {
+  const current = loadSidenavPrefs(userKey);
+  const next: SidenavAppearancePrefs = {
+    animation: partial.animation || current.animation,
+    glowEnabled: typeof partial.glowEnabled === 'boolean' ? partial.glowEnabled : current.glowEnabled,
+    glowIntensity: partial.glowIntensity || current.glowIntensity,
+    dimBackground: typeof partial.dimBackground === 'boolean' ? partial.dimBackground : current.dimBackground,
+    dimOpacity:
+      typeof partial.dimOpacity === 'number' && Number.isFinite(partial.dimOpacity)
+        ? Math.max(0.1, Math.min(0.75, Number(partial.dimOpacity.toFixed(2))))
+        : current.dimOpacity,
+  };
+  try {
+    localStorage.setItem(sidenavPrefKey(userKey), JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(SIDENAV_PREFS_UPDATED_EVENT, { detail: { userKey, prefs: next } })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+  saveWorkspaceStateToDb(userKey, 'sidenav_prefs', next);
+  return next;
+}
+
+export function resetSidenavPrefs(userKey: string): SidenavAppearancePrefs {
+  return saveSidenavPrefs(userKey, { ...DEFAULT_SIDENAV_PREFS });
+}
+
+// --- COMPUTER LAB COMPONENT CUSTOMIZATION ---
+export const COMPUTER_LAB_LAYOUT_UPDATED_EVENT = 'asan-computer-lab-layout-updated';
+
+export const DEFAULT_COMPUTER_LAB_ORDER: ComputerLabComponentId[] = [
+  'blueprint',
+  'problem',
+  'algorithm',
+  'code-editor',
+  'vdt-checker',
+  'dry-run',
+  'execution-cases',
+  'console-io',
+];
+
+export const COMPUTER_LAB_COMPONENT_META: Record<
+  ComputerLabComponentId,
+  { label: string; description: string; defaultSpan: 'half' | 'full' }
+> = {
+  blueprint: {
+    label: 'Program Blueprint & Specifications',
+    description: 'Class signature, methods, and ISC marking criteria breakdown.',
+    defaultSpan: 'full',
+  },
+  problem: {
+    label: 'Problem Statement Brief',
+    description: 'Question narrative, inputs, and expected output format.',
+    defaultSpan: 'full',
+  },
+  algorithm: {
+    label: 'Algorithm Steps Panel',
+    description: 'Step-by-step numbered algorithm editor.',
+    defaultSpan: 'half',
+  },
+  'code-editor': {
+    label: 'Source Code Editor',
+    description: 'Java/Python/C/C++ practical code authoring workspace.',
+    defaultSpan: 'half',
+  },
+  'vdt-checker': {
+    label: 'Variable Description Table (VDT)',
+    description: 'Identifier, type, and purpose compliance checker.',
+    defaultSpan: 'half',
+  },
+  'dry-run': {
+    label: 'Dry-Run Trace Matrix',
+    description: 'Line-by-line loop iteration and variable evolution table.',
+    defaultSpan: 'half',
+  },
+  'execution-cases': {
+    label: 'Execution Test Cases',
+    description: 'Contributor test cases and user-defined execution checks.',
+    defaultSpan: 'full',
+  },
+  'console-io': {
+    label: 'Console I/O & Execution Output',
+    description: 'Custom stdin input box and live terminal execution output.',
+    defaultSpan: 'full',
+  },
+};
+
+export function createDefaultComputerLabLayout(): ComputerLabLayoutPrefs {
+  const items = {} as Record<ComputerLabComponentId, ComputerLabComponentPref>;
+  for (const id of DEFAULT_COMPUTER_LAB_ORDER) {
+    items[id] = {
+      id,
+      visible: true,
+      size: 'normal',
+      span: COMPUTER_LAB_COMPONENT_META[id].defaultSpan,
+    };
+  }
+  return {
+    order: [...DEFAULT_COMPUTER_LAB_ORDER],
+    items,
+  };
+}
+
+function computerLabLayoutKey(userKey: string): string {
+  return `asan_computer_lab_layout_v1_${userKey || 'guest'}`;
+}
+
+export function loadComputerLabLayoutPrefs(userKey: string): ComputerLabLayoutPrefs {
+  const fallback = createDefaultComputerLabLayout();
+  try {
+    const raw = localStorage.getItem(computerLabLayoutKey(userKey));
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<ComputerLabLayoutPrefs>;
+    const validIds = new Set<ComputerLabComponentId>(DEFAULT_COMPUTER_LAB_ORDER);
+    const cleanedOrder = Array.isArray(parsed.order)
+      ? parsed.order.filter((id): id is ComputerLabComponentId => validIds.has(id as ComputerLabComponentId))
+      : [];
+    for (const defId of DEFAULT_COMPUTER_LAB_ORDER) {
+      if (!cleanedOrder.includes(defId)) cleanedOrder.push(defId);
+    }
+    const items = { ...fallback.items };
+    if (parsed.items && typeof parsed.items === 'object') {
+      for (const id of DEFAULT_COMPUTER_LAB_ORDER) {
+        const entry = parsed.items[id];
+        if (!entry) continue;
+        items[id] = {
+          id,
+          visible: typeof entry.visible === 'boolean' ? entry.visible : true,
+          size:
+            entry.size === 'compact' || entry.size === 'large' || entry.size === 'normal'
+              ? entry.size
+              : 'normal',
+          span: entry.span === 'half' || entry.span === 'full' ? entry.span : items[id].span,
+        };
+      }
+    }
+    return { order: cleanedOrder, items };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveComputerLabLayoutPrefs(
+  userKey: string,
+  prefs: ComputerLabLayoutPrefs
+): ComputerLabLayoutPrefs {
+  try {
+    localStorage.setItem(computerLabLayoutKey(userKey), JSON.stringify(prefs));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(COMPUTER_LAB_LAYOUT_UPDATED_EVENT, { detail: { userKey, prefs } })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+  saveWorkspaceStateToDb(userKey, 'computer_lab_layout', prefs);
+  return prefs;
+}
+
+export function resetComputerLabLayoutPrefs(userKey: string): ComputerLabLayoutPrefs {
+  return saveComputerLabLayoutPrefs(userKey, createDefaultComputerLabLayout());
+}
+
+// --- CHEMISTRY LAB APPARATUS CAPACITY & LEAST COUNT SETTINGS ---
+export const CHEM_LAB_SPECS_UPDATED_EVENT = 'asan-chem-lab-specs-updated';
+
+export const DEFAULT_CHEM_LAB_SPECS: ChemistryLabSpecs = {
+  testTubeCapacityMl: 20,
+  pipetteCapacityMl: 20,
+  buretteCapacityMl: 50,
+  buretteLeastCountMl: 0.1,
+  beakerCapacityMl: 250,
+  beakerLeastCountMl: 5,
+  dropVolumeMl: 0.05,
+  updatedAt: new Date(0).toISOString(),
+};
+
+function chemLabSpecsKey(userKey: string): string {
+  return `asan_chem_lab_specs_v1_${userKey || 'guest'}`;
+}
+
+export function loadChemLabSpecs(userKey: string): ChemistryLabSpecs {
+  try {
+    const raw = localStorage.getItem(chemLabSpecsKey(userKey));
+    if (!raw) {
+      return { ...DEFAULT_CHEM_LAB_SPECS, updatedAt: new Date().toISOString() };
+    }
+    const parsed = JSON.parse(raw) as Partial<ChemistryLabSpecs>;
+    return {
+      testTubeCapacityMl: clampLengthLc(parsed.testTubeCapacityMl, 20, 5, 50),
+      pipetteCapacityMl: clampLengthLc(parsed.pipetteCapacityMl, 20, 5, 50),
+      buretteCapacityMl: clampLengthLc(parsed.buretteCapacityMl, 50, 10, 100),
+      buretteLeastCountMl: clampLengthLc(parsed.buretteLeastCountMl, 0.1, 0.01, 1),
+      beakerCapacityMl: clampLengthLc(parsed.beakerCapacityMl, 250, 50, 1000),
+      beakerLeastCountMl: clampLengthLc(parsed.beakerLeastCountMl, 5, 0.5, 50),
+      dropVolumeMl: clampLengthLc(parsed.dropVolumeMl, 0.05, 0.01, 0.25),
+      updatedAt: parsed.updatedAt || new Date().toISOString(),
+    };
+  } catch {
+    return { ...DEFAULT_CHEM_LAB_SPECS, updatedAt: new Date().toISOString() };
+  }
+}
+
+export function saveChemLabSpecs(
+  userKey: string,
+  partial: Partial<ChemistryLabSpecs>
+): ChemistryLabSpecs {
+  const current = loadChemLabSpecs(userKey);
+  const next: ChemistryLabSpecs = {
+    testTubeCapacityMl: clampLengthLc(
+      partial.testTubeCapacityMl ?? current.testTubeCapacityMl,
+      20,
+      5,
+      50
+    ),
+    pipetteCapacityMl: clampLengthLc(
+      partial.pipetteCapacityMl ?? current.pipetteCapacityMl,
+      20,
+      5,
+      50
+    ),
+    buretteCapacityMl: clampLengthLc(
+      partial.buretteCapacityMl ?? current.buretteCapacityMl,
+      50,
+      10,
+      100
+    ),
+    buretteLeastCountMl: clampLengthLc(
+      partial.buretteLeastCountMl ?? current.buretteLeastCountMl,
+      0.1,
+      0.01,
+      1
+    ),
+    beakerCapacityMl: clampLengthLc(
+      partial.beakerCapacityMl ?? current.beakerCapacityMl,
+      250,
+      50,
+      1000
+    ),
+    beakerLeastCountMl: clampLengthLc(
+      partial.beakerLeastCountMl ?? current.beakerLeastCountMl,
+      5,
+      0.5,
+      50
+    ),
+    dropVolumeMl: clampLengthLc(partial.dropVolumeMl ?? current.dropVolumeMl, 0.05, 0.01, 0.25),
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem(chemLabSpecsKey(userKey), JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(CHEM_LAB_SPECS_UPDATED_EVENT, { detail: { userKey, specs: next } })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+  saveWorkspaceStateToDb(userKey, 'chem_lab_specs', next);
+  return next;
+}
+
+export function resetChemLabSpecs(userKey: string): ChemistryLabSpecs {
+  return saveChemLabSpecs(userKey, { ...DEFAULT_CHEM_LAB_SPECS });
+}
+

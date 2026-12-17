@@ -34,6 +34,14 @@ export const ALLOWED_WORKSPACE_STATE_KEYS = new Set<string>([
   'pdm_print_specs',
   'whiteboard_rooms',
   'chem_lab_state',
+  'my_schedules_db',
+  'attendance_tracker_setups',
+  'ues_formula_vault',
+  'ues_active_contexts',
+  'ues_symbol_prefs',
+  'bio_lab_state',
+  'asan_paper_state',
+  'asan_paper_rooms',
 ]);
 
 const MAX_WORKSPACE_STATE_BYTES = 2_000_000;

@@ -277,3 +277,32 @@ export function saveWorkspaceStateToDb(
   }, delay);
   pendingTimers.set(timerMapKey, tid);
 }
+
+export const workspaceStateSync = {
+  readLocal: <T>(userKey: string, key: string, fallback: T): T => {
+    try {
+      const raw = localStorage.getItem(`asan_ws_${userKey}_${key}`);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  writeLocal: <T>(userKey: string, key: string, val: T): void => {
+    try {
+      localStorage.setItem(`asan_ws_${userKey}_${key}`, JSON.stringify(val));
+    } catch {}
+  },
+  loadKey: async <T>(userKey: string, _isGuest: boolean, key: string, fallback: T): Promise<T> => {
+    return workspaceStateSync.readLocal(userKey, key, fallback);
+  },
+  saveKey: async <T>(userKey: string, _signedIn: boolean, key: string, val: T): Promise<void> => {
+    workspaceStateSync.writeLocal(userKey, key, val);
+  },
+  save: <T>(userKeyOrKey: string, keyOrVal: string | T, valOrUndefined?: T): void => {
+    if (valOrUndefined === undefined) {
+      workspaceStateSync.writeLocal('user', userKeyOrKey, keyOrVal);
+    } else {
+      workspaceStateSync.writeLocal(userKeyOrKey, keyOrVal as string, valOrUndefined);
+    }
+  },
+};

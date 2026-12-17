@@ -1,0 +1,88 @@
+/* ============================================================================
+   ASAN Paper Isolated Studio CSS & Dual-Stroke High-Contrast Cursors
+   ============================================================================ */
+
+.asan-paper-root {
+  overscroll-behavior: contain;
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.asan-paper-root .asan-font-display {
+  font-family: 'Plus Jakarta Sans', 'DM Sans', sans-serif;
+}
+
+.asan-paper-root .asan-font-mono {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.asan-paper-root .no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.asan-paper-root .no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* 7 High-Contrast Dual-Stroke SVG Cursors (white halo + dark core) */
+.cursor-hc-pointer {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpolygon points='4,3 4,19 9,14.5 13.2,21 15.6,19.8 11.4,13.4 17.5,13.4' fill='%230F172A' stroke='%23FFFFFF' stroke-width='2.1' stroke-linejoin='round'/%3E%3C/svg%3E") 4 3, default;
+}
+
+.cursor-hc-crosshair {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M12 2v20M2 12h20' stroke='%23FFFFFF' stroke-width='3.8' stroke-linecap='round'/%3E%3Cpath d='M12 2v20M2 12h20' stroke='%230F172A' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='2.4' fill='%232563EB' stroke='%23FFFFFF' stroke-width='1.2'/%3E%3C/svg%3E") 12 12, crosshair;
+}
+
+.cursor-hc-laser {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23FFFFFF' stroke-width='3.2'/%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%230F172A' stroke-width='1.4'/%3E%3Ccircle cx='12' cy='12' r='3.5' fill='%23EF4444' stroke='%23FFFFFF' stroke-width='1.1'/%3E%3C/svg%3E") 12 12, crosshair;
+}
+
+.cursor-hc-eraser {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8.5' fill='rgba(255,255,255,0.65)' stroke='%23FFFFFF' stroke-width='3'/%3E%3Ccircle cx='12' cy='12' r='8.5' fill='none' stroke='%230F172A' stroke-width='1.6'/%3E%3Cpath d='M9 9l6 6M15 9l-6 6' stroke='%23DC2626' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, cell;
+}
+
+.cursor-hc-text {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M8 4h8M8 20h8M12 4v16' stroke='%23FFFFFF' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M8 4h8M8 20h8M12 4v16' stroke='%230F172A' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, text;
+}
+
+.cursor-hc-move {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l3 3h-2v6h6V9l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H5v2l-3-3 3-3v2h6V5H9z' fill='%230F172A' stroke='%23FFFFFF' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, move;
+}
+
+.cursor-hc-grab {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='6.5' fill='rgba(37,99,235,0.2)' stroke='%23FFFFFF' stroke-width='3.2'/%3E%3Ccircle cx='12' cy='12' r='6.5' fill='none' stroke='%230F172A' stroke-width='1.6'/%3E%3Ccircle cx='12' cy='12' r='2' fill='%230F172A'/%3E%3C/svg%3E") 12 12, grab;
+}
+
+/* Scoped Direct Browser Print Isolation (never touches host app non-ASAN printing) */
+.asan-print-only-container {
+  display: none;
+}
+
+@media print {
+  body.asan-print-active > *:not(.asan-print-only-container) {
+    display: none !important;
+  }
+
+  body.asan-print-active .asan-print-only-container {
+    display: block !important;
+    position: static !important;
+    background: #ffffff !important;
+  }
+
+  body.asan-print-active .asan-print-sheet {
+    page-break-after: always;
+    break-after: page;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 0;
+    margin: 0;
+  }
+
+  body.asan-print-active .asan-print-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}

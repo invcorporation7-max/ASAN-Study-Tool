@@ -3,17 +3,13 @@ import {
   BookOpen,
   Calculator,
   Clock,
-  Compass,
   Crown,
   FunctionSquare,
   Lock,
   Play,
-  Plus,
-  Sparkles,
   Square,
   Tag,
   Trash2,
-  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
@@ -24,16 +20,9 @@ import {
   calculateRepoOrAppQuote,
   type CouponLike,
 } from '../lib/pricing';
-import {
-  GEOMETRY_CASE_LABEL,
-  autoDetectFormulaCase,
-  extractEquationSymbols,
-  parseQuickParamString,
-  solveWithFormulaSystem,
-  type FormulaSolveResponse,
-  type UserOutputRequest,
-  type UserParamInput,
-} from '../lib/formulaEngine';
+import { extractEquationSymbols } from '../lib/formulaEngine';
+import type { AppTab } from '../features/equation-solver/engine/types';
+import { UniversalSolverSubsection } from '../features/equation-solver/components/UniversalSolverSubsection';
 import type {
   FormulaAccessStatus,
   FormulaEquationItem,
@@ -46,129 +35,19 @@ interface FormulaCalculatorViewProps {
   onNavigate?: (section: NavSection) => void;
 }
 
-interface SolverPreset {
-  id: string;
-  label: string;
-  subtitle: string;
-  preferredCase: string;
-  quickText: string;
-  inputs: UserParamInput[];
-  outputs: UserOutputRequest[];
-}
-
-const SOLVER_PRESETS: SolverPreset[] = [
-  {
-    id: 'kinematics-uam',
-    label: 'Uniformly Accelerated Motion → Solve a',
-    subtitle: 's = ut + 1/2at² · u=5, t=5, s=250 → a',
-    preferredCase: '__auto__',
-    quickText: 'u=5, t = 5, s = 250',
-    inputs: [
-      { description: 'u', symbolHint: 'u', value: '5', unit: 'm/s' },
-      { description: 't', symbolHint: 't', value: '5', unit: 's' },
-      { description: 's', symbolHint: 's', value: '250', unit: 'm' },
-    ],
-    outputs: [{ description: 'a', symbolHint: 'a', unit: 'm/s²' }],
-  },
-  {
-    id: 'conic-eq',
-    label: 'Conic Equation → Axes, LR & Directrices',
-    subtitle: '9x² + 16y² - 36x + 96y + 36 = 0',
-    preferredCase: '__auto__',
-    quickText: 'Conic Equation = 9x^2 + 16y^2 - 36x + 96y + 36 = 0',
-    inputs: [{ description: 'Conic Equation', value: '9x^2 + 16y^2 - 36x + 96y + 36 = 0' }],
-    outputs: [
-      { description: 'Classification' },
-      { description: 'Major Axis' },
-      { description: 'Minor Axis' },
-      { description: 'Latus Rectum' },
-      { description: 'Equation of Directrix' },
-      { description: 'Foci' },
-    ],
-  },
-  {
-    id: 'circle-center-radius',
-    label: 'Circle (Center & Radius) → Equation & Intercepts',
-    subtitle: 'Center (2, -3), Radius 5',
-    preferredCase: '__auto__',
-    quickText: 'Center = (2, -3), Radius = 5',
-    inputs: [
-      { description: 'Center', value: '(2, -3)' },
-      { description: 'Radius', value: '5' },
-    ],
-    outputs: [
-      { description: 'Equation of Circle' },
-      { description: 'General Equation' },
-      { description: 'Area' },
-      { description: 'Length of x-intercept' },
-    ],
-  },
-  {
-    id: 'circle-3-pts',
-    label: 'Circle from 3 Points',
-    subtitle: '(0,0), (4,0), (0,3)',
-    preferredCase: '__auto__',
-    quickText: 'Point 1 = (0, 0), Point 2 = (4, 0), Point 3 = (0, 3)',
-    inputs: [
-      { description: 'Point 1', value: '(0, 0)' },
-      { description: 'Point 2', value: '(4, 0)' },
-      { description: 'Point 3', value: '(0, 3)' },
-    ],
-    outputs: [
-      { description: 'Equation of Circle' },
-      { description: 'Center' },
-      { description: 'Radius' },
-    ],
-  },
-  {
-    id: 'conic-focus-dir',
-    label: 'Conic from Focus + Directrix + Eccentricity',
-    subtitle: 'Focus (2, 0), Directrix x + 2 = 0, e = 1',
-    preferredCase: '__auto__',
-    quickText: 'Focus = (2, 0), Directrix = x + 2 = 0, Eccentricity = 1',
-    inputs: [
-      { description: 'Focus', value: '(2, 0)' },
-      { description: 'Directrix', value: 'x + 2 = 0' },
-      { description: 'Eccentricity', value: '1' },
-    ],
-    outputs: [
-      { description: 'Standard Equation' },
-      { description: 'Vertex' },
-      { description: 'Latus Rectum' },
-      { description: 'Axis of Symmetry' },
-    ],
-  },
-  {
-    id: 'kinematics-chain',
-    label: 'Multi-Equation Chaining (v, u, t → a & s)',
-    subtitle: 'Initial velocity 4, Final velocity 20, Time 4 → Accel & Displacement',
-    preferredCase: 'Uniformly Accelerated Motion',
-    quickText: 'Initial velocity = 4, Final velocity = 20, Time interval = 4',
-    inputs: [
-      { description: 'Initial velocity', value: '4', unit: 'm/s' },
-      { description: 'Final velocity', value: '20', unit: 'm/s' },
-      { description: 'Time interval', value: '4', unit: 's' },
-    ],
-    outputs: [
-      { description: 'Acceleration', unit: 'm/s²' },
-      { description: 'Displacement', unit: 'm' },
-    ],
-  },
+const UES_SUB_TABS: readonly AppTab[] = [
+  'solver',
+  'multistep',
+  'diagram',
+  'blocks',
+  'graph-vectors',
+  'iupac-quiz',
+  'jee-patterns',
+  'vault',
+  'docs',
 ];
 
-const QUICK_CONIC_OUTPUTS = [
-  'Major Axis',
-  'Minor Axis',
-  'Latus Rectum',
-  'Equation of Directrix',
-  'Equation of Circle',
-  'Center',
-  'Radius',
-  'Eccentricity',
-  'Foci',
-  'Vertices',
-  'Asymptotes',
-];
+type FormulaViewTab = AppTab | 'library';
 
 function formatCountdownMmSs(totalSec: number): string {
   const s = Math.max(0, Math.floor(totalSec));
@@ -199,13 +78,18 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
       : `${(val ?? 0).toLocaleString()} pts`;
 
   const { subViewByApp, setAppSubView } = useSuperNav();
-  const [activeTab, setActiveTab] = useState<'solver' | 'library'>(() =>
-    subViewByApp['formula-calculator'] === 'library' ? 'library' : 'solver'
-  );
+  const [activeTab, setActiveTab] = useState<FormulaViewTab>(() => {
+    const sv = subViewByApp['formula-calculator'];
+    if (sv === 'library') return 'library';
+    if (UES_SUB_TABS.includes(sv as AppTab)) return sv as AppTab;
+    return 'solver';
+  });
   const superFormulaSub = subViewByApp['formula-calculator'];
   useEffect(() => {
-    if (superFormulaSub === 'solver' || superFormulaSub === 'library') {
-      setActiveTab(superFormulaSub);
+    if (superFormulaSub === 'library') {
+      setActiveTab('library');
+    } else if (UES_SUB_TABS.includes(superFormulaSub as AppTab)) {
+      setActiveTab(superFormulaSub as AppTab);
     }
   }, [superFormulaSub]);
   const [formulas, setFormulas] = useState<FormulaEquationItem[]>([]);
@@ -220,18 +104,6 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
   const [appliedCoupon, setAppliedCoupon] = useState<CouponLike | null>(null);
   const [validatingCoupon, setValidatingCoupon] = useState(false);
   const renewInFlightRef = useRef(false);
-
-  // Solver State
-  const [selectedCase, setSelectedCase] = useState<string>('__auto__');
-  const [angleUnit, setAngleUnit] = useState<'rad' | 'deg'>('rad');
-  const [quickAssignText, setQuickAssignText] = useState<string>(SOLVER_PRESETS[0].quickText);
-  const [inputs, setInputs] = useState<UserParamInput[]>(SOLVER_PRESETS[0].inputs);
-  const [outputsCount, setOutputsCount] = useState<number>(SOLVER_PRESETS[0].outputs.length);
-  const [requestedOutputs, setRequestedOutputs] = useState<UserOutputRequest[]>(
-    SOLVER_PRESETS[0].outputs
-  );
-  const [solveResult, setSolveResult] = useState<FormulaSolveResponse | null>(null);
-  const initialSolvedRef = useRef(false);
 
   // Library Filter & Contributor Form
   const [libSearch, setLibSearch] = useState('');
@@ -351,23 +223,7 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
     loadAccessStatus,
   ]);
 
-  // Run initial solve once formulas load & access is unlocked
-  useEffect(() => {
-    if (!loadingFormulas && hasSolverAccess && !initialSolvedRef.current) {
-      initialSolvedRef.current = true;
-      setSolveResult(
-        solveWithFormulaSystem(formulas, inputs, requestedOutputs, angleUnit, selectedCase)
-      );
-    }
-  }, [
-    loadingFormulas,
-    hasSolverAccess,
-    formulas,
-    inputs,
-    requestedOutputs,
-    angleUnit,
-    selectedCase,
-  ]);
+  // Metered clock effect above handles live billing state
 
   const handleApplyCoupon = async () => {
     const code = couponInput.trim().toUpperCase();
@@ -415,11 +271,6 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
             ? `Metered access enabled: ${res.lastChargedPoints} pts billed for 15 min (incl. ${APP_PLATFORM_FEE}-pt App platform fee).`
             : `Metered access resumed inside your active 15-min quarter.`
       );
-      if (formulas.length > 0) {
-        setSolveResult(
-          solveWithFormulaSystem(formulas, inputs, requestedOutputs, angleUnit, selectedCase)
-        );
-      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to enable metered access');
     } finally {
@@ -436,169 +287,12 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
         method: 'POST',
       });
       setAccessStatus(res);
-      setStatusMsg('Metered Formula Calculator paused. No further quarters will be billed.');
+      setStatusMsg('Metered Universal Equation Solver paused. No further quarters will be billed.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to pause metered access');
     } finally {
       setTogglingAccess(false);
     }
-  };
-
-  const availableCases = useMemo(() => {
-    const set = new Set<string>([GEOMETRY_CASE_LABEL]);
-    for (const f of formulas) {
-      const c = (f.caseName || 'General').trim() || 'General';
-      set.add(c);
-    }
-    const priorityOrder = [GEOMETRY_CASE_LABEL, 'Uniformly Accelerated Motion'];
-    const rest = Array.from(set)
-      .filter((c) => !priorityOrder.includes(c))
-      .sort((a, b) => a.localeCompare(b));
-    return [...priorityOrder.filter((c) => set.has(c)), ...rest];
-  }, [formulas]);
-
-  const activeCaseInfo = useMemo(() => {
-    if (selectedCase !== '__auto__') {
-      return { caseName: selectedCase, confidence: 100, mode: 'manual' as const };
-    }
-    if (solveResult?.detectedCase) {
-      return {
-        caseName: solveResult.detectedCase,
-        confidence: 100,
-        mode: 'auto' as const,
-      };
-    }
-    const detected = autoDetectFormulaCase(formulas, inputs, requestedOutputs);
-    return { ...detected, mode: 'auto' as const };
-  }, [selectedCase, solveResult?.detectedCase, formulas, inputs, requestedOutputs]);
-
-  const caseEquations = useMemo(() => {
-    return formulas.filter(
-      (f) => ((f.caseName || 'General').trim() || 'General') === activeCaseInfo.caseName
-    );
-  }, [formulas, activeCaseInfo.caseName]);
-
-  const allSymbolMeanings = useMemo(() => {
-    const set = new Set<string>();
-    for (const f of formulas) {
-      for (const s of f.symbols || []) {
-        if (s.symbol) set.add(s.symbol);
-        if (s.meaning) set.add(s.meaning);
-      }
-    }
-    return Array.from(set);
-  }, [formulas]);
-
-  const handleOutputCountChange = (count: number) => {
-    const clean = Math.max(1, Math.min(10, Math.round(count) || 1));
-    setOutputsCount(clean);
-    setRequestedOutputs((prev) => {
-      if (prev.length === clean) return prev;
-      if (prev.length > clean) return prev.slice(0, clean);
-      const next = [...prev];
-      while (next.length < clean) {
-        next.push({ description: '' });
-      }
-      return next;
-    });
-  };
-
-  const handleApplyPreset = (preset: SolverPreset) => {
-    const nextCase = preset.preferredCase || '__auto__';
-    setSelectedCase(nextCase);
-    setQuickAssignText(preset.quickText);
-    const clonedIn = preset.inputs.map((i) => ({ ...i }));
-    const clonedOut = preset.outputs.map((o) => ({ ...o }));
-    setInputs(clonedIn);
-    setOutputsCount(clonedOut.length);
-    setRequestedOutputs(clonedOut);
-    if (hasSolverAccess) {
-      setSolveResult(
-        solveWithFormulaSystem(formulas, clonedIn, clonedOut, angleUnit, nextCase)
-      );
-    }
-  };
-
-  const handleApplyQuickAssign = () => {
-    const parsed = parseQuickParamString(quickAssignText);
-    if (parsed.length === 0) {
-      setErrorMsg('Enter comma-separated assignments like: u=5, t = 5, s = 250');
-      return;
-    }
-    setErrorMsg(null);
-    setInputs(parsed);
-    if (hasSolverAccess) {
-      setSolveResult(
-        solveWithFormulaSystem(formulas, parsed, requestedOutputs, angleUnit, selectedCase)
-      );
-    }
-  };
-
-  const handleInsertSymbolAsInput = (sym: FormulaSymbolDef) => {
-    setInputs((prev) => {
-      const existsIdx = prev.findIndex(
-        (p) =>
-          p.symbolHint?.toLowerCase() === sym.symbol.toLowerCase() ||
-          p.description.trim().toLowerCase() === sym.symbol.toLowerCase() ||
-          p.description.trim().toLowerCase() === sym.meaning.toLowerCase()
-      );
-      if (existsIdx >= 0) return prev;
-      const emptyIdx = prev.findIndex((p) => !p.description.trim() && !p.value.trim());
-      const entry: UserParamInput = {
-        description: sym.meaning || sym.symbol,
-        symbolHint: sym.symbol,
-        value: '',
-        unit: sym.unit || '',
-      };
-      if (emptyIdx >= 0) {
-        return prev.map((x, i) => (i === emptyIdx ? entry : x));
-      }
-      return [...prev, entry];
-    });
-  };
-
-  const handleSetSymbolAsOutput = (sym: FormulaSymbolDef) => {
-    setRequestedOutputs((prev) => {
-      const emptyIdx = prev.findIndex((o) => !o.description.trim());
-      const nextOut: UserOutputRequest = {
-        description: sym.symbol,
-        symbolHint: sym.symbol,
-        unit: sym.unit || '',
-      };
-      if (emptyIdx >= 0) {
-        return prev.map((x, i) => (i === emptyIdx ? nextOut : x));
-      }
-      if (prev.length === 1) {
-        return [nextOut];
-      }
-      if (prev.length < 10) {
-        const next = [...prev, nextOut];
-        setOutputsCount(next.length);
-        return next;
-      }
-      return prev;
-    });
-  };
-
-  const handleSolve = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!hasSolverAccess) {
-      setErrorMsg(
-        isGuest
-          ? 'Sign in and enable Metered Access (30 pts/hr) or upgrade to Pro to run the Formula Calculator.'
-          : 'Enable Metered Access (30 pts/hr, billed quarterly) or upgrade to Pro to solve equations.'
-      );
-      return;
-    }
-    setErrorMsg(null);
-    const res = solveWithFormulaSystem(
-      formulas,
-      inputs,
-      requestedOutputs,
-      angleUnit,
-      selectedCase
-    );
-    setSolveResult(res);
   };
 
   const syncDetectedSymbols = (expr: string) => {
@@ -689,15 +383,14 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-              Formula Equation &amp; Case Parameter Calculator
+              Universal Equation Solver
             </h1>
             <span className="asan-pro-badge rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
               Pro / Elite or 30 pts/hr
             </span>
           </div>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Select a physics/math case or use Auto-Detect, provide known parameters (e.g.{' '}
-            <code className="font-mono">u=5, t = 5, s = 250</code>), and request output symbols or Circle/Conic properties.
+            488+ STEM Formulas, Symbolic Calculus, Multi-Unit SI/CGS/FPS Engine, Diagram/FBD, IUPAC 3D &amp; Multi-Step Generator (replaces legacy Formula Calculator).
           </p>
         </div>
 
@@ -709,13 +402,13 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
               setAppSubView('formula-calculator', 'solver', { triggerAction: false });
             }}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
-              activeTab === 'solver'
+              activeTab !== 'library'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300'
             }`}
           >
             <Calculator className="h-3.5 w-3.5" />
-            Parameter Solver
+            Solver Studio
           </button>
           <button
             type="button"
@@ -730,25 +423,9 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
-            Formula Library ({formulas.length})
+            Contributor Library ({formulas.length})
           </button>
         </div>
-      </div>
-
-      {/* Upcoming v1.14+ Roadmap Notice (Under Development) */}
-      <div className="rounded-xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/50 dark:bg-amber-950/20 px-4 py-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs">
-        <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
-          <Clock className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-          <div>
-            <span className="font-bold">Under Development (Planned Roadmap):</span>{' '}
-            <span>
-              Calculator Feature Extension &amp; completely replacing &ldquo;Formula Calculator&rdquo; with a new AI-powered engine (Limited access). The current Formula Calculator remains fully operational.
-            </span>
-          </div>
-        </div>
-        <span className="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap shrink-0">
-          Status · Under Development
-        </span>
       </div>
 
       {/* Pro / Elite / Metered Hourly Access Strip (30 pts/hr billed quarterly every 15 min) */}
@@ -769,7 +446,7 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
               <>
                 <Crown className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                 <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  Formula Calculator Included in {effectivePlan === 'elite' ? 'Elite' : 'Pro / Admin'}
+                  Universal Equation Solver Included in {effectivePlan === 'elite' ? 'Elite' : 'Pro / Admin'}
                 </span>
                 <span className="rounded bg-indigo-100 dark:bg-indigo-900/60 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
                   Unlimited · 0 pts/hr
@@ -918,551 +595,66 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
         </div>
       )}
 
-      {activeTab === 'solver' ? (
-        <div className="space-y-5">
-          {/* Case Selector + Quick Presets */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3.5">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
-              <div className="md:col-span-6">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                  Case / Scenario (Auto-Detect First, or Select Manually)
-                </label>
-                <select
-                  value={selectedCase}
-                  onChange={(e) => {
-                    const nextCase = e.target.value;
-                    setSelectedCase(nextCase);
-                    if (hasSolverAccess) {
-                      setSolveResult(
-                        solveWithFormulaSystem(
-                          formulas,
-                          inputs,
-                          requestedOutputs,
-                          angleUnit,
-                          nextCase
-                        )
-                      );
-                    }
-                  }}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100"
+      {activeTab !== 'library' ? (
+        hasSolverAccess ? (
+          <UniversalSolverSubsection
+            embedded
+            externalTab={activeTab}
+            onTabChange={(t) => {
+              setActiveTab(t);
+              setAppSubView('formula-calculator', t, { triggerAction: false });
+            }}
+            userId={dbUser?.id ? String(dbUser.id) : undefined}
+            isAdmin={Boolean(isAdmin || isSuper)}
+          />
+        ) : (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400">
+              <Lock className="h-6 w-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Universal Equation Solver Locked
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg mx-auto">
+                Unlock 488+ STEM formulas, Symbolic Calculus, Multi-Step Question Generator, Diagram &amp; FBD Analyzer, IUPAC 3D Lab, and SI/CGS/FPS unit chaining with <strong>Pro / Elite</strong> or <strong>Metered Access (30 pts/hr + {APP_PLATFORM_FEE}-pt App fee)</strong>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {isGuest ? (
+                <button
+                  type="button"
+                  onClick={exitGuestToSignIn}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
                 >
-                  <option value="__auto__">Auto-Detect Case (Recommended)</option>
-                  {availableCases.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="md:col-span-4 flex items-center gap-2">
-                <div className="w-full rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/40 px-3 py-2">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400">
-                    {activeCaseInfo.mode === 'auto' ? 'Auto-Detected Case' : 'Manual Case'}
-                  </div>
-                  <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-                    {activeCaseInfo.caseName}
-                  </div>
-                </div>
-              </div>
-
-              <div className="md:col-span-2 flex items-center justify-end gap-1 text-xs">
-                <span className="text-slate-500 dark:text-slate-400">Angles:</span>
-                {(['rad', 'deg'] as const).map((u) => (
-                  <button
-                    key={u}
-                    type="button"
-                    onClick={() => setAngleUnit(u)}
-                    className={`rounded px-2 py-1 font-mono text-[11px] font-semibold uppercase ${
-                      angleUnit === u
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {u}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Active Case Equation Reference & Clickable Symbol Definitions */}
-            {caseEquations.length > 0 && (
-              <div className="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                    Equation Reference · {activeCaseInfo.caseName}
-                  </span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                    Click any symbol to add as Input or set as Target Output
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                  {caseEquations.slice(0, 4).map((eq) => (
-                    <div
-                      key={eq.id}
-                      className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          {eq.title}
-                        </span>
-                        <code className="rounded bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
-                          [{eq.expression}]
-                        </code>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {eq.symbols.map((sym) => (
-                          <div
-                            key={`${eq.id}-${sym.symbol}`}
-                            className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-200"
-                          >
-                            <span className="font-mono font-bold text-blue-700 dark:text-blue-400">
-                              {sym.symbol}
-                            </span>
-                            <span>= {sym.meaning}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleInsertSymbolAsInput(sym)}
-                              title={`Add ${sym.symbol} to inputs`}
-                              className="ml-1 rounded bg-blue-50 dark:bg-blue-950/60 px-1 font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100"
-                            >
-                              +In
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSetSymbolAsOutput(sym)}
-                              title={`Find ${sym.symbol} as output`}
-                              className="rounded bg-emerald-50 dark:bg-emerald-950/60 px-1 font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
-                            >
-                              ?Out
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Quick-Fill Examples */}
-            <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                Quick-Fill Examples
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {SOLVER_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => handleApplyPreset(p)}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-1.5 text-left hover:border-blue-400 transition-colors"
-                  >
-                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                      {p.label}
-                    </div>
-                    <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                      {p.subtitle}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <form onSubmit={handleSolve} className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
-            {/* Left: Inputs & Requested Outputs */}
-            <div className="lg:col-span-6 space-y-5">
-              {/* Input Parameters */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                  <div>
-                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                      1. Known Input Parameters ({inputs.length})
-                    </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Type quick pairs (<code className="font-mono">u=5, t = 5, s = 250</code>) or edit structured parameters below.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setInputs((prev) => [...prev, { description: '', value: '', unit: '' }])
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Add Input
-                  </button>
-                </div>
-
-                {/* Quick Parameter Assignment Bar */}
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center rounded-lg border border-blue-100 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/20 p-2.5">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 shrink-0">
-                    <Zap className="h-3.5 w-3.5" />
-                    Quick Assign:
-                  </div>
-                  <input
-                    type="text"
-                    value={quickAssignText}
-                    onChange={(e) => setQuickAssignText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleApplyQuickAssign();
-                      }
-                    }}
-                    placeholder="e.g. u=5, t = 5, s = 250"
-                    className="flex-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleApplyQuickAssign}
-                    className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 shrink-0"
-                  >
-                    Apply &amp; Parse
-                  </button>
-                </div>
-
-                <datalist id="asan-param-suggestions">
-                  {allSymbolMeanings.map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                  <option value="Conic Equation" />
-                  <option value="Equation of Circle" />
-                  <option value="Center" />
-                  <option value="Radius" />
-                  <option value="Point 1" />
-                  <option value="Point 2" />
-                  <option value="Point 3" />
-                  <option value="Focus" />
-                  <option value="Directrix" />
-                  <option value="Eccentricity" />
-                </datalist>
-
-                <div className="space-y-2.5">
-                  {inputs.map((inp, idx) => (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-1 gap-2 sm:grid-cols-12 items-center rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-2.5"
-                    >
-                      <input
-                        type="text"
-                        list="asan-param-suggestions"
-                        value={inp.description}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          const isSym = /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(val.trim()) && val.trim().length <= 8;
-                          setInputs((prev) =>
-                            prev.map((x, i) =>
-                              i === idx
-                                ? {
-                                    ...x,
-                                    description: val,
-                                    symbolHint: isSym ? val.trim() : undefined,
-                                  }
-                                : x
-                            )
-                          );
-                        }}
-                        placeholder="Symbol or meaning (e.g. u, displacement)"
-                        className="sm:col-span-5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-                      />
-                      <input
-                        type="text"
-                        value={inp.value}
-                        onChange={(e) =>
-                          setInputs((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x))
-                          )
-                        }
-                        placeholder="Value / (h,k) / Eq"
-                        className="sm:col-span-4 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100"
-                      />
-                      <input
-                        type="text"
-                        value={inp.unit || ''}
-                        onChange={(e) =>
-                          setInputs((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x))
-                          )
-                        }
-                        placeholder="Unit"
-                        className="sm:col-span-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-                      />
-                      <button
-                        type="button"
-                        disabled={inputs.length <= 1}
-                        onClick={() => setInputs((prev) => prev.filter((_, i) => i !== idx))}
-                        className="sm:col-span-1 flex justify-center text-slate-400 hover:text-red-600 disabled:opacity-30"
-                        aria-label="Remove input parameter"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Requested Outputs */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                  <div>
-                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                      2. Requested Output Parameters
-                    </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Enter target symbol (<code className="font-mono">a</code>) or parameter description (<code className="font-mono">Acceleration</code>, <code className="font-mono">Latus Rectum</code>).
-                    </p>
-                  </div>
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
-                    <span>Outputs:</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={outputsCount}
-                      onChange={(e) => handleOutputCountChange(Number(e.target.value))}
-                      className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-center font-mono text-xs tabular-nums"
-                    />
-                  </label>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_CONIC_OUTPUTS.map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => {
-                        const emptyIdx = requestedOutputs.findIndex((o) => !o.description.trim());
-                        if (emptyIdx >= 0) {
-                          setRequestedOutputs((prev) =>
-                            prev.map((o, i) => (i === emptyIdx ? { ...o, description: chip } : o))
-                          );
-                        } else if (requestedOutputs.length < 10) {
-                          const next = [...requestedOutputs, { description: chip }];
-                          setRequestedOutputs(next);
-                          setOutputsCount(next.length);
-                        }
-                      }}
-                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:border-blue-400"
-                    >
-                      + {chip}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="space-y-2">
-                  {requestedOutputs.map((out, idx) => (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-1 gap-2 sm:grid-cols-12 items-center"
-                    >
-                      <span className="sm:col-span-1 font-mono text-xs font-semibold text-slate-400 tabular-nums">
-                        #{idx + 1}
-                      </span>
-                      <input
-                        type="text"
-                        list="asan-param-suggestions"
-                        value={out.description}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          const isSym = /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(val.trim()) && val.trim().length <= 8;
-                          setRequestedOutputs((prev) =>
-                            prev.map((x, i) =>
-                              i === idx
-                                ? {
-                                    ...x,
-                                    description: val,
-                                    symbolHint: isSym ? val.trim() : undefined,
-                                  }
-                                : x
-                            )
-                          );
-                        }}
-                        placeholder="Output symbol or meaning (e.g. a, Acceleration, Major Axis)"
-                        className="sm:col-span-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
-                      />
-                      <input
-                        type="text"
-                        value={out.unit || ''}
-                        onChange={(e) =>
-                          setRequestedOutputs((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x))
-                          )
-                        }
-                        placeholder="Unit"
-                        className="sm:col-span-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
-                      />
-                    </div>
-                  ))}
-                </div>
-
-                {hasSolverAccess ? (
-                  <button
-                    type="submit"
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
-                  >
-                    <Compass className="h-4 w-4" />
-                    Solve &amp; Equate Parameters
-                  </button>
-                ) : (
+                  Sign In to Continue
+                </button>
+              ) : (
+                <>
                   <button
                     type="button"
                     disabled={togglingAccess}
-                    onClick={() =>
-                      isGuest ? exitGuestToSignIn() : void handleEnableMetered()
-                    }
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 tabular-nums"
+                    onClick={() => void handleEnableMetered()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 tabular-nums"
                   >
-                    <Lock className="h-4 w-4" />
-                    {isGuest
-                      ? 'Sign In for Metered Mode (30 pts/hr) or Pro / Elite'
-                      : `Enable Metered Access (${startQuote.finalCost} pts incl. ${APP_PLATFORM_FEE}-pt fee) & Solve`}
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    Enable Metered ({startQuote.finalCost} pts)
                   </button>
-                )}
-              </div>
-            </div>
-
-            {/* Right: Computed Outputs & Steps */}
-            <div className="lg:col-span-6 space-y-4">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                    Computed Output Parameters
-                  </h2>
-                  {hasSolverAccess && solveResult && (
-                    <span className="font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-400 uppercase">
-                      {solveResult.mode === 'geometry_symbolic'
-                        ? 'Analytic Circle/Conic'
-                        : solveResult.mode === 'mixed'
-                          ? 'Hybrid Analytic + Formulas'
-                          : 'Formula Chaining'}
-                    </span>
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('subscriptions')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50"
+                    >
+                      <Crown className="h-3.5 w-3.5" />
+                      Upgrade Plan
+                    </button>
                   )}
-                </div>
-
-                {!hasSolverAccess ? (
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-6 text-center space-y-3">
-                    <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400">
-                      <Lock className="h-5 w-5" />
-                    </div>
-                    <div className="space-y-1">
-                      <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                        Formula Calculator Solver Locked
-                      </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-md mx-auto">
-                        This case-aware symbolic calculator is included with <strong>Pro / Elite</strong> or available via manual <strong>Metered Hourly Access (30 pts/hr billed quarterly + {APP_PLATFORM_FEE}-pt App fee on enable)</strong>. Note: Specialized Math Calculators remain available as the Lite Version for Pro, Elite &amp; Admin.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      {isGuest ? (
-                        <button
-                          type="button"
-                          onClick={exitGuestToSignIn}
-                          className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                        >
-                          Sign In to Continue
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            disabled={togglingAccess}
-                            onClick={() => void handleEnableMetered()}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 tabular-nums"
-                          >
-                            <Play className="h-3.5 w-3.5 fill-current" />
-                            Enable Metered ({startQuote.finalCost} pts)
-                          </button>
-                          {onNavigate && (
-                            <button
-                              type="button"
-                              onClick={() => onNavigate('subscriptions')}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50"
-                            >
-                              <Crown className="h-3.5 w-3.5" />
-                              Upgrade Plan
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ) : !solveResult ? (
-                  <p className="py-8 text-center text-xs text-slate-500">
-                    Enter inputs and click Solve &amp; Equate Parameters.
-                  </p>
-                ) : (
-                  <>
-                    {solveResult.warnings.length > 0 && (
-                      <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-300">
-                        {solveResult.warnings.join(' ')}
-                      </div>
-                    )}
-
-                    {solveResult.outputs.length > 0 && (
-                      <div className="space-y-2.5">
-                        {solveResult.outputs.map((item, idx) => (
-                          <div
-                            key={`${item.requestedDescription}-${idx}`}
-                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 space-y-1.5"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                {item.requestedDescription}
-                                {item.matchedMeaning &&
-                                item.matchedMeaning.toLowerCase() !==
-                                  item.requestedDescription.toLowerCase()
-                                  ? ` · ${item.matchedMeaning}`
-                                  : ''}
-                              </span>
-                              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                                {item.formulaTitle}
-                              </span>
-                            </div>
-                            <div className="rounded-md bg-slate-900 dark:bg-slate-950 px-3 py-2 font-mono text-sm font-semibold text-emerald-300 tabular-nums break-words">
-                              {item.matchedSymbol && item.matchedSymbol !== 'expr'
-                                ? `${item.matchedSymbol} = `
-                                : ''}
-                              {item.valueDisplay}
-                              {item.unit ? ` ${item.unit}` : ''}
-                            </div>
-                            <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-words">
-                              Equation: {item.equationUsed}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {solveResult.unmatchedOutputs.length > 0 && (
-                      <div className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3 text-xs text-rose-800 dark:text-rose-200">
-                        Could not match:{' '}
-                        <strong>{solveResult.unmatchedOutputs.join(', ')}</strong>. Verify parameter descriptions match definitions in the selected case or try Auto-Detect Case.
-                      </div>
-                    )}
-
-                    {solveResult.derivationSteps.length > 0 && (
-                      <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
-                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 mb-2">
-                          Equating &amp; Derivation Steps
-                        </div>
-                        <ol className="space-y-1.5 text-xs font-mono text-slate-600 dark:text-slate-300 list-decimal list-inside">
-                          {solveResult.derivationSteps.map((step, idx) => (
-                            <li key={idx} className="break-words tabular-nums">
-                              {step}
-                            </li>
-                          ))}
-                        </ol>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
+                </>
+              )}
             </div>
-          </form>
-        </div>
+          </div>
+        )
       ) : (
         /* Formula Library & Contributor Definition Tab */
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
@@ -1514,8 +706,14 @@ export const FormulaCalculatorView: React.FC<FormulaCalculatorViewProps> = ({
                     Case / Scenario
                   </label>
                   <datalist id="asan-case-suggestions">
-                    {availableCases
-                      .filter((c) => c !== GEOMETRY_CASE_LABEL)
+                    {Array.from(
+                      new Set(
+                        formulas
+                          .map((f) => (f.caseName || 'General').trim() || 'General')
+                          .concat(['Uniformly Accelerated Motion', 'Work, Energy & Power', 'Electrostatics'])
+                      )
+                    )
+                      .sort((a, b) => a.localeCompare(b))
                       .map((c) => (
                         <option key={c} value={c} />
                       ))}

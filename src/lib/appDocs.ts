@@ -230,20 +230,20 @@ export const APP_DOCS_CATALOG: AppDocGuide[] = [
   },
   {
     id: 'motion-3d',
-    title: '3D Motion Visualizer & Reference Frames',
+    title: '3D Motion Visualizer Extended · FormaBlock & Plot Studio',
     category: 'STEM & Labs',
-    tier: 'Elite',
+    tier: 'Pro / Elite',
     summary:
-      'Separated modular 3D WebGL kinematics arena with Projects Home, dedicated 3D Viewport, full-screen 2D Cross-Section Slice, Slice Plane controls, Motion Blocks, Node Flow, Telemetry Graph, Scene Objects, and Reference Frames.',
+      'Renovated PRO 3D spatial CAD & kinematics arena with Plot Studio Extended (all 2D & 3D plot types: rotatable, movable, sliceable, editable, zoomable with thumbnails), OO Events, Non-Inertial Reference Frames, 2D Cross-Section Slice Editor, AI Context Interpreter, and Live Cross-Device Projection.',
     steps: [
-      'Choose a saved model, built-in example, or Blank Studio scene from 3D Projects Home to launch directly into the 3D Viewport.',
-      'Switch individually via SuperNav or the top studio bar between 3D Viewport, 2D Cross-Section, Slice Plane, Motion Blocks, Node Flow, Telemetry Graph, 3D Scene Objects, and Reference Frames.',
-      'Mount cameras onto inertial/non-inertial/rotating frames or configure custom motion equations.',
+      'Pick a thumbnail preset from 3D Projects Home, Reference Frame Labs, or Plot Studio to launch interactively.',
+      'Switch between 2D/3D Plots, Reference Frames, AI Context, Easy Motion, 2D Slice, Slice Plane, Objects, Blocks, and Nodes.',
+      'Project live simulations to another screen via ?project=ROOMCODE or export portable scene XML.',
     ],
     features: [
-      'Dedicated full-focus view for every tool section (no cramped split clutter)',
-      'Camera-mounted non-inertial & rotating reference frames',
-      'Saved 3D models & XML project import/export with AutoSave',
+      'All-Types Plot Studio (3D surface, parametric, vector, Cartesian, polar, heatmap) with live slice cross-section',
+      'Camera-mounted non-inertial & rotating reference frames with Coriolis/Centrifugal pseudoforces',
+      'Cross-device WebSocket Live Projection, interactive 2D/3D waypoint paths & cloud-saved scenes',
     ],
   },
   {
@@ -467,17 +467,37 @@ export const APP_DOCS_CATALOG: AppDocGuide[] = [
     ],
   },
   {
-    id: 'spectra',
-    title: 'Spectra AI (Under Development)',
-    category: 'STEM & Labs',
+    id: 'my-schedules',
+    title: 'My Schedules · Academic Event & Marks Database',
+    category: 'Workspace & Storage',
     tier: 'Pro / Elite',
     summary:
-      'Upcoming AI study copilot module currently under development for upcoming ASAN-Study_tool releases.',
+      'Structured multi-table database to store Pre-Board Practical schedules, Sports Day event rosters, custom dated tables, and a live Marks & Best-of-N Percentage calculator.',
     steps: [
-      'Use Specialized Calculators, Auto-Detect Formula Calculator, Computer Lab PDM, and A4 Notebooks while Spectra AI is finalized.',
+      'Pick a built-in table (Pre-Board Practicals or Sports Day) or create custom tables & columns.',
+      'Add rows inline, filter records, export CSV, or switch to the Marks & % Calculator view.',
     ],
     features: [
-      'Preview status and upcoming capabilities tracker',
+      'Pre-Board Practicals & Sports Day Events Database templates',
+      'Marks aggregate, weighted % & ISC/CBSE Best-of-N percentage calculator',
+      'Cloud + offline workspace sync via my_schedules_db',
+    ],
+  },
+  {
+    id: 'biology-lab',
+    title: 'Biology Virtual Lab · Class 9–12 Practicals',
+    category: 'STEM & Labs',
+    tier: 'Elite',
+    summary:
+      'Interactive microscopy and physiological benches covering Compound Microscope magnification, Onion Root Mitosis stages, Potato Osmoscope & Plasmolysis, Ganong Potometer transpiration, Photosynthesis light rate, and Biomolecule Food Tests.',
+    steps: [
+      'Select a Learning, Practice, or Exam mode and pick a Class 9–12 ICSE/CBSE/ISC experiment.',
+      'Adjust microscope turret objectives, osmotic sucrose concentration, or environmental conditions and log three readings.',
+    ],
+    features: [
+      'Guided Learning, Formula-Hint Practice & Strict Exam verification modes',
+      'Live animated SVG biological specimens & transpiration bubble telemetry',
+      '3-Row Observation Table with Print/PDF export and Mobile-Laptop Lab Linking',
     ],
   },
   {

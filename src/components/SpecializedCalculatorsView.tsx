@@ -3,6 +3,10 @@ import { useSuperNav } from '../context/SuperNavContext';
 import { apiPublicFetch } from '../lib/api';
 import { extractConicCoeffsFromEquation } from '../lib/formulaEngine';
 import type { FormulaEquationItem } from '../types';
+import type { StoredFormula } from '../features/equation-solver/engine/types';
+import { solveSystem } from '../features/equation-solver/engine/solver';
+import { DEFAULT_FORMULAS } from '../features/equation-solver/storage/formulaStore';
+import { StepDerivation } from '../features/equation-solver/components/StepDerivation';
 import {
   solveAlgebra,
   solveCalculus,
@@ -18,7 +22,7 @@ import {
   type Vector3DInput,
 } from '../lib/mathCalculators';
 
-type CalcSuiteTab = 'calculus' | 'coordinate' | 'algebra' | 'vector3d' | 'trigonometry';
+type CalcSuiteTab = 'calculus' | 'coordinate' | 'algebra' | 'vector3d' | 'trigonometry' | 'param-extended';
 
 const SUITE_TABS: { id: CalcSuiteTab; label: string; subtitle: string }[] = [
   { id: 'calculus', label: 'Calculus', subtitle: 'Limits, Derivatives, Integrals, Taylor & Extrema' },
@@ -26,6 +30,7 @@ const SUITE_TABS: { id: CalcSuiteTab; label: string; subtitle: string }[] = [
   { id: 'algebra', label: 'Algebra', subtitle: 'Equations, Systems, Inequalities, Matrices & Complex' },
   { id: 'vector3d', label: 'Vector & 3D Geometry', subtitle: 'Dot/Cross, Triple Products, 3D Lines & Planes' },
   { id: 'trigonometry', label: 'Trigonometry', subtitle: 'Exact Ratios, Triangle Solver, Equations & Polar' },
+  { id: 'param-extended', label: 'Param Calculator (Extended)', subtitle: 'User-defined input params & custom equations → multi-output' },
 ];
 
 const inputCls =
@@ -152,7 +157,11 @@ export function SpecializedCalculatorsView() {
   const { subViewByApp, setAppSubView } = useSuperNav();
   const [activeTab, setActiveTab] = useState<CalcSuiteTab>(() => {
     const sv = subViewByApp['specialized-calculators'];
-    return sv === 'coordinate' || sv === 'algebra' || sv === 'vector3d' || sv === 'trigonometry'
+    return sv === 'coordinate' ||
+      sv === 'algebra' ||
+      sv === 'vector3d' ||
+      sv === 'trigonometry' ||
+      sv === 'param-extended'
       ? sv
       : 'calculus';
   });
@@ -163,7 +172,8 @@ export function SpecializedCalculatorsView() {
       superSpecSub === 'coordinate' ||
       superSpecSub === 'algebra' ||
       superSpecSub === 'vector3d' ||
-      superSpecSub === 'trigonometry'
+      superSpecSub === 'trigonometry' ||
+      superSpecSub === 'param-extended'
     ) {
       setActiveTab(superSpecSub);
     }
@@ -251,6 +261,19 @@ export function SpecializedCalculatorsView() {
     convX: 45.5, convY: 60, convZ: 0,
   });
 
+  // --- 6. Specialized Parameter Calculator (Extended) State ---
+  const [extParams, setExtParams] = useState<Array<{ symbol: string; value: string; unit: string }>>([
+    { symbol: 'm', value: '2.5', unit: 'kg' },
+    { symbol: 'u', value: '36', unit: 'km/h' },
+    { symbol: 'a', value: '2', unit: 'm/s^2' },
+    { symbol: 't', value: '5', unit: 's' },
+  ]);
+  const [extCustomEquations, setExtCustomEquations] = useState<string>(
+    'v = u + a*t\ns = u*t + 0.5*a*t^2\nKE = 0.5*m*v^2\nP_mom = m*v'
+  );
+  const [extRequestedOutputs, setExtRequestedOutputs] = useState<string>('v, s, KE, P_mom');
+  const [extIncludeVault, setExtIncludeVault] = useState<boolean>(true);
+
   const [contributedEquations, setContributedEquations] = useState<FormulaEquationItem[]>([]);
   const [eqFilter, setEqFilter] = useState('');
 
@@ -286,6 +309,29 @@ export function SpecializedCalculatorsView() {
     );
   }, [contributedEquations, eqFilter]);
 
+  const paramExtendedSolve = useMemo(() => {
+    if (activeTab !== 'param-extended') return null;
+    const customFormulas: StoredFormula[] = extCustomEquations
+      .split(/\n|;/)
+      .map((l) => l.trim())
+      .filter((l) => l.includes('='))
+      .map((expr, idx) => ({
+        id: 90000 + idx,
+        subject: 'Physics',
+        context: 'User Defined',
+        expr,
+        varDefs: {},
+        enabled: true,
+      }));
+    const pool = extIncludeVault ? [...customFormulas, ...DEFAULT_FORMULAS] : customFormulas;
+    const rawInputs = extParams
+      .filter((p) => p.symbol.trim() && p.value.trim())
+      .map((p) => `${p.symbol.trim()}=${p.value.trim()}${p.unit.trim() ? ` ${p.unit.trim()}` : ''}`)
+      .join(', ');
+    const contexts = Array.from(new Set(['User Defined', ...(extIncludeVault ? ['Kinematics', 'Dynamics', 'Energy', 'Electricity', 'Thermal Physics'] : [])]));
+    return solveSystem(pool, rawInputs, extRequestedOutputs, contexts);
+  }, [activeTab, extCustomEquations, extIncludeVault, extParams, extRequestedOutputs]);
+
   const activeResult = useMemo<CalcResult>(() => {
     switch (activeTab) {
       case 'calculus':
@@ -298,8 +344,24 @@ export function SpecializedCalculatorsView() {
         return solveVector3D(vecInput);
       case 'trigonometry':
         return solveTrigonometry(trigInput);
+      case 'param-extended':
+        if (!paramExtendedSolve) {
+          return { title: 'Parameter Calculator (Extended)', primaryAnswer: 'Ready', steps: [] };
+        }
+        return {
+          title: 'The Specialized Parameter Calculator (Extended)',
+          primaryAnswer:
+            paramExtendedSolve.items
+              .map((it) => `${it.symbol} = ${it.valueText}`)
+              .join('   |   ') || 'No outputs matched',
+          secondaryAnswers: paramExtendedSolve.items.map((it) => ({
+            label: `${it.symbol}${it.meaning ? ` (${it.meaning})` : ''}`,
+            value: it.valueText,
+          })),
+          steps: paramExtendedSolve.steps.map((s) => `${s.title}: ${s.formula} => ${s.result}`),
+        };
     }
-  }, [activeTab, calcInput, coordInput, algInput, vecInput, trigInput]);
+  }, [activeTab, calcInput, coordInput, algInput, vecInput, trigInput, paramExtendedSolve]);
 
   const updateMatrixCell = (
     target: 'matrixA' | 'matrixB',
@@ -323,33 +385,33 @@ export function SpecializedCalculatorsView() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                Specialized Calculators Suite · Lite Version
+                Specialized Equation Solver · Experimental
               </h2>
-              <span className="rounded-full bg-slate-200 dark:bg-slate-700 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                Lite Version
+              <span className="rounded-full bg-amber-500/15 border border-amber-500/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                Experimental
               </span>
               <span className="asan-pro-badge rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
                 Pro &amp; Admin
               </span>
             </div>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-              Lite Edition — Deterministic symbolic &amp; numerical engines for Calculus, Coordinate Geometry, Algebra, Vector/3D Geometry, and Trigonometry (100% offline). Use Formula Calculator for full case-based &amp; multi-equation symbolic solving.
+              Multi-domain symbolic &amp; numerical engines for Calculus, Coordinate Geometry, Algebra, Vector/3D, Trigonometry, plus The Specialized Parameter Calculator (Extended). Use Universal Equation Solver for the complete 488-formula CAS &amp; diagram studio.
             </p>
           </div>
           <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 whitespace-nowrap shrink-0">
-            Lite · 5 Engines
+            Experimental · 6 Engines
           </span>
         </div>
 
-        <div className="mt-3 rounded-lg border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/50 dark:bg-amber-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+        <div className="mt-3 rounded-lg border border-cyan-400/40 dark:border-cyan-700/60 bg-cyan-50/50 dark:bg-cyan-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-cyan-900 dark:text-cyan-200">
           <div>
-            <span className="font-bold">Under Development:</span>{' '}
+            <span className="font-bold">v1.16 Experimental Lab:</span>{' '}
             <span>
-              Specialized Calculators Suite programmable feature &amp; Calculator Feature Extension. Current 5 Lite engines remain fully active.
+              Includes &ldquo;The specialized parameter calculator (Extended)&rdquo; — define arbitrary input symbols, units &amp; custom equation rules to compute any target outputs offline.
             </span>
           </div>
-          <span className="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap">
-            Status · Under Development
+          <span className="font-mono text-[11px] font-semibold text-cyan-700 dark:text-cyan-300 whitespace-nowrap">
+            Status · Experimental
           </span>
         </div>
 
@@ -1287,11 +1349,120 @@ export function SpecializedCalculatorsView() {
               )}
             </>
           )}
+
+          {activeTab === 'param-extended' && (
+            <div className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    The Specialized Parameter Calculator (Extended)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Define custom input symbols, values &amp; units, write any custom equations, and solve for 1+ requested target params.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExtParams((p) => [...p, { symbol: '', value: '', unit: '' }])
+                  }
+                  className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 shrink-0"
+                >
+                  + Add Param
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {extParams.map((row, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <input
+                      type="text"
+                      value={row.symbol}
+                      onChange={(e) =>
+                        setExtParams((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, symbol: e.target.value } : x))
+                        )
+                      }
+                      placeholder="Symbol"
+                      className={`${inputCls} col-span-3 font-mono`}
+                    />
+                    <input
+                      type="text"
+                      value={row.value}
+                      onChange={(e) =>
+                        setExtParams((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x))
+                        )
+                      }
+                      placeholder="Value or Expr"
+                      className={`${inputCls} col-span-5 font-mono`}
+                    />
+                    <input
+                      type="text"
+                      value={row.unit}
+                      onChange={(e) =>
+                        setExtParams((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x))
+                        )
+                      }
+                      placeholder="Unit"
+                      className={`${inputCls} col-span-3 font-mono`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExtParams((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))
+                      }
+                      className="col-span-1 text-xs text-slate-400 hover:text-red-500 font-bold"
+                      aria-label="Remove parameter"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <label className={labelCls}>Custom Equation Rules (one per line)</label>
+                <textarea
+                  rows={4}
+                  value={extCustomEquations}
+                  onChange={(e) => setExtCustomEquations(e.target.value)}
+                  className={`${inputCls} font-mono text-xs`}
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>Requested Output Parameters (comma separated)</label>
+                <input
+                  type="text"
+                  value={extRequestedOutputs}
+                  onChange={(e) => setExtRequestedOutputs(e.target.value)}
+                  placeholder="e.g. v, s, KE, P_mom"
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={extIncludeVault}
+                  onChange={(e) => setExtIncludeVault(e.target.checked)}
+                />
+                Chain with Universal Formula Vault (488 equations) automatically
+              </label>
+            </div>
+          )}
         </div>
 
         {/* Right: Structured Output & Derivation Steps */}
-        <div className="lg:col-span-6">
+        <div className="lg:col-span-6 space-y-4">
           <ResultCard result={activeResult} />
+          {activeTab === 'param-extended' && paramExtendedSolve && paramExtendedSolve.steps.length > 0 && (
+            <div className="rounded-xl overflow-hidden border border-slate-800 bg-[#0D1320] p-3">
+              <StepDerivation steps={paramExtendedSolve.steps} title="Extended Parameter Derivation Trace" />
+            </div>
+          )}
         </div>
       </div>
 

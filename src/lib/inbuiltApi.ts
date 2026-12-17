@@ -1180,7 +1180,24 @@ export async function handleInbuiltApiRequest<T>(
 
   // --- PUBLIC ROUTES ---
   if (path === '/api/health') {
-    return { status: 'ok', mode: 'inbuilt' } as T;
+    return { status: 'ok', mode: 'inbuilt', activeProjectionRooms: 0 } as T;
+  }
+
+  if (path === '/api/projection/create' && method === 'POST') {
+    return {
+      roomCode: randomCode(6),
+      hostToken: randomCode(24),
+    } as T;
+  }
+
+  if (path.startsWith('/api/projection/') && method === 'GET') {
+    return { exists: true, viewerCount: 0 } as T;
+  }
+
+  if (path === '/api/ai/solve' && method === 'POST') {
+    throw new Error(
+      'AI solver fallback requires a running Express server with GEMINI_API_KEY. Offline deterministic CAS remains active.'
+    );
   }
 
   if (path === '/api/analytics/config') {

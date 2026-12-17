@@ -150,43 +150,6 @@ import { CouponSuggestionsBar } from './CouponSuggestionsBar';
 import { TechnicalLoadingScreen } from './TechnicalLoadingScreen';
 import { ELITE_RING_STYLE_OPTIONS, UserAvatarBadge } from './UserAvatarBadge';
 
-export const SpectraView: React.FC = () => {
-  return (
-    <div className="max-w-2xl space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-          Spectra AI
-        </h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Module availability status for ASAN-Study_tool.
-        </p>
-      </div>
-
-      <div className="asan-pro-card asan-card-hover rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-4">
-        <div className="flex items-start gap-4">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-            <Globe className="h-5 w-5" />
-          </div>
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="asan-pro-badge rounded px-1.5 py-0.5 text-[9px]">PRO</span>
-              <span className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                Unavailable
-              </span>
-            </div>
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-              Spectra AI is currently under development
-            </h2>
-            <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              The Spectra AI integration is temporarily unavailable while the module is under active development. Please use Specialized Calculators, Study Material Notes, Casio fx-82MS, and A4 Notebooks in the meantime.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
 interface MoreFeaturesViewProps {
   onNavigate?: (section: NavSection) => void;
 }
@@ -237,7 +200,7 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }
             More Features &amp; Official App Documentation
           </h1>
           <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700 dark:text-cyan-400">
-            ASAN v1.15
+            ASAN v1.16
           </span>
         </div>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -4550,7 +4513,7 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
     <div className="max-w-4xl space-y-6 asan-shine-zone">
       <div>
         <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-          About the Creators &amp; ASAN v1.15 Release
+          About the Creators &amp; ASAN v1.16 Release
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
           Built for students preparing for competitive and board examinations. All official application documentation is now available under More Features &amp; Documentation.
@@ -4579,7 +4542,7 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         <div className="grid grid-cols-1 gap-4 border-t border-slate-100 dark:border-slate-800 pt-5 sm:grid-cols-2 text-xs text-slate-600 dark:text-slate-300">
           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-4 space-y-1 asan-card-hover">
             <div className="font-semibold text-slate-900 dark:text-slate-100">
-              ASAN v1.15 Update Suite
+              ASAN v1.16 Update Suite
             </div>
             <p className="leading-relaxed">
               Whiteboard collaboration &amp; sharing, 3-mode virtual labs (Learning, Practice, Exam), global exam notification muting, and consolidated documentation.
@@ -4653,48 +4616,40 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
 
 
 
-      {/* About Site & Release Tag v1.15 */}
+      {/* About Site & Release Tag v1.16 */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 asan-card-hover asan-elite-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.15</span>
+              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.16</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Current production release highlights for ASAN-Study_tool v1.15.
+              Current production release highlights for ASAN-Study_tool v1.16.
             </p>
           </div>
           <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800">
-            ASAN v1.15
+            ASAN v1.16
           </span>
         </div>
 
         <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-5">
           <li>
-            <strong>Virtual Practical Labs Suite · 3-Mode Architecture (Exam, Learning, &amp; Practice):</strong> Full-spectrum modes deployed across Physics, Chemistry, and Computer Virtual Labs:
-            <ul className="list-circle pl-5 mt-1 space-y-1 text-slate-500 dark:text-slate-400">
-              <li>
-                <strong>Exam Mode:</strong> Immediate user-defined Full Marks prompt modal; official ASAN Practical Question Paper (Computer ISC 1-out-of-3 selection, Chemistry compulsory Titration &amp; Salt Analysis, Physics 6&times;10 set-grid selection); blank dedicated workspace lockdown; strict proctoring overlay (notification mute and exit warning barrier); digital Answer Booklet with whiteboard tools and data tables graded against answer key (&plusmn;2% numerical tolerance, consecutive titration concordance penalty); and single-chance program execution with contributor &amp; user test cases.
-              </li>
-              <li>
-                <strong>Learning Mode:</strong> Standard unconstrained lab workbench with live coincided values, observation formulas, auto-generated algorithms and VDT, and interactive IPO debugger.
-              </li>
-              <li>
-                <strong>Practice Mode:</strong> Rapid objective drills (Vernier calliper readings, reagent observations, algorithm trace quizzes), live elapsed time-spent counter, and debugger disabled.
-              </li>
-            </ul>
+            <strong>Universal Equation Solver (UES) &amp; Multi-Step Question Generator:</strong> Advanced equation solver (replacing Formula Calculator) with symbolic math, calculus integration, chemistry IUPAC and reaction balancing, and step-by-step substitution derivation.
           </li>
           <li>
-            <strong>ASAN Paper · Real-Time Collaborative Whiteboard &amp; Sharing (v1.15):</strong> Multi-user room creation, live peer synchronization across ASAN students, collaborative ink canvas, and one-click shareable session codes.
+            <strong>3D Motion Visualizer Extended (PRO Tier):</strong> FormaBlock CAD + 2D/3D rotatable, movable, sliceable, and zoomable plots with WebSocket project synchronization.
           </li>
           <li>
-            <strong>Universal Floating Popup Utilities:</strong> Floating, resizable, and draggable Casio fx-82MS Scientific Calculator, Stopwatch, and Countdown Timers integrated across Physics, Chemistry, Computer Lab, and ASAN Paper, with dedicated popout support.
+            <strong>My Schedules &amp; Calendar Attendance Percentage Calculator:</strong> Multi-table schedule database for pre-board practicals, sports day events, and advanced attendance percentage tracker with holiday mapping and Supabase cloud sync.
           </li>
           <li>
-            <strong>Exam Calendar Master Card Combiner:</strong> Merge multiple scheduled practicals and theory exams into a unified master timetable card with automated conflict and syllabus tracking.
+            <strong>Specialized Equation Solver (Experimental PRO):</strong> Solve any parameterized STEM question with user-defined input parameters and requested output parameters.
           </li>
           <li>
-            <strong>Dedicated Contributor Practical Console:</strong> Granular console panel for contributors to author ISC practical questions, test cases, qualitative schemes, and objective practice drills.
+            <strong>ASAN Labs Classes 9–12 Expansion &amp; Biology Lab:</strong> Added Biology Lab (microscope, mitosis slides, osmosis, transpiration, photosynthesis, food tests) with Mobile–Laptop Lab Linking.
+          </li>
+          <li>
+            <strong>ASAN Paper Whiteboard Studio v1.16:</strong> 6 super-nav studio modes, A4 9-layer multi-page canvas, 5 pen styles + laser pointer, Virtual Geometry Box with Locked Geometry Tool Ink Barrier, companion mobile stylus pad, and Master Drive A4 PDF export.
           </li>
         </ul>
       </div>

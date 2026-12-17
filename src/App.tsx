@@ -71,8 +71,8 @@ import {
   ContactView,
   MoreFeaturesView,
   PlansView,
-  SpectraView,
 } from './components/InfoViews';
+import { MySchedulesView } from './components/MySchedulesView';
 import { MessagesView } from './components/MessagesView';
 import { NotesView } from './components/NotesView';
 import { NotificationsView } from './components/NotificationsView';
@@ -91,6 +91,7 @@ import { UserAvatarBadge } from './components/UserAvatarBadge';
 import { ChemistryLabView } from './components/ChemistryLabView';
 import { PhysicsLabView } from './components/PhysicsLabView';
 import { ComputerLabView } from './components/ComputerLabView';
+import { BiologyLabView } from './components/BiologyLabView';
 import { ExamTrackerView } from './components/ExamTrackerView';
 import { WhiteboardsView } from './components/WhiteboardsView';
 import { MotionVisualizer3D } from './components/MotionVisualizer3D';
@@ -207,9 +208,9 @@ const ALL_TOOLS_CATALOG: AppCatalogEntry[] = [
   },
   {
     id: 'formula-calculator',
-    label: 'Formula Calculator',
+    label: 'Universal Equation Solver',
     description:
-      'Case-based & Auto-Detect formula solver + wide Conic/Circle solver. Pro included or Metered 30 pts/hr (quarterly).',
+      '488-formula STEM solver, Calculus & Units Engine, JEE NLU, Scratch blocks, Chemistry balancer, FBD/Graphs & Multi-Step Generator.',
     category: 'Core Study Workspace',
     icon: FunctionSquare,
   },
@@ -251,9 +252,9 @@ const ALL_TOOLS_CATALOG: AppCatalogEntry[] = [
   },
   {
     id: 'specialized-calculators',
-    label: 'Specialized Calculators (Lite)',
+    label: 'Specialized Equation Solver (Exp.)',
     description:
-      'Lite Version — Deterministic solvers for Calculus, Coordinate Geometry, Algebra, Vectors & 3D, and Trigonometry.',
+      'Experimental PRO Suite — Calculus, Conics, Algebra, Vectors & The Specialized Parameter Calculator (Extended).',
     category: 'Pro & Extended Tools',
     icon: Sigma,
     proOnly: true,
@@ -298,19 +299,27 @@ const ALL_TOOLS_CATALOG: AppCatalogEntry[] = [
     eliteOnly: true,
   },
   {
-    id: 'motion-3d',
-    label: '3D Motion Visualizer',
-    description: 'Interactive WebGL 3D physics motion simulations and particle visualizer.',
+    id: 'biology-lab',
+    label: 'Biology Virtual Lab',
+    description: 'Compound microscope slides, root tip mitosis, osmosis, transpiration & biochemistry tests.',
     category: 'Pro & Extended Tools',
-    icon: Box,
+    icon: FlaskConical,
     eliteOnly: true,
   },
   {
-    id: 'spectra',
-    label: 'Spectra AI',
-    description: 'Currently unavailable — under development.',
+    id: 'motion-3d',
+    label: '3D Motion Visualizer Extended',
+    description: 'PRO Spatial Studio — FormaBlock CAD, Non-Inertial Frames, All-Types 2D/3D Plots (rotatable/sliceable/editable) & Projection.',
     category: 'Pro & Extended Tools',
-    icon: Globe,
+    icon: Box,
+    proOnly: true,
+  },
+  {
+    id: 'my-schedules',
+    label: 'My Schedules',
+    description: 'Academic event database for Pre-Board Practical schedules, Sports Day events, custom tables & Marks/% Calculator.',
+    category: 'Pro & Extended Tools',
+    icon: Calendar,
     proOnly: true,
   },
   {
@@ -382,8 +391,8 @@ const SECTION_LABELS: Record<NavSection, string> = {
   notes: 'My Notes',
   timers: 'Timers',
   calculator: 'fx-82MS Calc',
-  'formula-calculator': 'Formula Calculator',
-  'specialized-calculators': 'Specialized Calculators (Lite)',
+  'formula-calculator': 'Universal Equation Solver',
+  'specialized-calculators': 'Specialized Equation Solver (Exp.)',
   messages: 'Tool Mail',
   'study-materials': 'Study Material Notes',
   'contributor-console': "Contributors' Console",
@@ -395,11 +404,12 @@ const SECTION_LABELS: Record<NavSection, string> = {
   'chemistry-lab': 'Chemistry Virtual Lab',
   'physics-lab': 'Physics Virtual Lab',
   'computer-lab': 'Computer Virtual Lab',
-  'motion-3d': '3D Motion Visualizer',
+  'biology-lab': 'Biology Virtual Lab',
+  'motion-3d': '3D Motion Visualizer Extended',
   workspace: 'Google Workspace',
   'exam-tracker': 'Exam Tracker',
   whiteboards: 'Whiteboards Studio',
-  spectra: 'Spectra AI',
+  'my-schedules': 'My Schedules',
   more: 'More Features & Docs',
   plans: 'Settings',
   about: 'About the Creators',
@@ -1826,14 +1836,18 @@ const MainShell: React.FC = () => {
   };
 
   const hasSectionAccess = (() => {
-    if (section === 'specialized-calculators' || section === 'pdf-tool' || section === 'spectra') {
+    if (
+      section === 'specialized-calculators' ||
+      section === 'pdf-tool' ||
+      section === 'my-schedules' ||
+      section === 'motion-3d'
+    ) {
       return isProOrAdmin;
     }
     if (
       section === 'chemistry-lab' ||
       section === 'physics-lab' ||
-      section === 'computer-lab' ||
-      section === 'motion-3d'
+      section === 'computer-lab'
     ) {
       return !isGuest && effectivePlan === 'elite';
     }
@@ -3472,11 +3486,6 @@ const MainShell: React.FC = () => {
                                             {isLocked ? 'Pro Plan Feature' : 'Pro Unlocked'}
                                           </div>
                                         )}
-                                        {tool.id === 'spectra' && (
-                                          <div className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                                            Under Development
-                                          </div>
-                                        )}
                                       </div>
                                     </div>
                                     {tool.id === 'notifications' && unreadNotifCount > 0 && !examLocked && (
@@ -3663,6 +3672,17 @@ const MainShell: React.FC = () => {
                     onNavigate={setSection}
                   />
                 ))}
+              {section === 'biology-lab' &&
+                (!isGuest && effectivePlan === 'elite' ? (
+                  <BiologyLabView />
+                ) : (
+                  <ProGateCard
+                    requiredPlan="elite"
+                    featureName="Biology Virtual Lab & Microscope"
+                    description="Exclusive to Elite membership — Compound microscope slides, root tip mitosis, osmosis, transpiration & biochemistry tests."
+                    onNavigate={setSection}
+                  />
+                ))}
               {section === 'exam-tracker' && (
                 <ExamTrackerView
                   userKey={userKey}
@@ -3686,13 +3706,13 @@ const MainShell: React.FC = () => {
                   />
                 ))}
               {section === 'motion-3d' &&
-                (!isGuest && effectivePlan === 'elite' ? (
+                (isProOrAdmin ? (
                   <MotionVisualizer3D />
                 ) : (
                   <ProGateCard
-                    requiredPlan="elite"
-                    featureName="3D Motion Visualizer"
-                    description="Exclusive to Elite membership — Interactive WebGL 3D physics motion simulations and particle visualizer."
+                    requiredPlan="pro"
+                    featureName="3D Motion Visualizer Extended"
+                    description="Pro & Elite Studio — Interactive WebGL 3D physics motion simulations, Non-Inertial Frames, All-Types 2D/3D Plot Engine & Projection."
                     onNavigate={setSection}
                   />
                 ))}
@@ -3715,13 +3735,14 @@ const MainShell: React.FC = () => {
                   onSaveAllStudyToLocal={handleSaveAllStudyToLocal}
                 />
               )}
-              {section === 'spectra' &&
+              {section === 'my-schedules' &&
                 (isProOrAdmin ? (
-                  <SpectraView />
+                  <MySchedulesView />
                 ) : (
                   <ProGateCard
-                    featureName="Spectra AI (Under Development)"
-                    description="Spectra AI is a Pro, Elite & Admin module currently under development."
+                    requiredPlan="pro"
+                    featureName="My Schedules · Events & Marks Database"
+                    description="Pro & Elite module — Multi-table schedule organizer for Pre-Board Practicals, Sports Day events, custom timelines, and Marks & Percentage calculation."
                     onNavigate={navigateWithGateway}
                   />
                 ))}

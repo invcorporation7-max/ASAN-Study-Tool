@@ -64,7 +64,7 @@ export default defineConfig(({command}) => {
         workbox: {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/version.json', '**/sw.js', '**/workbox-*.js'],
           navigateFallbackDenylist: [

@@ -271,6 +271,11 @@ interface InventorySlotItem {
   name: string;
   shortCode: string;
   apparatusType?: ApparatusTypeId;
+  reagentId?: string;
+  reagentSource?: 'student' | 'teacher' | 'salt' | 'indicator';
+  reagentFormula?: string;
+  reagentKind?: 'liquid' | 'solid' | 'wash';
+  bottleColor?: string;
 }
 
 function buildApparatusCatalog(specs: ChemistryLabSpecs = DEFAULT_CHEM_LAB_SPECS): InventorySlotItem[] {
@@ -586,14 +591,20 @@ function loadChemSessions(userKey: string): ChemSessionEntry[] {
 const ApparatusSvg: React.FC<{
   type?: InventorySlotItem['apparatusType'];
   kind: InventorySlotItem['kind'];
+  bottleColor?: string;
   className?: string;
-}> = ({ type, kind, className = 'h-12 w-10' }) => {
+}> = ({ type, kind, bottleColor, className = 'h-12 w-10' }) => {
   if (kind === 'reagent') {
     return (
       <svg viewBox="0 0 48 64" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <rect x="17" y="6" width="14" height="7" rx="1.5" />
         <path d="M18 13V19L12 25V54A3 3 0 0 0 15 57H33A3 3 0 0 0 36 54V25L30 19V13" />
-        <rect x="16" y="31" width="16" height="14" rx="1" strokeDasharray="3 2" />
+        <path
+          d="M13 38H35V53A2.5 2.5 0 0 1 32.5 55.5H15.5A2.5 2.5 0 0 1 13 53V38Z"
+          fill={bottleColor || 'rgba(56, 189, 248, 0.35)'}
+          stroke="none"
+        />
+        <rect x="16" y="30" width="16" height="14" rx="1" strokeDasharray="3 2" />
       </svg>
     );
   }
@@ -1930,23 +1941,190 @@ export const ChemistryLabView: React.FC = () => {
     }
   };
 
-  // Inventory AP (Max 9 slots) management
+  // Inventory AP (Max 9 slots) management — supports Apparatus AND Shelf Reagents/Indicators/Salts
+  const makeReagentInventoryId = (
+    source: 'student' | 'teacher' | 'salt' | 'indicator',
+    reagentId: string
+  ) => `reagent:${source}:${reagentId}`;
+
+  const isReagentInInventory = (
+    source: 'student' | 'teacher' | 'salt' | 'indicator',
+    reagentId: string
+  ) => inventory.some((i) => i.id === makeReagentInventoryId(source, reagentId));
+
+  const buildShelfReagentInventoryItem = (
+    source: 'student' | 'teacher' | 'salt' | 'indicator',
+    reagentId: string
+  ): InventorySlotItem | null => {
+    if (source === 'student') {
+      const reg = STUDENT_REAGENTS.find((r) => r.id === reagentId);
+      if (!reg) return null;
+      return {
+        id: makeReagentInventoryId('student', reg.id),
+        kind: 'reagent',
+        name: reg.name,
+        shortCode: reg.formula,
+        reagentId: reg.id,
+        reagentSource: 'student',
+        reagentFormula: reg.formula,
+        reagentKind: reg.kind,
+        bottleColor:
+          reg.id === 'fecl3'
+            ? 'rgba(245, 158, 11, 0.5)'
+            : reg.id === 'dst_h2o'
+              ? 'rgba(56, 189, 248, 0.35)'
+              : 'rgba(14, 165, 233, 0.38)',
+      };
+    }
+    if (source === 'teacher') {
+      const reg = STRONG_REAGENTS.find((r) => r.id === reagentId);
+      if (!reg) return null;
+      return {
+        id: makeReagentInventoryId('teacher', reg.id),
+        kind: 'reagent',
+        name: reg.name,
+        shortCode: reg.formula,
+        reagentId: reg.id,
+        reagentSource: 'teacher',
+        reagentFormula: reg.formula,
+        reagentKind: reg.kind,
+        bottleColor:
+          reg.id === 'kmno4'
+            ? 'rgba(147, 51, 234, 0.55)'
+            : reg.id === 'k2cro4' || reg.id === 'k2cr2o7'
+              ? 'rgba(250, 204, 21, 0.55)'
+              : reg.id === 'mno2'
+                ? 'rgba(51, 65, 85, 0.65)'
+                : 'rgba(244, 63, 94, 0.36)',
+      };
+    }
+    if (source === 'indicator') {
+      const ind = INDICATORS.find((i) => i.id === reagentId);
+      if (!ind) return null;
+      return {
+        id: makeReagentInventoryId('indicator', ind.id),
+        kind: 'reagent',
+        name: ind.name,
+        shortCode: ind.name,
+        reagentId: ind.id,
+        reagentSource: 'indicator',
+        reagentFormula: ind.name,
+        reagentKind: 'liquid',
+        bottleColor: ind.color,
+      };
+    }
+    const salt =
+      KNOWN_SALTS.find((s) => s.id === reagentId) ||
+      UNKNOWN_SALTS.find((s) => s.id === reagentId);
+    if (!salt) return null;
+    const isUnknown =
+      salt.type === 'salt_sachet' ||
+      salt.type === 'acid_beaker' ||
+      salt.type === 'base_beaker';
+    const hideIdentity = (labMode === 'exam' || labMode === 'practice') && isUnknown;
+    return {
+      id: makeReagentInventoryId('salt', salt.id),
+      kind: 'reagent',
+      name: hideIdentity ? `Sample ${salt.label}` : salt.name,
+      shortCode: salt.label,
+      reagentId: salt.id,
+      reagentSource: 'salt',
+      reagentFormula: salt.label,
+      reagentKind: salt.type === 'acid_beaker' || salt.type === 'base_beaker' ? 'liquid' : 'solid',
+      bottleColor: 'rgba(245, 158, 11, 0.42)',
+    };
+  };
+
   const handleToggleInventoryItem = (item: InventorySlotItem) => {
     const exists = inventory.some((i) => i.id === item.id);
     if (exists) {
       setInventory((prev) => prev.filter((i) => i.id !== item.id));
       if (selectedInventoryId === item.id) setSelectedInventoryId(null);
-      setBenchNotice(`Returned ${item.name} from Apparatus Inventory.`);
+      setBenchNotice(`Returned ${item.name} from Inventory.`);
       return;
     }
     if (inventory.length >= MAX_INVENTORY_SLOTS) {
-      setBenchNotice(`Apparatus Inventory full (${MAX_INVENTORY_SLOTS}/${MAX_INVENTORY_SLOTS} slots). Remove one item first.`);
+      setBenchNotice(
+        `Lab Inventory full (${MAX_INVENTORY_SLOTS}/${MAX_INVENTORY_SLOTS} slots). Return one item first.`
+      );
       return;
     }
     setInventory((prev) => [...prev, item]);
     setSelectedInventoryId(item.id);
     playSoundTone('clink');
-    setBenchNotice(`Added ${item.name} to Apparatus Inventory (${inventory.length + 1}/${MAX_INVENTORY_SLOTS}).`);
+    setBenchNotice(
+      `Placed ${item.shortCode} into Inventory (${inventory.length + 1}/${MAX_INVENTORY_SLOTS}).`
+    );
+  };
+
+  const handleToggleShelfReagentInInventory = (
+    source: 'student' | 'teacher' | 'salt' | 'indicator',
+    reagentId: string
+  ) => {
+    const built = buildShelfReagentInventoryItem(source, reagentId);
+    if (!built) return;
+    handleToggleInventoryItem(built);
+  };
+
+  const handleUseInventoryItem = (item: InventorySlotItem, navigateToWsForReagent = false) => {
+    setSelectedInventoryId(item.id);
+    if (item.kind === 'reagent' && item.reagentId) {
+      if (item.reagentSource === 'indicator') {
+        handleSetIndicator(item.reagentId);
+        if (navigateToWsForReagent) setStation('WS');
+        return;
+      }
+      if (item.reagentSource === 'salt') {
+        const saltObj =
+          KNOWN_SALTS.find((s) => s.id === item.reagentId) ||
+          UNKNOWN_SALTS.find((s) => s.id === item.reagentId);
+        if (saltObj) {
+          handleAddSalt(saltObj);
+          if (navigateToWsForReagent) setStation('WS');
+        }
+        return;
+      }
+      const src = item.reagentSource === 'teacher' ? 'teacher' : 'student';
+      setSelectedShelfItem({
+        source: src,
+        id: item.reagentId,
+        label: item.reagentFormula || item.shortCode,
+        kind: item.reagentKind || 'liquid',
+      });
+      setBottleOverTubeOpen(true);
+      if (navigateToWsForReagent) {
+        setStation('WS');
+        setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+      }
+      setBenchNotice(
+        `Holding ${item.shortCode} from Inventory over ${activeHand} tube — press & hold DROP WISE.`
+      );
+      return;
+    }
+    if (item.apparatusType === 'pipette') {
+      setPtTab('pipette');
+      setStation('PT');
+      setAppSubView('chemistry-lab', 'station:pt', { triggerAction: false });
+      setBenchNotice(`Opened Pipette (${chemSpecs.pipetteCapacityMl} mL) volumetric bench.`);
+    } else if (item.apparatusType === 'burette') {
+      setPtTab('burette');
+      setStation('PT');
+      setAppSubView('chemistry-lab', 'station:pt', { triggerAction: false });
+      setBenchNotice(`Opened Burette (${chemSpecs.buretteCapacityMl} mL) titration bench.`);
+    } else if (item.apparatusType === 'tube_holder') {
+      setStation('BN');
+      setBenchNotice('Selected Test-Tube Holder — switch to Bunsen Burner for safe heating.');
+    } else if (item.apparatusType === 'funnel') {
+      handleToggleTubeFunnel();
+    } else if (item.apparatusType === 'filter_paper') {
+      handleToggleTubeFilterPaper();
+    } else if (item.apparatusType === 'utube_cork') {
+      handleToggleTubeUTubeCork();
+    } else if (item.apparatusType === 'beaker') {
+      handleAddWater(Math.min(4, chemSpecs.testTubeCapacityMl));
+    } else {
+      setBenchNotice(`Selected ${item.name} from Inventory.`);
+    }
   };
 
   // Customize any of the 3 Table Container Slots (Slot 1 below Burette, Slot 2 center, Slot 3 right)
@@ -3208,6 +3386,27 @@ export const ChemistryLabView: React.FC = () => {
                           }}
                           className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[11px] font-bold"
                         >
+                          {inventory.some(
+                            (inv) =>
+                              inv.kind === 'reagent' &&
+                              (inv.reagentSource === 'student' || inv.reagentSource === 'teacher') &&
+                              inv.reagentId
+                          ) && (
+                            <optgroup label="Taken in Inventory">
+                              {inventory
+                                .filter(
+                                  (inv) =>
+                                    inv.kind === 'reagent' &&
+                                    (inv.reagentSource === 'student' || inv.reagentSource === 'teacher') &&
+                                    inv.reagentId
+                                )
+                                .map((inv) => (
+                                  <option key={inv.id} value={`${inv.reagentSource}:${inv.reagentId}`}>
+                                    ★ {inv.shortCode} ({inv.name})
+                                  </option>
+                                ))}
+                            </optgroup>
+                          )}
                           <optgroup label="Students' Reagent Shelf">
                             {STUDENT_REAGENTS.map((r) => (
                               <option key={r.id} value={`student:${r.id}`}>
@@ -3582,23 +3781,36 @@ export const ChemistryLabView: React.FC = () => {
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                     <div className="md:col-span-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-3">
                       {/* Wash Bottle: DST H2O */}
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedShelfItem({ source: 'student', id: 'dst_h2o', label: 'Distilled H₂O', kind: 'wash' });
-                            setBenchNotice('Positioned Distilled H₂O bottle over active tube. Hold DROP WISE to add.');
-                          }}
-                          className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs font-bold transition-colors ${
-                            selectedShelfItem.id === 'dst_h2o'
-                              ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200'
-                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900'
-                          }`}
-                        >
-                          <Droplets className="h-4 w-4 text-sky-500" />
-                          <span>DST H₂O</span>
-                          <span className="text-[10px] opacity-75 tabular-nums">({shelfFillPct.dst_h2o ?? 100}%)</span>
-                        </button>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedShelfItem({ source: 'student', id: 'dst_h2o', label: 'Distilled H₂O', kind: 'wash' });
+                              setBenchNotice('Positioned Distilled H₂O bottle over active tube. Hold DROP WISE to add.');
+                            }}
+                            className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs font-bold transition-colors ${
+                              selectedShelfItem.id === 'dst_h2o'
+                                ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200'
+                                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900'
+                            }`}
+                          >
+                            <Droplets className="h-4 w-4 text-sky-500" />
+                            <span>DST H₂O</span>
+                            <span className="text-[10px] opacity-75 tabular-nums">({shelfFillPct.dst_h2o ?? 100}%)</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleShelfReagentInInventory('student', 'dst_h2o')}
+                            className={`rounded-lg border px-2 py-1.5 font-mono text-[10px] font-bold transition-colors ${
+                              isReagentInInventory('student', 'dst_h2o')
+                                ? 'border-emerald-500 bg-emerald-600 text-white'
+                                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-blue-500'
+                            }`}
+                          >
+                            {isReagentInInventory('student', 'dst_h2o') ? 'In Inv ✓' : '+ Inv'}
+                          </button>
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleAddWater(Math.min(4, chemSpecs.testTubeCapacityMl))}
@@ -3615,28 +3827,44 @@ export const ChemistryLabView: React.FC = () => {
                             const reg = STUDENT_REAGENTS.find((r) => r.id === id)!;
                             const isSel = selectedShelfItem.id === reg.id;
                             const pct = shelfFillPct[reg.id] ?? 100;
+                            const inInv = isReagentInInventory('student', reg.id);
                             return (
-                              <button
+                              <div
                                 key={reg.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedShelfItem({ source: 'student', id: reg.id, label: reg.formula, kind: reg.kind });
-                                  setBenchNotice(`Positioned ${reg.formula} bottle over ${activeHand} tube — hold DROP WISE.`);
-                                }}
                                 className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
                                   isSel
                                     ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 ring-1 ring-blue-500/30'
                                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400'
                                 }`}
                               >
-                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
-                                  <div style={{ height: `${Math.max(8, pct * 0.85)}%` }} className="absolute bottom-0 inset-x-0 bg-sky-300/45 dark:bg-cyan-500/30" />
-                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
-                                    {reg.formula}
-                                  </span>
-                                </div>
-                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedShelfItem({ source: 'student', id: reg.id, label: reg.formula, kind: reg.kind });
+                                    setBenchNotice(`Positioned ${reg.formula} bottle over ${activeHand} tube — hold DROP WISE.`);
+                                  }}
+                                  className="flex flex-col items-center w-full"
+                                >
+                                  <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                    <div style={{ height: `${Math.max(8, pct * 0.85)}%` }} className="absolute bottom-0 inset-x-0 bg-sky-300/45 dark:bg-cyan-500/30" />
+                                    <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                      {reg.formula}
+                                    </span>
+                                  </div>
+                                  <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleShelfReagentInInventory('student', reg.id)}
+                                  className={`mt-1 w-full rounded py-0.5 font-mono text-[9px] font-bold transition-colors ${
+                                    inInv
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-blue-100 dark:hover:bg-blue-900/40'
+                                  }`}
+                                >
+                                  {inInv ? 'In Inv ✓' : '+ Take to Inv'}
+                                </button>
+                              </div>
                             );
                           })}
                         </div>
@@ -3649,28 +3877,44 @@ export const ChemistryLabView: React.FC = () => {
                             const reg = STUDENT_REAGENTS.find((r) => r.id === id)!;
                             const isSel = selectedShelfItem.id === reg.id;
                             const pct = shelfFillPct[reg.id] ?? 100;
+                            const inInv = isReagentInInventory('student', reg.id);
                             return (
-                              <button
+                              <div
                                 key={reg.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedShelfItem({ source: 'student', id: reg.id, label: reg.formula, kind: reg.kind });
-                                  setBenchNotice(`Positioned ${reg.formula} bottle over ${activeHand} tube — hold DROP WISE.`);
-                                }}
                                 className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
                                   isSel
                                     ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 ring-1 ring-blue-500/30'
                                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400'
                                 }`}
                               >
-                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
-                                  <div style={{ height: `${Math.max(8, pct * 0.85)}%` }} className={`absolute bottom-0 inset-x-0 ${id === 'fecl3' ? 'bg-amber-400/55' : 'bg-sky-300/45 dark:bg-cyan-500/30'}`} />
-                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
-                                    {reg.formula}
-                                  </span>
-                                </div>
-                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedShelfItem({ source: 'student', id: reg.id, label: reg.formula, kind: reg.kind });
+                                    setBenchNotice(`Positioned ${reg.formula} bottle over ${activeHand} tube — hold DROP WISE.`);
+                                  }}
+                                  className="flex flex-col items-center w-full"
+                                >
+                                  <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                    <div style={{ height: `${Math.max(8, pct * 0.85)}%` }} className={`absolute bottom-0 inset-x-0 ${id === 'fecl3' ? 'bg-amber-400/55' : 'bg-sky-300/45 dark:bg-cyan-500/30'}`} />
+                                    <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                      {reg.formula}
+                                    </span>
+                                  </div>
+                                  <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleShelfReagentInInventory('student', reg.id)}
+                                  className={`mt-1 w-full rounded py-0.5 font-mono text-[9px] font-bold transition-colors ${
+                                    inInv
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-blue-100 dark:hover:bg-blue-900/40'
+                                  }`}
+                                >
+                                  {inInv ? 'In Inv ✓' : '+ Take to Inv'}
+                                </button>
+                              </div>
                             );
                           })}
                         </div>
@@ -3681,25 +3925,43 @@ export const ChemistryLabView: React.FC = () => {
                         <summary className="cursor-pointer font-mono text-[11px] font-bold text-slate-700 dark:text-slate-300">
                           Additional Dilute Reagents (Dil. H₂SO₄, CH₃COOH, Lime Water, H₂S, K₄[Fe(CN)₆]...)
                         </summary>
-                        <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-44 overflow-y-auto pr-1">
-                          {STUDENT_REAGENTS.filter((r) => !['dst_h2o', 'dil_hcl', 'dil_naoh', 'dil_nh4oh', 'agcl_soln', 'dil_hno3', 'bacl2', 'fecl3', 'agno3'].includes(r.id)).map((reg) => (
-                            <button
-                              key={reg.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedShelfItem({ source: 'student', id: reg.id, label: reg.formula, kind: reg.kind });
-                                setBenchNotice(`Positioned ${reg.formula} bottle over ${activeHand} tube — hold DROP WISE.`);
-                              }}
-                              title={reg.desc}
-                              className={`rounded border px-2 py-1.5 text-left font-mono text-[10px] font-bold truncate ${
-                                selectedShelfItem.id === reg.id
-                                  ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50'
-                                  : 'border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800'
-                              }`}
-                            >
-                              {reg.formula}
-                            </button>
-                          ))}
+                        <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
+                          {STUDENT_REAGENTS.filter((r) => !['dst_h2o', 'dil_hcl', 'dil_naoh', 'dil_nh4oh', 'agcl_soln', 'dil_hno3', 'bacl2', 'fecl3', 'agno3'].includes(r.id)).map((reg) => {
+                            const inInv = isReagentInInventory('student', reg.id);
+                            return (
+                              <div
+                                key={reg.id}
+                                className={`flex items-center justify-between gap-1 rounded border px-2 py-1 ${
+                                  selectedShelfItem.id === reg.id
+                                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50'
+                                    : 'border-slate-200 dark:border-slate-700 hover:bg-blue-50/50 dark:hover:bg-slate-800/70'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedShelfItem({ source: 'student', id: reg.id, label: reg.formula, kind: reg.kind });
+                                    setBenchNotice(`Positioned ${reg.formula} bottle over ${activeHand} tube — hold DROP WISE.`);
+                                  }}
+                                  title={reg.desc}
+                                  className="min-w-0 flex-1 text-left font-mono text-[10px] font-bold truncate"
+                                >
+                                  {reg.formula}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleShelfReagentInInventory('student', reg.id)}
+                                  className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                                    inInv
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-blue-100'
+                                  }`}
+                                >
+                                  {inInv ? 'In Inv ✓' : '+ Inv'}
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       </details>
                     </div>
@@ -3746,6 +4008,23 @@ export const ChemistryLabView: React.FC = () => {
                       >
                         SINGLE DOSE / PINCH
                       </button>
+                      {selectedShelfItem.source !== 'salt' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleShelfReagentInInventory(selectedShelfItem.source, selectedShelfItem.id)
+                          }
+                          className={`rounded-lg border px-3 py-2 font-mono text-xs font-extrabold transition-colors ${
+                            isReagentInInventory(selectedShelfItem.source, selectedShelfItem.id)
+                              ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                              : 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-cyan-300 hover:bg-blue-100'
+                          }`}
+                        >
+                          {isReagentInInventory(selectedShelfItem.source, selectedShelfItem.id)
+                            ? `IN INVENTORY ✓ (${inventory.length}/${MAX_INVENTORY_SLOTS})`
+                            : `TAKE TO INVENTORY (${inventory.length}/${MAX_INVENTORY_SLOTS})`}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -3805,14 +4084,10 @@ export const ChemistryLabView: React.FC = () => {
                             const reg = STRONG_REAGENTS.find((r) => r.id === id)!;
                             const isSel = selectedShelfItem.id === reg.id;
                             const pct = shelfFillPct[reg.id] ?? 100;
+                            const inInv = isReagentInInventory('teacher', reg.id);
                             return (
-                              <button
+                              <div
                                 key={reg.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
-                                  setBenchNotice(`Positioned ${reg.formula} over ${activeHand} — hold DROP WISE.`);
-                                }}
                                 title={`${reg.name} — ${reg.hazard}`}
                                 className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
                                   isSel
@@ -3820,14 +4095,34 @@ export const ChemistryLabView: React.FC = () => {
                                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-rose-400'
                                 }`}
                               >
-                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
-                                  <div style={{ height: `${Math.max(10, pct * 0.8)}%` }} className={`absolute bottom-0 inset-x-0 ${id === 'k2cro4' ? 'bg-yellow-400/60' : 'bg-rose-300/35'}`} />
-                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
-                                    {reg.formula}
-                                  </span>
-                                </div>
-                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
+                                    setBenchNotice(`Positioned ${reg.formula} over ${activeHand} — hold DROP WISE.`);
+                                  }}
+                                  className="flex flex-col items-center w-full"
+                                >
+                                  <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                    <div style={{ height: `${Math.max(10, pct * 0.8)}%` }} className={`absolute bottom-0 inset-x-0 ${id === 'k2cro4' ? 'bg-yellow-400/60' : 'bg-rose-300/35'}`} />
+                                    <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                      {reg.formula}
+                                    </span>
+                                  </div>
+                                  <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleShelfReagentInInventory('teacher', reg.id)}
+                                  className={`mt-1 w-full rounded py-0.5 font-mono text-[9px] font-bold transition-colors ${
+                                    inInv
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-rose-100 dark:hover:bg-rose-950/40'
+                                  }`}
+                                >
+                                  {inInv ? 'In Inv ✓' : '+ Take to Inv'}
+                                </button>
+                              </div>
                             );
                           })}
                         </div>
@@ -3840,14 +4135,10 @@ export const ChemistryLabView: React.FC = () => {
                             const reg = STRONG_REAGENTS.find((r) => r.id === id)!;
                             const isSel = selectedShelfItem.id === reg.id;
                             const pct = shelfFillPct[reg.id] ?? 100;
+                            const inInv = isReagentInInventory('teacher', reg.id);
                             return (
-                              <button
+                              <div
                                 key={reg.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
-                                  setBenchNotice(`Positioned ${reg.formula} over ${activeHand} — hold DROP WISE.`);
-                                }}
                                 title={`${reg.name} — ${reg.hazard}`}
                                 className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
                                   isSel
@@ -3855,14 +4146,34 @@ export const ChemistryLabView: React.FC = () => {
                                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-rose-400'
                                 }`}
                               >
-                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
-                                  <div style={{ height: `${Math.max(10, pct * 0.8)}%` }} className="absolute bottom-0 inset-x-0 bg-amber-300/40" />
-                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
-                                    {reg.formula}
-                                  </span>
-                                </div>
-                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
+                                    setBenchNotice(`Positioned ${reg.formula} over ${activeHand} — hold DROP WISE.`);
+                                  }}
+                                  className="flex flex-col items-center w-full"
+                                >
+                                  <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                    <div style={{ height: `${Math.max(10, pct * 0.8)}%` }} className="absolute bottom-0 inset-x-0 bg-amber-300/40" />
+                                    <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                      {reg.formula}
+                                    </span>
+                                  </div>
+                                  <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleShelfReagentInInventory('teacher', reg.id)}
+                                  className={`mt-1 w-full rounded py-0.5 font-mono text-[9px] font-bold transition-colors ${
+                                    inInv
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-rose-100 dark:hover:bg-rose-950/40'
+                                  }`}
+                                >
+                                  {inInv ? 'In Inv ✓' : '+ Take to Inv'}
+                                </button>
+                              </div>
                             );
                           })}
                         </div>
@@ -3875,14 +4186,10 @@ export const ChemistryLabView: React.FC = () => {
                             const reg = STRONG_REAGENTS.find((r) => r.id === id)!;
                             const isSel = selectedShelfItem.id === reg.id;
                             const pct = shelfFillPct[reg.id] ?? 100;
+                            const inInv = isReagentInInventory('teacher', reg.id);
                             return (
-                              <button
+                              <div
                                 key={reg.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
-                                  setBenchNotice(`Positioned ${reg.formula} over ${activeHand} — hold DROP WISE.`);
-                                }}
                                 title={`${reg.name} — ${reg.hazard}`}
                                 className={`flex flex-col items-center rounded-lg border p-2 transition-colors ${
                                   isSel
@@ -3890,23 +4197,43 @@ export const ChemistryLabView: React.FC = () => {
                                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-rose-400'
                                 }`}
                               >
-                                <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
-                                  <div
-                                    style={{ height: `${Math.max(10, pct * 0.8)}%` }}
-                                    className={`absolute bottom-0 inset-x-0 ${
-                                      id === 'kmno4'
-                                        ? 'bg-purple-600/65'
-                                        : id === 'mno2'
-                                          ? 'bg-slate-700/80'
-                                          : 'bg-slate-300/60'
-                                    }`}
-                                  />
-                                  <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
-                                    {reg.formula}
-                                  </span>
-                                </div>
-                                <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
+                                    setBenchNotice(`Positioned ${reg.formula} over ${activeHand} — hold DROP WISE.`);
+                                  }}
+                                  className="flex flex-col items-center w-full"
+                                >
+                                  <div className="relative h-12 w-9 rounded-b-md border-2 border-slate-600 dark:border-slate-400 overflow-hidden bg-slate-100/70 dark:bg-slate-800/60">
+                                    <div
+                                      style={{ height: `${Math.max(10, pct * 0.8)}%` }}
+                                      className={`absolute bottom-0 inset-x-0 ${
+                                        id === 'kmno4'
+                                          ? 'bg-purple-600/65'
+                                          : id === 'mno2'
+                                            ? 'bg-slate-700/80'
+                                            : 'bg-slate-300/60'
+                                      }`}
+                                    />
+                                    <span className="relative z-10 flex h-full items-center justify-center font-mono text-[9px] font-extrabold text-slate-900 dark:text-white px-0.5 text-center leading-tight">
+                                      {reg.formula}
+                                    </span>
+                                  </div>
+                                  <span className="mt-1 font-mono text-[9px] text-slate-500 tabular-nums">{pct.toFixed(0)}%</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleShelfReagentInInventory('teacher', reg.id)}
+                                  className={`mt-1 w-full rounded py-0.5 font-mono text-[9px] font-bold transition-colors ${
+                                    inInv
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-rose-100 dark:hover:bg-rose-950/40'
+                                  }`}
+                                >
+                                  {inInv ? 'In Inv ✓' : '+ Take to Inv'}
+                                </button>
+                              </div>
                             );
                           })}
                         </div>
@@ -3917,7 +4244,7 @@ export const ChemistryLabView: React.FC = () => {
                         <summary className="cursor-pointer font-mono text-[11px] font-bold text-rose-700 dark:text-rose-300">
                           Special Confirmatory Reagents (DMG, Molybdate, Nitroprusside, K₂Cr₂O₇, CS₂...)
                         </summary>
-                        <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-44 overflow-y-auto pr-1">
+                        <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
                           {STRONG_REAGENTS.filter(
                             (r) =>
                               ![
@@ -3934,20 +4261,42 @@ export const ChemistryLabView: React.FC = () => {
                                 'mno2',
                                 'conc_naoh',
                               ].includes(r.id)
-                          ).map((reg) => (
-                            <button
-                              key={reg.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
-                                setBenchNotice(`Positioned ${reg.formula} over ${activeHand} — hold DROP WISE.`);
-                              }}
-                              title={`${reg.name} — ${reg.hazard}`}
-                              className="rounded border border-rose-200 dark:border-rose-800/70 px-2 py-1.5 text-left font-mono text-[10px] font-bold hover:bg-rose-50 dark:hover:bg-rose-950/40 truncate"
-                            >
-                              {reg.formula}
-                            </button>
-                          ))}
+                          ).map((reg) => {
+                            const inInv = isReagentInInventory('teacher', reg.id);
+                            return (
+                              <div
+                                key={reg.id}
+                                className={`flex items-center justify-between gap-1 rounded border px-2 py-1 ${
+                                  selectedShelfItem.id === reg.id
+                                    ? 'border-rose-600 bg-rose-50 dark:bg-rose-950/40'
+                                    : 'border-rose-200 dark:border-rose-800/70 hover:bg-rose-50/50 dark:hover:bg-rose-950/20'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedShelfItem({ source: 'teacher', id: reg.id, label: reg.formula, kind: reg.kind });
+                                    setBenchNotice(`Positioned ${reg.formula} over ${activeHand} — hold DROP WISE.`);
+                                  }}
+                                  title={`${reg.name} — ${reg.hazard}`}
+                                  className="min-w-0 flex-1 text-left font-mono text-[10px] font-bold truncate"
+                                >
+                                  {reg.formula}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleShelfReagentInInventory('teacher', reg.id)}
+                                  className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                                    inInv
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-rose-100'
+                                  }`}
+                                >
+                                  {inInv ? 'In Inv ✓' : '+ Inv'}
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       </details>
                     </div>
@@ -3994,6 +4343,23 @@ export const ChemistryLabView: React.FC = () => {
                       >
                         SINGLE DOSE / PINCH
                       </button>
+                      {selectedShelfItem.source !== 'salt' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleShelfReagentInInventory(selectedShelfItem.source, selectedShelfItem.id)
+                          }
+                          className={`rounded-lg border px-3 py-2 font-mono text-xs font-extrabold transition-colors ${
+                            isReagentInInventory(selectedShelfItem.source, selectedShelfItem.id)
+                              ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                              : 'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100'
+                          }`}
+                        >
+                          {isReagentInInventory(selectedShelfItem.source, selectedShelfItem.id)
+                            ? `IN INVENTORY ✓ (${inventory.length}/${MAX_INVENTORY_SLOTS})`
+                            : `TAKE TO INVENTORY (${inventory.length}/${MAX_INVENTORY_SLOTS})`}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -4063,69 +4429,103 @@ export const ChemistryLabView: React.FC = () => {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[380px] overflow-y-auto pr-1">
                       {KNOWN_SALTS.map((salt) => {
                         const isC10Alias = sessionUnknownMap.c10 === salt.id;
+                        const inInv = isReagentInInventory('salt', salt.id);
                         return (
-                          <button
+                          <div
                             key={salt.id}
-                            type="button"
-                            onClick={() => {
-                              handleAddSalt(salt);
-                              setStation('WS');
-                              setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
-                            }}
-                            className={`rounded-xl border p-3 text-left transition-colors space-y-1 ${
+                            className={`rounded-xl border p-3 transition-colors space-y-2 ${
                               isC10Alias
                                 ? 'border-amber-500 bg-amber-50/80 dark:bg-amber-950/40 ring-1 ring-amber-400/40'
                                 : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 hover:border-blue-500'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white">
-                                {salt.label}
-                              </span>
-                              {isC10Alias && (
-                                <span className="rounded bg-amber-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
-                                  Session C-10
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleAddSalt(salt);
+                                setStation('WS');
+                                setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+                              }}
+                              className="w-full text-left space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white">
+                                  {salt.label}
                                 </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate">
-                              {salt.name}
-                            </div>
-                            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                              {salt.cation || ''} {salt.anion ? `· ${salt.anion}` : ''}
-                            </div>
-                          </button>
+                                {isC10Alias && (
+                                  <span className="rounded bg-amber-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                                    Session C-10
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate">
+                                {salt.name}
+                              </div>
+                              <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                {salt.cation || ''} {salt.anion ? `· ${salt.anion}` : ''}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleShelfReagentInInventory('salt', salt.id)}
+                              className={`w-full rounded py-1 font-mono text-[9px] font-bold transition-colors ${
+                                inInv
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                              }`}
+                            >
+                              {inInv ? 'In Inventory ✓' : '+ Take to Inventory'}
+                            </button>
+                          </div>
                         );
                       })}
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                      {UNKNOWN_SALTS.map((salt) => (
-                        <button
-                          key={salt.id}
-                          type="button"
-                          onClick={() => {
-                            handleAddSalt(salt);
-                            setStation('WS');
-                            setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
-                          }}
-                          className="rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20 p-3 text-left hover:border-blue-500 transition-colors space-y-1"
-                        >
-                          <div className="font-mono text-sm font-extrabold text-slate-900 dark:text-white">
-                            {salt.label}
+                      {UNKNOWN_SALTS.map((salt) => {
+                        const inInv = isReagentInInventory('salt', salt.id);
+                        return (
+                          <div
+                            key={salt.id}
+                            className="rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20 p-3 hover:border-blue-500 transition-colors space-y-2"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleAddSalt(salt);
+                                setStation('WS');
+                                setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
+                              }}
+                              className="w-full text-left space-y-1"
+                            >
+                              <div className="font-mono text-sm font-extrabold text-slate-900 dark:text-white">
+                                {salt.label}
+                              </div>
+                              <div className="font-mono text-[10px] text-amber-800 dark:text-amber-300">
+                                {salt.type === 'acid_beaker'
+                                  ? 'Coded Acid Beaker'
+                                  : salt.type === 'base_beaker'
+                                    ? 'Coded Base Beaker'
+                                    : 'Coded Salt Sachet'}
+                              </div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                Dispense into {activeHand} →
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleShelfReagentInInventory('salt', salt.id)}
+                              className={`w-full rounded py-1 font-mono text-[9px] font-bold transition-colors ${
+                                inInv
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 hover:border-blue-500'
+                              }`}
+                            >
+                              {inInv ? 'In Inventory ✓' : '+ Take to Inventory'}
+                            </button>
                           </div>
-                          <div className="font-mono text-[10px] text-amber-800 dark:text-amber-300">
-                            {salt.type === 'acid_beaker'
-                              ? 'Coded Acid Beaker'
-                              : salt.type === 'base_beaker'
-                                ? 'Coded Base Beaker'
-                                : 'Coded Salt Sachet'}
-                          </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                            Dispense into {activeHand} →
-                          </div>
-                        </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -4284,30 +4684,37 @@ export const ChemistryLabView: React.FC = () => {
                 </div>
               )}
 
-              {/* -------- STATION AP: INVENTORY FULL INSPECTOR (MAX 9 SLOTS, 3x3 GRID) -------- */}
+              {/* -------- STATION AP: LAB INVENTORY FULL INSPECTOR (MAX 9 SLOTS, 3x3 GRID) -------- */}
               {station === 'AP' && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                     <div>
                       <h2 className="font-mono text-sm font-bold text-slate-900 dark:text-white">
-                        Apparatus Inventory ({inventory.length}/{MAX_INVENTORY_SLOTS} Max Slots)
+                        Lab Inventory — Apparatus &amp; Shelf Reagents ({inventory.length}/{MAX_INVENTORY_SLOTS} Max Slots)
                       </h2>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Equip Pipette, Burette, Funnel, Filter Paper, U-Tube w/ Cork, Beaker, or Flask from Apparatus Area.
+                        Holds apparatus from Apparatus Area plus reagent bottles, indicators, and sample sachets taken from shelves.
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setStation('TL')}
-                        className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                        className="rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
                       >
-                        + Add from Apparatus Area
+                        + Apparatus
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStation('SS')}
+                        className="rounded-lg border border-sky-400 dark:border-cyan-700 bg-sky-50 dark:bg-cyan-950/30 px-2.5 py-1.5 text-xs font-bold text-sky-700 dark:text-cyan-300 hover:bg-sky-100"
+                      >
+                        + Reagents
                       </button>
                       <button
                         type="button"
                         onClick={() => setStation('WS')}
-                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 font-mono text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
                         Work Area
                       </button>
@@ -4336,25 +4743,29 @@ export const ChemistryLabView: React.FC = () => {
                       return (
                         <div
                           key={item.id}
-                          onClick={() => {
-                            setSelectedInventoryId(item.id);
-                            if (item.apparatusType === 'pipette' || item.apparatusType === 'burette') {
-                              setStation('PT');
-                            }
-                          }}
+                          onClick={() => handleUseInventoryItem(item, item.kind === 'reagent')}
                           className={`relative flex h-28 flex-col items-center justify-between rounded-lg border p-2 cursor-pointer transition-colors ${
                             isSel
                               ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
                               : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                           }`}
                         >
+                          <span
+                            className={`absolute left-1.5 top-1.5 rounded px-1 py-0.5 font-mono text-[8px] font-bold uppercase ${
+                              item.kind === 'reagent'
+                                ? 'bg-sky-100 dark:bg-cyan-950 text-sky-700 dark:text-cyan-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {item.kind === 'reagent' ? 'Reagent' : 'Tool'}
+                          </span>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleToggleInventoryItem(item);
                             }}
-                            title="Remove from inventory"
+                            title="Return from inventory"
                             className="absolute right-1 top-1 rounded p-0.5 text-slate-400 hover:text-rose-600"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -4362,10 +4773,11 @@ export const ChemistryLabView: React.FC = () => {
                           <ApparatusSvg
                             type={item.apparatusType}
                             kind={item.kind}
-                            className="h-12 w-10 text-slate-800 dark:text-slate-100"
+                            bottleColor={item.bottleColor}
+                            className="h-12 w-10 mt-1 text-slate-800 dark:text-slate-100"
                           />
-                          <div className="font-mono text-[10px] font-bold text-center text-slate-800 dark:text-slate-200 leading-tight">
-                            {item.name}
+                          <div className="font-mono text-[10px] font-bold text-center text-slate-800 dark:text-slate-200 leading-tight line-clamp-2">
+                            {item.kind === 'reagent' ? item.shortCode : item.name}
                           </div>
                         </div>
                       );
@@ -5146,18 +5558,21 @@ export const ChemistryLabView: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {INDICATORS.map((ind) => {
                       const active = activeTube?.indicator === ind.id;
+                      const inInv = isReagentInInventory('indicator', ind.id);
                       return (
-                        <button
+                        <div
                           key={ind.id}
-                          type="button"
-                          onClick={() => handleSetIndicator(ind.id)}
-                          className={`flex items-center justify-between rounded-xl border p-3 text-left transition-colors ${
+                          className={`flex items-center justify-between gap-2 rounded-xl border p-3 transition-colors ${
                             active
                               ? 'border-purple-600 bg-purple-50 dark:bg-purple-950/40'
                               : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSetIndicator(ind.id)}
+                            className="flex flex-1 items-center gap-2.5 min-w-0 text-left"
+                          >
                             <span
                               style={{ backgroundColor: ind.color }}
                               className="h-4 w-4 rounded-full border border-slate-400 shrink-0"
@@ -5170,11 +5585,28 @@ export const ChemistryLabView: React.FC = () => {
                                 {ind.hint}
                               </div>
                             </div>
+                          </button>
+                          <div className="flex flex-col gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSetIndicator(ind.id)}
+                              className="rounded bg-purple-600 px-2.5 py-1 text-[10px] font-bold text-white"
+                            >
+                              {active ? 'Remove' : '1 Drop'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleShelfReagentInInventory('indicator', ind.id)}
+                              className={`rounded px-2 py-0.5 font-mono text-[9px] font-bold ${
+                                inInv
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {inInv ? 'In Inv ✓' : '+ Inv'}
+                            </button>
                           </div>
-                          <span className="shrink-0 rounded bg-purple-600 px-2.5 py-1 text-[10px] font-bold text-white">
-                            {active ? 'Remove' : '1 Drop'}
-                          </span>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -5482,21 +5914,30 @@ export const ChemistryLabView: React.FC = () => {
               </div>
             </div>
 
-            {/* Bottom Right Apparatus Inventory Visual Panel (Max 9 slots, 3x3 Grid) */}
+            {/* Bottom Right Lab Inventory Visual Panel (Max 9 slots, 3x3 Grid: Apparatus + Shelf Reagents) */}
             <div className="flex-1 p-3.5 flex flex-col justify-between space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-1.5">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-1.5">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs font-extrabold underline decoration-2 underline-offset-4 text-slate-900 dark:text-white">
-                    Apparatus Inventory ({inventory.length}/{MAX_INVENTORY_SLOTS})
+                    Lab Inventory ({inventory.length}/{MAX_INVENTORY_SLOTS})
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setStation('TL')}
-                  className="font-mono text-[10px] font-bold text-blue-600 dark:text-cyan-400 hover:underline"
-                >
-                  Open Apparatus Area
-                </button>
+                <div className="flex items-center gap-2 font-mono text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setStation('SS')}
+                    className="text-sky-600 dark:text-cyan-400 hover:underline"
+                  >
+                    + Reagent
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStation('TL')}
+                    className="text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    + Apparatus
+                  </button>
+                </div>
               </div>
 
               {/* 3x3 SVG Grid */}
@@ -5518,61 +5959,56 @@ export const ChemistryLabView: React.FC = () => {
                     );
                   }
                   return (
-                    <button
+                    <div
                       key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedInventoryId(item.id);
-                        if (item.apparatusType === 'pipette') {
-                          setPtTab('pipette');
-                          setStation('PT');
-                          setAppSubView('chemistry-lab', 'station:pt', { triggerAction: false });
-                          setBenchNotice(`Opened Pipette (${chemSpecs.pipetteCapacityMl} mL) volumetric bench.`);
-                        } else if (item.apparatusType === 'burette') {
-                          setPtTab('burette');
-                          setStation('PT');
-                          setAppSubView('chemistry-lab', 'station:pt', { triggerAction: false });
-                          setBenchNotice(`Opened Burette (${chemSpecs.buretteCapacityMl} mL) titration bench.`);
-                        } else if (item.apparatusType === 'tube_holder') {
-                          setStation('BN');
-                          setBenchNotice('Selected Test-Tube Holder — switch to Bunsen Burner for safe heating.');
-                        } else if (item.apparatusType === 'funnel') {
-                          handleToggleTubeFunnel();
-                        } else if (item.apparatusType === 'filter_paper') {
-                          handleToggleTubeFilterPaper();
-                        } else if (item.apparatusType === 'utube_cork') {
-                          handleToggleTubeUTubeCork();
-                        } else if (item.apparatusType === 'beaker') {
-                          handleAddWater(Math.min(4, chemSpecs.testTubeCapacityMl));
-                        } else {
-                          setBenchNotice(`Equipped ${item.name} from Apparatus Inventory.`);
+                      onClick={() => handleUseInventoryItem(item, station !== 'WS' && item.kind === 'reagent')}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleUseInventoryItem(item, station !== 'WS' && item.kind === 'reagent');
                         }
                       }}
-                      title={`${item.name} — Click to use`}
-                      className={`group flex h-20 flex-col items-center justify-between rounded-lg border p-1.5 transition-all ${
+                      title={`${item.name} — Click to ${item.kind === 'reagent' ? 'use/position over active tube' : 'use'}`}
+                      className={`group relative flex h-20 cursor-pointer flex-col items-center justify-between rounded-lg border p-1.5 transition-all ${
                         isSel
                           ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 ring-1 ring-blue-500/30'
                           : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400'
                       }`}
                     >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleInventoryItem(item);
+                        }}
+                        title="Return from Inventory"
+                        className="absolute right-0.5 top-0.5 rounded p-0.5 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-rose-600 transition-opacity"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
                       <ApparatusSvg
                         type={item.apparatusType}
                         kind={item.kind}
+                        bottleColor={item.bottleColor}
                         className="h-10 w-9 text-slate-800 dark:text-slate-100 group-hover:scale-105 transition-transform"
                       />
                       <span className="font-mono text-[9px] font-bold text-slate-700 dark:text-slate-200 text-center leading-tight line-clamp-2">
                         {item.shortCode}
                       </span>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
 
               <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800 pt-2">
                 <span>
-                  {hasPipetteOrBurette
-                    ? 'Click Pipette or Burette to open setup'
-                    : 'Take apparatus from Apparatus Area'}
+                  {inventory.some((i) => i.kind === 'reagent')
+                    ? 'Click any reagent or apparatus to use'
+                    : hasPipetteOrBurette
+                      ? 'Click Pipette or Burette to open setup'
+                      : 'Take apparatus or shelf reagents'}
                 </span>
                 <button
                   type="button"

@@ -60,6 +60,7 @@ import type {
 } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ExamMasterCards } from './ExamMasterCards';
+import { AttendanceTrackerSection } from './AttendanceTrackerSection';
 
 interface CalendarViewProps {
   events: CalendarEventItem[];
@@ -123,8 +124,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const isProOrAdmin = isEffectiveProOrAdmin;
   const { subViewByApp, setAppSubView } = useSuperNav();
   const [studyEventPts, setStudyEventPts] = useState(5);
-  const [calendarSubView, setCalendarSubView] = useState<'calendar' | 'exam-master'>(() =>
-    subViewByApp.calendar === 'exam-master' ? 'exam-master' : 'calendar'
+  const [calendarSubView, setCalendarSubView] = useState<'calendar' | 'exam-master' | 'attendance'>(() =>
+    subViewByApp.calendar === 'exam-master'
+      ? 'exam-master'
+      : subViewByApp.calendar === 'attendance'
+        ? 'attendance'
+        : 'calendar'
   );
   const [deleteEventTarget, setDeleteEventTarget] = useState<CalendarEventItem | null>(null);
   const [ledgerExams, setLedgerExams] = useState<SyncedExamLedgerItem[]>(() =>
@@ -142,7 +147,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   const superCalSub = subViewByApp.calendar;
   useEffect(() => {
-    if (superCalSub === 'calendar' || superCalSub === 'exam-master') {
+    if (superCalSub === 'calendar' || superCalSub === 'exam-master' || superCalSub === 'attendance') {
       setCalendarSubView(superCalSub);
     }
   }, [superCalSub]);
@@ -719,11 +724,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           >
             Exam Master (&ldquo;master&rdquo; · test_dates)
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCalendarSubView('attendance');
+              setAppSubView('calendar', 'attendance', { triggerAction: false });
+            }}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              calendarSubView === 'attendance'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            Attendance Calculator
+          </button>
         </div>
       </div>
 
       {calendarSubView === 'exam-master' ? (
         <ExamMasterCards ledgerExams={ledgerExams} scheduledExams={exams} />
+      ) : calendarSubView === 'attendance' ? (
+        <AttendanceTrackerSection calendarEvents={events} />
       ) : (
         <>
           {/* Header & Month/Year Search */}

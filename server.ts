@@ -20,6 +20,7 @@ import {
   setAuthSessionCookie,
   signLocalSessionToken,
 } from './src/middleware/auth.ts';
+import { createAsanPaperRouter, attachAsanPaperWebSocketServer } from './server/asanPaperRouter.ts';
 import {
   ensureDatabaseSchema,
   getDatabaseStatus,
@@ -213,6 +214,12 @@ import {
   broadcastWhiteboardRoom,
 } from './src/realtime/whiteboardWs.ts';
 import {
+  attachProjectionWebSocketServer,
+  createProjectionRoom,
+  getActiveProjectionRoomCount,
+  getProjectionRoomInfo,
+} from './src/realtime/projectionWs.ts';
+import {
   createLedgerStudySession,
   deleteLedgerExam,
   deleteLedgerStudySession,
@@ -333,6 +340,7 @@ async function startServer() {
       app: 'ASAN-Study_tool',
       version: readCurrentAppBuildInfo(),
       database,
+      activeProjectionRooms: getActiveProjectionRoomCount(),
       auth: {
         sessionSecretConfigured: Boolean(process.env.SESSION_SECRET?.trim()),
       },
@@ -343,6 +351,96 @@ async function startServer() {
         ),
       },
     });
+  });
+
+  // --- FORMABLOCK 3D MOTION VISUALIZER PROJECTION & AI INTERPRETATION ---
+  app.post('/api/projection/create', (_req, res) => {
+    try {
+      const room = createProjectionRoom();
+      return res.status(201).json(room);
+    } catch (error) {
+      return res.status(503).json({
+        error: error instanceof Error ? error.message : 'Unable to create projection room.',
+      });
+    }
+  });
+
+  app.get('/api/projection/:code', (req, res) => {
+    const info = getProjectionRoomInfo(String(req.params.code || '').toUpperCase());
+    if (!info.exists) {
+      return res.status(404).json({ exists: false });
+    }
+    return res.json(info);
+  });
+
+  app.post('/api/ai/interpret', async (req, res) => {
+    const promptText = String(req.body?.prompt || '').trim();
+    if (!promptText) {
+      return res.status(400).json({ error: 'Prompt is required.' });
+    }
+    const apiKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
+    if (!apiKey) {
+      return res.status(503).json({
+        error: 'Gemini API key is not configured on this server. Local Physics Engine remains active.',
+      });
+    }
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const interaction = await ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        system_instruction:
+          'You decompose natural language physics & 3D mechanical descriptions into structured 3D simulation blueprints JSON with title, summary, recommendedCamera (iso|front|top|side), params array, equations array, metrics array, parts array (name, objectClass, shapeKind, dimensions, position, rotation, color, motionKind, velocity, acceleration, gravity, orbitRadius, angularSpeed), and observationFrames array.',
+        input: `Decompose this scene into strict JSON blueprint:\n${promptText}`,
+        response_mime_type: 'application/json',
+      });
+      const outputs = (interaction as unknown as { outputs?: Array<{ type?: string; text?: string }> }).outputs || [];
+      const textOut = outputs.find((o) => typeof o?.text === 'string')?.text || '';
+      const parsed = JSON.parse(textOut);
+      return res.json({ blueprint: parsed });
+    } catch (error) {
+      return res.status(500).json({
+        error: error instanceof Error ? error.message : 'AI scene interpretation failed.',
+      });
+    }
+  });
+
+  app.post('/api/ai/solve', async (req, res) => {
+    const question = String(req.body?.question || '').trim();
+    const inputParams = String(req.body?.inputParams || '').trim();
+    const outputParams = String(req.body?.outputParams || '').trim();
+    const missingSymbols = Array.isArray(req.body?.missingSymbols)
+      ? req.body.missingSymbols.map((s: unknown) => String(s)).slice(0, 12)
+      : [];
+
+    if (!question && !inputParams && !outputParams) {
+      return res.status(400).json({ error: 'Provide a word problem, input parameters, or target symbols.' });
+    }
+
+    const apiKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
+    if (!apiKey) {
+      return res.status(503).json({
+        error: 'Gemini API key is not configured on this server. Offline CAS remains active.',
+      });
+    }
+
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const interaction = await ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        system_instruction:
+          'You are a precision STEM Physics, Chemistry, and Mathematics equation-extraction & step-by-step solver. Return strict JSON matching: { "subject": string, "topic": string, "understoodSummary": string, "diagramScene": string, "suggestedContexts": string[], "extractedInputs": [{"symbol": string, "label": string, "value": string, "unit": string, "isSymbolic": boolean}], "extractedOutputs": [{"symbol": string, "label": string}], "finalAnswers": [{"symbol": string, "label": string, "value": string, "unit": string}], "steps": [{"title": string, "formula": string, "explanation": string}] }. Use standard ASCII symbols (e.g., u, v, a, t, s, F, m, KE, PE, Q, I, R_elec, V_elec, pH).',
+        input: `Question: ${question || 'N/A'}\nInputs: ${inputParams || 'N/A'}\nRequested Outputs: ${outputParams || 'N/A'}\nUnresolved Symbols: ${missingSymbols.join(', ') || 'None'}`,
+        response_mime_type: 'application/json',
+      });
+      const outputs = (interaction as unknown as { outputs?: Array<{ type?: string; text?: string }> }).outputs || [];
+      const textOut = outputs.find((o) => typeof o?.text === 'string')?.text || '';
+      const parsed = JSON.parse(textOut);
+      return res.json(parsed);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'AI solver request failed.';
+      const status = /quota|rate|429/i.test(msg) ? 429 : /permission|403|key/i.test(msg) ? 403 : 500;
+      return res.status(status).json({ error: msg });
+    }
   });
 
   app.get('/api/analytics/config', (_req, res) => {
@@ -863,7 +961,7 @@ async function startServer() {
     });
   });
 
-  app.use(express.json({ limit: '15mb' }));
+  app.use(express.json({ limit: '16mb' }));
 
   // Non-Google Email + Password Authentication (No Google Workspace access)
   app.post('/api/auth/register', async (req, res) => {
@@ -4716,6 +4814,8 @@ except Exception:
     }
   });
 
+  app.use('/api/asan-paper', createAsanPaperRouter());
+
   // Return structured JSON 404 for unknown /api/* endpoints instead of SPA HTML
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
@@ -4872,6 +4972,8 @@ except Exception:
   const httpServer = http.createServer(app);
   attachForumWebSocketServer(httpServer);
   attachWhiteboardWebSocketServer(httpServer);
+  attachProjectionWebSocketServer(httpServer);
+  attachAsanPaperWebSocketServer(httpServer, { wsPath: '/ws/asan-paper' });
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`ASAN-Study_tool server running on http://0.0.0.0:${PORT}`);
   });

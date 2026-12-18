@@ -377,7 +377,7 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
 
       const nextPts =
         isDotSheet && first
-          ? buildMagneticDotPolyline([first, { x: snapped.x, y: snapped.y, p: e.pressure || 0.65, t: Date.now() }], page)
+          ? buildMagneticDotPolyline(first, { x: snapped.x, y: snapped.y, p: e.pressure || 0.65, t: Date.now() }, page)
           : [...activeStrokeRef.current.points, { x: snapped.x, y: snapped.y, p: e.pressure || 0.65, t: Date.now() }];
 
       const updated: Stroke = {
@@ -423,7 +423,7 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
             points: clippedRuns[i],
           };
           if (props.autoSmoothInk && !finalStroke.straightSegments) {
-            finalStroke = smoothAndAutoDetectStroke(finalStroke);
+            finalStroke = smoothAndAutoDetectStroke(finalStroke, true);
           }
           props.onAddStroke(finalStroke);
         }

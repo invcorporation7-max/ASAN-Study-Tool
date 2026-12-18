@@ -67,6 +67,7 @@ import {
   type ContributorSyllabusPack,
 } from '../lib/contributorModules';
 import type { NavSection } from '../types';
+import { matchesScopedStudioShortcut } from '../lib/workspacePrefs';
 import { decodeExamCode } from './exam-tracker/examCode';
 import { ExamFormModal, FileViewerModal } from './exam-tracker/Modals';
 import { ExamCodeSearchModal } from './exam-tracker/ExamCodeSearchModal';
@@ -373,6 +374,35 @@ export const ExamTrackerView: React.FC<{
   const activeTab: ExamLedgerTab = TAB_META[activeTabRaw] ? activeTabRaw : 'overview';
 
   const setTab = (t: ExamLedgerTab) => setAppSubView('exam-tracker', t);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchesScopedStudioShortcut(e, 'examNewEntry', userKey)) {
+        e.preventDefault();
+        setEditingExam(null);
+        setFormOpen(true);
+      } else if (matchesScopedStudioShortcut(e, 'examTabExams', userKey)) {
+        e.preventDefault();
+        setAppSubView('exam-tracker', 'records');
+      } else if (matchesScopedStudioShortcut(e, 'examTabAnalytics', userKey)) {
+        e.preventDefault();
+        setAppSubView('exam-tracker', 'analytics');
+      } else if (matchesScopedStudioShortcut(e, 'examTabVault', userKey)) {
+        e.preventDefault();
+        setAppSubView('exam-tracker', 'vault');
+      } else if (matchesScopedStudioShortcut(e, 'examOpenTimer', userKey)) {
+        e.preventDefault();
+        if (onNavigate) {
+          setAppSubView('timers', 'test');
+          onNavigate('timers');
+        } else {
+          setAppSubView('exam-tracker', 'clock');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onNavigate, setAppSubView, userKey]);
 
   const [exams, setExams] = useState<ExamRecord[]>([]);
   const [options, setOptions] = useState<CustomOptionsState>({

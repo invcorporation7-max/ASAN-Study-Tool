@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity, BookOpen, Camera, CheckCircle2, ChevronRight, Download, Droplets, Eye, FileText, FlaskConical, HelpCircle, Info, Microscope, Play, RefreshCw, Sliders, Timer, Trash2 } from 'lucide-react';
 import { InlineAppDocsPanel } from './AppGuideModal';
+import { useAuth } from '../context/AuthContext';
+import { matchesScopedStudioShortcut } from '../lib/workspacePrefs';
 
 export type BioLabMode = 'learning' | 'practice' | 'exam';
 export type BioExperimentId = 'microscope' | 'mitosis' | 'osmosis' | 'transpiration' | 'photosynthesis' | 'biomolecules';
 
 export const BiologyLabView: React.FC = () => {
+  const { dbUser, isGuest } = useAuth();
+  const userKey = isGuest ? 'guest' : dbUser?.uid || String(dbUser?.id || 'guest');
   const [activeExp, setActiveExp] = useState<BioExperimentId>('microscope');
   const [mode, setMode] = useState<BioLabMode>('learning');
   const [sample, setSample] = useState<'onion' | 'cheek' | 'stomata' | 'anaphase'>('onion');
@@ -24,6 +28,32 @@ export const BiologyLabView: React.FC = () => {
       { trial: String(prev.length + 1), param1: 'Sample A', param2: 'Observation', result: 'Positive reaction' },
     ]);
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchesScopedStudioShortcut(e, 'labModeLearning', userKey)) {
+        e.preventDefault();
+        setMode('learning');
+      } else if (matchesScopedStudioShortcut(e, 'labModePractice', userKey)) {
+        e.preventDefault();
+        setMode('practice');
+      } else if (matchesScopedStudioShortcut(e, 'labModeExam', userKey)) {
+        e.preventDefault();
+        setMode('exam');
+      } else if (matchesScopedStudioShortcut(e, 'labResetBench', userKey)) {
+        e.preventDefault();
+        setMagnification(450);
+        setFocusDial(50);
+        setQuizSubmitted(false);
+        setQuizScore(null);
+      } else if (matchesScopedStudioShortcut(e, 'labToggleNotebook', userKey)) {
+        e.preventDefault();
+        addTableRow();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [userKey]);
 
   return (
     <div className="h-[calc(100vh-5.5rem)] min-h-[640px] flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
@@ -78,14 +108,14 @@ export const BiologyLabView: React.FC = () => {
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 mb-2">
             Experiments Syllabus
           </div>
-          {[
+          {([
             ['microscope', 'Compound Microscope (Slides)', Microscope],
             ['mitosis', 'Onion Root Tip Mitosis (Stages)', Activity],
             ['osmosis', 'Potato Osmoscope & Plasmolysis', Droplets],
             ['transpiration', "Ganong's Potometer", Timer],
             ['photosynthesis', 'Photosynthesis Rate (Hydrilla)', FlaskConical],
             ['biomolecules', 'Food Biomolecule Tests', CheckCircle2],
-          ].map(([id, title, Icon]) => {
+          ] as Array<[BioExperimentId, string, React.ComponentType<{ className?: string }>]>).map(([id, title, Icon]) => {
             const active = activeExp === id;
             return (
               <button

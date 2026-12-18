@@ -289,7 +289,7 @@ export const DiagramSolver: React.FC<DiagramSolverProps> = ({
           id: `b-${idx}`,
           symbol: b.symbol,
           label: b.label,
-          value: b.valueExpr || (b.valueMode === 'variable' ? b.symbol : ''),
+          value: b.value || (b.valueMode === 'variable' ? b.symbol : ''),
           unit: b.unit || '',
           mode: b.valueMode === 'variable' ? 'variable' : 'value',
         });
@@ -299,7 +299,7 @@ export const DiagramSolver: React.FC<DiagramSolverProps> = ({
     if (nextParams.length > 0) {
       setParams(nextParams);
     }
-    if (comp.contexts.length > 0) {
+    if (comp.contexts && comp.contexts.length > 0) {
       setContexts(comp.contexts);
     }
     setSimProgress(0.55);
@@ -380,11 +380,10 @@ export const DiagramSolver: React.FC<DiagramSolverProps> = ({
   const solveResult = useMemo(() => {
     try {
       return solveSystem(
+        formulas,
         compiledQuery.inputs,
         compiledQuery.outputs,
-        formulas,
         contexts,
-        true,
         symbolPrefs
       );
     } catch {

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Download,
   ExternalLink,
@@ -18,6 +20,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
+import {
+  CALENDAR_NAV_MODE_UPDATED_EVENT,
+  loadCalendarNavMode,
+  saveCalendarNavMode,
+  type CalendarNavMode,
+} from '../lib/workspacePrefs';
+import { WORKSPACE_STATES_HYDRATED_EVENT } from '../lib/workspaceStateSync';
 import {
   EXAM_LEDGER_UPDATED_EVENT,
   armOnlineExamTimerPreset,
@@ -113,6 +122,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onNavigate,
 }) => {
   const {
+    dbUser,
     isGuest,
     isWorkspaceEnabled,
     workspacePermissions,
@@ -121,8 +131,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     error: authError,
     clearError,
   } = useAuth();
+  const userKey = isGuest ? 'guest' : dbUser?.uid || String(dbUser?.id || 'guest');
   const isProOrAdmin = isEffectiveProOrAdmin;
   const { subViewByApp, setAppSubView } = useSuperNav();
+  const [calendarNavMode, setCalendarNavMode] = useState<CalendarNavMode>(() =>
+    loadCalendarNavMode(userKey)
+  );
+
+  useEffect(() => {
+    setCalendarNavMode(loadCalendarNavMode(userKey));
+    const sync = () => setCalendarNavMode(loadCalendarNavMode(userKey));
+    window.addEventListener(CALENDAR_NAV_MODE_UPDATED_EVENT, sync);
+    window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, sync);
+    return () => {
+      window.removeEventListener(CALENDAR_NAV_MODE_UPDATED_EVENT, sync);
+      window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, sync);
+    };
+  }, [userKey]);
   const [studyEventPts, setStudyEventPts] = useState(5);
   const [calendarSubView, setCalendarSubView] = useState<'calendar' | 'exam-master' | 'attendance'>(() =>
     subViewByApp.calendar === 'exam-master'
@@ -166,6 +191,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [months, setMonths] = useState<MonthKey[]>(() =>
     Array.from({ length: 7 }, (_, i) => addMonths(initialCenter, i - 1))
   );
+  const [activeSingleMonth, setActiveSingleMonth] = useState<MonthKey>(initialCenter);
   const [searchMonth, setSearchMonth] = useState<number>(now.getMonth());
   const [searchYear, setSearchYear] = useState<string>(String(now.getFullYear()));
   const todayDefault = formatDateKey(now.getFullYear(), now.getMonth(), now.getDate());
@@ -245,6 +271,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (calendarNavMode !== 'infinite-scroll') return;
     const root = scrollContainerRef.current;
     if (!root) return;
 
@@ -273,7 +300,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       bottomObserver.disconnect();
       topObserver.disconnect();
     };
-  }, [loadMoreBottom, loadMoreTop]);
+  }, [calendarNavMode, loadMoreBottom, loadMoreTop]);
+
+  const stepSingleMonth = (delta: number) => {
+    setActiveSingleMonth((prev) => {
+      const next = addMonths(prev, delta);
+      setSearchMonth(next.month);
+      setSearchYear(String(next.year));
+      return next;
+    });
+  };
 
   const handleJumpToMonthYear = (e: React.FormEvent) => {
     e.preventDefault();
@@ -284,13 +320,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     }
     setStatusMsg(null);
     const target: MonthKey = { year: parsedYear, month: searchMonth };
+    setActiveSingleMonth(target);
     setMonths(Array.from({ length: 7 }, (_, i) => addMonths(target, i - 1)));
-    setTimeout(() => {
-      const el = document.getElementById(`cal-month-${target.year}-${target.month}`);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }, 60);
+    if (calendarNavMode === 'infinite-scroll') {
+      setTimeout(() => {
+        const el = document.getElementById(`cal-month-${target.year}-${target.month}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 60);
+    }
   };
 
   const handleJumpToday = () => {
@@ -298,14 +337,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     const target = { year: current.getFullYear(), month: current.getMonth() };
     setSearchMonth(target.month);
     setSearchYear(String(target.year));
+    setActiveSingleMonth(target);
     setSelectedDate(
       formatDateKey(current.getFullYear(), current.getMonth(), current.getDate())
     );
     setMonths(Array.from({ length: 7 }, (_, i) => addMonths(target, i - 1)));
-    setTimeout(() => {
-      const el = document.getElementById(`cal-month-${target.year}-${target.month}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 60);
+    if (calendarNavMode === 'infinite-scroll') {
+      setTimeout(() => {
+        const el = document.getElementById(`cal-month-${target.year}-${target.month}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
   };
 
   // Map items by YYYY-MM-DD
@@ -747,24 +789,75 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         <AttendanceTrackerSection calendarEvents={events} />
       ) : (
         <>
-          {/* Header & Month/Year Search */}
+          {/* Header & Month/Year Search + Display Mode Switch */}
           <div className="flex flex-col gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 lg:flex-row lg:items-center lg:justify-between asan-card-hover">
-            <div>
-              <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-                Infinite Academic Calendar
-              </h1>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+                  {calendarNavMode === 'infinite-scroll' ? 'Infinite Academic Calendar' : 'Academic Calendar'}
+                </h1>
+                <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setCalendarNavMode(saveCalendarNavMode(userKey, 'infinite-scroll'))}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      calendarNavMode === 'infinite-scroll'
+                        ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-cyan-400 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    Infinite Scroll
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mode = saveCalendarNavMode(userKey, 'paged-arrows');
+                      setCalendarNavMode(mode);
+                      const y = parseInt(searchYear, 10) || now.getFullYear();
+                      setActiveSingleMonth({ year: y, month: searchMonth });
+                    }}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      calendarNavMode === 'paged-arrows'
+                        ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-cyan-400 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    Paged Arrows
+                  </button>
+                </div>
+              </div>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Scroll through months, jump to any year, or schedule stretches, far-separated dates, and recurring classes.
+                {calendarNavMode === 'infinite-scroll'
+                  ? 'Scroll continuously through months, jump to any year, or schedule stretches and recurring classes.'
+                  : 'Navigate cleanly month-by-month with Previous/Next arrow buttons and Month/Year selectors.'}
               </p>
             </div>
 
             <form
               onSubmit={handleJumpToMonthYear}
-              className="flex flex-wrap items-center gap-2.5"
+              className="flex flex-wrap items-center gap-2"
             >
+              {calendarNavMode === 'paged-arrows' && (
+                <button
+                  type="button"
+                  onClick={() => stepSingleMonth(-1)}
+                  title="Previous Month"
+                  aria-label="Previous Month"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+              )}
+
               <select
-                value={searchMonth}
-                onChange={(e) => setSearchMonth(Number(e.target.value))}
+                value={calendarNavMode === 'paged-arrows' ? activeSingleMonth.month : searchMonth}
+                onChange={(e) => {
+                  const m = Number(e.target.value);
+                  setSearchMonth(m);
+                  if (calendarNavMode === 'paged-arrows') {
+                    setActiveSingleMonth((prev) => ({ ...prev, month: m }));
+                  }
+                }}
                 className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                 aria-label="Select month"
               >
@@ -775,24 +868,55 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 ))}
               </select>
 
-              <input
-                type="number"
-                min={1}
-                max={9999}
-                value={searchYear}
-                onChange={(e) => setSearchYear(e.target.value)}
-                placeholder="Year"
-                className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 tabular-nums focus:border-blue-500 focus:outline-none"
-                aria-label="Enter year"
-              />
+              {calendarNavMode === 'paged-arrows' ? (
+                <select
+                  value={activeSingleMonth.year}
+                  onChange={(e) => {
+                    const y = Number(e.target.value);
+                    setSearchYear(String(y));
+                    setActiveSingleMonth((prev) => ({ ...prev, year: y }));
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 tabular-nums focus:border-blue-500 focus:outline-none"
+                  aria-label="Select year"
+                >
+                  {Array.from({ length: 41 }, (_, idx) => now.getFullYear() - 20 + idx).map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="number"
+                  min={1}
+                  max={9999}
+                  value={searchYear}
+                  onChange={(e) => setSearchYear(e.target.value)}
+                  placeholder="Year"
+                  className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 tabular-nums focus:border-blue-500 focus:outline-none"
+                  aria-label="Enter year"
+                />
+              )}
 
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
-              >
-                <Search className="h-4 w-4" />
-                Show Month
-              </button>
+              {calendarNavMode === 'paged-arrows' ? (
+                <button
+                  type="button"
+                  onClick={() => stepSingleMonth(1)}
+                  title="Next Month"
+                  aria-label="Next Month"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+                >
+                  <Search className="h-4 w-4" />
+                  Show Month
+                </button>
+              )}
 
               <button
                 type="button"
@@ -885,11 +1009,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
             <div
               ref={scrollContainerRef}
-              className="lg:col-span-7 xl:col-span-8 min-h-[420px] max-h-[65vh] lg:max-h-none lg:h-[calc(100vh-14rem)] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-10 asan-card-hover"
+              className={`lg:col-span-7 xl:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 asan-card-hover ${
+                calendarNavMode === 'infinite-scroll'
+                  ? 'min-h-[420px] max-h-[65vh] lg:max-h-none lg:h-[calc(100vh-14rem)] overflow-y-auto overscroll-contain space-y-10'
+                  : 'space-y-4'
+              }`}
             >
-              <div ref={topSentinelRef} className="h-2" />
+              {calendarNavMode === 'infinite-scroll' && <div ref={topSentinelRef} className="h-2" />}
 
-              {months.map(({ year, month }) => {
+              {(calendarNavMode === 'paged-arrows' ? [activeSingleMonth] : months).map(({ year, month }) => {
                 const firstWeekday = new Date(year, month, 1).getDay();
                 const daysInMonth = new Date(year, month + 1, 0).getDate();
                 const cells: (number | null)[] = [
@@ -907,12 +1035,34 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     className="space-y-3"
                   >
                     <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 py-2 backdrop-blur-xs">
-                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-                        {MONTH_NAMES[month]}{' '}
-                        <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                          {year}
-                        </span>
-                      </h2>
+                      <div className="flex items-center gap-2">
+                        {calendarNavMode === 'paged-arrows' && (
+                          <button
+                            type="button"
+                            onClick={() => stepSingleMonth(-1)}
+                            aria-label="Previous month"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                          </button>
+                        )}
+                        <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                          {MONTH_NAMES[month]}{' '}
+                          <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                            {year}
+                          </span>
+                        </h2>
+                        {calendarNavMode === 'paged-arrows' && (
+                          <button
+                            type="button"
+                            onClick={() => stepSingleMonth(1)}
+                            aria-label="Next month"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                       <span className="text-xs text-slate-400 dark:text-slate-500 tabular-nums">
                         {daysInMonth} days
                       </span>
@@ -1025,12 +1175,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 );
               })}
 
-              <div
-                ref={bottomSentinelRef}
-                className="h-4 text-center text-xs text-slate-400 dark:text-slate-500"
-              >
-                Loading more months...
-              </div>
+              {calendarNavMode === 'infinite-scroll' && (
+                <div
+                  ref={bottomSentinelRef}
+                  className="h-4 text-center text-xs text-slate-400 dark:text-slate-500"
+                >
+                  Loading more months...
+                </div>
+              )}
             </div>
 
             {/* Selected Date Inspector & Multi-Date / Recurring Event Creator */}

@@ -537,7 +537,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       (floorDisc.material as THREE.MeshStandardMaterial).opacity = st.solidifyGround ? 0.98 : 0.72;
 
       const viewFrameEval = st.activeViewFrame
-        ? evaluateCustomFrameAtTime(st.activeViewFrame, t, st.objects, st.overrides, evaluateObjectAtTime)
+        ? evaluateCustomFrameAtTime(st.activeViewFrame, t, st.objects, st.overrides)
         : null;
 
       const evalStates = [];
@@ -652,8 +652,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           st.overrides,
           st.allFrames || [],
           t,
-          arenaLimit,
-          evaluateObjectAtTime
+          arenaLimit
         );
         if (hit && sceneDataRef.current) {
           sceneDataRef.current.boundaryWarned = true;
@@ -713,7 +712,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         const fShow = st.showReferenceFrames && fr.showAxes && !(st.hiddenFrameIds || []).includes(fr.id);
         fg.root.visible = Boolean(fShow);
         fg.trail.visible = Boolean(fShow);
-        const fe = evaluateCustomFrameAtTime(fr, t, st.objects, st.overrides, evaluateObjectAtTime);
+        const fe = evaluateCustomFrameAtTime(fr, t, st.objects, st.overrides);
         fg.root.position.set(fe.origin[0], fe.origin[1], fe.origin[2]);
         fg.root.quaternion.set(fe.quaternion[0], fe.quaternion[1], fe.quaternion[2], fe.quaternion[3]);
         if (st.isPlaying) {

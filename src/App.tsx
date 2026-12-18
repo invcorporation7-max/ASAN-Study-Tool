@@ -124,14 +124,18 @@ import {
   type GeneralActionShortcutMap,
   SHORTCUT_UPDATED_EVENT,
   SIDENAV_PREFS_UPDATED_EVENT,
+  SIDENAV_VIEW_MODE_UPDATED_EVENT,
   SUPERNAV_HOVER_PREFS_UPDATED_EVENT,
+  type SidenavViewMode,
   type SuperNavHoverPrefs,
   formatKeyboardEventCombo,
   isEditableTarget,
   loadAppShortcuts,
   loadGeneralActionShortcuts,
   loadSidenavPrefs,
+  loadSidenavViewMode,
   loadSuperNavHoverPrefs,
+  saveSidenavViewMode,
 } from './lib/workspacePrefs';
 import {
   WORKSPACE_STATES_HYDRATED_EVENT,
@@ -553,10 +557,17 @@ const MainShell: React.FC = () => {
   const [sidenavPrefs, setSidenavPrefs] = useState<SidenavAppearancePrefs>(() =>
     loadSidenavPrefs(userKey)
   );
+  const [sidenavViewMode, setSidenavViewMode] = useState<SidenavViewMode>(() =>
+    loadSidenavViewMode(userKey)
+  );
   const [sidenavAnimNonce, setSidenavAnimNonce] = useState(0);
   const [desktopSidenavDimActive, setDesktopSidenavDimActive] = useState(false);
+  const [thumbnailHoverExpanded, setThumbnailHoverExpanded] = useState(false);
+  const [collapsedHoverReveal, setCollapsedHoverReveal] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(
+    () => loadSidenavViewMode(userKey) !== 'collapsed'
+  );
   const [desktopSidebarWidth, setDesktopSidebarWidth] = useState(256);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [draggedPinId, setDraggedPinId] = useState<NavSection | null>(null);
@@ -811,11 +822,37 @@ const MainShell: React.FC = () => {
     saveWorkspaceStateToDb(userKey, 'pinned_apps', pinnedAppIds, { isGuest });
   }, [pinnedAppIds, userKey, isGuest]);
 
+  const applySidenavViewMode = useCallback(
+    (mode: SidenavViewMode) => {
+      setSidenavViewMode(mode);
+      saveSidenavViewMode(userKey, mode);
+      setThumbnailHoverExpanded(false);
+      setCollapsedHoverReveal(false);
+      if (mode === 'collapsed') {
+        setDesktopSidebarOpen(false);
+        setDesktopSidenavDimActive(false);
+      } else {
+        setDesktopSidebarOpen(true);
+        setSidenavAnimNonce((n) => n + 1);
+        setDesktopSidenavDimActive(false);
+      }
+    },
+    [userKey, isGuest]
+  );
+
   useEffect(() => {
     setAppShortcuts(loadAppShortcuts(userKey));
     setGeneralActionShortcuts(loadGeneralActionShortcuts(userKey));
     setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
     setSidenavPrefs(loadSidenavPrefs(userKey));
+    const nextMode = loadSidenavViewMode(userKey);
+    setSidenavViewMode(nextMode);
+    setThumbnailHoverExpanded(false);
+    setCollapsedHoverReveal(false);
+    setDesktopSidebarOpen(nextMode !== 'collapsed');
+    if (nextMode === 'fixed') {
+      setDesktopSidenavDimActive(false);
+    }
   }, [userKey]);
 
   useEffect(() => {
@@ -831,8 +868,20 @@ const MainShell: React.FC = () => {
       setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
       setSidenavPrefs(loadSidenavPrefs(userKey));
     };
+    const onSidenavViewModeUpdate = () => {
+      const nextMode = loadSidenavViewMode(userKey);
+      setSidenavViewMode(nextMode);
+      setThumbnailHoverExpanded(false);
+      setCollapsedHoverReveal(false);
+      setDesktopSidebarOpen(nextMode !== 'collapsed');
+      setDesktopSidenavDimActive(false);
+      if (nextMode !== 'collapsed') {
+        setSidenavAnimNonce((n) => n + 1);
+      }
+    };
     const onWorkspaceStatesHydrated = () => {
       onShortcutUpdate();
+      onSidenavViewModeUpdate();
       setPinnedAppIds(loadPinnedApps());
       if (!isGuest && dbUser?.uid) {
         const dbAck = getHydratedWorkspaceState<string>(userKey, 'enc_notice_ack');
@@ -843,6 +892,7 @@ const MainShell: React.FC = () => {
     window.addEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
     window.addEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
     window.addEventListener(SIDENAV_PREFS_UPDATED_EVENT, onShortcutUpdate);
+    window.addEventListener(SIDENAV_VIEW_MODE_UPDATED_EVENT, onSidenavViewModeUpdate);
     window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onWorkspaceStatesHydrated);
     window.addEventListener('storage', onShortcutUpdate);
     return () => {
@@ -850,6 +900,7 @@ const MainShell: React.FC = () => {
       window.removeEventListener(GENERAL_ACTION_SHORTCUT_EVENT, onShortcutUpdate);
       window.removeEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
       window.removeEventListener(SIDENAV_PREFS_UPDATED_EVENT, onShortcutUpdate);
+      window.removeEventListener(SIDENAV_VIEW_MODE_UPDATED_EVENT, onSidenavViewModeUpdate);
       window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onWorkspaceStatesHydrated);
       window.removeEventListener('storage', onShortcutUpdate);
     };
@@ -1144,7 +1195,19 @@ const MainShell: React.FC = () => {
       }
       if (generalActionShortcuts.toggleSidebar && combo === generalActionShortcuts.toggleSidebar) {
         e.preventDefault();
-        setDesktopSidebarOpen((v) => !v);
+        setCollapsedHoverReveal(false);
+        setDesktopSidebarOpen((v) => {
+          const next = !v;
+          if (next) {
+            setSidenavAnimNonce((n) => n + 1);
+            if (sidenavViewMode !== 'fixed') {
+              setDesktopSidenavDimActive(true);
+            }
+          } else {
+            setDesktopSidenavDimActive(false);
+          }
+          return next;
+        });
         return;
       }
 
@@ -1856,18 +1919,36 @@ const MainShell: React.FC = () => {
 
   const activeSuperMenu = hasSectionAccess ? SUPERNAV_MENUS[section] : undefined;
   const isSuperNavSplit = Boolean(activeSuperMenu);
-  const compactAppsRail = isSuperNavSplit && !forceExpandAppsRail;
+  const desktopCompactAppsRail =
+    sidenavViewMode === 'thumbnail'
+      ? !thumbnailHoverExpanded || (isSuperNavSplit && !forceExpandAppsRail)
+      : isSuperNavSplit && !forceExpandAppsRail;
+  const desktopCompactSecondaryPane =
+    isSuperNavSplit &&
+    (forceExpandAppsRail || (sidenavViewMode === 'thumbnail' && !thumbnailHoverExpanded));
   const activeToolEntry = availableTools.find((item) => item.id === section);
   const isActiveToolPinned = Boolean(
     activeToolEntry && pinnedTools.some((item) => item.id === activeToolEntry.id)
   );
-  const effectiveDesktopSidebarWidth = isSuperNavSplit
-    ? Math.max(306, desktopSidebarWidth + 50)
-    : desktopSidebarWidth;
+  const effectiveDesktopSidebarWidth =
+    sidenavViewMode === 'thumbnail' && !thumbnailHoverExpanded
+      ? isSuperNavSplit
+        ? 122
+        : 68
+      : isSuperNavSplit
+        ? Math.max(306, desktopSidebarWidth + 50)
+        : desktopSidebarWidth;
 
-  const renderSidebarContent = () => (
+  const renderSidebarContent = (forMobileDrawer = false) => {
+    const compactAppsRail = forMobileDrawer
+      ? isSuperNavSplit && !forceExpandAppsRail
+      : desktopCompactAppsRail;
+    const compactSecondaryPane = forMobileDrawer
+      ? isSuperNavSplit && forceExpandAppsRail
+      : desktopCompactSecondaryPane;
+    return (
     <div className="flex h-full w-full overflow-hidden bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
-      {/* Left Pane: Primary Apps Rail (collapses to Icon Thumbnail Rail when a multi-functionality app is active) */}
+      {/* Left Pane: Primary Apps Rail (collapses to Icon Thumbnail Rail in Thumbnail Mode or when a SuperNav app is active) */}
       <div
         onMouseEnter={() => {
           clearHoverIntentTimer();
@@ -1904,7 +1985,14 @@ const MainShell: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setForceExpandAppsRail(true)}
+                onClick={() => {
+                  if (sidenavViewMode === 'thumbnail' && !thumbnailHoverExpanded) {
+                    setThumbnailHoverExpanded(true);
+                  }
+                  if (isSuperNavSplit) {
+                    setForceExpandAppsRail(true);
+                  }
+                }}
                 title="Expand app names"
                 aria-label="Expand app names"
                 className="flex h-7 w-9 items-center justify-center rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
@@ -2341,6 +2429,32 @@ const MainShell: React.FC = () => {
             </button>
           </nav>
 
+          {!forMobileDrawer && !compactAppsRail && (
+            <div className="hidden lg:grid grid-cols-3 gap-1 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/50 p-1">
+              {(
+                [
+                  { id: 'fixed', label: 'Fix' },
+                  { id: 'thumbnail', label: 'Thumbnails' },
+                  { id: 'collapsed', label: 'Collapse' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => applySidenavViewMode(m.id)}
+                  title={`Sidemenu mode: ${m.label}`}
+                  className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors ${
+                    sidenavViewMode === m.id
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {compactAppsRail ? (
             isGuest ? (
               <button
@@ -2468,7 +2582,7 @@ const MainShell: React.FC = () => {
       {/* Right Pane: Contextual Active App Side Menu (or docked strip when Primary Rail is expanded) */}
       {activeSuperMenu && (
         <div
-          key={activeSuperMenu.appId}
+          key={`${activeSuperMenu.appId}-${compactSecondaryPane ? 'strip' : 'open'}`}
           onMouseEnter={() => {
             clearHoverIntentTimer();
             if (isSuperNavSplit && forceExpandAppsRail && superNavHoverPrefs.hoverToOpenSecondary) {
@@ -2478,16 +2592,21 @@ const MainShell: React.FC = () => {
             }
           }}
           onMouseLeave={clearHoverIntentTimer}
-          className={`flex h-full flex-col overflow-hidden bg-white dark:bg-slate-900 asan-drawer-ease asan-drawer-panel-in ${
-            forceExpandAppsRail ? 'w-[54px] shrink-0 items-center bg-slate-50/75 dark:bg-slate-950/65' : 'flex-1 min-w-0'
+          className={`flex h-full flex-col overflow-hidden bg-white dark:bg-slate-900 asan-drawer-ease ${
+            compactSecondaryPane
+              ? 'w-[54px] shrink-0 items-center bg-slate-50/75 dark:bg-slate-950/65 asan-drawer-panel-in'
+              : `flex-1 min-w-0 ${sidenavAnimClass} asan-drawer-panel-in`
           }`}
         >
-          {forceExpandAppsRail ? (
+          {compactSecondaryPane ? (
             <div className="flex h-full w-full flex-col items-center justify-between py-3 px-1">
               <div className="flex flex-col items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setForceExpandAppsRail(false)}
+                  onClick={() => {
+                    if (sidenavViewMode === 'thumbnail') setThumbnailHoverExpanded(true);
+                    setForceExpandAppsRail(false);
+                  }}
                   title={`Open ${activeSuperMenu.title} menu`}
                   aria-label={`Open ${activeSuperMenu.title} menu`}
                   className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 transition-colors"
@@ -2497,7 +2616,10 @@ const MainShell: React.FC = () => {
                 {activeToolEntry && (
                   <button
                     type="button"
-                    onClick={() => setForceExpandAppsRail(false)}
+                    onClick={() => {
+                      if (sidenavViewMode === 'thumbnail') setThumbnailHoverExpanded(true);
+                      setForceExpandAppsRail(false);
+                    }}
                     title={`Open ${activeSuperMenu.title} menu`}
                     aria-label={activeSuperMenu.title}
                     className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-cyan-300"
@@ -2509,7 +2631,10 @@ const MainShell: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setForceExpandAppsRail(false)}
+                onClick={() => {
+                  if (sidenavViewMode === 'thumbnail') setThumbnailHoverExpanded(true);
+                  setForceExpandAppsRail(false);
+                }}
                 title={`Click or hover to open ${activeSuperMenu.title} menu`}
                 className="flex-1 flex items-center justify-center px-1 text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 [writing-mode:vertical-rl] rotate-180 select-none"
               >
@@ -2664,7 +2789,8 @@ const MainShell: React.FC = () => {
         </div>
       )}
     </div>
-  );
+    );
+  };
 
   const sidenavAnimClass = `asan-sidenav-anim-${sidenavPrefs.animation || 'slide'}`;
   const sidenavEdgeGlowClass = !sidenavPrefs.glowEnabled
@@ -2674,8 +2800,15 @@ const MainShell: React.FC = () => {
       : sidenavPrefs.glowIntensity === 'vivid'
         ? 'asan-sidenav-edge-glow-vivid'
         : 'asan-sidenav-edge-glow';
+  // Keep background dimming active strictly for thumbnail hover or collapsed states — never when menu is fixed on page
   const showDesktopDimOverlay =
-    sidenavPrefs.dimBackground && desktopSidebarOpen && (desktopSidenavDimActive || forceExpandAppsRail);
+    sidenavPrefs.dimBackground &&
+    desktopSidebarOpen &&
+    sidenavViewMode !== 'fixed' &&
+    (sidenavViewMode === 'collapsed' ||
+      collapsedHoverReveal ||
+      thumbnailHoverExpanded ||
+      desktopSidenavDimActive);
 
   const activeCardAnims =
     !isGuest && dbUser
@@ -2715,13 +2848,18 @@ const MainShell: React.FC = () => {
           : ''
       } ${cardAnimClasses} ${densityClass} ${fontStyleClass} ${radiusClass}`}
     >
-      {/* Desktop Dimming Backdrop when Sidenav Opens or Expands Primary Rail */}
+      {/* Desktop Dimming Backdrop strictly for Thumbnail Hover or Collapsed Reveal/Open */}
       {showDesktopDimOverlay && (
         <div
           aria-hidden="true"
           onClick={() => {
             setDesktopSidenavDimActive(false);
+            setThumbnailHoverExpanded(false);
             if (forceExpandAppsRail) setForceExpandAppsRail(false);
+            if (sidenavViewMode === 'collapsed' || collapsedHoverReveal) {
+              setDesktopSidebarOpen(false);
+              setCollapsedHoverReveal(false);
+            }
           }}
           style={{
             left: `${effectiveDesktopSidebarWidth}px`,
@@ -2731,20 +2869,55 @@ const MainShell: React.FC = () => {
         />
       )}
 
-      {/* Smooth Collapsible & Resizable Desktop SuperNav Drawer */}
+      {/* Left-Edge Hover Reveal Hotzone when Desktop Sidemenu is Collapsed */}
+      {!desktopSidebarOpen && (
+        <div
+          onMouseEnter={() => {
+            clearHoverIntentTimer();
+            hoverIntentTimerRef.current = window.setTimeout(() => {
+              setCollapsedHoverReveal(true);
+              setDesktopSidebarOpen(true);
+              setSidenavAnimNonce((n) => n + 1);
+              if (sidenavViewMode !== 'fixed') {
+                setDesktopSidenavDimActive(true);
+              }
+            }, 60);
+          }}
+          onMouseLeave={clearHoverIntentTimer}
+          title="Hover to reveal sidemenu"
+          className="no-print hidden lg:block fixed left-0 top-14 bottom-0 w-2.5 z-30 cursor-e-resize hover:bg-blue-500/20 transition-colors"
+        />
+      )}
+
+      {/* Smooth Collapsible, Thumbnail-Shrinkable & Resizable Desktop SuperNav Drawer */}
       <aside
         style={{
           ...defaultThemeSidenavVars,
           '--app-sidebar-w': `${effectiveDesktopSidebarWidth}px`,
         } as React.CSSProperties}
         onMouseEnter={() => {
-          if (sidenavPrefs.dimBackground && desktopSidebarOpen) {
+          clearHoverIntentTimer();
+          if (sidenavViewMode === 'thumbnail' && desktopSidebarOpen) {
+            hoverIntentTimerRef.current = window.setTimeout(() => {
+              setThumbnailHoverExpanded(true);
+              if (sidenavPrefs.dimBackground) {
+                setDesktopSidenavDimActive(true);
+              }
+            }, 45);
+          } else if (sidenavViewMode !== 'fixed' && sidenavPrefs.dimBackground && desktopSidebarOpen) {
             setDesktopSidenavDimActive(true);
           }
         }}
         onMouseLeave={() => {
           clearHoverIntentTimer();
           setDesktopSidenavDimActive(false);
+          if (sidenavViewMode === 'thumbnail') {
+            setThumbnailHoverExpanded(false);
+          }
+          if (collapsedHoverReveal) {
+            setCollapsedHoverReveal(false);
+            setDesktopSidebarOpen(false);
+          }
           if (isSuperNavSplit && forceExpandAppsRail && superNavHoverPrefs.hoverToOpenSecondary) {
             hoverIntentTimerRef.current = window.setTimeout(() => {
               setForceExpandAppsRail(false);
@@ -2767,13 +2940,13 @@ const MainShell: React.FC = () => {
         <div
           key={`desktop-sidenav-${desktopSidebarOpen ? sidenavAnimNonce : 'closed'}`}
           style={{ width: 'var(--app-sidebar-w)' }}
-          className={`h-full shrink-0 ${
+          className={`h-full shrink-0 asan-drawer-ease ${
             desktopSidebarOpen ? sidenavAnimClass : 'opacity-0 pointer-events-none'
           }`}
         >
-          {renderSidebarContent()}
+          {renderSidebarContent(false)}
         </div>
-        {desktopSidebarOpen && (
+        {desktopSidebarOpen && !(sidenavViewMode === 'thumbnail' && !thumbnailHoverExpanded) && (
           <div
             role="separator"
             aria-orientation="vertical"
@@ -2817,7 +2990,7 @@ const MainShell: React.FC = () => {
             isSuperNavSplit ? 'w-[88vw] max-w-[340px]' : 'w-64'
           } ${mobileMenuOpen ? `${sidenavAnimClass} ${sidenavEdgeGlowClass} shadow-2xl` : '-translate-x-full opacity-90 shadow-none'}`}
         >
-          {renderSidebarContent()}
+          {renderSidebarContent(true)}
         </div>
       </div>
 
@@ -2825,7 +2998,7 @@ const MainShell: React.FC = () => {
       <div className="flex flex-1 flex-col min-w-0 min-h-0 h-full overflow-hidden">
         {/* Top Navbar: Breadcrumb | Advanced Search | Theme Toggle + Notifications + Switch/Plan */}
         <header className="no-print shrink-0 z-30 flex flex-wrap items-center justify-between gap-2 sm:gap-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-6 py-2.5 sm:py-3">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 sm:flex-initial">
             <button
               type="button"
               onClick={() => {
@@ -2835,7 +3008,7 @@ const MainShell: React.FC = () => {
                   return next;
                 });
               }}
-              className="lg:hidden rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="lg:hidden rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               aria-label="Toggle navigation menu"
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -2843,18 +3016,21 @@ const MainShell: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setCollapsedHoverReveal(false);
                 setDesktopSidebarOpen((v) => {
                   const next = !v;
                   if (next) {
                     setSidenavAnimNonce((n) => n + 1);
-                    setDesktopSidenavDimActive(true);
+                    if (sidenavViewMode !== 'fixed') {
+                      setDesktopSidenavDimActive(true);
+                    }
                   } else {
                     setDesktopSidenavDimActive(false);
                   }
                   return next;
                 });
               }}
-              className="hidden lg:inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="hidden lg:inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               title={desktopSidebarOpen ? 'Hide Sidebar' : 'Show Sidebar'}
               aria-label={desktopSidebarOpen ? 'Hide Sidebar' : 'Show Sidebar'}
             >
@@ -2864,16 +3040,16 @@ const MainShell: React.FC = () => {
                 <PanelLeftOpen className="h-4 w-4" />
               )}
             </button>
-            <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400 truncate">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-slate-500 dark:text-slate-400 min-w-0 truncate">
               <img
                 src="/pwa-192x192.png"
                 alt=""
                 className="hidden sm:block h-6 w-6 rounded-md object-cover shrink-0"
               />
-              <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+              <span className="hidden sm:inline font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                 ASAN-Study_tool
               </span>
-              <span aria-hidden="true">/</span>
+              <span className="hidden sm:inline" aria-hidden="true">/</span>
               <span className="font-semibold text-slate-900 dark:text-white truncate">
                 {SECTION_LABELS[section]}
               </span>
@@ -2881,7 +3057,7 @@ const MainShell: React.FC = () => {
           </div>
 
           {/* Center Advanced Global Search */}
-          <div ref={searchRef} className="relative flex-1 max-w-lg min-w-0">
+          <div ref={searchRef} className="relative order-3 sm:order-none basis-full sm:basis-auto sm:flex-1 max-w-full sm:max-w-lg min-w-0">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input

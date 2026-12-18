@@ -29,6 +29,7 @@ import { useSuperNav } from '../context/SuperNavContext';
 import {
   DEFAULT_MEASUREMENT_LEAST_COUNTS,
   loadMeasurementLeastCounts,
+  matchesScopedStudioShortcut,
   MEASUREMENT_LEAST_COUNTS_UPDATED_EVENT,
   type MeasurementLeastCounts,
 } from '../lib/workspacePrefs';
@@ -1209,6 +1210,39 @@ export const PhysicsLabView: React.FC = () => {
       );
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchesScopedStudioShortcut(e, 'labModeLearning', userKey)) {
+        e.preventDefault();
+        handleSelectLabMode('learning');
+      } else if (matchesScopedStudioShortcut(e, 'labModePractice', userKey)) {
+        e.preventDefault();
+        handleSelectLabMode('practice');
+      } else if (matchesScopedStudioShortcut(e, 'labModeExam', userKey)) {
+        e.preventDefault();
+        handleSelectLabMode('exam');
+      } else if (matchesScopedStudioShortcut(e, 'labResetBench', userKey)) {
+        e.preventDefault();
+        if (activeExp === 'vernier') handleResetVernierNearZero(false);
+        else if (activeExp === 'screw_gauge') handleResetScrewNearZero(false);
+        else if (activeExp === 'spherometer') handleResetSpheroNearZero(false);
+        else {
+          setIsSimRunning(false);
+          setAnimTime(0);
+        }
+      } else if (matchesScopedStudioShortcut(e, 'labToggleNotebook', userKey)) {
+        e.preventDefault();
+        if (labMode === 'exam') {
+          setExamSubTab((prev) => (prev === 'booklet' ? 'bench' : 'booklet'));
+        } else {
+          setPhysicsSection((prev) => (prev === 'docs' ? 'bench' : 'docs'));
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   // Continuous animation loop for pendulum + Hooke's law damped harmonic oscillator
   useEffect(() => {

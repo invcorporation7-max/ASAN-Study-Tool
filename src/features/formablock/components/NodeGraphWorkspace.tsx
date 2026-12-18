@@ -205,7 +205,7 @@ export const NodeGraphWorkspace: React.FC<NodeGraphWorkspaceProps> = ({
         finish: 'anodized',
       },
       transform: { kind: 'transform', title: 'Transform', tx: 0, ty: 1, tz: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 },
-      loop: { kind: 'loop', title: 'Array Loop', pattern: 'ring', count: 6, spacing: 1.4, radius: 3, heightStep: 0.2, twistDeg: 30 },
+      loop: { kind: 'loop', title: 'Array Loop', pattern: 'circle', count: 6, spacing: 1.4, radius: 3, heightStep: 0.2, twistDeg: 30 },
       motion: { kind: 'motion', title: 'Motion', motionKind: 'orbit', axis: 'y', plane: 'xz', speed: 1.2, amplitude: 0.5, frequency: 1.5, radius: 3 },
     };
     onChangeNodes((prev) => [...prev, { id, type: 'studioNode', position: pos, data: dataByKind[kind] }]);

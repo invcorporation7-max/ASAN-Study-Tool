@@ -50,7 +50,7 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
   onApplyLineRotation,
 }) => {
   const [query, setQuery] = useState('');
-  const [newShapeKind, setNewShapeKind] = useState<ShapeKind>('box');
+  const [newShapeKind, setNewShapeKind] = useState<ShapeKind>('cube');
   const [lineEq, setLineEq] = useState('x = 0, z = 0');
   const [lineAngleDeg, setLineAngleDeg] = useState(0);
 
@@ -65,9 +65,9 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
   const activeEquations = useMemo(() => {
     if (!selObj) return null;
     const ov = overrides[selObj.id];
-    const shapeParams = ov?.shapeParams || selObj.defaultParams || {};
+    const shapeParams = selObj.shapeParams || {};
     const pos: Vec3Tuple = ov?.absolutePosition || selObj.basePosition;
-    return getDynamicShapeEquations(selObj.kind, shapeParams, selObj.dimensions, pos, ov?.customPath);
+    return getDynamicShapeEquations(selObj.shapeKind, shapeParams, selObj.dimensions, pos, selObj.customPath);
   }, [selObj, overrides]);
 
   const rotationTargets = selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : [];
@@ -260,8 +260,8 @@ export const ObjectSelectionPanel: React.FC<ObjectSelectionPanelProps> = ({
           {activeEquations && (
             <div className="pt-2 border-t border-slate-800 space-y-1 font-mono text-[10px] text-slate-300">
               <div className="font-sans font-bold text-slate-400 text-[10px]">Dynamic Surface &amp; Parametric Form</div>
-              <div>{activeEquations.implicitEquation}</div>
-              <div>{activeEquations.volumeFormula}</div>
+              <div>{activeEquations.cartesianEq}</div>
+              <div>{activeEquations.volumeOrAreaLabel}</div>
             </div>
           )}
         </div>

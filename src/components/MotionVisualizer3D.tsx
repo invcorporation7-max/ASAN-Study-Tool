@@ -21,16 +21,17 @@ export const MotionVisualizer3D: React.FC<MotionVisualizer3DProps> = () => {
   const [autosaveXml, setAutosaveXml] = useState<string | null>(null);
 
   useEffect(() => {
-    const localModels = workspaceStateSync.readLocal<SavedFormaModel[]>(userKey, 'motion_3d_models', []);
+    const k = String(userKey);
+    const localModels = workspaceStateSync.readLocal<SavedFormaModel[]>(k, 'motion_3d_models', []);
     setSavedModels(Array.isArray(localModels) ? localModels : []);
-    const localXml = workspaceStateSync.readLocal<string | null>(userKey, 'motion_3d_autosave', null);
+    const localXml = workspaceStateSync.readLocal<string | null>(k, 'motion_3d_autosave', null);
     if (localXml) setAutosaveXml(localXml);
 
     if (signedIn) {
-      workspaceStateSync.loadKey<SavedFormaModel[]>(userKey, true, 'motion_3d_models', []).then((rows) => {
+      workspaceStateSync.loadKey<SavedFormaModel[]>(k, true, 'motion_3d_models', []).then((rows) => {
         if (Array.isArray(rows)) setSavedModels(rows);
       });
-      workspaceStateSync.loadKey<string | null>(userKey, true, 'motion_3d_autosave', null).then((xml) => {
+      workspaceStateSync.loadKey<string | null>(k, true, 'motion_3d_autosave', null).then((xml) => {
         if (xml) setAutosaveXml(xml);
       });
     }
@@ -39,7 +40,7 @@ export const MotionVisualizer3D: React.FC<MotionVisualizer3DProps> = () => {
   const handleSaveModel = (model: SavedFormaModel) => {
     setSavedModels((prev) => {
       const next = [model, ...prev].slice(0, 24);
-      workspaceStateSync.saveKey(userKey, signedIn, 'motion_3d_models', next);
+      workspaceStateSync.saveKey(String(userKey), signedIn, 'motion_3d_models', next);
       return next;
     });
   };
@@ -47,14 +48,14 @@ export const MotionVisualizer3D: React.FC<MotionVisualizer3DProps> = () => {
   const handleDeleteModel = (id: string) => {
     setSavedModels((prev) => {
       const next = prev.filter((m) => m.id !== id);
-      workspaceStateSync.saveKey(userKey, signedIn, 'motion_3d_models', next);
+      workspaceStateSync.saveKey(String(userKey), signedIn, 'motion_3d_models', next);
       return next;
     });
   };
 
   const handleAutosaveXml = (xml: string) => {
     setAutosaveXml(xml);
-    workspaceStateSync.saveKey(userKey, signedIn, 'motion_3d_autosave', xml);
+    workspaceStateSync.saveKey(String(userKey), signedIn, 'motion_3d_autosave', xml);
   };
 
   return (

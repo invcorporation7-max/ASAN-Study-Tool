@@ -11,8 +11,8 @@ import {
 import { VisualizationFrame } from './VisualizationFrame';
 
 export const VectorLab: React.FC = () => {
-  const [vecAStr, setVecAStr] = useState(VECTOR_PRESETS[1].a);
-  const [vecBStr, setVecBStr] = useState(VECTOR_PRESETS[1].b);
+  const [vecAStr, setVecAStr] = useState(VECTOR_PRESETS[1].vecA || VECTOR_PRESETS[1].a || '');
+  const [vecBStr, setVecBStr] = useState(VECTOR_PRESETS[1].vecB || VECTOR_PRESETS[1].b || '');
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [yawDeg, setYawDeg] = useState(38);
   const [pitchDeg, setPitchDeg] = useState(24);
@@ -208,8 +208,8 @@ export const VectorLab: React.FC = () => {
                 key={p.label}
                 type="button"
                 onClick={() => {
-                  setVecAStr(p.a);
-                  setVecBStr(p.b);
+                  setVecAStr(p.vecA || p.a || '');
+                  setVecBStr(p.vecB || p.b || '');
                   setViewMode(p.mode);
                 }}
                 className="px-2.5 py-1 rounded border border-slate-800 bg-[#090D16] text-slate-300 hover:border-cyan-500/40"
@@ -353,7 +353,7 @@ export const VectorLab: React.FC = () => {
                   |M| = {card.info.magnitude.toFixed(4)}
                 </div>
                 <div className="bg-[#090D16] px-2 py-1 rounded border border-slate-800 truncate">
-                  û = {formatVector(card.info.unit)}
+                  û = {formatVector(card.info.unitVector || card.info.unit || { x: 0, y: 0, z: 0 })}
                 </div>
               </div>
               <div className="text-[11px] text-slate-400">

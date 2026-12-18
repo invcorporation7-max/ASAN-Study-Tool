@@ -211,7 +211,8 @@ export type KinematicMode =
   | 'pendulum'
   | 'spring_shm'
   | 'linear_accel'
-  | 'string_break';
+  | 'string_break'
+  | 'bounce_ball';
 
 export interface BlockNode {
   id: string;
@@ -350,6 +351,8 @@ export interface EventSignalEdge {
   fromObjectName: string;
   toObjectId: string;
   toObjectName: string;
+  senderName?: string;
+  receiverName?: string;
   eventName: string;
   triggerTime: number;
 }

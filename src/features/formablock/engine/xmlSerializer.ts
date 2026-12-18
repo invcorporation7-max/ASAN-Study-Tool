@@ -2,6 +2,7 @@ import type { Edge } from '@xyflow/react';
 import {
   BlockNode,
   CustomReferenceFrame,
+  FixedCameraGazeState,
   GeneratorSource,
   ObjectEditAttachment,
   ObjectOverride,
@@ -13,37 +14,46 @@ import { StudioFlowNode } from './nodeGraphEngine';
 
 export interface StudioSnapshot {
   version: string;
-  activePresetId: string;
-  generatorSource: GeneratorSource;
+  activePresetId?: string;
+  generatorSource?: GeneratorSource;
   blocks: BlockNode[];
-  flowNodes: StudioFlowNode[];
-  flowEdges: Edge[];
-  sliceObjects: SceneObjectSpec[];
-  manualObjects: SceneObjectSpec[];
+  objects?: SceneObjectSpec[];
+  nodes?: StudioFlowNode[];
+  edges?: Edge[];
+  flowNodes?: StudioFlowNode[];
+  flowEdges?: Edge[];
+  sliceObjects?: SceneObjectSpec[];
+  manualObjects?: SceneObjectSpec[];
   overrides: Record<string, ObjectOverride>;
-  objectScripts: Record<string, BlockNode[]>;
-  objectAttachments: Record<string, ObjectEditAttachment[]>;
-  deletedIds: string[];
+  objectScripts?: Record<string, BlockNode[]>;
+  objectAttachments?: Record<string, ObjectEditAttachment[]>;
+  deletedIds?: string[];
   slicePlane: SlicePlaneState;
-  referenceFrame: ReferenceFrameState;
+  referenceFrame?: ReferenceFrameState;
   frames: CustomReferenceFrame[];
   activeFrameId: string;
   cameraFrameId: string | null;
   boundaryRadius: number;
-  simTime: number;
-  timeSpeed: number;
-  isPlaying: boolean;
-  zoomScale: number;
-  showMotionCurves: boolean;
+  simTime?: number;
+  timeSpeed?: number;
+  isPlaying?: boolean;
+  zoomScale?: number;
+  showMotionCurves?: boolean;
+  fixedCameraGaze?: FixedCameraGazeState | boolean;
+  savedAt?: string;
 }
 
 export function serializeStudioToXML(state: StudioSnapshot): string {
   const json = JSON.stringify(state);
   const safeCdata = json.replace(/]]>/g, ']]]]><![CDATA[>');
+  const objCount =
+    (state.objects?.length ?? 0) +
+    (state.sliceObjects?.length ?? 0) +
+    (state.manualObjects?.length ?? 0);
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<FormaBlockProject version="1.0" exportedAt="${new Date().toISOString()}">`,
-    `  <Meta presetId="${state.activePresetId}" generatorSource="${state.generatorSource}" objects="${state.sliceObjects.length + state.manualObjects.length}" />`,
+    `  <Meta presetId="${state.activePresetId || 'custom'}" generatorSource="${state.generatorSource || 'blocks'}" objects="${objCount}" />`,
     `  <StudioStatePayload><![CDATA[${safeCdata}]]></StudioStatePayload>`,
     '</FormaBlockProject>',
   ].join('\n');

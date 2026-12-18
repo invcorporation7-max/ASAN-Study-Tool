@@ -95,10 +95,8 @@ export const ReferenceFramesPanel: React.FC<ReferenceFramesPanelProps> = ({
     if (!activeFrame || objects.length === 0) return null;
     const target = objects.find((o) => o.id === selectedId) || objects[0];
     if (!target) return null;
-    const ev = evaluateCustomFrameAtTime(activeFrame, simTime, objects, overrides, evaluateObjectAtTime);
-    const evalFn = (s: SceneObjectSpec, o: ObjectOverride | undefined, t: number): EvaluatedObjectState =>
-      evaluateObjectAtTime(s, o, t);
-    return computeRelativeKinematicsInFrame(target, overrides[target.id], ev, simTime, evalFn);
+    const ev = evaluateCustomFrameAtTime(activeFrame, simTime, objects, overrides);
+    return computeRelativeKinematicsInFrame(target, overrides[target.id], activeFrame, simTime, objects, overrides);
   }, [activeFrame, objects, overrides, selectedId, simTime]);
 
   const updateActiveFrame = (patch: Partial<CustomReferenceFrame>) => {

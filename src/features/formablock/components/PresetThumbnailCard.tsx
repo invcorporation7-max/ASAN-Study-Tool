@@ -16,16 +16,21 @@ export type ThumbnailVariant =
   | 'cartesian_2d'
   | 'polar_2d'
   | 'heatmap_2d'
-  | 'saved_model';
+  | 'saved_model'
+  | 'scene'
+  | 'plot'
+  | 'frame';
 
 interface PresetThumbnailCardProps {
-  variant?: ThumbnailVariant;
-  kind?: ThumbnailVariant;
+  variant?: ThumbnailVariant | string;
+  kind?: ThumbnailVariant | string;
   title: string;
   subtitle: string;
   badge?: string;
   accent?: string;
+  accentColor?: string;
   active?: boolean;
+  selected?: boolean;
   onClick: () => void;
 }
 
@@ -270,7 +275,7 @@ export const PresetThumbnailCard: React.FC<PresetThumbnailCardProps> = ({
       }`}
     >
       <div className="w-full h-16 rounded-lg overflow-hidden border border-white/10">
-        <PresetThumbnailSvg variant={resolvedVariant} accent={resolvedAccent} />
+        <PresetThumbnailSvg variant={resolvedVariant as ThumbnailVariant} accent={resolvedAccent} />
       </div>
       <div className="min-w-0">
         <div className="flex items-center justify-between gap-1.5">

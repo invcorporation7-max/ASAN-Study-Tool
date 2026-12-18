@@ -120,14 +120,14 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
 
   useEffect(() => {
     const fallback = createDefaultSetups();
-    const local = workspaceStateSync.readLocal<AttendanceSetupSlot[]>(userKey, 'attendance_tracker_setups', fallback);
+    const local = workspaceStateSync.readLocal<AttendanceSetupSlot[]>(String(userKey), 'attendance_tracker_setups', fallback);
     if (Array.isArray(local) && local.length > 0) {
       setSetups(local);
       setActiveId(local[0].id);
     }
     if (signedIn) {
       workspaceStateSync
-        .loadKey<AttendanceSetupSlot[]>(userKey, true, 'attendance_tracker_setups', fallback)
+        .loadKey<AttendanceSetupSlot[]>(String(userKey), true, 'attendance_tracker_setups', fallback)
         .then((rows) => {
           if (Array.isArray(rows) && rows.length > 0) {
             setSetups(rows);
@@ -139,7 +139,7 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
 
   const persistSetups = async (next: AttendanceSetupSlot[], explicitMsg?: string) => {
     setSetups(next);
-    await workspaceStateSync.saveKey(userKey, signedIn, 'attendance_tracker_setups', next);
+    await workspaceStateSync.saveKey(String(userKey), signedIn, 'attendance_tracker_setups', next);
     if (explicitMsg) {
       setSaveStatus(explicitMsg);
       window.setTimeout(() => setSaveStatus(null), 2600);

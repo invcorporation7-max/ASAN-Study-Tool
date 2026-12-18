@@ -126,7 +126,11 @@ export function convertExtendedJeeUnit(
     return { siValue: value * hit.siScale, siUnit: hit.kind, converted: Math.abs(hit.siScale - 1) > 1e-12 };
   }
   const conv = convertValueWithUnit(value, clean);
-  return { siValue: conv.siValue, siUnit: conv.siUnit, converted: conv.converted };
+  return {
+    siValue: conv.siValue,
+    siUnit: conv.targetUnit,
+    converted: Math.abs(conv.siValue - value) > 1e-12 || conv.targetUnit !== clean,
+  };
 }
 
 export function extractJeeDomainEntities(rawText: string, givenText: string, findText: string): JeeNluResult {

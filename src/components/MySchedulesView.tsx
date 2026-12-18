@@ -177,7 +177,8 @@ export const MySchedulesView: React.FC = () => {
   const [targetPctInput, setTargetPctInput] = useState(92);
 
   useEffect(() => {
-    const local = workspaceStateSync.readLocal<MySchedulesPayload>(userKey, 'my_schedules_db', {
+    const k = String(userKey);
+    const local = workspaceStateSync.readLocal<MySchedulesPayload>(k, 'my_schedules_db', {
       tables: DEFAULT_TABLES,
       marksSubjects: DEFAULT_MARKS,
       bestOfN: 4,
@@ -188,7 +189,7 @@ export const MySchedulesView: React.FC = () => {
     }
     if (signedIn) {
       workspaceStateSync
-        .loadKey<MySchedulesPayload>(userKey, true, 'my_schedules_db', {
+        .loadKey<MySchedulesPayload>(k, true, 'my_schedules_db', {
           tables: DEFAULT_TABLES,
           marksSubjects: DEFAULT_MARKS,
           bestOfN: 4,
@@ -204,7 +205,7 @@ export const MySchedulesView: React.FC = () => {
   const persistPayload = (updater: (prev: MySchedulesPayload) => MySchedulesPayload) => {
     setPayload((prev) => {
       const next = updater(prev);
-      workspaceStateSync.saveKey(userKey, signedIn, 'my_schedules_db', next);
+      workspaceStateSync.saveKey(String(userKey), signedIn, 'my_schedules_db', next);
       return next;
     });
   };

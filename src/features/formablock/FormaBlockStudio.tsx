@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Edge, OnEdgesChange, OnNodesChange } from '@xyflow/react';
-const applyNodeChanges = (changes: any[], nodes: any[]) => nodes;
-const applyEdgeChanges = (changes: any[], edges: any[]) => edges;
+const applyNodeChanges = (changes: any, nodes: any[]) => nodes;
+const applyEdgeChanges = (changes: any, edges: any[]) => edges;
 import { FolderOpen, Play, RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import {
@@ -198,9 +198,9 @@ export const FormaBlockStudio: React.FC<FormaBlockStudioProps> = ({
     if (restoredRef.current || !autosaveXml) return;
     restoredRef.current = true;
     const snap = parseStudioFromXML(autosaveXml);
-    if (snap && snap.objects.length > 0) {
+    if (snap && snap.objects && snap.objects.length > 0) {
       setBlocks(snap.blocks || []);
-      setManualObjects(snap.objects);
+      setManualObjects(snap.objects || []);
       if (snap.overrides) setOverrides(snap.overrides);
       if (snap.slicePlane) setSlicePlane(snap.slicePlane);
       if (snap.frames && snap.frames.length > 0) setFrames(snap.frames);
@@ -225,10 +225,10 @@ export const FormaBlockStudio: React.FC<FormaBlockStudioProps> = ({
       resolveObjectEventNetwork(
         rawObjects,
         objectScripts,
-        executionStarted ? simTime : 0,
+        executionStarted,
         manualBroadcasts
       ),
-    [rawObjects, objectScripts, executionStarted, simTime, manualBroadcasts]
+    [rawObjects, objectScripts, executionStarted, manualBroadcasts]
   );
 
   const effectiveOverrides = useMemo(
@@ -479,6 +479,12 @@ export const FormaBlockStudio: React.FC<FormaBlockStudioProps> = ({
       <StudioRibbon
         isPlaying={isPlaying}
         onTogglePlay={() => setIsPlaying((p) => !p)}
+        onRestartSim={() => {
+          setSimTime(0);
+          simTimeRef.current = 0;
+          setRestartNonce((n) => n + 1);
+          setBoundaryHit(null);
+        }}
         timeSpeed={timeSpeed}
         onSetSpeed={setTimeSpeed}
         showMotionCurves={showMotionCurves}
@@ -1031,9 +1037,12 @@ export const FormaBlockStudio: React.FC<FormaBlockStudioProps> = ({
                 onStartExecution={() => setExecutionStarted(true)}
                 onStopExecution={() => setExecutionStarted(false)}
                 onManualBroadcast={(eventName) =>
-                  setManualBroadcasts((prev) => [...prev, { eventName, time: simTimeRef.current }])
+                  setManualBroadcasts((prev) => [
+                    ...prev,
+                    { id: `mb_${Date.now()}_${prev.length}`, eventName, time: simTimeRef.current },
+                  ])
                 }
-                signalEdges={eventResolution.signalEdges}
+                signalEdges={eventResolution.edges}
                 onLoadStudioPreset={(pid) => {
                   const found = STUDIO_PRESETS.find((p) => p.id === pid);
                   if (found) {

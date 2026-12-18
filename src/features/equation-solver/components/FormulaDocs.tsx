@@ -7,7 +7,7 @@ import { MathSymbol } from './MathText';
 interface FormulaDocsProps {
   onTryExample: (example: { inputs: string; outputs: string; contexts: string[] }) => void;
   onSaveToVault?: (formula: Omit<StoredFormula, 'id'>) => void;
-  onOpenComplexGraph?: () => void;
+  onOpenComplexGraph?: (expr?: string) => void;
 }
 
 const SUBJECT_EXAMPLES: Record<

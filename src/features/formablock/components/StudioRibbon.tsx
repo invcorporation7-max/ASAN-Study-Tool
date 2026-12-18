@@ -1,20 +1,31 @@
 import React, { useState } from 'react';
 import {
   Activity,
+  ArrowDown,
+  ArrowUpDown,
+  Blocks,
   Box,
+  Camera,
   Cast,
   ChevronDown,
   ChevronUp,
+  Circle,
+  CircleDot,
   Compass,
   Download,
+  Flag,
   FolderOpen,
+  GitFork,
   Layers,
+  Orbit,
   Pause,
   Pencil,
   Play,
+  RefreshCw,
   RotateCcw,
   Save,
   Scissors,
+  Sigma,
   Sparkles,
   Trash2,
   Upload,
@@ -33,6 +44,7 @@ type RibbonTabId = 'home' | 'insert' | 'motion' | 'slice' | 'plots' | 'view';
 interface StudioRibbonProps {
   isPlaying: boolean;
   onTogglePlay: () => void;
+  onRestartSim?: () => void;
   timeSpeed: number;
   onSetSpeed: (s: number) => void;
   showMotionCurves: boolean;
@@ -85,6 +97,7 @@ const RIBBON_TABS: { id: RibbonTabId; label: string }[] = [
 export const StudioRibbon: React.FC<StudioRibbonProps> = ({
   isPlaying,
   onTogglePlay,
+  onRestartSim,
   timeSpeed,
   onSetSpeed,
   showMotionCurves,
@@ -130,11 +143,14 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = ({
   const btnCls =
     'px-2 py-1 rounded bg-white/5 hover:bg-sky-500/20 border border-white/10 hover:border-sky-400/40 text-[11px] font-medium text-slate-200 transition whitespace-nowrap flex items-center gap-1';
 
+  const tallBtnCls =
+    'px-2.5 py-1.5 rounded-lg hover:bg-sky-500/15 border border-transparent hover:border-sky-400/35 text-[11px] font-medium text-slate-200 transition whitespace-nowrap flex flex-col items-center justify-center gap-1 min-w-[46px]';
+
   return (
-    <div className="rounded-xl bg-[#0a1222] border border-sky-400/25 shrink-0">
+    <div className="rounded-xl bg-[#071122] border border-sky-400/25 shrink-0">
       {/* Tier 1: Tab Bar & Quick Access Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-sky-400/15 bg-[#070d1a] rounded-t-xl">
-        <div className="flex items-center gap-2 overflow-x-auto studio-scroll-x">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-sky-400/15 bg-[#050b17] rounded-t-xl">
+        <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className="flex items-center gap-1.5 pr-2 border-r border-sky-400/20">
             <div className="w-6 h-6 rounded-md bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300">
               <Box className="w-3.5 h-3.5" />
@@ -249,78 +265,192 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = ({
 
       {/* Tier 2: Command Band */}
       {!collapsed && (
-        <div className="h-[68px] px-3 py-1.5 flex items-center gap-3 overflow-x-auto studio-scroll-x">
+        <div className="min-h-[76px] px-3 py-1.5 flex items-stretch gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {activeTab === 'home' && (
             <>
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={onTogglePlay} className={btnCls}>
-                    {isPlaying ? <Pause className="w-3 h-3 text-sky-300" /> : <Play className="w-3 h-3 text-emerald-300" />}
-                    {isPlaying ? 'Pause' : 'Play'}
-                  </button>
-                  {[0.5, 1, 2].map((sp) => (
-                    <button
-                      key={sp}
-                      type="button"
-                      onClick={() => onSetSpeed(sp)}
-                      className={`px-1.5 py-1 rounded text-[10px] font-mono-tabular border ${
-                        Math.abs(timeSpeed - sp) < 0.05
-                          ? 'bg-sky-500/30 border-sky-400/60 text-sky-200'
-                          : 'bg-white/5 border-white/10 text-slate-300'
-                      }`}
-                    >
-                      {sp}x
-                    </button>
-                  ))}
-                  <button type="button" onClick={onToggleCurves} className={btnCls}>
+              {/* Simulation Controls Group */}
+              <div className="flex items-center gap-1.5 pr-3 border-r border-sky-400/15 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => (onRestartSim ? onRestartSim() : onResetAll())}
+                  title="Restart simulation from t = 0.00s"
+                  className="h-[58px] px-3 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 flex flex-col items-center justify-center gap-1 transition whitespace-nowrap"
+                >
+                  <Flag className="w-4 h-4 text-emerald-400" />
+                  <span className="text-[11px] font-semibold">Restart</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onTogglePlay}
+                  title={isPlaying ? 'Pause simulation' : 'Play simulation'}
+                  className="h-[58px] px-3.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-sky-200 flex flex-col items-center justify-center gap-1 transition whitespace-nowrap"
+                >
+                  {isPlaying ? (
+                    <Pause className="w-4 h-4 text-slate-100" />
+                  ) : (
+                    <Play className="w-4 h-4 text-emerald-300" />
+                  )}
+                  <span className="text-[11px] font-semibold">{isPlaying ? 'Pause' : 'Play'}</span>
+                </button>
+
+                <div className="flex flex-col justify-between h-[58px] gap-1">
+                  <div className="inline-flex items-center rounded-md bg-[#040914] border border-white/10 p-0.5">
+                    {[0.5, 1, 2].map((sp) => {
+                      const active = Math.abs(timeSpeed - sp) < 0.05;
+                      return (
+                        <button
+                          key={sp}
+                          type="button"
+                          onClick={() => onSetSpeed(sp)}
+                          className={`px-2 py-0.5 rounded text-[11px] font-mono-tabular font-semibold transition ${
+                            active
+                              ? 'bg-sky-500 text-slate-950 shadow-xs'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {sp}x
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleCurves}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-medium flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                      showMotionCurves
+                        ? 'bg-sky-500/15 border-sky-400/45 text-slate-100'
+                        : 'bg-white/5 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    <Activity className="w-3.5 h-3.5 text-amber-400" />
                     {showMotionCurves ? 'Paths On' : 'Paths Off'}
                   </button>
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">Events & Playback</span>
               </div>
 
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
-                <div className="flex items-center gap-1">
-                  {(['cube', 'sphere', 'hollow_sphere', 'ring', 'equation_shape'] as ShapeKind[]).map((k) => (
-                    <button key={k} type="button" onClick={() => onQuickAddShape(k)} className={btnCls}>
-                      {k === 'hollow_sphere' ? 'Hollow' : k === 'equation_shape' ? 'Equation' : k}
-                    </button>
-                  ))}
-                </div>
-                <span className="text-[9.5px] text-center text-slate-400">Quick Add</span>
-              </div>
-
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => onOpenTab('motion')} className={btnCls}>Animate</button>
-                  {['float', 'spin', 'orbit', 'fall'].map((m) => (
-                    <button key={m} type="button" onClick={() => onQuickApplyMotion(m)} className={`${btnCls} capitalize`}>
-                      {m}
-                    </button>
-                  ))}
-                </div>
-                <span className="text-[9.5px] text-center text-slate-400">Easy Motion</span>
-              </div>
-
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => onOpenTab('home')} className={btnCls}><FolderOpen className="w-3 h-3 text-sky-300" /> Gallery</button>
-                  <button type="button" onClick={() => onOpenTab('interpret')} className={btnCls}><Sparkles className="w-3 h-3 text-violet-300" /> Interpret</button>
-                  <button type="button" onClick={() => onOpenTab('frames')} className={btnCls}><Compass className="w-3 h-3 text-amber-300" /> Ref Frames</button>
-                  <button type="button" onClick={() => onOpenTab('plot-studio')} className={btnCls}><Activity className="w-3 h-3 text-cyan-300" /> 2D/3D Plots</button>
-                  <button type="button" onClick={() => onOpenTab('blocks')} className={btnCls}>Blocks</button>
-                  <button type="button" onClick={() => onOpenTab('objects')} className={btnCls}>Objects</button>
-                </div>
-                <span className="text-[9.5px] text-center text-slate-400">Studios & Frames</span>
-              </div>
-
-              <div className="flex flex-col justify-between h-full">
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={onResetAll} className={btnCls}>
-                    <RotateCcw className="w-3 h-3" /> Reset All
+              {/* Quick Add Group */}
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
+                <div className="flex items-center gap-0.5">
+                  <button type="button" onClick={() => onQuickAddShape('cube')} className={tallBtnCls}>
+                    <Box className="w-4 h-4 text-cyan-400" />
+                    <span>Cube</span>
+                  </button>
+                  <button type="button" onClick={() => onQuickAddShape('sphere')} className={tallBtnCls}>
+                    <Circle className="w-4 h-4 text-sky-400" />
+                    <span>Sphere</span>
+                  </button>
+                  <button type="button" onClick={() => onQuickAddShape('hollow_sphere')} className={tallBtnCls}>
+                    <CircleDot className="w-4 h-4 text-amber-400" />
+                    <span>Hollow</span>
+                  </button>
+                  <button type="button" onClick={() => onQuickAddShape('ring')} className={tallBtnCls}>
+                    <CircleDot className="w-4 h-4 text-emerald-400" />
+                    <span>Ring</span>
+                  </button>
+                  <button type="button" onClick={() => onQuickAddShape('equation_shape')} className={tallBtnCls}>
+                    <Sigma className="w-4 h-4 text-violet-400" />
+                    <span>Equation</span>
                   </button>
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">Project</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Quick Add</span>
+              </div>
+
+              {/* Easy Motion Group */}
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={() => onOpenTab('motion')} className={tallBtnCls}>
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span>Animate</span>
+                  </button>
+                  <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onQuickApplyMotion('float')}
+                      className="px-1.5 py-0.5 rounded hover:bg-sky-500/15 text-[11px] font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <ArrowUpDown className="w-3.5 h-3.5 text-sky-400" />
+                      Float
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickApplyMotion('orbit')}
+                      className="px-1.5 py-0.5 rounded hover:bg-sky-500/15 text-[11px] font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Orbit className="w-3.5 h-3.5 text-amber-400" />
+                      Orbit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickApplyMotion('spin')}
+                      className="px-1.5 py-0.5 rounded hover:bg-sky-500/15 text-[11px] font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+                      Spin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickApplyMotion('fall')}
+                      className="px-1.5 py-0.5 rounded hover:bg-sky-500/15 text-[11px] font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5 text-rose-400" />
+                      Fall
+                    </button>
+                  </div>
+                </div>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Easy Motion</span>
+              </div>
+
+              {/* Context & Frames Group */}
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => onOpenTab('interpret')} className={tallBtnCls}>
+                    <Sparkles className="w-4 h-4 text-violet-400" />
+                    <span>Interpret</span>
+                  </button>
+                  <button type="button" onClick={() => onOpenTab('frames')} className={tallBtnCls}>
+                    <Camera className="w-4 h-4 text-emerald-400" />
+                    <span>Ref Frames</span>
+                  </button>
+                  <div className="flex flex-col gap-1 ml-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenTab('blocks')}
+                      className="px-2.5 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-semibold text-sky-200 flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Blocks className="w-3.5 h-3.5 text-cyan-300" />
+                      OO Blocks
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTab('nodes')}
+                      className="px-2.5 py-0.5 rounded-md hover:bg-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <GitFork className="w-3.5 h-3.5 text-amber-400" />
+                      Nodes
+                    </button>
+                  </div>
+                </div>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Context &amp; Frames</span>
+              </div>
+
+              {/* Gallery, Plots & Reset Group */}
+              <div className="flex flex-col justify-between shrink-0">
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => onOpenTab('home')} className={tallBtnCls}>
+                    <FolderOpen className="w-4 h-4 text-sky-300" />
+                    <span>Gallery</span>
+                  </button>
+                  <button type="button" onClick={() => onOpenTab('plot-studio')} className={tallBtnCls}>
+                    <Compass className="w-4 h-4 text-cyan-300" />
+                    <span>Plots</span>
+                  </button>
+                  <button type="button" onClick={onResetAll} className={tallBtnCls}>
+                    <RotateCcw className="w-4 h-4 text-slate-300" />
+                    <span>Reset</span>
+                  </button>
+                </div>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Project</span>
               </div>
             </>
           )}

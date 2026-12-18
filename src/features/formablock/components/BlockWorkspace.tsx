@@ -277,7 +277,7 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
               </div>
             )}
 
-            {(b.type === 'event_broadcast' || b.type === 'event_when_received') && (
+            {(b.type === 'event_broadcast' || b.type === 'event_listen') && (
               <input
                 value={b.eventName || ''}
                 onChange={(e) =>
@@ -297,7 +297,7 @@ export const BlockWorkspace: React.FC<BlockWorkspaceProps> = ({
           <div className="text-[10.5px] font-bold text-emerald-300">Active OO Signal Edges ({signalEdges.length})</div>
           {signalEdges.slice(0, 6).map((se, i) => (
             <div key={i} className="text-[10px] font-mono text-slate-300">
-              {se.senderName} → [{se.eventName}] → {se.receiverName}
+              {se.senderName || se.fromObjectName} → [{se.eventName}] → {se.receiverName || se.toObjectName}
             </div>
           ))}
         </div>

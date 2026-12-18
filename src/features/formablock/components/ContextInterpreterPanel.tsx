@@ -138,8 +138,9 @@ export const ContextInterpreterPanel: React.FC<ContextInterpreterPanelProps> = (
               key={s.id}
               type="button"
               onClick={() => {
-                setPrompt(s.prompt);
-                handleAnalyzeLocal(s.prompt);
+                const txt = (s as any).prompt || (s as any).text || '';
+                setPrompt(txt);
+                handleAnalyzeLocal(txt);
               }}
               className="px-2 py-0.5 rounded-full bg-slate-900 hover:bg-violet-500/20 border border-slate-700 hover:border-violet-400/50 text-[10px] text-slate-300 flex items-center gap-1"
             >

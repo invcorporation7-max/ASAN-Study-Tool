@@ -4,10 +4,13 @@ export interface Vec3D {
   z: number;
 }
 
+export type Vec3 = Vec3D;
+
 export interface VectorAnalysis {
   vector: Vec3D;
   magnitude: number;
   unitVector: Vec3D;
+  unit?: Vec3D;
   alphaDeg: number;
   betaDeg: number;
   gammaDeg: number;
@@ -35,6 +38,8 @@ export interface VectorPreset {
   mode: '2d' | '3d';
   vecA: string;
   vecB: string;
+  a?: string;
+  b?: string;
 }
 
 export const VECTOR_PRESETS: VectorPreset[] = [
@@ -106,6 +111,7 @@ export function analyzeVector(v: Vec3D): VectorAnalysis {
     vector: v,
     magnitude: mag,
     unitVector: u,
+    unit: u,
     alphaDeg,
     betaDeg,
     gammaDeg,

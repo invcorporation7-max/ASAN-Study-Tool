@@ -109,6 +109,7 @@ import {
 import {
   COMPUTER_LAB_LAYOUT_UPDATED_EVENT,
   loadComputerLabLayoutPrefs,
+  matchesScopedStudioShortcut,
 } from '../lib/workspacePrefs';
 import type { ComputerLabComponentId, ComputerLabLayoutPrefs } from '../types';
 
@@ -454,6 +455,33 @@ export const ComputerLabView: React.FC = () => {
       }
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchesScopedStudioShortcut(e, 'labModeLearning', userKey)) {
+        e.preventDefault();
+        handleSelectLabMode('learning');
+      } else if (matchesScopedStudioShortcut(e, 'labModePractice', userKey)) {
+        e.preventDefault();
+        handleSelectLabMode('practice');
+      } else if (matchesScopedStudioShortcut(e, 'labModeExam', userKey)) {
+        e.preventDefault();
+        handleSelectLabMode('exam');
+      } else if (matchesScopedStudioShortcut(e, 'labResetBench', userKey)) {
+        e.preventDefault();
+        handleResetStarter();
+      } else if (matchesScopedStudioShortcut(e, 'labToggleNotebook', userKey)) {
+        e.preventDefault();
+        if (labMode === 'exam') {
+          setExamSubTab((prev) => (prev === 'booklet' ? 'editor' : 'booklet'));
+        } else {
+          setShowInlineIpo((prev) => !prev);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleConfirmExamSetup = (fullMarks: number, durationMin: number) => {
     setFullMarksPromptOpen(false);

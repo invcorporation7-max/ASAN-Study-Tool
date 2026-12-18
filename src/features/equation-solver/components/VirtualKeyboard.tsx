@@ -521,9 +521,9 @@ export const VirtualKeyboard: React.FC<{ defaultTargetId?: string }> = ({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#090D16] border border-slate-800 rounded px-2.5 py-1.5">
               <div className="text-slate-300 truncate">
-                <span className="text-cyan-300 font-mono font-bold mr-1.5">{activeGreek.glyph}</span>
-                <span className="text-slate-400">({activeGreek.asciiName}):</span>{' '}
-                <span>{activeGreek.jeeMeanings.join(' · ')}</span>
+                <span className="text-cyan-300 font-mono font-bold mr-1.5">{activeGreek.symbol}</span>
+                <span className="text-slate-400">({activeGreek.ascii}):</span>{' '}
+                <span>{activeGreek.jeeMeanings.map((m) => m.meaning).join(' · ')}</span>
               </div>
               <button
                 type="button"
@@ -537,19 +537,19 @@ export const VirtualKeyboard: React.FC<{ defaultTargetId?: string }> = ({
             <div className="grid grid-cols-5 sm:grid-cols-10 gap-1">
               {GREEK_SYMBOL_DEFS.map((g) => (
                 <button
-                  key={g.asciiName}
+                  key={g.ascii}
                   type="button"
                   onMouseEnter={() => setActiveGreek(g)}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     setActiveGreek(g);
-                    insertText(greekMode === 'symbol' ? g.glyph : g.asciiName, 0, true);
+                    insertText(greekMode === 'symbol' ? g.symbol : g.ascii, 0, true);
                   }}
-                  title={`${g.glyph} (${g.asciiName}) — ${g.shortMeaning}`}
+                  title={`${g.symbol} (${g.ascii}) — ${g.shortMeaning}`}
                   className="py-1.5 px-1 rounded border border-slate-800 bg-[#111827] hover:border-cyan-500/50 hover:bg-slate-800 flex flex-col items-center leading-tight"
                 >
-                  <span className="text-sm font-mono text-cyan-200">{g.glyph}</span>
-                  <span className="text-[9px] text-slate-400 truncate max-w-full">{g.asciiName}</span>
+                  <span className="text-sm font-mono text-cyan-200">{g.symbol}</span>
+                  <span className="text-[9px] text-slate-400 truncate max-w-full">{g.ascii}</span>
                 </button>
               ))}
             </div>

@@ -69,6 +69,8 @@ import { ScratchBlockBuilder } from './ScratchBlockBuilder';
 import { StepDerivation } from './StepDerivation';
 import { VectorLab } from './VectorLab';
 import { VirtualKeyboard } from './VirtualKeyboard';
+import { useAuth } from '../../../context/AuthContext';
+import { matchesScopedStudioShortcut } from '../../../lib/workspacePrefs';
 
 export interface UniversalSolverSubsectionProps {
   embedded?: boolean;
@@ -107,6 +109,8 @@ export const UniversalSolverSubsection: React.FC<UniversalSolverSubsectionProps>
   onTabChange,
   onExitSubsection,
 }) => {
+  const { dbUser, isGuest } = useAuth();
+  const userKey = isGuest ? 'guest' : dbUser?.uid || String(dbUser?.id || 'guest');
   const [internalTab, setInternalTab] = useState<AppTab>(initialTab);
   const activeTab = externalTab ?? internalTab;
 
@@ -114,6 +118,29 @@ export const UniversalSolverSubsection: React.FC<UniversalSolverSubsectionProps>
     setInternalTab(next);
     onTabChange?.(next);
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchesScopedStudioShortcut(e, 'eqSolverMain', userKey)) {
+        e.preventDefault();
+        setTab('solver');
+      } else if (matchesScopedStudioShortcut(e, 'eqSolverBlocks', userKey)) {
+        e.preventDefault();
+        setTab('blocks');
+      } else if (matchesScopedStudioShortcut(e, 'eqSolverDiagram', userKey)) {
+        e.preventDefault();
+        setTab('diagram');
+      } else if (matchesScopedStudioShortcut(e, 'eqSolverGraphs', userKey)) {
+        e.preventDefault();
+        setTab('graph-vectors');
+      } else if (matchesScopedStudioShortcut(e, 'eqSolverDocs', userKey)) {
+        e.preventDefault();
+        setTab('docs');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   // Vault, Active Contexts & Symbol Preferences
   const [formulas, setFormulas] = useState<StoredFormula[]>(() => loadFormulas());
@@ -1042,8 +1069,8 @@ export const UniversalSolverSubsection: React.FC<UniversalSolverSubsectionProps>
             saveFormulas(next);
             showToast('Saved formula from Docs to Vault.');
           }}
-          onOpenComplexGraph={(expr) => {
-            setGraphComplexInit(expr);
+          onOpenComplexGraph={(expr?: string) => {
+            setGraphComplexInit(expr || '');
             setTab('graph-vectors');
           }}
         />

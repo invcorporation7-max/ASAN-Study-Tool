@@ -9,6 +9,7 @@ import {
   parseQuestionToBlocks,
   type BlockCategory,
   type ScratchBlock,
+  type ClarifyingAction,
 } from '../engine/questionBlocks';
 import { solveSystem } from '../engine/solver';
 import type { SavedSymbolPreferences, StoredFormula } from '../engine/types';
@@ -119,17 +120,17 @@ export const ScratchBlockBuilder: React.FC<ScratchBlockBuilderProps> = ({
   }, [solveResult, program.blocks]);
 
   const addBlock = (tpl: (typeof SCRATCH_PALETTE)[number]) => {
+    const val = tpl.defaultExpr || tpl.value || '0';
     const newB: ScratchBlock = {
       id: `blk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       category: tpl.category,
       symbol: tpl.symbol,
       label: tpl.label,
       valueMode: tpl.valueMode,
-      value: tpl.defaultExpr || tpl.value || '0',
-      valueExpr: tpl.defaultExpr || tpl.value || '0',
+      value: val,
+      valueExpr: val,
       unit: tpl.defaultUnit || tpl.unit || '',
       contextHint: tpl.contextHint,
-      contexts: tpl.contexts,
     };
     setProgram((p) => ({ ...p, blocks: [...p.blocks, newB] }));
   };
@@ -249,7 +250,9 @@ export const ScratchBlockBuilder: React.FC<ScratchBlockBuilderProps> = ({
                 onSendToMainSolver({
                   question: questionText,
                   inputs: compiled.inputParams,
-                  outputs: compiled.outputs || (compiled.outputParams ? compiled.outputParams.join(', ') : '') || '',
+                  outputs: Array.isArray(compiled.outputs)
+                    ? compiled.outputs.join(', ')
+                    : (compiled.outputs || compiled.outputParams || ''),
                   contexts: compiled.contexts || compiled.contextTags || [],
                 })
               }
@@ -505,7 +508,11 @@ export const ScratchBlockBuilder: React.FC<ScratchBlockBuilderProps> = ({
       <AiFallbackConsent
         question={questionText}
         inputParams={compiled.inputParams}
-        outputParams={compiled.outputs || compiled.outputParams}
+        outputParams={
+          Array.isArray(compiled.outputs)
+            ? compiled.outputs.join(', ')
+            : compiled.outputs || compiled.outputParams
+        }
         missingSymbols={missingTargets}
         needsFallback={missingTargets.length > 0}
         onApplyAiResult={handleApplyAiResult}

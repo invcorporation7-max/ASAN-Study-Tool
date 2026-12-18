@@ -15,6 +15,7 @@ export interface ScratchBlock {
   label: string;
   valueMode: BlockValueMode;
   value: string;
+  valueExpr?: string;
   unit: string;
   sourcePhrase?: string;
   isImplicit?: boolean;
@@ -42,6 +43,7 @@ export interface ClarifyingOption {
   id: string;
   label: string;
   actions: ClarifyingAction[];
+  action?: ClarifyingAction;
 }
 
 export interface ClarifyingQuestion {
@@ -60,13 +62,18 @@ export interface ScratchProgram {
   questionText: string;
   blocks: ScratchBlock[];
   suggestedContexts: string[];
+  contexts?: string[];
   highlightedTokens: HighlightedToken[];
+  highlights?: any[];
   notes: string[];
 }
 
 export interface CompiledScratchProgram {
   inputParams: string;
   outputParams: string;
+  outputs?: string | string[];
+  contexts?: string[];
+  contextTags?: string[];
   unitConversions: UnitConversionRecord[];
   symbolicVars: string[];
 }
@@ -80,6 +87,9 @@ export interface PaletteItem {
   value: string;
   unit: string;
   contextHint: string;
+  defaultExpr?: string;
+  defaultUnit?: string;
+  contexts?: string[];
 }
 
 export const SCRATCH_PALETTE: PaletteItem[] = [

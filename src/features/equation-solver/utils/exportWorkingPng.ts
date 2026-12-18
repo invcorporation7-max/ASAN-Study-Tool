@@ -53,15 +53,15 @@ export function formatMathSymbolPlain(symbol: string): string {
     return `${ctx}.${formatMathSymbolPlain(sym)}`;
   }
   const greek = splitGreekDisplay(symbol);
-  if (greek) {
-    return greek.sub ? `${greek.glyph}${toSub(greek.sub)}` : greek.glyph;
+  if (greek && greek.isGreek) {
+    return greek.sub ? `${greek.base}${toSub(greek.sub)}` : greek.base;
   }
   const uIdx = symbol.indexOf('_');
   if (uIdx > 0) {
     const base = symbol.slice(0, uIdx);
     const sub = symbol.slice(uIdx + 1);
     const gBase = getGreekSymbolDef(base);
-    return `${gBase ? gBase.glyph : base}${toSub(sub)}`;
+    return `${gBase ? gBase.symbol : base}${toSub(sub)}`;
   }
   return symbol;
 }

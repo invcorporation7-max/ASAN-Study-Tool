@@ -55,14 +55,24 @@ import {
   DEFAULT_DASHBOARD_WIDGET_ORDER,
   DEFAULT_HIDDEN_WIDGETS,
   DEFAULT_WIDGET_SIZES,
+  WEATHER_PREFS_UPDATED_EVENT,
   getCountdownRemaining,
   isCountdownPinned,
   loadCountdownPins,
   loadDashboardPrefs,
+  loadWeatherPrefs,
   saveDashboardPrefs,
+  saveWeatherPrefs,
   toggleCountdownPin,
 } from '../lib/workspacePrefs';
 import { WORKSPACE_STATES_HYDRATED_EVENT } from '../lib/workspaceStateSync';
+import {
+  buildWeatherStudyBriefing,
+  fetchLiveWeather,
+  type LiveWeatherData,
+  type WeatherStudyPrefs,
+} from '../lib/weatherFocusEngine';
+import { WeatherBriefingModal, WeatherFocusWidgetCard } from './WeatherFocusWidget';
 import type {
   AdminPointTransactionsResponse,
   CalendarEventItem,
@@ -197,19 +207,80 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return () => window.removeEventListener(EXAM_LEDGER_UPDATED_EVENT, sync);
   }, []);
 
+  const [weatherPrefs, setWeatherPrefs] = useState<WeatherStudyPrefs>(() => loadWeatherPrefs(userKey));
+  const [liveWeather, setLiveWeather] = useState<LiveWeatherData | null>(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [weatherModalOpen, setWeatherModalOpen] = useState<boolean>(
+    () => loadWeatherPrefs(userKey).showModalOnDashboardOpen
+  );
+
+  const weatherBriefing = useMemo(() => {
+    if (!liveWeather) return null;
+    return buildWeatherStudyBriefing(liveWeather, weatherPrefs);
+  }, [liveWeather, weatherPrefs]);
+
+  const loadWeatherNow = useMemo(
+    () => async (activePrefs: WeatherStudyPrefs) => {
+      setWeatherLoading(true);
+      setWeatherError(null);
+      let lat = activePrefs.latitude;
+      let lon = activePrefs.longitude;
+      let city = activePrefs.cityName;
+
+      if (activePrefs.useGeolocation && typeof navigator !== 'undefined' && navigator.geolocation) {
+        try {
+          const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: false,
+              timeout: 4000,
+              maximumAge: 600_000,
+            });
+          });
+          lat = Number(pos.coords.latitude.toFixed(4));
+          lon = Number(pos.coords.longitude.toFixed(4));
+          city = `Local GPS (${lat.toFixed(2)}°, ${lon.toFixed(2)}°)`;
+        } catch {
+          // Keep user's saved fallback city coordinates cleanly
+        }
+      }
+
+      try {
+        const fresh = await fetchLiveWeather(lat, lon, city);
+        setLiveWeather(fresh);
+      } catch (err) {
+        setWeatherError(err instanceof Error ? err.message : 'Unable to fetch weather');
+      } finally {
+        setWeatherLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const wp = loadWeatherPrefs(userKey);
+    setWeatherPrefs(wp);
+    void loadWeatherNow(wp);
+  }, [userKey, loadWeatherNow]);
+
   useEffect(() => {
     const reload = () => {
       setPrefs(loadDashboardPrefs(userKey));
       setPinState(loadCountdownPins(userKey));
+      const nextWp = loadWeatherPrefs(userKey);
+      setWeatherPrefs(nextWp);
+      void loadWeatherNow(nextWp);
     };
     reload();
     window.addEventListener(DASHBOARD_PREFS_UPDATED_EVENT, reload);
+    window.addEventListener(WEATHER_PREFS_UPDATED_EVENT, reload);
     window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, reload);
     return () => {
       window.removeEventListener(DASHBOARD_PREFS_UPDATED_EVENT, reload);
+      window.removeEventListener(WEATHER_PREFS_UPDATED_EVENT, reload);
       window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, reload);
     };
-  }, [userKey]);
+  }, [userKey, loadWeatherNow]);
 
   useEffect(() => {
     let active = true;
@@ -632,6 +703,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>,
         false
+      );
+    }
+
+    if (widgetId === 'weather-focus') {
+      return wrapWidgetTile(
+        'weather-focus',
+        <WeatherFocusWidgetCard
+          weather={liveWeather}
+          briefing={weatherBriefing}
+          prefs={weatherPrefs}
+          loading={weatherLoading}
+          error={weatherError}
+          onRefresh={() => void loadWeatherNow(weatherPrefs)}
+          onOpenModal={() => setWeatherModalOpen(true)}
+          onOpenSettings={() => {
+            onNavigate('plans');
+            requestAnimationFrame(() => {
+              document
+                .getElementById('supernav-plans-weather')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+          }}
+          onNavigate={onNavigate}
+        />
       );
     }
 
@@ -1953,6 +2048,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 grid-flow-row-dense items-stretch">
         {prefs.order.map((wId) => renderWidget(wId))}
       </div>
+
+      {/* Weather Focus & Study Strategy Dashboard Open Modal */}
+      <WeatherBriefingModal
+        open={weatherModalOpen}
+        weather={liveWeather}
+        briefing={weatherBriefing}
+        prefs={weatherPrefs}
+        onClose={() => setWeatherModalOpen(false)}
+        onToggleShowOnOpen={(nextVal) => {
+          const updated = saveWeatherPrefs(userKey, { showModalOnDashboardOpen: nextVal });
+          setWeatherPrefs(updated);
+        }}
+        onOpenSettings={() => {
+          onNavigate('plans');
+          requestAnimationFrame(() => {
+            document
+              .getElementById('supernav-plans-weather')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }}
+        onNavigate={onNavigate}
+      />
     </div>
   );
 };

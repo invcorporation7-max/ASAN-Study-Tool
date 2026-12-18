@@ -55,6 +55,7 @@ import {
   CHEM_LAB_SPECS_UPDATED_EVENT,
   DEFAULT_CHEM_LAB_SPECS,
   loadChemLabSpecs,
+  matchesScopedStudioShortcut,
 } from '../lib/workspacePrefs';
 import {
   CONTRIBUTOR_MODULES_UPDATED_EVENT,
@@ -963,6 +964,33 @@ export const ChemistryLabView: React.FC = () => {
     setTitrationIndicator(preset.defaultIndicator);
     setBenchNotice(`Titration apparatus configured: ${preset.title}`);
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchesScopedStudioShortcut(e, 'labModeLearning', userKey)) {
+        e.preventDefault();
+        handleSelectLabMode('learning');
+      } else if (matchesScopedStudioShortcut(e, 'labModePractice', userKey)) {
+        e.preventDefault();
+        handleSelectLabMode('practice');
+      } else if (matchesScopedStudioShortcut(e, 'labModeExam', userKey)) {
+        e.preventDefault();
+        handleSelectLabMode('exam');
+      } else if (matchesScopedStudioShortcut(e, 'labResetBench', userKey)) {
+        e.preventDefault();
+        handleResetFreshBench();
+      } else if (matchesScopedStudioShortcut(e, 'labToggleNotebook', userKey)) {
+        e.preventDefault();
+        if (labMode === 'exam') {
+          setExamSubTab((prev) => (prev === 'booklet' ? 'bench' : 'booklet'));
+        } else {
+          setModalMode((prev) => (prev === 'notebook' ? null : 'notebook'));
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleConfirmExamSetup = (fullMarks: number, durationMin: number) => {
     setFullMarksPromptOpen(false);

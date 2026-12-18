@@ -13,11 +13,13 @@ import type {
   SidenavAppearancePrefs,
 } from '../types';
 import { saveWorkspaceStateToDb } from './workspaceStateSync';
+import { DEFAULT_WEATHER_PREFS, type WeatherStudyPrefs } from './weatherFocusEngine';
 
 export const DASHBOARD_PREFS_UPDATED_EVENT = 'asan-dashboard-prefs-updated';
 
 export const DEFAULT_DASHBOARD_WIDGET_ORDER: DashboardWidgetId[] = [
   'metrics',
+  'weather-focus',
   'exam-tracker',
   'exam-countdowns',
   'forum-highlights',
@@ -59,6 +61,7 @@ const AUTO_HIDDEN_OPTIONAL_SET = new Set<DashboardWidgetId>(DEFAULT_HIDDEN_WIDGE
 
 export const DEFAULT_WIDGET_SIZES: Record<DashboardWidgetId, DashboardTileSize> = {
   metrics: { colSpan: 2, rowSpan: 1 },
+  'weather-focus': { colSpan: 2, rowSpan: 1 },
   'exam-tracker': { colSpan: 2, rowSpan: 1 },
   'exam-countdowns': { colSpan: 2, rowSpan: 1 },
   'forum-highlights': { colSpan: 1, rowSpan: 1 },
@@ -89,6 +92,10 @@ export const DASHBOARD_WIDGET_META: Record<
   metrics: {
     label: 'Study Overview Metrics',
     description: 'Pending tasks, completed tasks, calendar events, and study time cards.',
+  },
+  'weather-focus': {
+    label: 'Weather Focus & Study Strategy',
+    description: 'Live local weather condition, focus power %, productive hours, and weather-tailored study guidance.',
   },
   'exam-tracker': {
     label: 'Exam Ledger Dashboard',
@@ -687,7 +694,7 @@ export function saveGeneralActionShortcuts(userKey: string, map: GeneralActionSh
   saveWorkspaceStateToDb(userKey, 'general_action_shortcuts', map);
 }
 
-// --- APP-SPECIFIC SHORTCUTS (3D MOTION VISUALIZER CAMERA & STUDIO ACTIONS) ---
+// --- APP-SPECIFIC SHORTCUTS (3D STUDIO, LABS, EQUATION SOLVER, WHITEBOARDS, EXAM TRACKER) ---
 export type StudioShortcutId =
   | 'cameraForward'
   | 'cameraBackward'
@@ -704,7 +711,29 @@ export type StudioShortcutId =
   | 'studioPlayPause'
   | 'studioUndo'
   | 'studioRedo'
-  | 'studioRestart';
+  | 'studioRestart'
+  | 'labModeLearning'
+  | 'labModePractice'
+  | 'labModeExam'
+  | 'labResetBench'
+  | 'labToggleNotebook'
+  | 'eqSolverMain'
+  | 'eqSolverBlocks'
+  | 'eqSolverDiagram'
+  | 'eqSolverGraphs'
+  | 'eqSolverDocs'
+  | 'wbToolPen'
+  | 'wbToolEraser'
+  | 'wbToolLaser'
+  | 'wbToolSelect'
+  | 'wbPrevPage'
+  | 'wbNextPage'
+  | 'wbAddPage'
+  | 'examNewEntry'
+  | 'examTabExams'
+  | 'examTabAnalytics'
+  | 'examTabVault'
+  | 'examOpenTimer';
 
 export type StudioShortcutMap = Partial<Record<StudioShortcutId, string>>;
 
@@ -727,13 +756,47 @@ export const DEFAULT_STUDIO_SHORTCUTS: StudioShortcutMap = {
   studioUndo: 'Ctrl+Z',
   studioRedo: 'Ctrl+Y',
   studioRestart: 'R',
+  labModeLearning: 'Shift+1',
+  labModePractice: 'Shift+2',
+  labModeExam: 'Shift+3',
+  labResetBench: 'Shift+R',
+  labToggleNotebook: 'Shift+N',
+  eqSolverMain: 'Shift+M',
+  eqSolverBlocks: 'Shift+B',
+  eqSolverDiagram: 'Shift+D',
+  eqSolverGraphs: 'Shift+G',
+  eqSolverDocs: 'Shift+H',
+  wbToolPen: 'P',
+  wbToolEraser: 'E',
+  wbToolLaser: 'L',
+  wbToolSelect: 'V',
+  wbPrevPage: '[',
+  wbNextPage: ']',
+  wbAddPage: 'Shift+N',
+  examNewEntry: 'Shift+N',
+  examTabExams: 'Shift+E',
+  examTabAnalytics: 'Shift+A',
+  examTabVault: 'Shift+V',
+  examOpenTimer: 'Shift+T',
 };
 
 export interface StudioShortcutCatalogEntry {
   id: StudioShortcutId;
   label: string;
-  group: 'Camera Movement (3D Visualizer)' | 'Camera Rotation (3D Visualizer)' | '3D Studio Actions';
-  app: '3D Motion Visualizer';
+  group:
+    | 'Camera Movement (3D Visualizer)'
+    | 'Camera Rotation (3D Visualizer)'
+    | '3D Studio Actions'
+    | 'ASAN Virtual Labs (Physics, Chem, Bio, CS)'
+    | 'Equation Solver Redirects'
+    | 'Whiteboards (ASAN Paper Studio)'
+    | 'Exam Tracker Actions';
+  app:
+    | '3D Motion Visualizer'
+    | 'ASAN Virtual Labs'
+    | 'Equation Solver'
+    | 'Whiteboards Studio'
+    | 'Exam Tracker';
 }
 
 export const STUDIO_SHORTCUT_CATALOG: StudioShortcutCatalogEntry[] = [
@@ -753,6 +816,36 @@ export const STUDIO_SHORTCUT_CATALOG: StudioShortcutCatalogEntry[] = [
   { id: 'studioUndo', label: 'Undo Studio Change', group: '3D Studio Actions', app: '3D Motion Visualizer' },
   { id: 'studioRedo', label: 'Redo Studio Change', group: '3D Studio Actions', app: '3D Motion Visualizer' },
   { id: 'studioRestart', label: 'Restart Simulation (t = 0.00s)', group: '3D Studio Actions', app: '3D Motion Visualizer' },
+
+  // ASAN Labs Functionalities
+  { id: 'labModeLearning', label: 'Switch Lab to Learning Mode', group: 'ASAN Virtual Labs (Physics, Chem, Bio, CS)', app: 'ASAN Virtual Labs' },
+  { id: 'labModePractice', label: 'Switch Lab to Practice Mode', group: 'ASAN Virtual Labs (Physics, Chem, Bio, CS)', app: 'ASAN Virtual Labs' },
+  { id: 'labModeExam', label: 'Switch Lab to Exam Mode', group: 'ASAN Virtual Labs (Physics, Chem, Bio, CS)', app: 'ASAN Virtual Labs' },
+  { id: 'labResetBench', label: 'Reset Active Lab Workbench / Apparatus', group: 'ASAN Virtual Labs (Physics, Chem, Bio, CS)', app: 'ASAN Virtual Labs' },
+  { id: 'labToggleNotebook', label: 'Toggle Lab Observation Log / Notebook', group: 'ASAN Virtual Labs (Physics, Chem, Bio, CS)', app: 'ASAN Virtual Labs' },
+
+  // Equation Solver Redirects
+  { id: 'eqSolverMain', label: 'Open Main Universal Solver Tab', group: 'Equation Solver Redirects', app: 'Equation Solver' },
+  { id: 'eqSolverBlocks', label: 'Redirect to Word Question Block Builder', group: 'Equation Solver Redirects', app: 'Equation Solver' },
+  { id: 'eqSolverDiagram', label: 'Redirect to Physical Diagram & FBD Studio', group: 'Equation Solver Redirects', app: 'Equation Solver' },
+  { id: 'eqSolverGraphs', label: 'Redirect to Function Graphs & Vector Lab', group: 'Equation Solver Redirects', app: 'Equation Solver' },
+  { id: 'eqSolverDocs', label: 'Redirect to Formula Vault & Docs', group: 'Equation Solver Redirects', app: 'Equation Solver' },
+
+  // Whiteboards (ASAN Paper)
+  { id: 'wbToolPen', label: 'Select Freehand Pen Tool', group: 'Whiteboards (ASAN Paper Studio)', app: 'Whiteboards Studio' },
+  { id: 'wbToolEraser', label: 'Select Stroke / Area Eraser', group: 'Whiteboards (ASAN Paper Studio)', app: 'Whiteboards Studio' },
+  { id: 'wbToolLaser', label: 'Select Presentation Laser Pointer', group: 'Whiteboards (ASAN Paper Studio)', app: 'Whiteboards Studio' },
+  { id: 'wbToolSelect', label: 'Select Lasso / Move Elements', group: 'Whiteboards (ASAN Paper Studio)', app: 'Whiteboards Studio' },
+  { id: 'wbPrevPage', label: 'Previous A4 Page', group: 'Whiteboards (ASAN Paper Studio)', app: 'Whiteboards Studio' },
+  { id: 'wbNextPage', label: 'Next A4 Page', group: 'Whiteboards (ASAN Paper Studio)', app: 'Whiteboards Studio' },
+  { id: 'wbAddPage', label: 'Insert New Blank A4 Page', group: 'Whiteboards (ASAN Paper Studio)', app: 'Whiteboards Studio' },
+
+  // Exam Tracker
+  { id: 'examNewEntry', label: 'Open Add New Exam Dialog', group: 'Exam Tracker Actions', app: 'Exam Tracker' },
+  { id: 'examTabExams', label: 'Switch to Exams Ledger Tab', group: 'Exam Tracker Actions', app: 'Exam Tracker' },
+  { id: 'examTabAnalytics', label: 'Switch to Score Analytics Tab', group: 'Exam Tracker Actions', app: 'Exam Tracker' },
+  { id: 'examTabVault', label: 'Switch to Question Vault Tab', group: 'Exam Tracker Actions', app: 'Exam Tracker' },
+  { id: 'examOpenTimer', label: 'Launch Exam Hall Timer from Ledger', group: 'Exam Tracker Actions', app: 'Exam Tracker' },
 ];
 
 const VALID_STUDIO_SHORTCUT_IDS = new Set<StudioShortcutId>(
@@ -769,6 +862,7 @@ export function loadStudioShortcuts(userKey: string): StudioShortcutMap {
     if (!raw) return { ...DEFAULT_STUDIO_SHORTCUTS };
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_STUDIO_SHORTCUTS };
+    if (Object.keys(parsed).length === 0) return {};
     const clean: StudioShortcutMap = {};
     for (const [k, v] of Object.entries(parsed)) {
       if (VALID_STUDIO_SHORTCUT_IDS.has(k as StudioShortcutId) && typeof v === 'string') {
@@ -776,10 +870,49 @@ export function loadStudioShortcuts(userKey: string): StudioShortcutMap {
         if (norm) clean[k as StudioShortcutId] = norm;
       }
     }
+    // Upgrade legacy 3D-only shortcut profiles with new Labs/EqSolver/Whiteboard/Exam defaults if not yet present
+    if (!('labModeLearning' in parsed) && !('wbToolPen' in parsed) && !('examNewEntry' in parsed)) {
+      return { ...DEFAULT_STUDIO_SHORTCUTS, ...clean };
+    }
     return clean;
   } catch {
     return { ...DEFAULT_STUDIO_SHORTCUTS };
   }
+}
+
+export function isGeneralShortcutClash(userKey: string, combo: string): boolean {
+  const norm = normalizeShortcutCombo(combo);
+  if (!norm) return false;
+  const appShortcuts = loadAppShortcuts(userKey);
+  for (const v of Object.values(appShortcuts)) {
+    if (v && normalizeShortcutCombo(v) === norm) return true;
+  }
+  const genShortcuts = loadGeneralActionShortcuts(userKey);
+  for (const v of Object.values(genShortcuts)) {
+    if (v && normalizeShortcutCombo(v) === norm) return true;
+  }
+  return false;
+}
+
+export function matchesScopedStudioShortcut(
+  e: KeyboardEvent,
+  shortcutId: StudioShortcutId,
+  userKey: string,
+  mapOverride?: StudioShortcutMap
+): boolean {
+  if (e.defaultPrevented || e.repeat) return false;
+  if (typeof document !== 'undefined' && document.body.dataset.recordingShortcut === '1') return false;
+  if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return false;
+
+  const combo = formatKeyboardEventCombo(e, { allowSingleKey: true });
+  if (!combo) return false;
+
+  // Guard: never trigger an app-specific shortcut if that key combo is bound to a general shortcut
+  if (isGeneralShortcutClash(userKey, combo)) return false;
+
+  const map = mapOverride || loadStudioShortcuts(userKey);
+  const assigned = map[shortcutId];
+  return Boolean(assigned && normalizeShortcutCombo(assigned) === combo);
 }
 
 export function saveStudioShortcuts(userKey: string, map: StudioShortcutMap): void {
@@ -1484,4 +1617,131 @@ export function saveChemLabSpecs(
 export function resetChemLabSpecs(userKey: string): ChemistryLabSpecs {
   return saveChemLabSpecs(userKey, { ...DEFAULT_CHEM_LAB_SPECS });
 }
+
+// --- WEATHER FOCUS & STUDY STRATEGY PREFERENCES ---
+export const WEATHER_PREFS_UPDATED_EVENT = 'asan-weather-prefs-updated';
+
+function weatherPrefKey(userKey: string): string {
+  return `asan_weather_prefs_v1_${userKey || 'guest'}`;
+}
+
+export function loadWeatherPrefs(userKey: string): WeatherStudyPrefs {
+  try {
+    const raw = localStorage.getItem(weatherPrefKey(userKey));
+    if (!raw) return { ...DEFAULT_WEATHER_PREFS };
+    const parsed = JSON.parse(raw) as Partial<WeatherStudyPrefs>;
+    return {
+      showModalOnDashboardOpen:
+        typeof parsed.showModalOnDashboardOpen === 'boolean'
+          ? parsed.showModalOnDashboardOpen
+          : DEFAULT_WEATHER_PREFS.showModalOnDashboardOpen,
+      useGeolocation:
+        typeof parsed.useGeolocation === 'boolean'
+          ? parsed.useGeolocation
+          : DEFAULT_WEATHER_PREFS.useGeolocation,
+      cityName: typeof parsed.cityName === 'string' && parsed.cityName.trim() ? parsed.cityName : DEFAULT_WEATHER_PREFS.cityName,
+      latitude:
+        typeof parsed.latitude === 'number' && Number.isFinite(parsed.latitude)
+          ? parsed.latitude
+          : DEFAULT_WEATHER_PREFS.latitude,
+      longitude:
+        typeof parsed.longitude === 'number' && Number.isFinite(parsed.longitude)
+          ? parsed.longitude
+          : DEFAULT_WEATHER_PREFS.longitude,
+      tempUnit: parsed.tempUnit === 'F' ? 'F' : 'C',
+      studyChronotype:
+        parsed.studyChronotype === 'early-bird' || parsed.studyChronotype === 'night-owl'
+          ? parsed.studyChronotype
+          : 'balanced',
+    };
+  } catch {
+    return { ...DEFAULT_WEATHER_PREFS };
+  }
+}
+
+export function saveWeatherPrefs(
+  userKey: string,
+  partial: Partial<WeatherStudyPrefs>
+): WeatherStudyPrefs {
+  const current = loadWeatherPrefs(userKey);
+  const next: WeatherStudyPrefs = { ...current, ...partial };
+  try {
+    localStorage.setItem(weatherPrefKey(userKey), JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(WEATHER_PREFS_UPDATED_EVENT, { detail: { userKey, prefs: next } })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+  saveWorkspaceStateToDb(userKey, 'weather_prefs', next);
+  return next;
+}
+
+// --- INFINITE CALENDAR NAVIGATION MODE PREFERENCE ---
+export type CalendarNavMode = 'infinite-scroll' | 'paged-arrows';
+export const CALENDAR_NAV_MODE_UPDATED_EVENT = 'asan-calendar-nav-mode-updated';
+
+function calendarNavModeKey(userKey: string): string {
+  return `asan_calendar_nav_mode_v1_${userKey || 'guest'}`;
+}
+
+export function loadCalendarNavMode(userKey: string): CalendarNavMode {
+  try {
+    const raw = localStorage.getItem(calendarNavModeKey(userKey));
+    return raw === 'paged-arrows' ? 'paged-arrows' : 'infinite-scroll';
+  } catch {
+    return 'infinite-scroll';
+  }
+}
+
+export function saveCalendarNavMode(userKey: string, mode: CalendarNavMode): CalendarNavMode {
+  try {
+    localStorage.setItem(calendarNavModeKey(userKey), mode);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(CALENDAR_NAV_MODE_UPDATED_EVENT, { detail: { userKey, mode } })
+      );
+    }
+  } catch {
+    // ignore
+  }
+  saveWorkspaceStateToDb(userKey, 'calendar_nav_mode', mode);
+  return mode;
+}
+
+// --- SIDENAV VIEW MODE (FIXED / THUMBNAIL / COLLAPSED) ---
+export type SidenavViewMode = 'fixed' | 'thumbnail' | 'collapsed';
+export const SIDENAV_VIEW_MODE_UPDATED_EVENT = 'asan-sidenav-view-mode-updated';
+
+function sidenavViewModeKey(userKey: string): string {
+  return `asan_sidenav_view_mode_v1_${userKey || 'guest'}`;
+}
+
+export function loadSidenavViewMode(userKey: string): SidenavViewMode {
+  try {
+    const raw = localStorage.getItem(sidenavViewModeKey(userKey));
+    if (raw === 'thumbnail' || raw === 'collapsed' || raw === 'fixed') return raw;
+    return 'fixed';
+  } catch {
+    return 'fixed';
+  }
+}
+
+export function saveSidenavViewMode(userKey: string, mode: SidenavViewMode): SidenavViewMode {
+  try {
+    localStorage.setItem(sidenavViewModeKey(userKey), mode);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(SIDENAV_VIEW_MODE_UPDATED_EVENT, { detail: { userKey, mode } })
+      );
+    }
+  } catch {
+    // ignore
+  }
+  saveWorkspaceStateToDb(userKey, 'sidenav_view_mode', mode);
+  return mode;
+}
+
 

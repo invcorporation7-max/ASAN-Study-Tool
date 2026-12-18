@@ -799,9 +799,10 @@ export interface ExamCountdownItem {
 }
 
 export type DashboardWidgetId =
+  | 'metrics'
+  | 'weather-focus'
   | 'exam-tracker'
   | 'exam-countdowns'
-  | 'metrics'
   | 'tasks'
   | 'schedule'
   | 'monthly-calendar'

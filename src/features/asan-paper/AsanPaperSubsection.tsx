@@ -91,6 +91,8 @@ import { CompanionPairModal } from './components/CompanionPairModal';
 import { SharePrintModal } from './components/SharePrintModal';
 import { MobileStylusPad } from './components/MobileStylusPad';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { useAuth } from '../../context/AuthContext';
+import { matchesScopedStudioShortcut } from '../../lib/workspacePrefs';
 
 interface HistorySnapshot {
   title: string;
@@ -135,6 +137,9 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
   useEffect(() => {
     setRoomId(defaultRoomId);
   }, [defaultRoomId]);
+
+  const { dbUser, isGuest } = useAuth();
+  const userKey = isGuest ? 'guest' : dbUser?.uid || String(dbUser?.id || 'guest');
 
   const initialUi = useMemo(() => loadPersistedUiState(roomId), [roomId]);
   const [storedProfile, setStoredProfile] = useState(() => loadAsanUserProfile());
@@ -467,12 +472,47 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
         setSetCenterMode(false);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
         void handlePasteClipboard();
+      } else if (matchesScopedStudioShortcut(e, 'wbToolPen', userKey)) {
+        e.preventDefault();
+        setActiveTool('pen');
+      } else if (matchesScopedStudioShortcut(e, 'wbToolEraser', userKey)) {
+        e.preventDefault();
+        setActiveTool('eraser-stroke');
+      } else if (matchesScopedStudioShortcut(e, 'wbToolLaser', userKey)) {
+        e.preventDefault();
+        setActiveTool('laser');
+      } else if (matchesScopedStudioShortcut(e, 'wbToolSelect', userKey)) {
+        e.preventDefault();
+        setActiveTool('select');
+      } else if (matchesScopedStudioShortcut(e, 'wbPrevPage', userKey)) {
+        e.preventDefault();
+        if (activePageIndex > 0 && board.pages[activePageIndex - 1]) {
+          setActivePageId(board.pages[activePageIndex - 1].id);
+        }
+      } else if (matchesScopedStudioShortcut(e, 'wbNextPage', userKey)) {
+        e.preventDefault();
+        if (activePageIndex < board.pages.length - 1 && board.pages[activePageIndex + 1]) {
+          setActivePageId(board.pages[activePageIndex + 1].id);
+        }
+      } else if (matchesScopedStudioShortcut(e, 'wbAddPage', userKey) && !readOnly) {
+        e.preventDefault();
+        const pg = createDefaultPage(board.pages.length, activePage.template || 'blank', activePage.tint);
+        pg.width = activePage.width || A4_WIDTH;
+        pg.height = activePage.height || A4_HEIGHT;
+        pushHistoryImmediate(board);
+        collab.addPage(pg);
+        setActivePageId(pg.id);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    activePage.height,
     activePage.id,
+    activePage.template,
+    activePage.tint,
+    activePage.width,
+    activePageIndex,
     board,
     collab,
     handlePasteClipboard,
@@ -481,6 +521,7 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
     pushHistoryImmediate,
     readOnly,
     selectedIds,
+    userKey,
   ]);
 
   // Insertion Handlers

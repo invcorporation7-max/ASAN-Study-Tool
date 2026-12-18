@@ -3,8 +3,10 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  Calendar,
   Check,
   ChevronDown,
+  CloudSun,
   CloudUpload,
   Code2,
   Download,
@@ -22,6 +24,7 @@ import {
   LayoutDashboard,
   Lock,
   Mail,
+  MapPin,
   Moon,
   MousePointer,
   Palette,
@@ -73,6 +76,7 @@ import {
 import { buildAllLocalBackupBundle, loadBootVisualPrefs, saveBootVisualPrefs } from '../lib/localWorkspaceStore';
 import {
   APP_SHORTCUT_CATALOG,
+  CALENDAR_NAV_MODE_UPDATED_EVENT,
   CHEM_LAB_SPECS_UPDATED_EVENT,
   COMPUTER_LAB_COMPONENT_META,
   COMPUTER_LAB_LAYOUT_UPDATED_EVENT,
@@ -86,11 +90,15 @@ import {
   GENERAL_ACTION_SHORTCUT_CATALOG,
   SIDENAV_ANIMATION_OPTIONS,
   SIDENAV_PREFS_UPDATED_EVENT,
+  SIDENAV_VIEW_MODE_UPDATED_EVENT,
   STUDIO_SHORTCUT_CATALOG,
   SUGGESTED_APP_SHORTCUTS,
+  WEATHER_PREFS_UPDATED_EVENT,
+  type CalendarNavMode,
   type GeneralActionShortcutId,
   type GeneralActionShortcutMap,
   type MeasurementLeastCounts,
+  type SidenavViewMode,
   type StopwatchPrefs,
   type StudioShortcutId,
   type StudioShortcutMap,
@@ -98,22 +106,27 @@ import {
   formatKeyboardEventCombo,
   formatLeastCountLabel,
   getEffectiveStopwatchLeastCountUs,
+  isGeneralShortcutClash,
   loadAppShortcuts,
+  loadCalendarNavMode,
   loadChemLabSpecs,
   loadComputerLabLayoutPrefs,
   loadDashboardPrefs,
   loadGeneralActionShortcuts,
   loadMeasurementLeastCounts,
   loadSidenavPrefs,
+  loadSidenavViewMode,
   loadStopwatchPrefs,
   loadStudioShortcuts,
   loadSuperNavHoverPrefs,
+  loadWeatherPrefs,
   remeasureComputerStopwatchLeastCount,
   resetChemLabSpecs,
   resetComputerLabLayoutPrefs,
   resetMeasurementLeastCounts,
   resetSidenavPrefs,
   saveAppShortcuts,
+  saveCalendarNavMode,
   saveChemLabSpecs,
   saveComputerLabLayoutPrefs,
   saveDashboardPrefs,
@@ -121,9 +134,12 @@ import {
   saveManualStopwatchLeastCount,
   saveMeasurementLeastCounts,
   saveSidenavPrefs,
+  saveSidenavViewMode,
   saveStudioShortcuts,
   saveSuperNavHoverPrefs,
+  saveWeatherPrefs,
 } from '../lib/workspacePrefs';
+import { searchCityGeocode, type WeatherStudyPrefs } from '../lib/weatherFocusEngine';
 import type {
   AppShortcutMap,
   CardRadiusOption,
@@ -562,6 +578,21 @@ export const PlansView: React.FC<PlansViewProps> = ({
     loadChemLabSpecs(userKey)
   );
   const [labSpecsNotice, setLabSpecsNotice] = useState<string | null>(null);
+  const [weatherPrefs, setWeatherPrefs] = useState<WeatherStudyPrefs>(() =>
+    loadWeatherPrefs(userKey)
+  );
+  const [cityQuery, setCityQuery] = useState('');
+  const [cityResults, setCityResults] = useState<
+    Array<{ name: string; country: string; admin1?: string; latitude: number; longitude: number }>
+  >([]);
+  const [searchingCity, setSearchingCity] = useState(false);
+  const [weatherCityNotice, setWeatherCityNotice] = useState<string | null>(null);
+  const [calendarNavMode, setCalendarNavMode] = useState<CalendarNavMode>(() =>
+    loadCalendarNavMode(userKey)
+  );
+  const [sidenavViewMode, setSidenavViewMode] = useState<SidenavViewMode>(() =>
+    loadSidenavViewMode(userKey)
+  );
 
   useEffect(() => {
     setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
@@ -569,6 +600,9 @@ export const PlansView: React.FC<PlansViewProps> = ({
     setDashboardPrefs(loadDashboardPrefs(userKey));
     setComputerLabLayout(loadComputerLabLayoutPrefs(userKey));
     setChemSpecs(loadChemLabSpecs(userKey));
+    setWeatherPrefs(loadWeatherPrefs(userKey));
+    setCalendarNavMode(loadCalendarNavMode(userKey));
+    setSidenavViewMode(loadSidenavViewMode(userKey));
   }, [userKey]);
 
   useEffect(() => {
@@ -576,15 +610,24 @@ export const PlansView: React.FC<PlansViewProps> = ({
     const syncSide = () => setSidenavPrefs(loadSidenavPrefs(userKey));
     const syncComp = () => setComputerLabLayout(loadComputerLabLayoutPrefs(userKey));
     const syncChem = () => setChemSpecs(loadChemLabSpecs(userKey));
+    const syncWeather = () => setWeatherPrefs(loadWeatherPrefs(userKey));
+    const syncCalNav = () => setCalendarNavMode(loadCalendarNavMode(userKey));
+    const syncSideMode = () => setSidenavViewMode(loadSidenavViewMode(userKey));
     window.addEventListener(DASHBOARD_PREFS_UPDATED_EVENT, syncDash);
     window.addEventListener(SIDENAV_PREFS_UPDATED_EVENT, syncSide);
     window.addEventListener(COMPUTER_LAB_LAYOUT_UPDATED_EVENT, syncComp);
     window.addEventListener(CHEM_LAB_SPECS_UPDATED_EVENT, syncChem);
+    window.addEventListener(WEATHER_PREFS_UPDATED_EVENT, syncWeather);
+    window.addEventListener(CALENDAR_NAV_MODE_UPDATED_EVENT, syncCalNav);
+    window.addEventListener(SIDENAV_VIEW_MODE_UPDATED_EVENT, syncSideMode);
     return () => {
       window.removeEventListener(DASHBOARD_PREFS_UPDATED_EVENT, syncDash);
       window.removeEventListener(SIDENAV_PREFS_UPDATED_EVENT, syncSide);
       window.removeEventListener(COMPUTER_LAB_LAYOUT_UPDATED_EVENT, syncComp);
       window.removeEventListener(CHEM_LAB_SPECS_UPDATED_EVENT, syncChem);
+      window.removeEventListener(WEATHER_PREFS_UPDATED_EVENT, syncWeather);
+      window.removeEventListener(CALENDAR_NAV_MODE_UPDATED_EVENT, syncCalNav);
+      window.removeEventListener(SIDENAV_VIEW_MODE_UPDATED_EVENT, syncSideMode);
     };
   }, [userKey]);
 
@@ -757,13 +800,21 @@ export const PlansView: React.FC<PlansViewProps> = ({
       } else if (recordingTarget.scope === 'studio') {
         const studioId = recordingTarget.id;
         const targetEntry = STUDIO_SHORTCUT_CATALOG.find((item) => item.id === studioId);
+        if (isGeneralShortcutClash(userKey, combo)) {
+          setShortcutNotice(
+            `Cannot assign ${combo} to ${targetEntry?.label || studioId} because it is already used as a General Shortcut.`
+          );
+          setRecordingTarget(null);
+          return;
+        }
         setStudioShortcutMap((prev) => {
           const next: StudioShortcutMap = { ...prev };
           let replacedLabel: string | null = null;
           for (const [sk, existing] of Object.entries(next) as [StudioShortcutId, string | undefined][]) {
-            if (sk !== studioId && existing === combo) {
+            const candidate = STUDIO_SHORTCUT_CATALOG.find((c) => c.id === sk);
+            if (sk !== studioId && existing === combo && candidate?.app === targetEntry?.app) {
               delete next[sk];
-              replacedLabel = STUDIO_SHORTCUT_CATALOG.find((c) => c.id === sk)?.label || sk;
+              replacedLabel = candidate?.label || sk;
             }
           }
           next[studioId] = combo;
@@ -1627,15 +1678,71 @@ export const PlansView: React.FC<PlansViewProps> = ({
           </div>
         </div>
 
-        {/* Sidenav Open Animations, Theme Edge Glow & Background Dimming */}
+        {/* Sidemenu View Modes, Open Animations, Theme Edge Glow & Background Dimming */}
         <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-4">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-2.5">
+            <div>
+              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                Desktop Sidemenu View Mode
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Switch between fixing the full navigation menu on the page (no background dimming), shrinking to hoverable icon thumbnails, or collapsing the drawer completely.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  {
+                    id: 'fixed' as SidenavViewMode,
+                    title: 'Fix Menu on Page',
+                    desc: 'Pinned full menu on desktop; workspace never dims on hover.',
+                  },
+                  {
+                    id: 'thumbnail' as SidenavViewMode,
+                    title: 'Shrink to Thumbnails',
+                    desc: 'Compact icon rail; hover any thumbnail to smoothly expand & dim.',
+                  },
+                  {
+                    id: 'collapsed' as SidenavViewMode,
+                    title: 'Collapse Sidemenu',
+                    desc: 'Maximizes canvas; open or hover edge drawer when needed.',
+                  },
+                ]
+              ).map((m) => {
+                const active = sidenavViewMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      const updated = saveSidenavViewMode(userKey, m.id);
+                      setSidenavViewMode(updated);
+                    }}
+                    className={`rounded-lg border p-2.5 text-left transition ${
+                      active
+                        ? 'border-blue-600 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 ring-1 ring-blue-500/40'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-400'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {m.title}
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                      {m.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
                 Sidenav Open &amp; Close Animations, Theme Glow &amp; Backdrop Dimming
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Customize how the left navigation drawer reveals, highlights its edges in your active Light/Dark or custom visual theme, and dims the workspace behind it.
+                Customize how the navigation drawer reveals and highlights edges. Background dim applies only when hovering or expanding Thumbnail or Collapsed menus (never for Fixed mode).
               </p>
             </div>
             <button
@@ -1785,6 +1892,277 @@ export const PlansView: React.FC<PlansViewProps> = ({
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Weather Focus & Calendar Navigation Preferences */}
+      <div
+        id="supernav-plans-weather"
+        className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 asan-card-hover"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <CloudSun className="h-4 w-4 text-sky-600 dark:text-cyan-400 shrink-0" />
+              <span>Weather-Powered Focus &amp; Study Strategy</span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Configure live local weather forecasts, focus power briefing popup behavior, location search, and temperature display.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Open Weather Strategy Popup Automatically
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Displays your live forecast, study prescription, quote, and top ASAN feature each time Dashboard opens.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={weatherPrefs.showModalOnDashboardOpen}
+              onClick={() => {
+                const updated = saveWeatherPrefs(userKey, {
+                  showModalOnDashboardOpen: !weatherPrefs.showModalOnDashboardOpen,
+                });
+                setWeatherPrefs(updated);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                weatherPrefs.showModalOnDashboardOpen
+                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 dark:bg-cyan-500'
+                  : 'border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  weatherPrefs.showModalOnDashboardOpen ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Use Device GPS Location
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Detects local weather automatically via browser geolocation (or choose a fixed city below).
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={weatherPrefs.useGeolocation}
+              onClick={() => {
+                const updated = saveWeatherPrefs(userKey, {
+                  useGeolocation: !weatherPrefs.useGeolocation,
+                });
+                setWeatherPrefs(updated);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                weatherPrefs.useGeolocation
+                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 dark:bg-cyan-500'
+                  : 'border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  weatherPrefs.useGeolocation ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+          <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 bg-slate-50/50 dark:bg-slate-950/40">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-sky-600 dark:text-cyan-400" />
+                Saved Forecast City: <span className="text-blue-600 dark:text-cyan-400">{weatherPrefs.cityName}</span>
+              </span>
+              <span className="font-mono text-[10px] text-slate-500">
+                {weatherPrefs.latitude.toFixed(2)}, {weatherPrefs.longitude.toFixed(2)}
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={cityQuery}
+                onChange={(e) => setCityQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (!cityQuery.trim()) return;
+                    setSearchingCity(true);
+                    setWeatherCityNotice(null);
+                    void searchCityGeocode(cityQuery)
+                      .then((res) => {
+                        setCityResults(res);
+                        if (res.length === 0) setWeatherCityNotice('No matching cities found.');
+                      })
+                      .catch(() => setWeatherCityNotice('Unable to search city right now.'))
+                      .finally(() => setSearchingCity(false));
+                  }
+                }}
+                placeholder="Search city (e.g. Mumbai, Kolkata, London)..."
+                className="flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                disabled={searchingCity || !cityQuery.trim()}
+                onClick={() => {
+                  if (!cityQuery.trim()) return;
+                  setSearchingCity(true);
+                  setWeatherCityNotice(null);
+                  void searchCityGeocode(cityQuery)
+                    .then((res) => {
+                      setCityResults(res);
+                      if (res.length === 0) setWeatherCityNotice('No matching cities found.');
+                    })
+                    .catch(() => setWeatherCityNotice('Unable to search city right now.'))
+                    .finally(() => setSearchingCity(false));
+                }}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {searchingCity ? 'Searching...' : 'Search'}
+              </button>
+            </div>
+            {weatherCityNotice && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">{weatherCityNotice}</p>
+            )}
+            {cityResults.length > 0 && (
+              <div className="space-y-1 max-h-36 overflow-y-auto pt-1">
+                {cityResults.map((c, idx) => (
+                  <button
+                    key={`${c.name}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      const updated = saveWeatherPrefs(userKey, {
+                        cityName: c.name,
+                        latitude: c.latitude,
+                        longitude: c.longitude,
+                        useGeolocation: false,
+                      });
+                      setWeatherPrefs(updated);
+                      setCityResults([]);
+                      setCityQuery('');
+                      setWeatherCityNotice(`Updated weather city to ${c.name} (${c.country}).`);
+                    }}
+                    className="w-full text-left rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs hover:border-blue-500 flex items-center justify-between"
+                  >
+                    <span className="font-medium text-slate-800 dark:text-slate-100">
+                      {c.name}{c.admin1 ? `, ${c.admin1}` : ''}
+                    </span>
+                    <span className="text-[11px] text-slate-500">{c.country}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 bg-slate-50/50 dark:bg-slate-950/40">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Temperature Unit
+              </span>
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
+                {(['C', 'F'] as const).map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => setWeatherPrefs(saveWeatherPrefs(userKey, { tempUnit: u }))}
+                    className={`rounded-md px-3 py-1 text-xs font-semibold ${
+                      weatherPrefs.tempUnit === u
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    °{u}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Study Chronotype
+              </span>
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
+                {(
+                  [
+                    ['early-bird', 'Early Bird'],
+                    ['balanced', 'Balanced'],
+                    ['night-owl', 'Night Owl'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setWeatherPrefs(saveWeatherPrefs(userKey, { studyChronotype: id }))}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+                      weatherPrefs.studyChronotype === id
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Infinite Calendar Alternative Option */}
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+            <Calendar className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+            <span>Infinite Calendar Display Mode</span>
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Choose between continuous infinite vertical scrolling or paged single-month browsing with previous/next arrow buttons and Month/Year selectors.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {(
+              [
+                {
+                  id: 'infinite-scroll' as CalendarNavMode,
+                  title: 'Infinite Scroll Stream',
+                  desc: 'Scroll continuously through consecutive months seamlessly.',
+                },
+                {
+                  id: 'paged-arrows' as CalendarNavMode,
+                  title: 'Paged Arrow & Dropdown View',
+                  desc: 'Navigate one month at a time using Prev/Next arrows and Month/Year dropdowns.',
+                },
+              ]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setCalendarNavMode(saveCalendarNavMode(userKey, opt.id))}
+                className={`rounded-lg border p-3 text-left transition ${
+                  calendarNavMode === opt.id
+                    ? 'border-blue-600 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 ring-1 ring-blue-500/40'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 hover:border-blue-400'
+                }`}
+              >
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  {opt.title}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {opt.desc}
+                </div>
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -4353,12 +4731,12 @@ export const PlansView: React.FC<PlansViewProps> = ({
                     setStudioShortcutMap(next);
                     saveStudioShortcuts(userKey, next);
                     setRecordingTarget(null);
-                    setShortcutNotice('Restored default 3D Motion Visualizer camera and studio shortcuts.');
+                    setShortcutNotice('Restored default app-specific shortcuts (3D Studio, Labs, Solver, Whiteboards, Exam Tracker).');
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Restore 3D Defaults
+                  Restore App Defaults
                 </button>
                 <button
                   type="button"
@@ -4366,7 +4744,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
                     setStudioShortcutMap({});
                     saveStudioShortcuts(userKey, {});
                     setRecordingTarget(null);
-                    setShortcutNotice('Cleared all 3D Motion Visualizer shortcuts.');
+                    setShortcutNotice('Cleared all app-specific shortcuts.');
                   }}
                   className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
@@ -4380,6 +4758,10 @@ export const PlansView: React.FC<PlansViewProps> = ({
                 'Camera Movement (3D Visualizer)',
                 'Camera Rotation (3D Visualizer)',
                 '3D Studio Actions',
+                'ASAN Virtual Labs (Physics, Chem, Bio, CS)',
+                'Equation Solver Redirects',
+                'Whiteboards (ASAN Paper Studio)',
+                'Exam Tracker Actions',
               ] as const
             ).map((groupName) => (
               <div key={groupName} className="space-y-2.5">
@@ -4492,7 +4874,7 @@ export interface AboutCreatorsViewProps {
 export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate }) => {
   const [contributors, setContributors] = useState<CreditContributorItem[]>([]);
   const [loadingCredits, setLoadingCredits] = useState(true);
-  const [olderVersionsOpen, setOlderVersionsOpen] = useState(false);
+  const [olderVersionsOpen, setOlderVersionsOpen] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -4654,7 +5036,7 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         </ul>
       </div>
 
-      {/* Previous Releases Accordion (v1.14 down to v1.6) */}
+      {/* Previous Releases Accordion (v1.15 down to v1.6) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 asan-card-hover">
         <button
           type="button"
@@ -4664,10 +5046,10 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         >
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.14 to v1.6</span>
+              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.15 to v1.6</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click to {olderVersionsOpen ? 'collapse' : 'expand'} archive headings from previous releases.
+              Click to {olderVersionsOpen ? 'collapse' : 'expand'} release highlights from v1.15 and earlier updates.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -4684,6 +5066,9 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
 
         {olderVersionsOpen && (
           <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+            <div className="p-2.5 rounded-lg bg-blue-50/70 dark:bg-cyan-950/30 border border-blue-200/80 dark:border-cyan-800/50">
+              <span className="font-mono font-bold text-blue-800 dark:text-cyan-300">Release v1.15:</span> Quantitative Chemistry Lab Renovation (5-shelf reagent/acid/solvent rack, volumetric burette &amp; pipette titration presets, upside-down dry test tube rack), Physics Instrument Overhaul (Vernier Caliper, Screw Gauge &amp; Spherometer jaws + zero-error calibration), Computer Lab Unified Workbench Drawer, and Exam Tracker EXAMLEDGER Question Vault
+            </div>
             <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
               <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.14:</span> Token Highlighting, IPO Dry-Run Debugger, Divided Chemistry Shelves, Volumetric Titration &amp; Popups, ASAN Paper Precision Fixes, SuperNav Drawer Animations
             </div>

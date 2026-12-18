@@ -26,6 +26,7 @@ export interface ParsedUnit {
   toSiOffset: number;
   isAffineTemp: boolean;
   isDimensionless: boolean;
+  isAngle?: boolean;
   dim: DimVec;
 }
 

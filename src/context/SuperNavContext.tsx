@@ -77,6 +77,7 @@ import {
   Terminal,
   Ticket,
   Timer,
+  TrendingUp,
   Triangle,
   Users,
   Video,
@@ -853,6 +854,22 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
       },
     ],
   },
+  'study-pulse': {
+    appId: 'study-pulse',
+    title: 'StudyPulse',
+    subtitle: 'Telemetry & Forecast',
+    defaultSubView: 'q',
+    items: [
+      { id: 'profile', label: 'Student Profile', shortHint: '11-Trait Calibration', icon: Sliders, group: 'Calibration' },
+      { id: 'q', label: 'Plan vs Reality', shortHint: '10 Questions & Habits', icon: ListChecks, group: 'Daily Log' },
+      { id: 'blocks', label: 'Time-Block Ledger', shortHint: 'Planned vs Actual Slots', icon: Clock, group: 'Daily Log' },
+      { id: 'tests', label: 'Recent Tests', shortHint: 'MRQ & Error Log', icon: BarChart3, group: 'Assessments' },
+      { id: 'exams', label: 'Future Exams', shortHint: 'APF Pressure Load', icon: Compass, group: 'Assessments' },
+      { id: 'weather', label: 'Weather & Climate', shortHint: 'Open-Meteo Index', icon: Cloud, group: 'Context' },
+      { id: 'history', label: 'Regularity Log', shortHint: 'CRQ & Streaks', icon: History, group: 'Context' },
+      { id: 'trends', label: 'Trends & Graphs', shortHint: 'PQ & Weather Charts', icon: TrendingUp, group: 'Context' },
+    ],
+  },
   more: {
     appId: 'more',
     title: 'More Features',
@@ -897,6 +914,7 @@ export const SuperNavProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     whiteboards: 'home',
     notes: 'home',
     'contributor-console': 'hub',
+    'study-pulse': 'q',
   });
   const [lastAction, setLastAction] = useState<SuperNavAction | null>(null);
   const [forceExpandAppsRail, setForceExpandAppsRail] = useState(false);

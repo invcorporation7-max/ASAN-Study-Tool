@@ -38,7 +38,8 @@ export type WorkspaceStateKey =
   | 'chem_lab_specs'
   | 'weather_prefs'
   | 'calendar_nav_mode'
-  | 'sidenav_view_mode';
+  | 'sidenav_view_mode'
+  | 'study_pulse_state';
 
 export const WORKSPACE_STATES_HYDRATED_EVENT = 'asan:workspace-states-hydrated';
 
@@ -122,6 +123,7 @@ function getLocalMirrorsForBootstrap(userKey: string): {
     { stateKey: 'weather_prefs', storageKey: `asan_weather_prefs_v1_${userKey}`, rawIsJson: true },
     { stateKey: 'calendar_nav_mode', storageKey: `asan_calendar_nav_mode_v1_${userKey}`, rawIsJson: false },
     { stateKey: 'sidenav_view_mode', storageKey: `asan_sidenav_view_mode_v1_${userKey}`, rawIsJson: false },
+    { stateKey: 'study_pulse_state', storageKey: `asan_study_pulse_v1_${userKey}`, rawIsJson: true },
   ];
 }
 

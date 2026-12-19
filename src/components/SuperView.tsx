@@ -928,7 +928,7 @@ export const SuperView: React.FC = () => {
             </span>
           </div>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Signed in as <strong>{dbUser?.email}</strong> · Complete user points ledger, point overrides with Tool Mail reasons, and Google Analytics 4 traffic.
+            Signed in as <strong>{dbUser?.email}</strong> · Complete user points ledger (auto-pruned after 45 days), point overrides with Tool Mail reasons, and Google Analytics 4 traffic.
           </p>
         </div>
 

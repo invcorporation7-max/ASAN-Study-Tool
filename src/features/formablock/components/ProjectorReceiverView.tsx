@@ -122,7 +122,7 @@ export const ProjectorReceiverView: React.FC<ProjectorReceiverViewProps> = ({ ro
           allFrames={snapshot.frames || []}
           cameraBehaviorMode={mode}
           fixedCameraPose={snapshot.fixedCameraGaze}
-          showReferenceFrames
+          showReferenceFrames={false}
           arenaRadius={snapshot.boundaryRadius || 24}
         />
       </div>

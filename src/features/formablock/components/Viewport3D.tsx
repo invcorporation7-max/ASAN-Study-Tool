@@ -19,7 +19,11 @@ import {
   createProceduralMaterial,
   disposeObject3DTree,
 } from '../engine/proceduralGeometry';
-import { evaluateCustomFrameAtTime, checkSimulationBoundary } from '../engine/referenceFrameEngine';
+import {
+  evaluateCustomFrameAtTime,
+  checkSimulationBoundary,
+  worldPointToFrameLocal,
+} from '../engine/referenceFrameEngine';
 import { getPlaneBasis } from '../engine/sliceMath';
 
 export interface CameraCommand {
@@ -64,7 +68,7 @@ export interface Viewport3DProps {
   captureViewBasisRef?: React.MutableRefObject<(() => CameraViewBasis | null) | null>;
   pathEditMode?: boolean;
   onUpdateObjectWaypoints?: (id: string, waypoints: Vec3Tuple[]) => void;
-  onBoundaryAutoPause?: (info: { reason: string; dist: number; limit: number }) => void;
+  onBoundaryAutoPause?: (info: { reason: string; actorKind?: 'object' | 'frame'; dist: number; limit: number }) => void;
 }
 
 function detectSoftwareGl(): boolean {
@@ -159,7 +163,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onAdjustFixedCamera,
   onAdjustFrameGaze,
   restartNonce = 0,
-  showReferenceFrames = true,
+  showReferenceFrames = false,
   hiddenFrameIds = [],
   arenaRadius = 24,
   capturePoseRef,
@@ -242,6 +246,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   } | null>(null);
 
   const dragWpRef = useRef<{ objId: string; wpIdx: number; startY: number; startPos: Vec3Tuple; plane: THREE.Plane } | null>(null);
+  const gazeDragRef = useRef<{
+    startX: number;
+    startY: number;
+    startYaw: number;
+    startPitch: number;
+    mode: 'frame_gaze' | 'fixed_gaze';
+    frameId?: string;
+  } | null>(null);
+  const localFrameGazeRef = useRef<Record<string, { yaw: number; pitch: number }>>({});
 
   useEffect(() => {
     const host = hostRef.current;
@@ -441,9 +454,45 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           }
         }
       }
+
+      if (st.cameraBehaviorMode === 'frame_gaze' && st.activeViewFrame) {
+        const fallback = localFrameGazeRef.current[st.activeViewFrame.id];
+        gazeDragRef.current = {
+          startX: ev.clientX,
+          startY: ev.clientY,
+          startYaw: st.activeViewFrame.cameraYawDeg ?? fallback?.yaw ?? 0,
+          startPitch: st.activeViewFrame.cameraPitchDeg ?? fallback?.pitch ?? -4,
+          mode: 'frame_gaze',
+          frameId: st.activeViewFrame.id,
+        };
+      } else if (st.cameraBehaviorMode === 'fixed_gaze') {
+        gazeDragRef.current = {
+          startX: ev.clientX,
+          startY: ev.clientY,
+          startYaw: st.fixedCameraPose.yawDeg,
+          startPitch: st.fixedCameraPose.pitchDeg,
+          mode: 'fixed_gaze',
+        };
+      }
     };
 
     const handlePointerMove = (ev: PointerEvent) => {
+      const gazeDrag = gazeDragRef.current;
+      if (gazeDrag) {
+        const st = propsRef.current;
+        const nextYaw = Number((gazeDrag.startYaw - (ev.clientX - gazeDrag.startX) * 0.28).toFixed(1));
+        const nextPitch = Number(
+          Math.max(-85, Math.min(85, gazeDrag.startPitch - (ev.clientY - gazeDrag.startY) * 0.22)).toFixed(1)
+        );
+        if (gazeDrag.mode === 'frame_gaze' && gazeDrag.frameId) {
+          localFrameGazeRef.current[gazeDrag.frameId] = { yaw: nextYaw, pitch: nextPitch };
+          st.onAdjustFrameGaze?.(nextYaw, nextPitch);
+        } else if (gazeDrag.mode === 'fixed_gaze') {
+          st.onAdjustFixedCamera?.({ yawDeg: nextYaw, pitchDeg: nextPitch });
+        }
+        return;
+      }
+
       const drag = dragWpRef.current;
       if (!drag) return;
       const st = propsRef.current;
@@ -465,6 +514,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     };
 
     const handlePointerUp = (ev: PointerEvent) => {
+      if (gazeDragRef.current) {
+        gazeDragRef.current = null;
+      }
       if (dragWpRef.current) {
         dragWpRef.current = null;
         controls.enabled = true;
@@ -608,13 +660,43 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         entry.group.quaternion.copy(q);
         entry.group.scale.set(state.scale[0], state.scale[1], state.scale[2]);
 
-        // Motion curves
+        // Motion curves (transformed into active reference frame when viewing relative orbit)
         let cEntry = curveLines.get(spec.id);
-        const sampled = st.showMotionCurves && visible
-          ? sampleObjectMotionCurve3D(spec, ov, evaluateObjectAtTime, t, 64)
-          : null;
-        if (sampled && sampled.points.length > 1) {
-          const cKey = JSON.stringify({ n: sampled.points.length, c: sampled.color, t: Math.round(t * 2) });
+        const inRelativeFrame = Boolean(st.activeViewFrame && st.cameraBehaviorMode === 'frame_orbit');
+        let curvePoints: Vec3Tuple[] | null = null;
+        let curveColor = state.material.color || '#38bdf8';
+
+        if (st.showMotionCurves && visible) {
+          if (inRelativeFrame && st.activeViewFrame) {
+            const steps = 64;
+            const tEnd = Math.max(0.05, t);
+            const tStart = Math.max(0, tEnd - 12);
+            const pts: Vec3Tuple[] = [];
+            for (let i = 0; i <= steps; i++) {
+              const tau = tStart + ((tEnd - tStart) * i) / steps;
+              const objPos = evaluateObjectAtTime(spec, ov, tau).position;
+              const pastFrame = evaluateCustomFrameAtTime(st.activeViewFrame, tau, st.objects, st.overrides);
+              pts.push(worldPointToFrameLocal(objPos, pastFrame));
+            }
+            if (pts.length > 1) {
+              curvePoints = pts;
+            }
+          } else {
+            const sampled = sampleObjectMotionCurve3D(spec, ov, evaluateObjectAtTime, t, 64);
+            if (sampled && sampled.points.length > 1) {
+              curvePoints = sampled.points;
+              curveColor = sampled.color;
+            }
+          }
+        }
+
+        if (curvePoints && curvePoints.length > 1) {
+          const cKey = JSON.stringify({
+            n: curvePoints.length,
+            c: curveColor,
+            f: inRelativeFrame ? st.activeViewFrame?.id : 'world',
+            t: inRelativeFrame ? Math.round(t * 10) : Math.round(t * 2),
+          });
           if (!cEntry || cEntry.key !== cKey) {
             if (cEntry) {
               scene.remove(cEntry.line);
@@ -625,12 +707,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               (cEntry.dot.material as THREE.Material).dispose();
             }
             const line = new THREE.Line(
-              new THREE.BufferGeometry().setFromPoints(sampled.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]))),
-              new THREE.LineBasicMaterial({ color: sampled.color, transparent: true, opacity: 0.75 })
+              new THREE.BufferGeometry().setFromPoints(curvePoints.map((p) => new THREE.Vector3(p[0], p[1], p[2]))),
+              new THREE.LineBasicMaterial({ color: curveColor, transparent: true, opacity: 0.78 })
             );
             const dot = new THREE.Mesh(
               new THREE.SphereGeometry(0.11, 12, 12),
-              new THREE.MeshBasicMaterial({ color: sampled.color })
+              new THREE.MeshBasicMaterial({ color: curveColor })
             );
             scene.add(line);
             scene.add(dot);
@@ -658,6 +740,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           sceneDataRef.current.boundaryWarned = true;
           st.onBoundaryAutoPause?.({
             reason: `${hit.actorName} (${hit.actorKind}) reached ${hit.distance.toFixed(1)}m > ${hit.boundaryRadius}m`,
+            actorKind: hit.actorKind,
             dist: hit.distance,
             limit: hit.boundaryRadius,
           });
@@ -774,24 +857,32 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         camera.updateProjectionMatrix();
       }
 
-      if (st.cameraBehaviorMode === 'frame_gaze' && viewFrameEval) {
+      if (st.cameraBehaviorMode === 'frame_gaze' && viewFrameEval && st.activeViewFrame) {
         controls.enabled = false;
-        const off = st.activeViewFrame?.cameraOffset || [0, 0.85, 0];
-        camera.position.set(
-          viewFrameEval.origin[0] + off[0],
-          viewFrameEval.origin[1] + off[1],
-          viewFrameEval.origin[2] + off[2]
-        );
-        const yaw = THREE.MathUtils.degToRad(st.activeViewFrame?.cameraYawDeg || 0);
-        const pitch = THREE.MathUtils.degToRad(st.activeViewFrame?.cameraPitchDeg || -6);
+        const off = st.activeViewFrame.cameraOffset || [0, 0.85, 0];
         const frameQ = new THREE.Quaternion(
           viewFrameEval.quaternion[0],
           viewFrameEval.quaternion[1],
           viewFrameEval.quaternion[2],
           viewFrameEval.quaternion[3]
+        ).normalize();
+        const rotatedOffset = new THREE.Vector3(off[0], off[1], off[2]).applyQuaternion(frameQ);
+        camera.position.set(
+          viewFrameEval.origin[0] + rotatedOffset.x,
+          viewFrameEval.origin[1] + rotatedOffset.y,
+          viewFrameEval.origin[2] + rotatedOffset.z
         );
+        const fallback = localFrameGazeRef.current[st.activeViewFrame.id];
+        const yawDeg = st.onAdjustFrameGaze
+          ? (st.activeViewFrame.cameraYawDeg ?? 0)
+          : (fallback?.yaw ?? st.activeViewFrame.cameraYawDeg ?? 0);
+        const pitchDeg = st.onAdjustFrameGaze
+          ? (st.activeViewFrame.cameraPitchDeg ?? -4)
+          : (fallback?.pitch ?? st.activeViewFrame.cameraPitchDeg ?? -4);
+        const yaw = THREE.MathUtils.degToRad(yawDeg);
+        const pitch = THREE.MathUtils.degToRad(pitchDeg);
         const localEuler = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
-        camera.quaternion.copy(frameQ.multiply(localEuler));
+        camera.quaternion.copy(frameQ.clone().multiply(localEuler));
       } else if (st.cameraBehaviorMode === 'fixed_gaze') {
         controls.enabled = false;
         const fp = st.fixedCameraPose;
@@ -863,7 +954,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   useEffect(() => {
     if (sceneDataRef.current) sceneDataRef.current.boundaryWarned = false;
-  }, [restartNonce]);
+  }, [restartNonce, arenaRadius]);
 
   useEffect(() => {
     if (!isHovered) return;
@@ -907,9 +998,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   }, [isHovered]);
 
   const activeModeBadge = useMemo(() => {
-    if (cameraBehaviorMode === 'frame_gaze') return `Seat Gaze · ${activeViewFrame?.name || 'Frame'}`;
+    if (cameraBehaviorMode === 'frame_gaze') return `Cart Ride Camera · ${activeViewFrame?.name || 'Frame'}`;
     if (cameraBehaviorMode === 'fixed_gaze') return 'Fixed Observer Gaze';
-    if (cameraBehaviorMode === 'frame_orbit') return `Inside Frame · ${activeViewFrame?.name || 'World'}`;
+    if (cameraBehaviorMode === 'frame_orbit') return `Relative Coordinates · ${activeViewFrame?.name || 'World'}`;
     return 'World Orbit';
   }, [cameraBehaviorMode, activeViewFrame]);
 
@@ -926,7 +1017,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       ref={hostRef}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className="relative w-full h-full overflow-hidden select-none bg-[#070c16]"
+      className={`relative w-full h-full overflow-hidden select-none bg-[#070c16] ${
+        cameraBehaviorMode === 'frame_gaze' ? 'cursor-grab active:cursor-grabbing' : ''
+      }`}
     >
       <div className="pointer-events-none absolute top-2.5 left-3 flex flex-wrap items-center gap-1.5 z-10">
         <span className="px-2 py-0.5 rounded bg-slate-950/75 border border-cyan-500/30 text-[10px] font-mono text-cyan-300">
@@ -938,6 +1031,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </span>
         )}
       </div>
+      {cameraBehaviorMode === 'frame_gaze' && (
+        <>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
+            <div className="w-2 h-2 rounded-full border border-cyan-300/60 bg-cyan-300/20" />
+          </div>
+          <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-10 px-2.5 py-1 rounded-full bg-slate-950/80 border border-cyan-400/30 text-[10px] text-cyan-200 whitespace-nowrap">
+            Riding invisible reference frame · Drag or use Arrow keys to look around
+          </div>
+        </>
+      )}
     </div>
   );
 };

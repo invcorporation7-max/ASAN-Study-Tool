@@ -9,7 +9,6 @@ import {
   Cast,
   ChevronDown,
   ChevronUp,
-  Circle,
   CircleDot,
   Compass,
   Download,
@@ -94,6 +93,208 @@ const RIBBON_TABS: { id: RibbonTabId; label: string }[] = [
   { id: 'view', label: 'View & Cast' },
 ];
 
+const ShapeThumbSvg: React.FC<{ kind: ShapeKind }> = ({ kind }) => {
+  const s = 'currentColor';
+  return (
+    <svg viewBox="0 0 28 22" className="w-7 h-[22px] shrink-0">
+      {kind === 'cube' && (
+        <g fill="none" stroke="#38bdf8" strokeWidth="1.4" strokeLinejoin="round">
+          <polygon points="14,2 23,6.5 23,15.5 14,20 5,15.5 5,6.5" fill="rgba(56,189,248,0.14)" />
+          <path d="M5,6.5 L14,11 L23,6.5 M14,11 L14,20" />
+        </g>
+      )}
+      {kind === 'cuboid' && (
+        <g fill="none" stroke="#22d3ee" strokeWidth="1.4" strokeLinejoin="round">
+          <polygon points="14,4 25,8 25,15 14,19 3,15 3,8" fill="rgba(34,211,238,0.14)" />
+          <path d="M3,8 L14,12 L25,8 M14,12 L14,19" />
+        </g>
+      )}
+      {kind === 'sphere' && (
+        <g fill="none" stroke="#60a5fa" strokeWidth="1.4">
+          <circle cx="14" cy="11" r="8" fill="rgba(96,165,250,0.16)" />
+          <ellipse cx="14" cy="11" rx="8" ry="2.8" strokeDasharray="2 1.5" />
+        </g>
+      )}
+      {kind === 'hollow_sphere' && (
+        <g fill="none" stroke="#fbbf24" strokeWidth="1.4">
+          <circle cx="14" cy="11" r="8" fill="rgba(251,191,36,0.12)" />
+          <circle cx="14" cy="11" r="4" strokeDasharray="2 1.5" />
+        </g>
+      )}
+      {kind === 'cylinder' && (
+        <g fill="none" stroke="#34d399" strokeWidth="1.4">
+          <path d="M7,6 V16 A7,2.6 0 0 0 21,16 V6" fill="rgba(52,211,153,0.14)" />
+          <ellipse cx="14" cy="6" rx="7" ry="2.6" fill="rgba(52,211,153,0.22)" />
+        </g>
+      )}
+      {kind === 'hollow_cylinder' && (
+        <g fill="none" stroke="#2dd4bf" strokeWidth="1.3">
+          <path d="M6.5,6 V16 A7.5,2.7 0 0 0 21.5,16 V6" fill="rgba(45,212,191,0.12)" />
+          <ellipse cx="14" cy="6" rx="7.5" ry="2.7" />
+          <ellipse cx="14" cy="6" rx="3.8" ry="1.4" />
+        </g>
+      )}
+      {kind === 'cone' && (
+        <g fill="none" stroke="#f472b6" strokeWidth="1.4" strokeLinejoin="round">
+          <path d="M14,2.5 L21.5,16.5 A7.5,2.5 0 0 1 6.5,16.5 Z" fill="rgba(244,114,182,0.15)" />
+        </g>
+      )}
+      {kind === 'torus' && (
+        <g fill="none" stroke="#c084fc" strokeWidth="1.4">
+          <ellipse cx="14" cy="11" rx="9" ry="5" fill="rgba(192,132,252,0.14)" />
+          <ellipse cx="14" cy="11" rx="3.8" ry="1.8" />
+        </g>
+      )}
+      {kind === 'pyramid' && (
+        <g fill="none" stroke="#fb923c" strokeWidth="1.4" strokeLinejoin="round">
+          <polygon points="14,2.5 23,16 14,19 5,15" fill="rgba(251,146,60,0.15)" />
+          <line x1="14" y1="2.5" x2="14" y2="19" />
+        </g>
+      )}
+      {kind === 'prism' && (
+        <g fill="none" stroke="#a78bfa" strokeWidth="1.4" strokeLinejoin="round">
+          <polygon points="11,3.5 21,6 24,16 14,18.5 5,16 8,6" fill="rgba(167,139,250,0.15)" />
+          <path d="M11,3.5 L14,18.5 M8,6 L21,6" strokeWidth="1" opacity="0.7" />
+        </g>
+      )}
+      {kind === 'circular_lamina' && (
+        <ellipse cx="14" cy="11" rx="8.5" ry="5.5" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" strokeWidth="1.4" />
+      )}
+      {kind === 'ring' && (
+        <g fill="none" stroke="#34d399" strokeWidth="1.5">
+          <circle cx="14" cy="11" r="7.5" />
+          <circle cx="14" cy="11" r="3.5" />
+        </g>
+      )}
+      {kind === 'disc' && (
+        <g fill="rgba(59,130,246,0.26)" stroke="#60a5fa" strokeWidth="1.4">
+          <ellipse cx="14" cy="11" rx="8.5" ry="5" />
+          <circle cx="14" cy="11" r="1.5" fill="#60a5fa" />
+        </g>
+      )}
+      {kind === 'rect_lamina' && (
+        <polygon points="6,7 22,5 22,15 6,17" fill="rgba(34,211,238,0.22)" stroke="#22d3ee" strokeWidth="1.4" strokeLinejoin="round" />
+      )}
+      {kind === 'triangle_lamina' && (
+        <polygon points="14,3.5 23,17.5 5,17.5" fill="rgba(251,191,36,0.22)" stroke="#fbbf24" strokeWidth="1.4" strokeLinejoin="round" />
+      )}
+      {kind === 'polygon_lamina' && (
+        <polygon points="14,3 22,8.5 19,17.5 9,17.5 6,8.5" fill="rgba(167,139,250,0.22)" stroke="#a78bfa" strokeWidth="1.4" strokeLinejoin="round" />
+      )}
+      {kind === 'equation_shape' && (
+        <g fill="none" stroke="#c084fc" strokeWidth="1.5" strokeLinecap="round">
+          <path d="M4,15 Q9,3 14,11 T24,7" />
+          <line x1="3" y1="18" x2="25" y2="18" stroke={s} strokeWidth="0.9" opacity="0.4" />
+        </g>
+      )}
+    </svg>
+  );
+};
+
+const MotionThumbSvg: React.FC<{ preset: string }> = ({ preset }) => (
+  <svg viewBox="0 0 28 22" className="w-7 h-[22px] shrink-0">
+    {preset === 'float' && (
+      <g fill="none" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round">
+        <path d="M14,4 V18 M11,7 L14,4 L17,7 M11,15 L14,18 L17,15" />
+        <circle cx="14" cy="11" r="2.2" fill="#38bdf8" />
+      </g>
+    )}
+    {preset === 'spin' && (
+      <g fill="none" stroke="#34d399" strokeWidth="1.5" strokeLinecap="round">
+        <path d="M20,9 A7,7 0 1 0 19,16" />
+        <polyline points="17,6 20.5,9 17,11" />
+      </g>
+    )}
+    {preset === 'orbit' && (
+      <g fill="none" stroke="#fbbf24" strokeWidth="1.3">
+        <ellipse cx="14" cy="11" rx="9.5" ry="4.5" transform="rotate(-18 14 11)" />
+        <circle cx="14" cy="11" r="2.4" fill="#fbbf24" />
+        <circle cx="22" cy="8.5" r="1.8" fill="#38bdf8" stroke="none" />
+      </g>
+    )}
+    {preset === 'breathe' && (
+      <g fill="none" stroke="#c084fc" strokeWidth="1.3">
+        <circle cx="14" cy="11" r="4" fill="rgba(192,132,252,0.22)" />
+        <circle cx="14" cy="11" r="8" strokeDasharray="2 2" />
+      </g>
+    )}
+    {preset === 'bounce' && (
+      <g fill="none" stroke="#22d3ee" strokeWidth="1.4" strokeLinecap="round">
+        <path d="M4,17 Q9,5 14,17 Q19,8 24,17" />
+        <line x1="3" y1="18.5" x2="25" y2="18.5" stroke="#64748b" strokeWidth="1" />
+      </g>
+    )}
+    {preset === 'sway' && (
+      <g fill="none" stroke="#60a5fa" strokeWidth="1.4" strokeLinecap="round">
+        <line x1="14" y1="3" x2="20" y2="14" />
+        <circle cx="20" cy="14" r="2.4" fill="#60a5fa" />
+        <path d="M8,16 A8,8 0 0 0 20,16" strokeDasharray="2 1.5" />
+      </g>
+    )}
+    {preset === 'fall' && (
+      <g fill="none" stroke="#fb7185" strokeWidth="1.5" strokeLinecap="round">
+        <line x1="14" y1="3" x2="14" y2="17" />
+        <polyline points="10.5,13.5 14,17.5 17.5,13.5" />
+        <line x1="6" y1="19" x2="22" y2="19" stroke="#64748b" strokeWidth="1.2" />
+      </g>
+    )}
+    {preset === 'pivot_rotate' && (
+      <g fill="none" stroke="#fb923c" strokeWidth="1.4" strokeLinecap="round">
+        <line x1="7" y1="17" x2="19" y2="6" />
+        <circle cx="7" cy="17" r="2" fill="#fb923c" />
+        <path d="M13,5 A8,8 0 0 1 22,12" strokeDasharray="2 1.5" />
+      </g>
+    )}
+    {preset === 'stop' && (
+      <g fill="none" stroke="#f43f5e" strokeWidth="1.5">
+        <rect x="8.5" y="5.5" width="11" height="11" rx="2" fill="rgba(244,63,94,0.22)" />
+      </g>
+    )}
+  </svg>
+);
+
+const CameraThumbSvg: React.FC<{ preset: CameraPreset }> = ({ preset }) => (
+  <svg viewBox="0 0 28 22" className="w-7 h-[22px] shrink-0">
+    {preset === 'iso' && (
+      <g fill="none" stroke="#38bdf8" strokeWidth="1.3" strokeLinejoin="round">
+        <polygon points="14,3 22,7 22,15 14,19 6,15 6,7" fill="rgba(56,189,248,0.16)" />
+        <path d="M6,7 L14,11 L22,7 M14,11 L14,19" />
+      </g>
+    )}
+    {preset === 'front' && (
+      <g fill="none" stroke="#34d399" strokeWidth="1.4">
+        <rect x="7" y="5" width="14" height="12" rx="1.5" fill="rgba(52,211,153,0.18)" />
+        <circle cx="14" cy="11" r="2" fill="#34d399" stroke="none" />
+      </g>
+    )}
+    {preset === 'top' && (
+      <g fill="none" stroke="#fbbf24" strokeWidth="1.3">
+        <rect x="7" y="5" width="14" height="12" rx="1.5" fill="rgba(251,191,36,0.16)" />
+        <line x1="7" y1="11" x2="21" y2="11" strokeDasharray="2 1.5" />
+        <line x1="14" y1="5" x2="14" y2="17" strokeDasharray="2 1.5" />
+      </g>
+    )}
+    {preset === 'side' && (
+      <g fill="none" stroke="#c084fc" strokeWidth="1.4" strokeLinejoin="round">
+        <polygon points="9,6 20,4 20,16 9,18" fill="rgba(192,132,252,0.18)" />
+        <line x1="14.5" y1="5" x2="14.5" y2="17" strokeDasharray="2 1.5" />
+      </g>
+    )}
+    {preset === 'slice' && (
+      <g fill="none" stroke="#22d3ee" strokeWidth="1.3">
+        <polygon points="6,15 11,6 22,6 17,15" fill="rgba(34,211,238,0.22)" />
+        <circle cx="14" cy="10.5" r="2.2" stroke="#fbbf24" />
+      </g>
+    )}
+    {preset === 'focus' && (
+      <g fill="none" stroke="#60a5fa" strokeWidth="1.4" strokeLinecap="round">
+        <path d="M6,8 V5 H9 M19,5 H22 V8 M6,14 V17 H9 M19,17 H22 V14" />
+        <circle cx="14" cy="11" r="2.4" fill="#60a5fa" stroke="none" />
+      </g>
+    )}
+  </svg>
+);
+
 export const StudioRibbon: React.FC<StudioRibbonProps> = ({
   isPlaying,
   onTogglePlay,
@@ -140,11 +341,11 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = ({
   const [activeTab, setActiveTab] = useState<RibbonTabId>('home');
   const [collapsed, setCollapsed] = useState(false);
 
-  const btnCls =
-    'px-2 py-1 rounded bg-white/5 hover:bg-sky-500/20 border border-white/10 hover:border-sky-400/40 text-[11px] font-medium text-slate-200 transition whitespace-nowrap flex items-center gap-1';
-
   const tallBtnCls =
-    'px-2.5 py-1.5 rounded-lg hover:bg-sky-500/15 border border-transparent hover:border-sky-400/35 text-[11px] font-medium text-slate-200 transition whitespace-nowrap flex flex-col items-center justify-center gap-1 min-w-[46px]';
+    'px-2 py-1 rounded-lg hover:bg-sky-500/15 border border-transparent hover:border-sky-400/35 text-[10.5px] font-medium text-slate-200 transition whitespace-nowrap flex flex-col items-center justify-center gap-1 min-w-[50px] shrink-0';
+
+  const tallActiveCls =
+    'px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/45 text-[10.5px] font-semibold text-sky-200 transition whitespace-nowrap flex flex-col items-center justify-center gap-1 min-w-[50px] shrink-0';
 
   return (
     <div className="rounded-xl bg-[#071122] border border-sky-400/25 shrink-0">
@@ -263,7 +464,7 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = ({
         </div>
       </div>
 
-      {/* Tier 2: Command Band */}
+      {/* Tier 2: Thumbnail-Powered Command Band */}
       {!collapsed && (
         <div className="min-h-[76px] px-3 py-1.5 flex items-stretch gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {activeTab === 'home' && (
@@ -333,23 +534,23 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = ({
               <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
                 <div className="flex items-center gap-0.5">
                   <button type="button" onClick={() => onQuickAddShape('cube')} className={tallBtnCls}>
-                    <Box className="w-4 h-4 text-cyan-400" />
+                    <ShapeThumbSvg kind="cube" />
                     <span>Cube</span>
                   </button>
                   <button type="button" onClick={() => onQuickAddShape('sphere')} className={tallBtnCls}>
-                    <Circle className="w-4 h-4 text-sky-400" />
+                    <ShapeThumbSvg kind="sphere" />
                     <span>Sphere</span>
                   </button>
                   <button type="button" onClick={() => onQuickAddShape('hollow_sphere')} className={tallBtnCls}>
-                    <CircleDot className="w-4 h-4 text-amber-400" />
+                    <ShapeThumbSvg kind="hollow_sphere" />
                     <span>Hollow</span>
                   </button>
                   <button type="button" onClick={() => onQuickAddShape('ring')} className={tallBtnCls}>
-                    <CircleDot className="w-4 h-4 text-emerald-400" />
+                    <ShapeThumbSvg kind="ring" />
                     <span>Ring</span>
                   </button>
                   <button type="button" onClick={() => onQuickAddShape('equation_shape')} className={tallBtnCls}>
-                    <Sigma className="w-4 h-4 text-violet-400" />
+                    <ShapeThumbSvg kind="equation_shape" />
                     <span>Equation</span>
                   </button>
                 </div>
@@ -457,153 +658,283 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = ({
 
           {activeTab === 'insert' && (
             <>
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
-                <div className="flex items-center gap-1">
-                  {(['cube', 'cuboid', 'sphere', 'hollow_sphere', 'cylinder', 'hollow_cylinder', 'cone', 'torus', 'pyramid', 'prism'] as ShapeKind[]).map((k) => (
-                    <button key={k} type="button" onClick={() => onQuickAddShape(k)} className={`${btnCls} capitalize`}>
-                      {k.replace('_', ' ')}
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
+                <div className="flex items-center gap-0.5">
+                  {(
+                    [
+                      { k: 'cube', l: 'Cube' },
+                      { k: 'cuboid', l: 'Cuboid' },
+                      { k: 'sphere', l: 'Sphere' },
+                      { k: 'hollow_sphere', l: 'Hollow' },
+                      { k: 'cylinder', l: 'Cylinder' },
+                      { k: 'hollow_cylinder', l: 'Tube' },
+                      { k: 'cone', l: 'Cone' },
+                      { k: 'torus', l: 'Torus' },
+                      { k: 'pyramid', l: 'Pyramid' },
+                      { k: 'prism', l: 'Prism' },
+                    ] as { k: ShapeKind; l: string }[]
+                  ).map((item) => (
+                    <button key={item.k} type="button" onClick={() => onQuickAddShape(item.k)} className={tallBtnCls}>
+                      <ShapeThumbSvg kind={item.k} />
+                      <span>{item.l}</span>
                     </button>
                   ))}
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">Regular 3D Solids</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Regular 3D Solids</span>
               </div>
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
-                <div className="flex items-center gap-1">
-                  {(['circular_lamina', 'ring', 'disc', 'rect_lamina', 'triangle_lamina', 'polygon_lamina'] as ShapeKind[]).map((k) => (
-                    <button key={k} type="button" onClick={() => onQuickAddShape(k)} className={btnCls}>
-                      {k.replace('_lamina', '').replace('_', ' ')}
+
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
+                <div className="flex items-center gap-0.5">
+                  {(
+                    [
+                      { k: 'circular_lamina', l: 'Circular' },
+                      { k: 'ring', l: 'Ring' },
+                      { k: 'disc', l: 'Disc' },
+                      { k: 'rect_lamina', l: 'Rect' },
+                      { k: 'triangle_lamina', l: 'Triangle' },
+                      { k: 'polygon_lamina', l: 'Polygon' },
+                    ] as { k: ShapeKind; l: string }[]
+                  ).map((item) => (
+                    <button key={item.k} type="button" onClick={() => onQuickAddShape(item.k)} className={tallBtnCls}>
+                      <ShapeThumbSvg kind={item.k} />
+                      <span>{item.l}</span>
                     </button>
                   ))}
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">2D Laminas</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">2D Laminas &amp; Rings</span>
               </div>
-              <div className="flex flex-col justify-between h-full">
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => onQuickAddShape('equation_shape')} className={btnCls}>Equation Curve</button>
-                  <button type="button" onClick={onImprintDefault} className={btnCls}>Imprint 2D</button>
+
+              <div className="flex flex-col justify-between shrink-0">
+                <div className="flex items-center gap-0.5">
+                  <button type="button" onClick={() => onQuickAddShape('equation_shape')} className={tallBtnCls}>
+                    <ShapeThumbSvg kind="equation_shape" />
+                    <span>Eq Curve</span>
+                  </button>
+                  <button type="button" onClick={onImprintDefault} className={tallBtnCls}>
+                    <Layers className="w-4 h-4 text-cyan-300" />
+                    <span>Imprint 2D</span>
+                  </button>
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">Equations & Slice</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Equations &amp; Slice</span>
               </div>
             </>
           )}
 
           {activeTab === 'motion' && (
             <>
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
-                <div className="flex items-center gap-1">
-                  {['float', 'spin', 'orbit', 'breathe', 'bounce', 'sway', 'fall', 'pivot_rotate', 'stop'].map((m) => (
-                    <button key={m} type="button" onClick={() => onQuickApplyMotion(m)} className={`${btnCls} capitalize`}>
-                      {m === 'pivot_rotate' ? 'Pivot Axis' : m === 'stop' ? 'Stop All' : m}
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
+                <div className="flex items-center gap-0.5">
+                  {(
+                    [
+                      { id: 'float', label: 'Float' },
+                      { id: 'spin', label: 'Spin' },
+                      { id: 'orbit', label: 'Orbit' },
+                      { id: 'breathe', label: 'Breathe' },
+                      { id: 'bounce', label: 'Bounce' },
+                      { id: 'sway', label: 'Sway' },
+                      { id: 'fall', label: 'Fall' },
+                      { id: 'pivot_rotate', label: 'Pivot Axis' },
+                      { id: 'stop', label: 'Stop All' },
+                    ]
+                  ).map((m) => (
+                    <button key={m.id} type="button" onClick={() => onQuickApplyMotion(m.id)} className={tallBtnCls}>
+                      <MotionThumbSvg preset={m.id} />
+                      <span>{m.label}</span>
                     </button>
                   ))}
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">1-Click Animations</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">1-Click Animations</span>
               </div>
-              <div className="flex flex-col justify-between h-full">
+
+              <div className="flex flex-col justify-between shrink-0">
                 <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => onOpenTab('motion')} className={btnCls}>Full Motion Studio</button>
-                  <button type="button" onClick={onTogglePathEdit} className={btnCls}>
-                    <Pencil className="w-3 h-3 text-emerald-300" /> {pathEditMode ? 'Editing Path' : 'Edit Path'}
+                  <button type="button" onClick={() => onOpenTab('motion')} className={tallBtnCls}>
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span>Motion Studio</span>
                   </button>
-                  <button type="button" onClick={onToggleCurves} className={btnCls}>Dotted Paths</button>
+                  <button type="button" onClick={onTogglePathEdit} className={pathEditMode ? tallActiveCls : tallBtnCls}>
+                    <Pencil className="w-4 h-4 text-emerald-300" />
+                    <span>{pathEditMode ? 'Editing Path' : 'Edit Path'}</span>
+                  </button>
+                  <button type="button" onClick={onToggleCurves} className={showMotionCurves ? tallActiveCls : tallBtnCls}>
+                    <Activity className="w-4 h-4 text-sky-300" />
+                    <span>{showMotionCurves ? 'Paths On' : 'Paths Off'}</span>
+                  </button>
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">Motion Paths</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Path &amp; Trajectory</span>
               </div>
             </>
           )}
 
           {activeTab === 'slice' && (
             <>
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
                 <div className="flex items-center gap-1">
-                  <button type="button" onClick={onToggleSliceVisible} className={btnCls}>
-                    {sliceVisible ? 'Plane On' : 'Plane Off'}
+                  <button type="button" onClick={onToggleSliceVisible} className={sliceVisible ? tallActiveCls : tallBtnCls}>
+                    <svg viewBox="0 0 28 22" className="w-7 h-[22px]">
+                      <polygon points="4,15 10,6 24,6 18,15" fill={sliceVisible ? 'rgba(56,189,248,0.28)' : 'rgba(148,163,184,0.12)'} stroke={sliceVisible ? '#38bdf8' : '#94a3b8'} strokeWidth="1.4" />
+                    </svg>
+                    <span>{sliceVisible ? 'Plane On' : 'Plane Off'}</span>
                   </button>
-                  <button type="button" onClick={onToggleSliceClip} className={btnCls}>
-                    <Scissors className="w-3 h-3 text-amber-300" /> {sliceClip ? 'Cut Active' : 'Cut Off'}
+                  <button type="button" onClick={onToggleSliceClip} className={sliceClip ? tallActiveCls : tallBtnCls}>
+                    <Scissors className="w-4 h-4 text-amber-300" />
+                    <span>{sliceClip ? 'Cut Active' : 'Cut Off'}</span>
                   </button>
-                  <button type="button" onClick={onSnapSliceToSelected} className={btnCls}>Snap Selected</button>
-                  <button type="button" onClick={onResetSlicePlane} className={btnCls}>Reset Plane</button>
+                  <button type="button" onClick={onSnapSliceToSelected} className={tallBtnCls}>
+                    <CircleDot className="w-4 h-4 text-emerald-300" />
+                    <span>Snap Body</span>
+                  </button>
+                  <button type="button" onClick={onResetSlicePlane} className={tallBtnCls}>
+                    <RotateCcw className="w-4 h-4 text-slate-300" />
+                    <span>Reset Plane</span>
+                  </button>
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">Slice Plane</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Cross-Section Plane</span>
               </div>
-              <div className="flex flex-col justify-between h-full">
+
+              <div className="flex flex-col justify-between shrink-0">
                 <div className="flex items-center gap-1">
-                  <button type="button" onClick={onToggleEditObject} className={btnCls}>
-                    {editingObjectId ? 'Done 3D Edit' : 'Edit in 3D'}
+                  <button type="button" onClick={onToggleEditObject} className={editingObjectId ? tallActiveCls : tallBtnCls}>
+                    <Box className="w-4 h-4 text-violet-300" />
+                    <span>{editingObjectId ? 'Done 3D Edit' : 'Edit in 3D'}</span>
                   </button>
-                  <button type="button" onClick={onImprintDefault} className={btnCls}>Imprint 3D</button>
-                  <button type="button" onClick={() => onOpenTab('slice2d')} className={btnCls}>2D Slice Canvas</button>
-                  <button type="button" onClick={() => onOpenTab('slice_ctrl')} className={btnCls}>Plane Controls</button>
+                  <button type="button" onClick={onImprintDefault} className={tallBtnCls}>
+                    <Layers className="w-4 h-4 text-cyan-300" />
+                    <span>Imprint 3D</span>
+                  </button>
+                  <button type="button" onClick={() => onOpenTab('slice2d')} className={tallBtnCls}>
+                    <Compass className="w-4 h-4 text-sky-300" />
+                    <span>2D Canvas</span>
+                  </button>
+                  <button type="button" onClick={() => onOpenTab('slice_ctrl')} className={tallBtnCls}>
+                    <Sigma className="w-4 h-4 text-amber-300" />
+                    <span>Plane Math</span>
+                  </button>
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">Isolated 3D Edit & Diagrams</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Isolated 3D Edit &amp; Slice Lab</span>
               </div>
             </>
           )}
 
           {activeTab === 'plots' && (
-            <div className="flex flex-col justify-between h-full">
-              <div className="flex items-center gap-1.5">
-                <button type="button" onClick={() => onOpenTab('plot-studio')} className={btnCls}>
-                  <Layers className="w-3 h-3 text-cyan-300" /> Open 2D / 3D Plot Visualizer Extended
-                </button>
-                <span className="text-[11px] text-slate-400">
-                  Interactive 3D Surfaces, Parametric Curves, Vector Fields, 2D Polar & Heatmaps — rotatable, movable, sliceable, editable, zoomable.
-                </span>
+            <>
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => onOpenTab('plot-studio')} className={tallActiveCls}>
+                    <svg viewBox="0 0 28 22" className="w-7 h-[22px]">
+                      <path d="M3,14 Q9,6 15,12 T25,7" fill="none" stroke="#38bdf8" strokeWidth="1.4" />
+                      <path d="M3,18 Q10,10 16,15 T25,11" fill="none" stroke="#34d399" strokeWidth="1.2" />
+                    </svg>
+                    <span>3D Surface</span>
+                  </button>
+                  <button type="button" onClick={() => onOpenTab('plot-studio')} className={tallBtnCls}>
+                    <svg viewBox="0 0 28 22" className="w-7 h-[22px]">
+                      <path d="M6,16 C6,4 16,4 14,11 C12,18 22,18 22,6" fill="none" stroke="#c084fc" strokeWidth="1.5" />
+                    </svg>
+                    <span>Parametric</span>
+                  </button>
+                  <button type="button" onClick={() => onOpenTab('plot-studio')} className={tallBtnCls}>
+                    <svg viewBox="0 0 28 22" className="w-7 h-[22px]">
+                      <path d="M5,16 L11,11 M15,16 L21,11 M5,8 L11,4 M15,8 L21,4" stroke="#fbbf24" strokeWidth="1.4" strokeLinecap="round" />
+                      <circle cx="11" cy="11" r="1.2" fill="#fbbf24" />
+                      <circle cx="21" cy="11" r="1.2" fill="#fbbf24" />
+                    </svg>
+                    <span>Vector Field</span>
+                  </button>
+                  <button type="button" onClick={() => onOpenTab('plot-studio')} className={tallBtnCls}>
+                    <svg viewBox="0 0 28 22" className="w-7 h-[22px]">
+                      <circle cx="14" cy="11" r="7.5" fill="none" stroke="#22d3ee" strokeWidth="1.1" strokeDasharray="2 1.5" />
+                      <path d="M14,11 Q21,5 19,14 T14,11" fill="rgba(34,211,238,0.22)" stroke="#22d3ee" strokeWidth="1.3" />
+                    </svg>
+                    <span>2D Polar</span>
+                  </button>
+                </div>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Plot Modes</span>
               </div>
-              <span className="text-[9.5px] text-left text-slate-400">3D Motion Visualizer Extended · Plot Engine</span>
-            </div>
+              <div className="flex flex-col justify-between shrink-0">
+                <div className="flex items-center gap-2 h-[54px] px-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenTab('plot-studio')}
+                    className="px-3 py-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-xs font-semibold text-cyan-200 flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <Layers className="w-4 h-4 text-cyan-300" />
+                    Open Plot Studio Extended
+                  </button>
+                  <span className="text-[11px] text-slate-400 max-w-xs leading-snug">
+                    Interactive rotatable &amp; sliceable 3D surfaces, curves, vector fields &amp; polar charts.
+                  </span>
+                </div>
+                <span className="text-[10px] text-left text-slate-400 leading-none pb-0.5">3D Motion Visualizer Extended</span>
+              </div>
+            </>
           )}
 
           {activeTab === 'view' && (
             <>
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
-                <div className="flex items-center gap-1">
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
+                <div className="flex items-center gap-0.5">
                   {(['iso', 'front', 'top', 'side', 'slice', 'focus'] as CameraPreset[]).map((p) => (
-                    <button key={p} type="button" onClick={() => onCameraPreset(p)} className={`${btnCls} capitalize`}>
-                      {p}
+                    <button key={p} type="button" onClick={() => onCameraPreset(p)} className={`${tallBtnCls} capitalize`}>
+                      <CameraThumbSvg preset={p} />
+                      <span>{p}</span>
                     </button>
                   ))}
-                  <button type="button" onClick={onToggleProjection} className={btnCls}>
-                    {cameraProjection === 'orthographic' ? 'Ortho 3D' : 'Persp 3D'}
+                  <button type="button" onClick={onToggleProjection} className={tallActiveCls}>
+                    <Box className="w-4 h-4 text-cyan-300" />
+                    <span>{cameraProjection === 'orthographic' ? 'Ortho 3D' : 'Persp 3D'}</span>
                   </button>
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">3D Camera Angles</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">3D Camera Angles</span>
               </div>
-              <div className="flex flex-col justify-between h-full pr-3 border-r border-sky-400/15">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="range"
-                    min={0.6}
-                    max={2.0}
-                    step={0.05}
-                    value={zoomScale}
-                    onChange={(e) => onZoomChange(Number(e.target.value))}
-                    className="cad-slider w-24"
-                  />
-                  {(['cartesian', 'spherical', 'slice_uv'] as CoordDisplayMode[]).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => onCoordModeChange(m)}
-                      className={`px-2 py-0.5 rounded text-[10px] border ${
-                        coordMode === m
-                          ? 'bg-sky-500/25 border-sky-400/50 text-sky-200'
-                          : 'bg-white/5 border-white/10 text-slate-400'
-                      }`}
-                    >
-                      {m === 'cartesian' ? 'XYZ' : m === 'spherical' ? 'Polar' : 'Slice UV'}
-                    </button>
-                  ))}
+
+              <div className="flex flex-col justify-between pr-3 border-r border-sky-400/15 shrink-0">
+                <div className="flex flex-col justify-center gap-1.5 h-[54px] px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-semibold text-slate-400">Zoom</span>
+                    <input
+                      type="range"
+                      min={0.6}
+                      max={2.0}
+                      step={0.05}
+                      value={zoomScale}
+                      onChange={(e) => onZoomChange(Number(e.target.value))}
+                      className="cad-slider w-24"
+                    />
+                    <span className="text-[10px] font-mono-tabular text-sky-300 w-7">{zoomScale.toFixed(1)}x</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {(['cartesian', 'spherical', 'slice_uv'] as CoordDisplayMode[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => onCoordModeChange(m)}
+                        className={`px-2 py-0.5 rounded text-[10px] border ${
+                          coordMode === m
+                            ? 'bg-sky-500/25 border-sky-400/50 text-sky-200 font-semibold'
+                            : 'bg-white/5 border-white/10 text-slate-400'
+                        }`}
+                      >
+                        {m === 'cartesian' ? 'XYZ' : m === 'spherical' ? 'Polar' : 'Slice UV'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">Zoom & Coordinates</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Zoom &amp; Coordinates</span>
               </div>
-              <div className="flex flex-col justify-between h-full">
+
+              <div className="flex flex-col justify-between shrink-0">
                 <div className="flex items-center gap-1">
-                  <button type="button" onClick={onOpenProjectionModal} className={btnCls}>Project 3D</button>
-                  <button type="button" onClick={onToggleRightPane} className={btnCls}>Toggle Panel</button>
+                  <button type="button" onClick={onOpenProjectionModal} className={isHostingProjection ? tallActiveCls : tallBtnCls}>
+                    <Cast className="w-4 h-4 text-emerald-300" />
+                    <span>{isHostingProjection ? `Live (${projectionViewerCount})` : 'Cast 3D'}</span>
+                  </button>
+                  <button type="button" onClick={onToggleRightPane} className={tallBtnCls}>
+                    <Layers className="w-4 h-4 text-sky-300" />
+                    <span>{rightPaneOpen ? 'Hide Panel' : 'Show Panel'}</span>
+                  </button>
                 </div>
-                <span className="text-[9.5px] text-center text-slate-400">Casting & Layout</span>
+                <span className="text-[10px] text-center text-slate-400 leading-none pb-0.5">Casting &amp; Layout</span>
               </div>
             </>
           )}

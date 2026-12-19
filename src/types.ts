@@ -24,6 +24,7 @@ export type NavSection =
   | 'pdf-tool'
   | 'workspace'
   | 'my-schedules'
+  | 'study-pulse'
   | 'admin'
   | 'super'
   | 'more'
@@ -801,6 +802,7 @@ export interface ExamCountdownItem {
 export type DashboardWidgetId =
   | 'metrics'
   | 'weather-focus'
+  | 'weather-mini'
   | 'exam-tracker'
   | 'exam-countdowns'
   | 'tasks'

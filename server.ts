@@ -78,6 +78,7 @@ import {
   listToolUsers,
   loginPasswordUser,
   notifyUsersAboutCoupon,
+  pruneOldPointTransactions,
   purchasePlanWithPoints,
   purchaseProWithPoints,
   redeemLicenseKey,
@@ -298,7 +299,7 @@ async function startServer() {
 
   const SERVER_BOOT_BUILD = {
     buildId: `srv-${Date.now().toString(36)}`,
-    version: 'v1.13',
+    version: 'v1.16',
     builtAt: new Date().toISOString(),
   };
 
@@ -311,7 +312,7 @@ async function startServer() {
           if (parsed && typeof parsed.buildId === 'string' && parsed.buildId.trim()) {
             return {
               buildId: parsed.buildId.trim(),
-              version: typeof parsed.version === 'string' ? parsed.version : 'v1.13',
+              version: typeof parsed.version === 'string' ? parsed.version : 'v1.16',
               builtAt: typeof parsed.builtAt === 'string' ? parsed.builtAt : SERVER_BOOT_BUILD.builtAt,
             };
           }
@@ -4976,6 +4977,15 @@ except Exception:
   attachAsanPaperWebSocketServer(httpServer, { wsPath: '/ws/asan-paper' });
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`ASAN-Study_tool server running on http://0.0.0.0:${PORT}`);
+    void pruneOldPointTransactions(true).then((removed) => {
+      if (removed > 0) {
+        console.log(`Pruned ${removed} points ledger record(s) older than 45 days.`);
+      }
+    });
+    const pruneTimer = setInterval(() => {
+      void pruneOldPointTransactions(true).catch(() => {});
+    }, 6 * 60 * 60 * 1000);
+    pruneTimer.unref?.();
   });
 }
 

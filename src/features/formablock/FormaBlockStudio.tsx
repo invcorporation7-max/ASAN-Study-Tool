@@ -591,7 +591,7 @@ export const FormaBlockStudio: React.FC<FormaBlockStudioProps> = ({
                   );
                 }}
                 restartNonce={restartNonce}
-                showReferenceFrames
+                showReferenceFrames={false}
                 arenaRadius={boundaryRadius}
                 capturePoseRef={capturePoseRef}
                 captureViewBasisRef={captureViewBasisRef}
@@ -624,7 +624,7 @@ export const FormaBlockStudio: React.FC<FormaBlockStudioProps> = ({
                   setBoundaryHit({
                     time: simTimeRef.current,
                     actorName: info.reason,
-                    actorKind: 'object',
+                    actorKind: info.actorKind || 'object',
                     distance: info.dist,
                     boundaryRadius: info.limit,
                     position: [0, 0, 0],

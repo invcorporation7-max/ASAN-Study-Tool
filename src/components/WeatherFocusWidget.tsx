@@ -180,6 +180,117 @@ export const WeatherFocusWidgetCard: React.FC<WeatherFocusWidgetCardProps> = ({
   );
 };
 
+interface WeatherMiniWidgetCardProps {
+  weather: LiveWeatherData | null;
+  prefs: WeatherStudyPrefs;
+  loading: boolean;
+  error: string | null;
+  onRefresh: () => void;
+  onOpenModal: () => void;
+  onOpenSettings: () => void;
+}
+
+export const WeatherMiniWidgetCard: React.FC<WeatherMiniWidgetCardProps> = ({
+  weather,
+  prefs,
+  loading,
+  error,
+  onRefresh,
+  onOpenModal,
+  onOpenSettings,
+}) => {
+  return (
+    <div className="p-5 flex-1 flex flex-col justify-between gap-3.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/60">
+            <WeatherConditionIcon group={weather?.conditionGroup} className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
+              Live Weather
+            </div>
+            <div className="flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
+              <MapPin className="h-3 w-3 shrink-0" />
+              <span className="truncate">{weather?.cityName || prefs.cityName}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            title="Refresh live weather"
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="Weather preferences"
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {error && !weather ? (
+        <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-200">
+          Could not load live weather ({error}).
+        </div>
+      ) : weather ? (
+        <>
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <div className="font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white tabular-nums">
+                {formatTemp(weather.tempC, prefs.tempUnit)}
+              </div>
+              <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {weather.conditionLabel} · Feels {formatTemp(weather.apparentTempC, prefs.tempUnit)}
+              </div>
+            </div>
+            <div className="text-right font-mono text-[11px] text-slate-500 dark:text-slate-400">
+              <div>H {formatTemp(weather.dailyMaxC, prefs.tempUnit)}</div>
+              <div>L {formatTemp(weather.dailyMinC, prefs.tempUnit)}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 p-2.5 text-center font-mono text-[11px]">
+            <div>
+              <div className="text-[9.5px] uppercase text-slate-400">Humidity</div>
+              <div className="font-bold text-slate-800 dark:text-slate-100">{weather.humidityPct}%</div>
+            </div>
+            <div>
+              <div className="text-[9.5px] uppercase text-slate-400">Rain</div>
+              <div className="font-bold text-sky-600 dark:text-sky-400">{weather.precipProbPct}%</div>
+            </div>
+            <div>
+              <div className="text-[9.5px] uppercase text-slate-400">Wind</div>
+              <div className="font-bold text-slate-800 dark:text-slate-100">{Math.round(weather.windKmh)} km/h</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenModal}
+            className="w-full rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/80 dark:bg-sky-950/40 px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 transition"
+          >
+            Open Full Weather Briefing →
+          </button>
+        </>
+      ) : (
+        <div className="py-5 text-xs text-slate-500 dark:text-slate-400">
+          Loading live weather telemetry...
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface WeatherBriefingModalProps {
   open: boolean;
   weather: LiveWeatherData | null;

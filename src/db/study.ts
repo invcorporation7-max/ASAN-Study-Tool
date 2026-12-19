@@ -39,6 +39,7 @@ import {
   getContributorWeeklyPoints,
   getPointRewardsConfig,
   incrementCouponUsage,
+  pruneOldPointTransactions,
   resolveValidCouponForScope,
   sanitizeUserForClient,
 } from './users.ts';
@@ -2472,6 +2473,7 @@ export async function getAdminAnalytics() {
 }
 
 export async function getSuperUsersAndPointsLedger() {
+  await pruneOldPointTransactions(false);
   const contributorWeeklyPoints = await getContributorWeeklyPoints();
 
   const buildPayload = (
@@ -2628,6 +2630,7 @@ export async function getSuperUsersAndPointsLedger() {
 }
 
 export async function listPointTransactionsForAdmin() {
+  await pruneOldPointTransactions(false);
   const buildResponse = (
     allUsers: ReturnType<typeof sanitizeUserForClient>[],
     allTx: {

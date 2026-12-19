@@ -10,6 +10,14 @@ import { useAuth } from '../context/AuthContext';
 import { workspaceStateSync } from '../lib/workspaceStateSync';
 import type { CalendarEventItem } from '../types';
 
+export type AttendanceDayStatus =
+  | 'actual_present'
+  | 'actual_absent'
+  | 'planned_present'
+  | 'planned_absent';
+
+export type AttendanceBrush = AttendanceDayStatus | 'holiday' | 'clear';
+
 export interface AttendanceSetupSlot {
   id: string;
   name: string;
@@ -22,6 +30,7 @@ export interface AttendanceSetupSlot {
   assumedAbsentDays: number;
   actualPresentDays: number;
   actualAbsentDays: number;
+  dayStatuses?: Record<string, AttendanceDayStatus>;
 }
 
 interface AttendanceTrackerSectionProps {
@@ -29,6 +38,14 @@ interface AttendanceTrackerSectionProps {
 }
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function getLocalTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function createDefaultSetups(): AttendanceSetupSlot[] {
   const year = new Date().getFullYear();
@@ -45,6 +62,7 @@ function createDefaultSetups(): AttendanceSetupSlot[] {
       assumedAbsentDays: 2,
       actualPresentDays: 0,
       actualAbsentDays: 0,
+      dayStatuses: {},
     },
     {
       id: 'att_slot_2',
@@ -58,6 +76,7 @@ function createDefaultSetups(): AttendanceSetupSlot[] {
       assumedAbsentDays: 1,
       actualPresentDays: 0,
       actualAbsentDays: 0,
+      dayStatuses: {},
     },
   ];
 }
@@ -106,17 +125,119 @@ function enumerateWorkingDays(
   return { totalDays, excludedWeekendCount, holidayCountInRange, workingDates };
 }
 
+function countStatusesOnWorkingDays(
+  dayStatuses: Record<string, AttendanceDayStatus> | undefined,
+  workingDates: string[]
+) {
+  const workSet = new Set(workingDates);
+  let actualPresentDays = 0;
+  let actualAbsentDays = 0;
+  let assumedPresentDays = 0;
+  let assumedAbsentDays = 0;
+  if (!dayStatuses) {
+    return { actualPresentDays, actualAbsentDays, assumedPresentDays, assumedAbsentDays, totalMarked: 0 };
+  }
+  for (const [iso, status] of Object.entries(dayStatuses)) {
+    if (!workSet.has(iso)) continue;
+    if (status === 'actual_present') actualPresentDays++;
+    else if (status === 'actual_absent') actualAbsentDays++;
+    else if (status === 'planned_present') assumedPresentDays++;
+    else if (status === 'planned_absent') assumedAbsentDays++;
+  }
+  return {
+    actualPresentDays,
+    actualAbsentDays,
+    assumedPresentDays,
+    assumedAbsentDays,
+    totalMarked: actualPresentDays + actualAbsentDays + assumedPresentDays + assumedAbsentDays,
+  };
+}
+
+/**
+ * Reconciles numeric counts <-> chronological per-date map so that:
+ * - Present days appear chronologically BEFORE trailing absent simulations rather than dumping all absent days at Day 1.
+ * - Actuals fill backward/up-to-today chronologically; Future Planned fills from today onward.
+ * - Any explicit per-date marks by the user are preserved first.
+ */
+function buildEffectiveDayStatusMap(
+  slot: AttendanceSetupSlot,
+  workingDates: string[],
+  todayIso: string
+): Record<string, AttendanceDayStatus> {
+  const explicit = slot.dayStatuses || {};
+  const workSet = new Set(workingDates);
+  const result: Record<string, AttendanceDayStatus> = {};
+
+  for (const [iso, st] of Object.entries(explicit)) {
+    if (workSet.has(iso)) {
+      result[iso] = st;
+    }
+  }
+
+  const counts = countStatusesOnWorkingDays(result, workingDates);
+  let remActualPresent = Math.max(0, slot.actualPresentDays - counts.actualPresentDays);
+  let remActualAbsent = Math.max(0, slot.actualAbsentDays - counts.actualAbsentDays);
+  let remPlanPresent = Math.max(0, slot.assumedPresentDays - counts.assumedPresentDays);
+  let remPlanAbsent = Math.max(0, slot.assumedAbsentDays - counts.assumedAbsentDays);
+
+  const pastPool = workingDates.filter((d) => d <= todayIso && !result[d]);
+  const futurePool = workingDates.filter((d) => d > todayIso && !result[d]);
+  const fallbackPool = [...futurePool, ...pastPool];
+
+  // Fill actual present chronologically from pastPool (or overall working dates if term starts in future)
+  const actualTargets = pastPool.length >= remActualPresent + remActualAbsent
+    ? pastPool
+    : workingDates.filter((d) => !result[d]);
+
+  for (const iso of actualTargets) {
+    if (result[iso]) continue;
+    if (remActualPresent > 0) {
+      result[iso] = 'actual_present';
+      remActualPresent--;
+    } else if (remActualAbsent > 0) {
+      result[iso] = 'actual_absent';
+      remActualAbsent--;
+    } else {
+      break;
+    }
+  }
+
+  // Fill future planned days starting from the first unmarked day >= todayIso (never jumping before actuals)
+  const planTargets = [
+    ...workingDates.filter((d) => d >= todayIso && !result[d]),
+    ...fallbackPool.filter((d) => !result[d]),
+  ];
+  const seenPlan = new Set<string>();
+  for (const iso of planTargets) {
+    if (seenPlan.has(iso) || result[iso]) continue;
+    seenPlan.add(iso);
+    if (remPlanPresent > 0) {
+      result[iso] = 'planned_present';
+      remPlanPresent--;
+    } else if (remPlanAbsent > 0) {
+      result[iso] = 'planned_absent';
+      remPlanAbsent--;
+    } else {
+      break;
+    }
+  }
+
+  return result;
+}
+
 export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> = ({
   calendarEvents,
 }) => {
   const { dbUser, firebaseUser, isGuest } = useAuth();
   const userKey = dbUser?.id || firebaseUser?.uid || 'guest';
   const signedIn = Boolean((dbUser || firebaseUser) && !isGuest);
+  const todayIso = useMemo(() => getLocalTodayIso(), []);
 
   const [setups, setSetups] = useState<AttendanceSetupSlot[]>(createDefaultSetups);
   const [activeId, setActiveId] = useState<string>('att_slot_1');
   const [holidayInput, setHolidayInput] = useState('');
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [activeBrush, setActiveBrush] = useState<AttendanceBrush>('actual_present');
 
   useEffect(() => {
     const fallback = createDefaultSetups();
@@ -162,6 +283,7 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
     const cal = enumerateWorkingDays(active.termStart, active.termEnd, active.excludeWeekdays, active.holidays);
     const totalScheduled = cal.workingDates.length;
 
+    const effectiveMap = buildEffectiveDayStatusMap(active, cal.workingDates, todayIso);
     const currentCompleted = active.actualPresentDays + active.actualAbsentDays;
     const currentPct = currentCompleted > 0 ? (active.actualPresentDays / currentCompleted) * 100 : 100;
 
@@ -183,8 +305,17 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
         ? 999
         : Math.max(0, Math.ceil((reqRatio * projTotal - projPresent) / (1 - reqRatio)));
 
+    const explicitAbsentDates = Object.entries(effectiveMap)
+      .filter(([, st]) => st === 'actual_absent' || st === 'planned_absent')
+      .sort(([a], [b]) => a.localeCompare(b));
+
+    const explicitCount = Object.keys(active.dayStatuses || {}).length;
+
     return {
       ...cal,
+      effectiveMap,
+      explicitAbsentDates,
+      explicitCount,
       totalScheduled,
       currentCompleted,
       currentPct,
@@ -197,7 +328,146 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
       safeAbsencesLeft,
       neededConsecutivePresent,
     };
-  }, [active]);
+  }, [active, todayIso]);
+
+  const applyNumericDeltaToCalendar = (
+    field: 'actualPresentDays' | 'actualAbsentDays' | 'assumedPresentDays' | 'assumedAbsentDays',
+    nextVal: number
+  ) => {
+    if (!active || !calc) return;
+    const val = Math.max(0, nextVal);
+    // Start from current effective map if explicit date marks exist, so manual tweaks add/remove chronologically
+    if ((active.dayStatuses && Object.keys(active.dayStatuses).length > 0)) {
+      const targetStatus: AttendanceDayStatus =
+        field === 'actualPresentDays'
+          ? 'actual_present'
+          : field === 'actualAbsentDays'
+          ? 'actual_absent'
+          : field === 'assumedPresentDays'
+          ? 'planned_present'
+          : 'planned_absent';
+
+      const nextMap: Record<string, AttendanceDayStatus> = { ...(active.dayStatuses || {}) };
+      const currentOfType = calc.workingDates.filter((d) => nextMap[d] === targetStatus);
+      const diff = val - currentOfType.length;
+
+      if (diff > 0) {
+        const isActual = field === 'actualPresentDays' || field === 'actualAbsentDays';
+        const candidates = isActual
+          ? calc.workingDates.filter((d) => d <= todayIso && !nextMap[d])
+          : calc.workingDates.filter((d) => d >= todayIso && !nextMap[d]);
+        const fallbackCandidates = calc.workingDates.filter((d) => !nextMap[d]);
+        const pool = candidates.length >= diff ? candidates : [...candidates, ...fallbackCandidates.filter((d) => !candidates.includes(d))];
+        for (let i = 0; i < diff && i < pool.length; i++) {
+          nextMap[pool[i]] = targetStatus;
+        }
+      } else if (diff < 0) {
+        const toRemove = -diff;
+        for (let i = currentOfType.length - 1; i >= Math.max(0, currentOfType.length - toRemove); i--) {
+          delete nextMap[currentOfType[i]];
+        }
+      }
+      const syncedCounts = countStatusesOnWorkingDays(nextMap, calc.workingDates);
+      updateActive({
+        dayStatuses: nextMap,
+        actualPresentDays: syncedCounts.actualPresentDays,
+        actualAbsentDays: syncedCounts.actualAbsentDays,
+        assumedPresentDays: syncedCounts.assumedPresentDays,
+        assumedAbsentDays: syncedCounts.assumedAbsentDays,
+      });
+    } else {
+      updateActive({ [field]: val });
+    }
+  };
+
+  const handleCalendarDayClick = (iso: string) => {
+    if (!active || !calc) return;
+    const isAlreadyHoliday = active.holidays.includes(iso);
+
+    if (activeBrush === 'holiday') {
+      const nextHolidays = isAlreadyHoliday
+        ? active.holidays.filter((d) => d !== iso)
+        : [...active.holidays, iso].sort();
+      const nextMap: Record<string, AttendanceDayStatus> = { ...(active.dayStatuses || {}) };
+      if (!isAlreadyHoliday) {
+        delete nextMap[iso];
+      }
+      const nextCal = enumerateWorkingDays(active.termStart, active.termEnd, active.excludeWeekdays, nextHolidays);
+      const synced = countStatusesOnWorkingDays(nextMap, nextCal.workingDates);
+      updateActive({
+        holidays: nextHolidays,
+        dayStatuses: nextMap,
+        actualPresentDays: synced.actualPresentDays,
+        actualAbsentDays: synced.actualAbsentDays,
+        assumedPresentDays: synced.assumedPresentDays,
+        assumedAbsentDays: synced.assumedAbsentDays,
+      });
+      return;
+    }
+
+    if (activeBrush === 'clear' && isAlreadyHoliday) {
+      const nextHolidays = active.holidays.filter((d) => d !== iso);
+      const nextCal = enumerateWorkingDays(active.termStart, active.termEnd, active.excludeWeekdays, nextHolidays);
+      const synced = countStatusesOnWorkingDays(active.dayStatuses || {}, nextCal.workingDates);
+      updateActive({
+        holidays: nextHolidays,
+        actualPresentDays: synced.actualPresentDays,
+        actualAbsentDays: synced.actualAbsentDays,
+        assumedPresentDays: synced.assumedPresentDays,
+        assumedAbsentDays: synced.assumedAbsentDays,
+      });
+      return;
+    }
+
+    if (isAlreadyHoliday) return;
+
+    // Materialize current effective map so existing simulated marks stay intact on their dates
+    const nextMap: Record<string, AttendanceDayStatus> = { ...calc.effectiveMap };
+    if (activeBrush === 'clear' || nextMap[iso] === activeBrush) {
+      delete nextMap[iso];
+    } else {
+      nextMap[iso] = activeBrush;
+    }
+    const synced = countStatusesOnWorkingDays(nextMap, calc.workingDates);
+    updateActive({
+      dayStatuses: nextMap,
+      actualPresentDays: synced.actualPresentDays,
+      actualAbsentDays: synced.actualAbsentDays,
+      assumedPresentDays: synced.assumedPresentDays,
+      assumedAbsentDays: synced.assumedAbsentDays,
+    });
+  };
+
+  const handleAutoFillPastPresent = () => {
+    if (!active || !calc) return;
+    const nextMap: Record<string, AttendanceDayStatus> = { ...(active.dayStatuses || {}) };
+    for (const iso of calc.workingDates) {
+      if (iso <= todayIso && !nextMap[iso]) {
+        nextMap[iso] = 'actual_present';
+      }
+    }
+    const synced = countStatusesOnWorkingDays(nextMap, calc.workingDates);
+    updateActive({
+      dayStatuses: nextMap,
+      actualPresentDays: synced.actualPresentDays,
+      actualAbsentDays: synced.actualAbsentDays,
+      assumedPresentDays: synced.assumedPresentDays,
+      assumedAbsentDays: synced.assumedAbsentDays,
+    });
+    setSaveStatus('Auto-filled unmarked past working days up to today as Present.');
+    window.setTimeout(() => setSaveStatus(null), 2600);
+  };
+
+  const handleResetDateMarks = () => {
+    if (!active) return;
+    updateActive({
+      dayStatuses: {},
+      actualPresentDays: 0,
+      actualAbsentDays: 0,
+      assumedPresentDays: 0,
+      assumedAbsentDays: 0,
+    });
+  };
 
   const handleAddHoliday = () => {
     if (!active || !holidayInput) return;
@@ -235,6 +505,7 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
       assumedAbsentDays: 0,
       actualPresentDays: 0,
       actualAbsentDays: 0,
+      dayStatuses: {},
     };
     const next = [...setups, nextSlot];
     void persistSetups(next, 'Created new parallel attendance slot.');
@@ -254,7 +525,7 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
               Attendance Percentage Calculator &amp; Future Absence Planner
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Set Term Start/End dates, mark holidays, simulate future present/absent days across parallel slots, and sync directly to Postgres/Supabase DB.
+              Click exact dates to mark Actual Present/Absent or Future Planned days chronologically, mark holidays, and sync directly to Postgres/Supabase DB.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -426,50 +697,57 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
 
         {/* Middle: Actual + Future Absence Scenario Planner */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-          <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            Future Absence &amp; Attendance Simulator
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              Future Absence &amp; Attendance Simulator
+            </h3>
+            {calc.explicitCount > 0 && (
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                {calc.explicitCount} dated marks
+              </span>
+            )}
+          </div>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <label className="space-y-1">
-              <span className="text-[11px] text-slate-500">Already Present (days)</span>
+              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Actual Present (P)</span>
               <input
                 type="number"
                 min={0}
                 value={active.actualPresentDays}
-                onChange={(e) => updateActive({ actualPresentDays: Math.max(0, Number(e.target.value) || 0) })}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-3 py-1.5 font-mono"
+                onChange={(e) => applyNumericDeltaToCalendar('actualPresentDays', Number(e.target.value) || 0)}
+                className="w-full rounded-lg border border-emerald-300 dark:border-emerald-800 bg-transparent px-3 py-1.5 font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] text-slate-500">Already Absent (days)</span>
+              <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">Actual Absent (A)</span>
               <input
                 type="number"
                 min={0}
                 value={active.actualAbsentDays}
-                onChange={(e) => updateActive({ actualAbsentDays: Math.max(0, Number(e.target.value) || 0) })}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-3 py-1.5 font-mono"
+                onChange={(e) => applyNumericDeltaToCalendar('actualAbsentDays', Number(e.target.value) || 0)}
+                className="w-full rounded-lg border border-rose-300 dark:border-rose-800 bg-transparent px-3 py-1.5 font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Assume Future Present</span>
+              <span className="text-[11px] font-semibold text-cyan-700 dark:text-cyan-400">Planned Present (+P)</span>
               <input
                 type="number"
                 min={0}
                 value={active.assumedPresentDays}
-                onChange={(e) => updateActive({ assumedPresentDays: Math.max(0, Number(e.target.value) || 0) })}
-                className="w-full rounded-lg border border-emerald-300 dark:border-emerald-700 bg-transparent px-3 py-1.5 font-mono"
+                onChange={(e) => applyNumericDeltaToCalendar('assumedPresentDays', Number(e.target.value) || 0)}
+                className="w-full rounded-lg border border-cyan-300 dark:border-cyan-800 bg-transparent px-3 py-1.5 font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">Assume Future Absent</span>
+              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">Planned Absent (~A)</span>
               <input
                 type="number"
                 min={0}
                 value={active.assumedAbsentDays}
-                onChange={(e) => updateActive({ assumedAbsentDays: Math.max(0, Number(e.target.value) || 0) })}
-                className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-transparent px-3 py-1.5 font-mono"
+                onChange={(e) => applyNumericDeltaToCalendar('assumedAbsentDays', Number(e.target.value) || 0)}
+                className="w-full rounded-lg border border-amber-300 dark:border-amber-800 bg-transparent px-3 py-1.5 font-mono"
               />
             </label>
           </div>
@@ -503,8 +781,13 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
         {/* Right: Projected Attendance KPI Card */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
           <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-500/15 to-cyan-500/10 border border-emerald-400/40">
-            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Projected Scenario Attendance
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <span>Projected Scenario Attendance</span>
+              {calc.currentCompleted > 0 && (
+                <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                  Actual: {calc.currentPct.toFixed(1)}%
+                </span>
+              )}
             </div>
             <div
               className={`text-3xl font-bold font-mono mt-1 ${
@@ -516,7 +799,7 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
               {calc.projectedPct.toFixed(2)}%
             </div>
             <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300 mt-1">
-              {calc.projPresent} Present / {calc.projTotal} Counted Days
+              {calc.projPresent} Present ({active.actualPresentDays} actual + {active.assumedPresentDays} planned) / {calc.projTotal} Counted
             </div>
           </div>
 
@@ -531,7 +814,7 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
               </div>
             </div>
 
-          {calc.projectedPct >= active.targetPct ? (
+            {calc.projectedPct >= active.targetPct ? (
               <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300">
                 Safe Leave Budget Remaining: <strong className="font-mono">{calc.safeAbsencesLeft} day(s)</strong> across the full term while staying above {active.targetPct}%.
               </div>
@@ -551,112 +834,200 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                Term Calendar Color-Coded View
+                Chronological Term Calendar &amp; Exact Date Logger
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Visual breakdown of term days: Holidays (Amber), Present / Working (Emerald), Absent (Rose). Click any working day to toggle status.
+                Select a marking brush below (including Holiday) and click any date to record or clear it. Click a Holiday again with the Holiday or Eraser brush to unmark.
               </p>
             </div>
-            {/* Color Legend */}
-            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-emerald-500 inline-block" /> Present ({calc.projPresent})
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-rose-500 inline-block" /> Absent ({calc.projAbsent})
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-amber-500 inline-block" /> Holiday ({active.holidays.length})
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-slate-300 dark:bg-slate-700 inline-block" /> Remaining ({calc.remainingTermDays})
-              </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleAutoFillPastPresent}
+                className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+              >
+                Fill Past Present
+              </button>
+              <button
+                type="button"
+                onClick={handleResetDateMarks}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200"
+              >
+                Clear All
+              </button>
             </div>
           </div>
 
-          <div className="max-h-80 overflow-y-auto rounded-xl border border-slate-100 dark:border-slate-800 p-3">
+          {/* Interactive Brush Toolbar + Legend */}
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 mr-1">Brush:</span>
+              {(
+                [
+                  { id: 'actual_present' as AttendanceBrush, label: `Actual Present (P) · ${active.actualPresentDays}`, activeCls: 'bg-emerald-600 text-white border-emerald-600', idleCls: 'border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300' },
+                  { id: 'actual_absent' as AttendanceBrush, label: `Actual Absent (A) · ${active.actualAbsentDays}`, activeCls: 'bg-rose-600 text-white border-rose-600', idleCls: 'border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300' },
+                  { id: 'planned_present' as AttendanceBrush, label: `Plan Present (+P) · ${active.assumedPresentDays}`, activeCls: 'bg-cyan-600 text-white border-cyan-600', idleCls: 'border-cyan-300 dark:border-cyan-800 text-cyan-700 dark:text-cyan-300' },
+                  { id: 'planned_absent' as AttendanceBrush, label: `Plan Absent (~A) · ${active.assumedAbsentDays}`, activeCls: 'bg-amber-600 text-white border-amber-600', idleCls: 'border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300' },
+                  { id: 'holiday' as AttendanceBrush, label: `Holiday (H) · ${active.holidays.length}`, activeCls: 'bg-amber-500 text-slate-950 border-amber-500', idleCls: 'border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-300' },
+                  { id: 'clear' as AttendanceBrush, label: 'Eraser', activeCls: 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900', idleCls: 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300' },
+                ]
+              ).map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setActiveBrush(b.id)}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                    activeBrush === b.id ? b.activeCls : `bg-white dark:bg-slate-900 ${b.idleCls}`
+                  }`}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-slate-500">
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-amber-500/40 border border-amber-500 inline-block" /> H Holiday ({active.holidays.length})</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm border-2 border-cyan-400 inline-block" /> Today</span>
+            </div>
+          </div>
+
+          <div className="max-h-96 overflow-y-auto rounded-xl border border-slate-100 dark:border-slate-800 p-3 space-y-3">
             {calc.totalDays === 0 ? (
               <p className="py-8 text-center text-xs text-slate-500">Set valid Term Start and End dates to generate calendar view.</p>
             ) : (
-              <div className="grid grid-cols-7 sm:grid-cols-10 md:grid-cols-14 gap-1.5 font-mono text-[11px]">
-                {(() => {
-                  const holidaySet = new Set(active.holidays);
-                  const exclSet = new Set(active.excludeWeekdays);
-                  const s = new Date(`${active.termStart}T00:00:00`);
-                  const e = new Date(`${active.termEnd}T00:00:00`);
-                  const nodes = [];
-                  const cur = new Date(s);
-                  let presentAllocated = calc.projPresent;
-                  let absentAllocated = calc.projAbsent;
+              (() => {
+                const holidaySet = new Set(active.holidays);
+                const exclSet = new Set(active.excludeWeekdays);
+                const s = new Date(`${active.termStart}T00:00:00`);
+                const e = new Date(`${active.termEnd}T00:00:00`);
+                const monthsMap = new Map<string, { label: string; days: { iso: string; d: string; dow: number; isHoliday: boolean; isWeekend: boolean }[] }>();
+                const cur = new Date(s);
+                let safety = 0;
 
-                  while (cur <= e) {
-                    const y = cur.getFullYear();
-                    const m = String(cur.getMonth() + 1).padStart(2, '0');
-                    const d = String(cur.getDate()).padStart(2, '0');
-                    const iso = `${y}-${m}-${d}`;
-                    const dow = cur.getDay();
-                    const isHoliday = holidaySet.has(iso);
-                    const isWeekend = exclSet.has(dow);
-
-                    let status = 'weekend';
-                    let bgClass = 'bg-slate-100 dark:bg-slate-800/40 text-slate-400 opacity-60';
-                    let title = `${iso}: Weekend / Off`;
-
-                    if (isHoliday) {
-                      status = 'holiday';
-                      bgClass = 'bg-amber-500/20 border border-amber-500/50 text-amber-700 dark:text-amber-300 font-bold';
-                      title = `${iso}: Holiday`;
-                    } else if (!isWeekend) {
-                      if (absentAllocated > 0) {
-                        status = 'absent';
-                        bgClass = 'bg-rose-500/25 border border-rose-500/60 text-rose-700 dark:text-rose-300 font-bold';
-                        title = `${iso}: Absent`;
-                        absentAllocated--;
-                      } else if (presentAllocated > 0) {
-                        status = 'present';
-                        bgClass = 'bg-emerald-500/25 border border-emerald-500/60 text-emerald-700 dark:text-emerald-300 font-bold';
-                        title = `${iso}: Present`;
-                        presentAllocated--;
-                      } else {
-                        status = 'remaining';
-                        bgClass = 'bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300';
-                        title = `${iso}: Remaining Working Day`;
-                      }
-                    }
-
-                    nodes.push(
-                      <div
-                        key={iso}
-                        title={title}
-                        onClick={() => {
-                          if (isHoliday || isWeekend) return;
-                          if (status === 'present') {
-                            updateActive({
-                              actualAbsentDays: active.actualAbsentDays + 1,
-                              actualPresentDays: Math.max(0, active.actualPresentDays - 1),
-                            });
-                          } else if (status === 'absent') {
-                            updateActive({
-                              actualAbsentDays: Math.max(0, active.actualAbsentDays - 1),
-                              assumedPresentDays: active.assumedPresentDays + 1,
-                            });
-                          } else {
-                            updateActive({ assumedPresentDays: active.assumedPresentDays + 1 });
-                          }
-                        }}
-                        className={`h-9 rounded-lg flex flex-col items-center justify-center cursor-pointer transition hover:scale-105 ${bgClass}`}
-                      >
-                        <span className="text-[10px] leading-none">{d}</span>
-                        <span className="text-[9px] opacity-75">{m}</span>
-                      </div>
-                    );
-                    cur.setDate(cur.getDate() + 1);
+                while (cur <= e && safety < 1500) {
+                  safety++;
+                  const y = cur.getFullYear();
+                  const m = String(cur.getMonth() + 1).padStart(2, '0');
+                  const d = String(cur.getDate()).padStart(2, '0');
+                  const iso = `${y}-${m}-${d}`;
+                  const dow = cur.getDay();
+                  const ymKey = `${y}-${m}`;
+                  if (!monthsMap.has(ymKey)) {
+                    monthsMap.set(ymKey, {
+                      label: cur.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+                      days: [],
+                    });
                   }
-                  return nodes;
-                })()}
-              </div>
+                  monthsMap.get(ymKey)!.days.push({
+                    iso,
+                    d,
+                    dow,
+                    isHoliday: holidaySet.has(iso),
+                    isWeekend: exclSet.has(dow),
+                  });
+                  cur.setDate(cur.getDate() + 1);
+                }
+
+                return Array.from(monthsMap.entries()).map(([ymKey, group]) => (
+                  <div key={ymKey} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 px-0.5">
+                      <span>{group.label}</span>
+                      <span className="text-[10px] font-normal text-slate-400">
+                        {group.days.filter((x) => !x.isHoliday && !x.isWeekend).length} working days
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-7 sm:grid-cols-10 md:grid-cols-14 gap-1.5 font-mono text-[11px]">
+                      {group.days.map((dayObj) => {
+                        const { iso, d, dow, isHoliday, isWeekend } = dayObj;
+                        const isToday = iso === todayIso;
+                        const st = calc.effectiveMap[iso];
+                        const dayShort = WEEKDAY_NAMES[dow];
+
+                        let badge = '—';
+                        let bgClass = 'bg-slate-100 dark:bg-slate-800/40 text-slate-400 opacity-55 cursor-default';
+                        let title = `${iso} (${dayShort}): Weekend / Off`;
+
+                        if (isHoliday) {
+                          badge = 'H';
+                          const canEditHoliday = activeBrush === 'holiday' || activeBrush === 'clear';
+                          bgClass = `bg-amber-500/25 border border-amber-500/70 text-amber-800 dark:text-amber-300 font-bold ${
+                            canEditHoliday ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'
+                          }`;
+                          title = canEditHoliday
+                            ? `${iso} (${dayShort}): Holiday — Click to unmark`
+                            : `${iso} (${dayShort}): Holiday (select Holiday or Eraser brush to unmark)`;
+                        } else if (!isWeekend) {
+                          if (st === 'actual_present') {
+                            badge = 'P';
+                            bgClass = 'bg-emerald-600 text-white border border-emerald-500 font-bold shadow-xs';
+                            title = `${iso} (${dayShort}): Actual Present — Click to update`;
+                          } else if (st === 'actual_absent') {
+                            badge = 'A';
+                            bgClass = 'bg-rose-600 text-white border border-rose-500 font-bold shadow-xs';
+                            title = `${iso} (${dayShort}): Actual Absent — Click to update`;
+                          } else if (st === 'planned_present') {
+                            badge = '+P';
+                            bgClass = 'bg-cyan-500/15 border border-dashed border-cyan-500 text-cyan-800 dark:text-cyan-300 font-bold';
+                            title = `${iso} (${dayShort}): Planned Future Present — Click to update`;
+                          } else if (st === 'planned_absent') {
+                            badge = '~A';
+                            bgClass = 'bg-amber-500/15 border border-dashed border-rose-500 text-rose-700 dark:text-rose-300 font-bold';
+                            title = `${iso} (${dayShort}): Planned Future Absent — Click to update`;
+                          } else {
+                            badge = dayShort.slice(0, 2);
+                            bgClass = 'bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-blue-400';
+                            title =
+                              activeBrush === 'holiday'
+                                ? `${iso} (${dayShort}): Working Day — Click to mark as Holiday`
+                                : `${iso} (${dayShort}): Unmarked Working Day — Click to mark`;
+                          }
+                        }
+
+                        const isTileDisabled =
+                          isWeekend || (isHoliday && activeBrush !== 'holiday' && activeBrush !== 'clear');
+
+                        return (
+                          <button
+                            key={iso}
+                            type="button"
+                            disabled={isTileDisabled}
+                            title={title}
+                            onClick={() => handleCalendarDayClick(iso)}
+                            className={`h-10 rounded-lg flex flex-col items-center justify-center transition hover:scale-105 disabled:hover:scale-100 ${bgClass} ${
+                              isToday ? 'ring-2 ring-cyan-400 ring-offset-1 dark:ring-offset-slate-900' : ''
+                            }`}
+                          >
+                            <span className="text-[11px] leading-none font-bold">{d}</span>
+                            <span className="text-[9px] leading-tight opacity-90">{badge}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ));
+              })()
             )}
           </div>
+
+          {calc.explicitAbsentDates.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] pt-1">
+              <span className="font-semibold text-slate-500">Logged / Planned Absences:</span>
+              {calc.explicitAbsentDates.slice(0, 14).map(([dt, st]) => (
+                <span
+                  key={dt}
+                  className={`px-2 py-0.5 rounded font-mono ${
+                    st === 'actual_absent'
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
+                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-dashed border-rose-500/40'
+                  }`}
+                >
+                  {dt} ({st === 'actual_absent' ? 'A' : '~A'})
+                </span>
+              ))}
+              {calc.explicitAbsentDates.length > 14 && (
+                <span className="text-slate-400">+{calc.explicitAbsentDates.length - 14} more</span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Pie Chart / Proportional Breakdown Card (4 cols) */}

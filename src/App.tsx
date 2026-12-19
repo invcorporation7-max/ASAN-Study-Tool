@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowDown,
   ArrowRightLeft,
   ArrowUp,
@@ -96,6 +97,7 @@ import { ExamTrackerView } from './components/ExamTrackerView';
 import { WhiteboardsView } from './components/WhiteboardsView';
 import { MotionVisualizer3D } from './components/MotionVisualizer3D';
 import { DevToolsModal } from './components/DevToolsModal';
+import { StudyPulseView } from './components/StudyPulseView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SUPERNAV_MENUS, SuperNavProvider, useSuperNav } from './context/SuperNavContext';
@@ -334,6 +336,13 @@ const ALL_TOOLS_CATALOG: AppCatalogEntry[] = [
     icon: BarChart3,
   },
   {
+    id: 'study-pulse',
+    label: 'StudyPulse Telemetry',
+    description: 'Personalized Plan vs. Reality analytics, 9 quotients (PQ/ERQ/PIQ/TMQ/CRQ/MRQ/PRI/ESQ/APF), 3-day forecasts & workspace sync.',
+    category: 'Core Study Workspace',
+    icon: Activity,
+  },
+  {
     id: 'whiteboards',
     label: 'Whiteboards (PRO)',
     description: 'ASAN Paper scientific whiteboard studio with 6 studio modes, A4 canvas, geometry tool barrier & Master Drive save.',
@@ -414,6 +423,7 @@ const SECTION_LABELS: Record<NavSection, string> = {
   'exam-tracker': 'Exam Tracker',
   whiteboards: 'Whiteboards Studio',
   'my-schedules': 'My Schedules',
+  'study-pulse': 'StudyPulse Telemetry',
   more: 'More Features & Docs',
   plans: 'Settings',
   about: 'About the Creators',
@@ -3922,6 +3932,17 @@ const MainShell: React.FC = () => {
                     onNavigate={navigateWithGateway}
                   />
                 ))}
+              {section === 'study-pulse' && (
+                <StudyPulseView
+                  userKey={userKey}
+                  tasks={tasks}
+                  events={events}
+                  exams={exams}
+                  countdowns={countdowns}
+                  studyLogs={studyLogs}
+                  onNavigate={navigateWithGateway}
+                />
+              )}
               {section === 'more' && <MoreFeaturesView onNavigate={navigateWithGateway} />}
               {section === 'plans' && (
                 <PlansView

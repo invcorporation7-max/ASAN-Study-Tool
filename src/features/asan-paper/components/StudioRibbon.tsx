@@ -1,24 +1,24 @@
 import React, { useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import {
+  AlignHorizontalJustifyCenter,
   ChevronDown,
   ClipboardPaste,
-  Compass,
   Eraser,
   FilePlus2,
   FileText,
   Image as ImageIcon,
+  Layers,
   Lock,
   Magnet,
   MousePointer2,
   Pen,
   Plus,
-  Ruler,
   Shapes,
+  SlidersHorizontal,
   Sparkles,
   Table2,
   Trash2,
-  Triangle,
   Type,
   Unlock,
   Wand2,
@@ -47,7 +47,15 @@ import { CURVE_PATH_PRESETS, GRAPH_PRESETS, MATH_SYMBOLS, TABLE_PRESETS } from '
 import { PAPER_TINT_PALETTES } from '../utils/paperRenderer';
 import { CUSTOM_SWATCH_DEFAULTS, loadCustomSwatches, saveCustomSwatches } from '../utils/storageSync';
 import { FeatureTooltip } from './FeatureTooltip';
-import { PaperTemplateThumbnail, PenStylePreviewSvg } from './RibbonThumbnails';
+import {
+  ConnectorThumbnail,
+  DiagramModeThumbnail,
+  GeometryInstrumentThumbnail,
+  GraphPresetThumbnail,
+  PaperTemplateThumbnail,
+  PenStylePreviewSvg,
+  TablePresetThumbnail,
+} from './RibbonThumbnails';
 
 const DEFAULT_INK_PALETTE = [
   '#0F172A',
@@ -60,6 +68,26 @@ const DEFAULT_INK_PALETTE = [
   '#FFFFFF',
 ];
 
+const QUICK_PAPER_TEMPLATES: { id: PaperTemplate; label: string }[] = [
+  { id: 'ruled', label: 'Ruled' },
+  { id: 'wide-ruled', label: 'Wide' },
+  { id: 'graph', label: 'Graph' },
+  { id: 'isometric', label: 'Isometric' },
+  { id: 'rectangular-dots', label: 'Dot Grid' },
+  { id: 'blank', label: 'Blank' },
+];
+
+const QUICK_DIAGRAM_IDS = [
+  'circle',
+  'right-triangle',
+  'parallelogram',
+  'prism',
+  'pulley-incline',
+  'lens-convex',
+  'circuit-basic',
+  'beaker-flame',
+];
+
 interface DropdownProps {
   id: string;
   openId: string | null;
@@ -67,6 +95,7 @@ interface DropdownProps {
   label: string;
   icon?: React.ReactNode;
   width?: number;
+  tall?: boolean;
   children: React.ReactNode;
 }
 
@@ -77,10 +106,11 @@ const RibbonDropdown: React.FC<DropdownProps> = ({
   label,
   icon,
   width = 280,
+  tall = true,
   children,
 }) => {
   const btnRef = useRef<HTMLButtonElement | null>(null);
-  const [coords, setCoords] = useState<{ left: number; top: number }>({ left: 12, top: 90 });
+  const [coords, setCoords] = useState<{ left: number; top: number }>({ left: 12, top: 120 });
   const isOpen = openId === id;
 
   const toggle = () => {
@@ -91,7 +121,7 @@ const RibbonDropdown: React.FC<DropdownProps> = ({
     const rect = btnRef.current?.getBoundingClientRect();
     if (rect) {
       const clampedLeft = Math.max(8, Math.min(rect.left, window.innerWidth - width - 12));
-      const clampedTop = Math.min(window.innerHeight - 180, rect.bottom + 4);
+      const clampedTop = Math.min(window.innerHeight - 180, rect.bottom + 6);
       setCoords({ left: clampedLeft, top: clampedTop });
     }
     setOpenId(id);
@@ -103,15 +133,25 @@ const RibbonDropdown: React.FC<DropdownProps> = ({
         ref={btnRef}
         type="button"
         onClick={toggle}
-        className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-          isOpen
-            ? 'border-blue-600 bg-blue-50 text-blue-700'
-            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-        }`}
+        className={
+          tall
+            ? `px-2.5 py-1 rounded-lg border text-[10.5px] font-medium flex flex-col items-center justify-center gap-1 min-w-[58px] h-[52px] shrink-0 transition-colors ${
+                isOpen
+                  ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`
+            : `h-7 px-2.5 rounded-md border text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                isOpen
+                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`
+        }
       >
-        {icon}
-        <span>{label}</span>
-        <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+        <span className="inline-flex items-center gap-1">
+          {icon}
+          <ChevronDown className="w-3 h-3 opacity-60" />
+        </span>
+        <span className="leading-none">{label}</span>
       </button>
 
       {isOpen &&
@@ -190,6 +230,23 @@ export interface StudioRibbonProps {
   onAddInterleafPair: () => void;
 }
 
+const RibbonGroup: React.FC<{ title: string; last?: boolean; children: React.ReactNode }> = ({
+  title,
+  last = false,
+  children,
+}) => (
+  <div
+    className={`flex flex-col justify-between shrink-0 ${
+      last ? '' : 'pr-3 border-r border-slate-200/90'
+    }`}
+  >
+    <div className="flex items-center gap-1 min-h-[52px]">{children}</div>
+    <span className="text-[9.5px] font-semibold text-center text-slate-400 leading-none pt-1">
+      {title}
+    </span>
+  </div>
+);
+
 export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
   const { activeTab, activeTool, activePage } = props;
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
@@ -224,113 +281,86 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
     props.onChangeInkColor(c);
   };
 
-  const toolBtn = (tool: ActiveTool, label: string, icon: React.ReactNode) => (
-    <button
-      key={tool}
-      type="button"
-      onClick={() => props.onSelectTool(tool)}
-      className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-        activeTool === tool
-          ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-      }`}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
+  const tileCls = (active: boolean) =>
+    `px-2 py-1 rounded-lg border text-[10.5px] font-medium flex flex-col items-center justify-center gap-1 min-w-[52px] h-[52px] shrink-0 transition-all whitespace-nowrap ${
+      active
+        ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold shadow-2xs ring-1 ring-blue-500/20'
+        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:border-slate-300'
+    }`;
+
+  const quickDiagrams = QUICK_DIAGRAM_IDS.map((id) => DIAGRAM_LIBRARY.find((d) => d.id === id)).filter(
+    (d): d is DiagramPreset => Boolean(d)
   );
+  const featuredDiagrams = quickDiagrams.length >= 4 ? quickDiagrams : DIAGRAM_LIBRARY.slice(0, 6);
 
   return (
-    <div className="h-[46px] shrink-0 bg-[#F8FAFC] border-b border-slate-200 z-30 flex items-center gap-1.5 px-3 overflow-x-auto no-scrollbar">
+    <div className="min-h-[78px] shrink-0 bg-[#F8FAFC] border-b border-slate-200 z-30 flex items-stretch gap-3 px-3 py-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {activeTab === 'ink' && (
         <>
-          {toolBtn('select', 'Select', <MousePointer2 className="w-3.5 h-3.5" />)}
-          {toolBtn('pen', 'Pen', <Pen className="w-3.5 h-3.5" />)}
-          {toolBtn('laser', 'Laser', <Sparkles className="w-3.5 h-3.5" />)}
-          {toolBtn('eraser-stroke', 'Stroke Eraser', <Eraser className="w-3.5 h-3.5" />)}
-          {toolBtn('eraser-point', 'Point Eraser', <Eraser className="w-3.5 h-3.5 opacity-75" />)}
-          {toolBtn('text', 'Text', <Type className="w-3.5 h-3.5" />)}
+          <RibbonGroup title="Active Tools">
+            <button type="button" onClick={() => props.onSelectTool('select')} className={tileCls(activeTool === 'select')}>
+              <MousePointer2 className="w-4 h-4" />
+              <span>Select</span>
+            </button>
+            <button type="button" onClick={() => props.onSelectTool('pen')} className={tileCls(activeTool === 'pen')}>
+              <Pen className="w-4 h-4" />
+              <span>Pen</span>
+            </button>
+            <button type="button" onClick={() => props.onSelectTool('laser')} className={tileCls(activeTool === 'laser')}>
+              <Sparkles className="w-4 h-4 text-rose-500" />
+              <span>Laser</span>
+            </button>
+            <button type="button" onClick={() => props.onSelectTool('eraser-stroke')} className={tileCls(activeTool === 'eraser-stroke')}>
+              <Eraser className="w-4 h-4 text-amber-600" />
+              <span>Stroke Del</span>
+            </button>
+            <button type="button" onClick={() => props.onSelectTool('eraser-point')} className={tileCls(activeTool === 'eraser-point')}>
+              <Eraser className="w-4 h-4 text-slate-500" />
+              <span>Point Del</span>
+            </button>
+            <button type="button" onClick={() => props.onSelectTool('text')} className={tileCls(activeTool === 'text')}>
+              <Type className="w-4 h-4 text-indigo-600" />
+              <span>Text</span>
+            </button>
+          </RibbonGroup>
 
-          <div className="h-5 w-px bg-slate-300 mx-1 shrink-0" />
-
-          <RibbonDropdown
-            id="pen-style"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label={`Style: ${props.penType}`}
-            width={240}
-          >
-            <div className="space-y-1.5">
-              {(['ballpoint', 'fountain', 'pencil', 'highlighter', 'rainbow'] as PenType[]).map((pt) => (
+          <RibbonGroup title="Pen Style Gallery">
+            {(['ballpoint', 'fountain', 'pencil', 'highlighter', 'rainbow'] as PenType[]).map((pt) => {
+              const selected = props.penType === pt && (activeTool === 'pen' || activeTool === 'select');
+              return (
                 <button
                   key={pt}
                   type="button"
                   onClick={() => {
                     props.onChangePenType(pt);
                     props.onSelectTool('pen');
-                    setOpenDropdown(null);
                   }}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs capitalize ${
-                    props.penType === pt ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold' : 'border-slate-200 hover:bg-slate-50'
-                  }`}
+                  className={tileCls(selected)}
                 >
-                  <span>{pt}</span>
-                  <PenStylePreviewSvg penType={pt} color={props.inkColor} />
+                  <PenStylePreviewSvg penType={pt} color={props.inkColor} compact />
+                  <span className="capitalize">{pt}</span>
                 </button>
-              ))}
-            </div>
-          </RibbonDropdown>
+              );
+            })}
+          </RibbonGroup>
 
-          <RibbonDropdown
-            id="ink-color"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label={`Color & Size (${props.inkWidth}px)`}
-            icon={
-              <span
-                className="w-3.5 h-3.5 rounded-full border border-slate-400"
-                style={{ backgroundColor: props.inkColor }}
-              />
-            }
-            width={260}
-          >
-            <div className="space-y-3">
-              <div>
-                <div className="text-[11px] font-semibold text-slate-600 mb-1.5">Ink Swatches</div>
-                <div className="grid grid-cols-6 gap-1.5">
-                  {Array.from(new Set([...DEFAULT_INK_PALETTE, ...CUSTOM_SWATCH_DEFAULTS, ...customSwatches])).map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => props.onChangeInkColor(c)}
-                      style={{ backgroundColor: c }}
-                      className={`w-7 h-7 rounded-full border-2 ${
-                        props.inkColor === c ? 'border-blue-600 ring-2 ring-blue-200' : 'border-slate-300'
-                      }`}
-                    />
-                  ))}
-                </div>
+          <RibbonGroup title="Ink Color, Size & Snap">
+            <div className="flex flex-col justify-center gap-1 h-[52px] px-1">
+              <div className="flex items-center gap-1">
+                {DEFAULT_INK_PALETTE.slice(0, 7).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => props.onChangeInkColor(c)}
+                    style={{ backgroundColor: c }}
+                    title={`Select color ${c}`}
+                    className={`w-5 h-5 rounded-full border transition-transform hover:scale-110 ${
+                      props.inkColor === c ? 'border-blue-600 ring-2 ring-blue-300 scale-110' : 'border-slate-300'
+                    }`}
+                  />
+                ))}
               </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={newColorDraft}
-                  onChange={(e) => setNewColorDraft(e.target.value)}
-                  className="w-8 h-7 rounded cursor-pointer border border-slate-300"
-                />
-                <button
-                  type="button"
-                  onClick={() => addSwatch(newColorDraft)}
-                  className="px-2 py-1 rounded bg-slate-900 text-white text-xs font-medium"
-                >
-                  + Save Swatch
-                </button>
-              </div>
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span>Stroke Width</span>
-                  <span className="asan-font-mono font-semibold">{props.inkWidth} px</span>
-                </div>
+              <div className="flex items-center gap-1.5">
                 <input
                   type="range"
                   min={1}
@@ -338,993 +368,1090 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
                   step={0.5}
                   value={props.inkWidth}
                   onChange={(e) => props.onChangeInkWidth(Number(e.target.value))}
-                  className="w-full"
+                  className="w-20 h-1.5 accent-blue-600"
+                  title="Stroke Width"
                 />
-              </div>
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span>Ink Opacity</span>
-                  <span className="asan-font-mono font-semibold">{Math.round(props.inkOpacity * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.1}
-                  max={1}
-                  step={0.05}
-                  value={props.inkOpacity}
-                  onChange={(e) => props.onChangeInkOpacity(Number(e.target.value))}
-                  className="w-full"
-                />
+                <span className="text-[10px] asan-font-mono font-semibold text-slate-600 w-7">
+                  {props.inkWidth}px
+                </span>
               </div>
             </div>
-          </RibbonDropdown>
 
-          <FeatureTooltip label="Auto-Shape & Curve Smoothing" description="Automatically snaps hand-drawn circles & straight lines on release.">
-            <button
-              type="button"
-              onClick={props.onToggleAutoSmoothInk}
-              className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                props.autoSmoothInk
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
-                  : 'border-slate-200 bg-white text-slate-700'
-              }`}
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              Auto-Shape
-            </button>
-          </FeatureTooltip>
-
-          <div className="flex items-center gap-1.5 px-2 bg-white border border-slate-200 rounded-md h-8 shrink-0">
-            <span className="text-[11px] text-slate-600">Eraser</span>
-            <input
-              type="range"
-              min={6}
-              max={44}
-              value={props.eraserWidth}
-              onChange={(e) => props.onChangeEraserWidth(Number(e.target.value))}
-              className="w-16"
-            />
-            <span className="text-[10px] asan-font-mono w-6">{props.eraserWidth}</span>
-          </div>
-
-          <RibbonDropdown
-            id="laser-opts"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label={`Laser (${props.laserMode})`}
-            width={230}
-          >
-            <div className="space-y-2.5">
-              <div className="text-xs font-semibold">Laser Mode</div>
-              {(['fade', 'hold-dim', 'permanent'] as LaserMode[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => props.onChangeLaserMode(m)}
-                  className={`w-full text-left px-2.5 py-1.5 rounded text-xs capitalize ${
-                    props.laserMode === m ? 'bg-red-50 text-red-700 font-semibold border border-red-200' : 'hover:bg-slate-100'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs">Laser Color</span>
-                <input
-                  type="color"
-                  value={props.laserColor}
-                  onChange={(e) => props.onChangeLaserColor(e.target.value)}
+            <RibbonDropdown
+              id="ink-color"
+              openId={openDropdown}
+              setOpenId={setOpenDropdown}
+              label="Palette"
+              icon={
+                <span
+                  className="w-4 h-4 rounded-full border border-slate-400"
+                  style={{ backgroundColor: props.inkColor }}
                 />
+              }
+              width={260}
+            >
+              <div className="space-y-3">
+                <div>
+                  <div className="text-[11px] font-semibold text-slate-600 mb-1.5">Ink Swatches</div>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {Array.from(new Set([...DEFAULT_INK_PALETTE, ...CUSTOM_SWATCH_DEFAULTS, ...customSwatches])).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => props.onChangeInkColor(c)}
+                        style={{ backgroundColor: c }}
+                        className={`w-7 h-7 rounded-full border-2 ${
+                          props.inkColor === c ? 'border-blue-600 ring-2 ring-blue-200' : 'border-slate-300'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={newColorDraft}
+                    onChange={(e) => setNewColorDraft(e.target.value)}
+                    className="w-8 h-7 rounded cursor-pointer border border-slate-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => addSwatch(newColorDraft)}
+                    className="px-2 py-1 rounded bg-slate-900 text-white text-xs font-medium"
+                  >
+                    + Save Swatch
+                  </button>
+                </div>
+                <div>
+                  <div className="flex justify-between text-xs mb-1">
+                    <span>Stroke Width</span>
+                    <span className="asan-font-mono font-semibold">{props.inkWidth} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={16}
+                    step={0.5}
+                    value={props.inkWidth}
+                    onChange={(e) => props.onChangeInkWidth(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-xs mb-1">
+                    <span>Ink Opacity</span>
+                    <span className="asan-font-mono font-semibold">{Math.round(props.inkOpacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={props.inkOpacity}
+                    onChange={(e) => props.onChangeInkOpacity(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
               </div>
+            </RibbonDropdown>
+
+            <FeatureTooltip label="Auto-Shape & Curve Smoothing" description="Automatically snaps hand-drawn circles & straight lines on release.">
               <button
                 type="button"
-                onClick={() => {
-                  props.onClearLaser();
-                  setOpenDropdown(null);
-                }}
-                className="w-full py-1.5 rounded bg-slate-900 text-white text-xs font-semibold"
+                onClick={props.onToggleAutoSmoothInk}
+                className={tileCls(props.autoSmoothInk)}
               >
-                Clear Laser Trails
+                <Wand2 className={`w-4 h-4 ${props.autoSmoothInk ? 'text-emerald-600' : 'text-slate-600'}`} />
+                <span>Auto-Shape</span>
               </button>
-            </div>
-          </RibbonDropdown>
+            </FeatureTooltip>
+          </RibbonGroup>
 
-          <button
-            type="button"
-            onClick={props.onClearPageInk}
-            className="h-8 px-2.5 rounded-md border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Clear Ink
-          </button>
+          <RibbonGroup title="Eraser, Laser & Reset" last>
+            <div className="flex flex-col justify-center gap-1 h-[52px] px-2 rounded-lg border border-slate-200 bg-white">
+              <div className="flex items-center justify-between text-[10px] text-slate-600">
+                <span>Eraser Size</span>
+                <span className="asan-font-mono font-semibold">{props.eraserWidth}px</span>
+              </div>
+              <input
+                type="range"
+                min={6}
+                max={44}
+                value={props.eraserWidth}
+                onChange={(e) => props.onChangeEraserWidth(Number(e.target.value))}
+                className="w-20 h-1.5 accent-blue-600"
+              />
+            </div>
+
+            <RibbonDropdown
+              id="laser-opts"
+              openId={openDropdown}
+              setOpenId={setOpenDropdown}
+              label={`Laser: ${props.laserMode}`}
+              icon={<Sparkles className="w-4 h-4 text-rose-500" />}
+              width={230}
+            >
+              <div className="space-y-2.5">
+                <div className="text-xs font-semibold">Laser Mode</div>
+                {(['fade', 'hold-dim', 'permanent'] as LaserMode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => props.onChangeLaserMode(m)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded text-xs capitalize ${
+                      props.laserMode === m ? 'bg-red-50 text-red-700 font-semibold border border-red-200' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-xs">Laser Color</span>
+                  <input
+                    type="color"
+                    value={props.laserColor}
+                    onChange={(e) => props.onChangeLaserColor(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    props.onClearLaser();
+                    setOpenDropdown(null);
+                  }}
+                  className="w-full py-1.5 rounded bg-slate-900 text-white text-xs font-semibold"
+                >
+                  Clear Laser Trails
+                </button>
+              </div>
+            </RibbonDropdown>
+
+            <button
+              type="button"
+              onClick={props.onClearPageInk}
+              className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 text-[10.5px] font-semibold flex flex-col items-center justify-center gap-1 min-w-[54px] h-[52px] shrink-0"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Clear Ink</span>
+            </button>
+          </RibbonGroup>
         </>
       )}
 
       {activeTab === 'geometry' && (
         <>
-          <button
-            type="button"
-            onClick={() =>
-              props.onChangeGeometryTools({
-                ...props.geometryTools,
-                ruler: { ...props.geometryTools.ruler, visible: !props.geometryTools.ruler.visible },
-              })
-            }
-            className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 ${
-              props.geometryTools.ruler.visible
-                ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold'
-                : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            <Ruler className="w-3.5 h-3.5" />
-            Ruler
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              props.onChangeGeometryTools({
-                ...props.geometryTools,
-                protractor: {
-                  ...props.geometryTools.protractor,
-                  visible: !props.geometryTools.protractor.visible,
-                },
-              })
-            }
-            className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 ${
-              props.geometryTools.protractor.visible
-                ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold'
-                : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            180° Protractor
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              props.onChangeGeometryTools({
-                ...props.geometryTools,
-                setSquare: {
-                  ...props.geometryTools.setSquare,
-                  visible: !props.geometryTools.setSquare.visible,
-                },
-              })
-            }
-            className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 ${
-              props.geometryTools.setSquare.visible
-                ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold'
-                : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            <Triangle className="w-3.5 h-3.5" />
-            45° Set Sq
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              props.onChangeGeometryTools({
-                ...props.geometryTools,
-                setSquare3060: {
-                  ...props.geometryTools.setSquare3060,
-                  visible: !props.geometryTools.setSquare3060.visible,
-                },
-              })
-            }
-            className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 ${
-              props.geometryTools.setSquare3060.visible
-                ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold'
-                : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            <Triangle className="w-3.5 h-3.5" />
-            30°-60° Set Sq
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              props.onChangeGeometryTools({
-                ...props.geometryTools,
-                compass: {
-                  ...props.geometryTools.compass,
-                  visible: !props.geometryTools.compass.visible,
-                },
-              })
-            }
-            className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 ${
-              props.geometryTools.compass.visible
-                ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold'
-                : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            <Compass className="w-3.5 h-3.5" />
-            Compass
-          </button>
-
-          <button
-            type="button"
-            onClick={props.onToggleSetCenterMode}
-            className={`h-8 px-2.5 rounded-md border text-xs font-medium shrink-0 ${
-              props.setCenterMode
-                ? 'border-amber-600 bg-amber-50 text-amber-800'
-                : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            Set Pivot
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleLockAll}
-            className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1 shrink-0 ${
-              allToolsLocked
-                ? 'border-blue-600 bg-blue-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            {allToolsLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-            {allToolsLocked ? 'Barriers Locked' : 'Lock Barriers'}
-          </button>
-
-          <FeatureTooltip label="Snap to Endpoints" description="Hold Alt while dragging compass pivot to suspend snapping.">
+          <RibbonGroup title="Drafting Instruments">
             <button
               type="button"
               onClick={() =>
                 props.onChangeGeometryTools({
                   ...props.geometryTools,
-                  snapToEndpoints: !props.geometryTools.snapToEndpoints,
+                  ruler: { ...props.geometryTools.ruler, visible: !props.geometryTools.ruler.visible },
                 })
               }
-              className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1 shrink-0 ${
-                props.geometryTools.snapToEndpoints
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
-                  : 'border-slate-200 bg-white text-slate-700'
-              }`}
+              className={tileCls(props.geometryTools.ruler.visible)}
             >
-              <Magnet className="w-3.5 h-3.5" />
-              Endpoint Snap (Alt pauses)
+              <GeometryInstrumentThumbnail kind="ruler" active={props.geometryTools.ruler.visible} />
+              <span>Ruler</span>
             </button>
-          </FeatureTooltip>
 
-          <button
-            type="button"
-            onClick={props.onToggleWritingBox}
-            className={`h-8 px-2.5 rounded-md border text-xs font-medium shrink-0 ${
-              props.showWritingBox
-                ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            Companion Box
-          </button>
+            <button
+              type="button"
+              onClick={() =>
+                props.onChangeGeometryTools({
+                  ...props.geometryTools,
+                  protractor: {
+                    ...props.geometryTools.protractor,
+                    visible: !props.geometryTools.protractor.visible,
+                  },
+                })
+              }
+              className={tileCls(props.geometryTools.protractor.visible)}
+            >
+              <GeometryInstrumentThumbnail kind="protractor" active={props.geometryTools.protractor.visible} />
+              <span>Protractor</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                props.onChangeGeometryTools({
+                  ...props.geometryTools,
+                  setSquare: {
+                    ...props.geometryTools.setSquare,
+                    visible: !props.geometryTools.setSquare.visible,
+                  },
+                })
+              }
+              className={tileCls(props.geometryTools.setSquare.visible)}
+            >
+              <GeometryInstrumentThumbnail kind="set45" active={props.geometryTools.setSquare.visible} />
+              <span>45° Set Sq</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                props.onChangeGeometryTools({
+                  ...props.geometryTools,
+                  setSquare3060: {
+                    ...props.geometryTools.setSquare3060,
+                    visible: !props.geometryTools.setSquare3060.visible,
+                  },
+                })
+              }
+              className={tileCls(props.geometryTools.setSquare3060.visible)}
+            >
+              <GeometryInstrumentThumbnail kind="set3060" active={props.geometryTools.setSquare3060.visible} />
+              <span>30°-60° Sq</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                props.onChangeGeometryTools({
+                  ...props.geometryTools,
+                  compass: {
+                    ...props.geometryTools.compass,
+                    visible: !props.geometryTools.compass.visible,
+                  },
+                })
+              }
+              className={tileCls(props.geometryTools.compass.visible)}
+            >
+              <GeometryInstrumentThumbnail kind="compass" active={props.geometryTools.compass.visible} />
+              <span>Compass</span>
+            </button>
+          </RibbonGroup>
+
+          <RibbonGroup title="Compass Pivot & Ink Barriers" last>
+            <button
+              type="button"
+              onClick={props.onToggleSetCenterMode}
+              className={tileCls(props.setCenterMode)}
+            >
+              <svg viewBox="0 0 28 20" className="w-7 h-5">
+                <circle cx="14" cy="10" r="6" fill="none" stroke="currentColor" strokeWidth="1.2" strokeDasharray="2 1.5" />
+                <circle cx="14" cy="10" r="2.2" fill="currentColor" />
+              </svg>
+              <span>Set Pivot</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleLockAll}
+              className={tileCls(Boolean(allToolsLocked))}
+            >
+              {allToolsLocked ? <Lock className="w-4 h-4 text-blue-700" /> : <Unlock className="w-4 h-4 text-slate-600" />}
+              <span>{allToolsLocked ? 'Locked' : 'Lock Barriers'}</span>
+            </button>
+
+            <FeatureTooltip label="Snap to Endpoints" description="Hold Alt while dragging compass pivot to suspend snapping.">
+              <button
+                type="button"
+                onClick={() =>
+                  props.onChangeGeometryTools({
+                    ...props.geometryTools,
+                    snapToEndpoints: !props.geometryTools.snapToEndpoints,
+                  })
+                }
+                className={tileCls(props.geometryTools.snapToEndpoints)}
+              >
+                <Magnet className={`w-4 h-4 ${props.geometryTools.snapToEndpoints ? 'text-emerald-600' : 'text-slate-600'}`} />
+                <span>Snap Pts</span>
+              </button>
+            </FeatureTooltip>
+
+            <button
+              type="button"
+              onClick={props.onToggleWritingBox}
+              className={tileCls(props.showWritingBox)}
+            >
+              <Layers className="w-4 h-4 text-indigo-600" />
+              <span>Stylus Box</span>
+            </button>
+          </RibbonGroup>
         </>
       )}
 
       {activeTab === 'shapes' && (
         <>
-          <RibbonDropdown
-            id="shape-style"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label={`Style: ${props.defaultShapeMode}`}
-            width={240}
-          >
-            <div className="space-y-2.5 text-xs">
-              {(['solid', 'hollow', 'margin'] as DiagramStyleMode[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => props.onChangeDefaultShapeMode(m)}
-                  className={`w-full text-left px-2.5 py-1.5 rounded capitalize ${
-                    props.defaultShapeMode === m ? 'bg-blue-50 text-blue-700 font-semibold' : 'hover:bg-slate-100'
-                  }`}
-                >
-                  {m} Mode
-                </button>
-              ))}
-              <div className="flex items-center justify-between pt-1">
-                <span>Default Stroke</span>
-                <input
-                  type="color"
-                  value={props.defaultShapeStroke}
-                  onChange={(e) => props.onChangeDefaultShapeStroke(e.target.value)}
+          <RibbonGroup title="Shape Fill Mode">
+            {(['solid', 'hollow', 'margin'] as DiagramStyleMode[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => props.onChangeDefaultShapeMode(m)}
+                className={tileCls(props.defaultShapeMode === m)}
+              >
+                <DiagramModeThumbnail
+                  mode={m}
+                  stroke={props.defaultShapeStroke}
+                  fill={props.defaultShapeFill}
                 />
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Default Fill</span>
-                <input
-                  type="color"
-                  value={props.defaultShapeFill}
-                  onChange={(e) => props.onChangeDefaultShapeFill(e.target.value)}
-                />
-              </div>
-            </div>
-          </RibbonDropdown>
+                <span className="capitalize">{m}</span>
+              </button>
+            ))}
 
-          <RibbonDropdown
-            id="diagrams-gallery"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label="Diagrams Gallery"
-            icon={<Shapes className="w-3.5 h-3.5" />}
-            width={440}
-          >
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap gap-1">
-                {DIAGRAM_CATEGORIES.map((c) => (
+            <RibbonDropdown
+              id="shape-style"
+              openId={openDropdown}
+              setOpenId={setOpenDropdown}
+              label="Colors"
+              icon={<SlidersHorizontal className="w-4 h-4 text-blue-600" />}
+              width={240}
+            >
+              <div className="space-y-2.5 text-xs">
+                {(['solid', 'hollow', 'margin'] as DiagramStyleMode[]).map((m) => (
                   <button
-                    key={c.id}
+                    key={m}
                     type="button"
-                    onClick={() => setDiagramCat(c.id)}
-                    className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                      diagramCat === c.id ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'
+                    onClick={() => props.onChangeDefaultShapeMode(m)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded capitalize ${
+                      props.defaultShapeMode === m ? 'bg-blue-50 text-blue-700 font-semibold' : 'hover:bg-slate-100'
                     }`}
                   >
-                    {c.label}
+                    {m} Mode
                   </button>
                 ))}
+                <div className="flex items-center justify-between pt-1">
+                  <span>Default Stroke</span>
+                  <input
+                    type="color"
+                    value={props.defaultShapeStroke}
+                    onChange={(e) => props.onChangeDefaultShapeStroke(e.target.value)}
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Default Fill</span>
+                  <input
+                    type="color"
+                    value={props.defaultShapeFill}
+                    onChange={(e) => props.onChangeDefaultShapeFill(e.target.value)}
+                  />
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 max-h-[48vh] overflow-y-auto pr-1">
-                {DIAGRAM_LIBRARY.filter((d) => diagramCat === 'all' || d.category === diagramCat).map((d) => (
+            </RibbonDropdown>
+          </RibbonGroup>
+
+          <RibbonGroup title="Quick Insert & 65+ Diagram Library">
+            {featuredDiagrams.slice(0, 6).map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => props.onInsertDiagram(d)}
+                className={tileCls(false)}
+                title={`${d.title} (${d.examScope})`}
+              >
+                <Shapes className="w-4 h-4 text-blue-600" />
+                <span className="max-w-[66px] truncate">{d.title.split(' ')[0]}</span>
+              </button>
+            ))}
+
+            <RibbonDropdown
+              id="diagrams-gallery"
+              openId={openDropdown}
+              setOpenId={setOpenDropdown}
+              label="All 65+"
+              icon={<Shapes className="w-4 h-4 text-indigo-600" />}
+              width={440}
+            >
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap gap-1">
+                  {DIAGRAM_CATEGORIES.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setDiagramCat(c.id)}
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                        diagramCat === c.id ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 max-h-[48vh] overflow-y-auto pr-1">
+                  {DIAGRAM_LIBRARY.filter((d) => diagramCat === 'all' || d.category === diagramCat).map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => {
+                        props.onInsertDiagram(d);
+                        setOpenDropdown(null);
+                      }}
+                      className="text-left p-2 rounded-lg border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40"
+                    >
+                      <div className="text-xs font-semibold text-slate-800 truncate">{d.title}</div>
+                      <div className="text-[10px] text-slate-500">{d.examScope}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </RibbonDropdown>
+          </RibbonGroup>
+
+          <RibbonGroup title="Connectors & Strings">
+            {(['wire', 'string', 'spring'] as ConnectorKind[]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => props.onStartConnectKind(k)}
+                className={tileCls(activeTool === 'connect' && props.connectKind === k)}
+              >
+                <ConnectorThumbnail kind={k} />
+                <span className="capitalize">{k}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={props.onAlignMechStringsOrtho}
+              className={tileCls(false)}
+              title="Auto V/H Align Mechanical Strings"
+            >
+              <AlignHorizontalJustifyCenter className="w-4 h-4 text-emerald-600" />
+              <span>V/H Align</span>
+            </button>
+          </RibbonGroup>
+
+          <RibbonGroup title="Motion Paths" last>
+            <RibbonDropdown
+              id="motion-paths"
+              openId={openDropdown}
+              setOpenId={setOpenDropdown}
+              label="Curve Presets"
+              icon={<Waypoints className="w-4 h-4 text-violet-600" />}
+              width={250}
+            >
+              <div className="space-y-1.5 text-xs">
+                {CURVE_PATH_PRESETS.map((cp) => (
                   <button
-                    key={d.id}
+                    key={cp.id}
                     type="button"
                     onClick={() => {
-                      props.onInsertDiagram(d);
+                      props.onInsertCurvePath(cp.id);
                       setOpenDropdown(null);
                     }}
-                    className="text-left p-2 rounded-lg border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40"
+                    className="w-full text-left px-2.5 py-1.5 rounded hover:bg-blue-50 font-medium"
                   >
-                    <div className="text-xs font-semibold text-slate-800 truncate">{d.title}</div>
-                    <div className="text-[10px] text-slate-500">{d.examScope}</div>
+                    {cp.label}
                   </button>
                 ))}
+                <hr className="border-slate-200" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    props.onTogglePickPathMode();
+                    setOpenDropdown(null);
+                  }}
+                  className={`w-full text-left px-2.5 py-1.5 rounded font-semibold ${
+                    props.pickPathMode ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700'
+                  }`}
+                >
+                  Pick Ink Stroke as Motion Path
+                </button>
               </div>
-            </div>
-          </RibbonDropdown>
-
-          <RibbonDropdown
-            id="connect-menu"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label={`Connect: ${props.connectKind}`}
-            icon={<Waypoints className="w-3.5 h-3.5" />}
-            width={230}
-          >
-            <div className="space-y-1.5 text-xs">
-              {(['wire', 'string', 'spring'] as ConnectorKind[]).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => {
-                    props.onStartConnectKind(k);
-                    setOpenDropdown(null);
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-blue-50 font-medium capitalize"
-                >
-                  Connect with {k}
-                </button>
-              ))}
-              <hr className="border-slate-200" />
-              <button
-                type="button"
-                onClick={() => {
-                  props.onAlignMechStringsOrtho();
-                  setOpenDropdown(null);
-                }}
-                className="w-full text-left px-2.5 py-1.5 rounded bg-emerald-50 text-emerald-700 font-semibold"
-              >
-                Auto V/H Align Mechanical Strings
-              </button>
-            </div>
-          </RibbonDropdown>
-
-          <RibbonDropdown
-            id="motion-paths"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label="Motion Paths"
-            width={250}
-          >
-            <div className="space-y-1.5 text-xs">
-              {CURVE_PATH_PRESETS.map((cp) => (
-                <button
-                  key={cp.id}
-                  type="button"
-                  onClick={() => {
-                    props.onInsertCurvePath(cp.id);
-                    setOpenDropdown(null);
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-blue-50 font-medium"
-                >
-                  {cp.label}
-                </button>
-              ))}
-              <hr className="border-slate-200" />
-              <button
-                type="button"
-                onClick={() => {
-                  props.onTogglePickPathMode();
-                  setOpenDropdown(null);
-                }}
-                className={`w-full text-left px-2.5 py-1.5 rounded font-semibold ${
-                  props.pickPathMode ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700'
-                }`}
-              >
-                Pick Ink Stroke as Motion Path
-              </button>
-            </div>
-          </RibbonDropdown>
+            </RibbonDropdown>
+            <button
+              type="button"
+              onClick={props.onTogglePickPathMode}
+              className={tileCls(props.pickPathMode)}
+            >
+              <Waypoints className="w-4 h-4 text-blue-600" />
+              <span>Pick Ink Path</span>
+            </button>
+          </RibbonGroup>
         </>
       )}
 
       {activeTab === 'data' && (
         <>
-          <RibbonDropdown
-            id="insert-table"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label="Insert Table"
-            icon={<Table2 className="w-3.5 h-3.5" />}
-            width={240}
-          >
-            <div className="space-y-1.5 text-xs">
-              {TABLE_PRESETS.map((tp) => (
-                <button
-                  key={tp.id}
-                  type="button"
-                  onClick={() => {
-                    props.onInsertTable(tp.id);
-                    setOpenDropdown(null);
-                  }}
-                  className="w-full text-left px-2.5 py-2 rounded hover:bg-blue-50 font-medium"
-                >
-                  {tp.label}
-                </button>
-              ))}
-            </div>
-          </RibbonDropdown>
-
-          <RibbonDropdown
-            id="graph-2d"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label="2D Graphs"
-            width={250}
-          >
-            <div className="space-y-1.5 text-xs">
-              {GRAPH_PRESETS.filter((g) => !g.is3D).map((gp) => (
-                <button
-                  key={gp.id}
-                  type="button"
-                  onClick={() => {
-                    props.onInsertGraph(gp.id);
-                    setOpenDropdown(null);
-                  }}
-                  className="w-full text-left px-2.5 py-2 rounded hover:bg-blue-50 font-medium"
-                >
-                  {gp.label}
-                </button>
-              ))}
-            </div>
-          </RibbonDropdown>
-
-          <RibbonDropdown
-            id="graph-3d"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label="3D Graphs"
-            width={250}
-          >
-            <div className="space-y-1.5 text-xs">
-              {GRAPH_PRESETS.filter((g) => g.is3D).map((gp) => (
-                <button
-                  key={gp.id}
-                  type="button"
-                  onClick={() => {
-                    props.onInsertGraph(gp.id);
-                    setOpenDropdown(null);
-                  }}
-                  className="w-full text-left px-2.5 py-2 rounded hover:bg-blue-50 font-medium"
-                >
-                  {gp.label}
-                </button>
-              ))}
-            </div>
-          </RibbonDropdown>
-
-          <button
-            type="button"
-            onClick={() => props.onInsertTextBox()}
-            className="h-8 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium inline-flex items-center gap-1 shrink-0"
-          >
-            <Type className="w-3.5 h-3.5" />
-            Text Box
-          </button>
-
-          <div className="flex items-center gap-0.5 bg-white border border-slate-200 rounded-md px-1.5 h-8 shrink-0">
-            {MATH_SYMBOLS.slice(0, 12).map((sym) => (
+          <RibbonGroup title="Data Tables">
+            {TABLE_PRESETS.map((tp) => (
               <button
-                key={sym}
+                key={tp.id}
                 type="button"
-                onClick={() => props.onInsertMathSymbol(sym)}
-                className="w-6 h-6 rounded hover:bg-blue-50 text-xs font-medium text-slate-800"
+                onClick={() => props.onInsertTable(tp.id)}
+                className={tileCls(false)}
+                title={tp.label}
               >
-                {sym}
+                <TablePresetThumbnail headerBg={tp.data.headerBg || '#1D4ED8'} />
+                <span>{tp.id === 'physics-observations' ? 'Physics' : tp.id === 'trigonometry-values' ? 'Trig' : tp.id === 'comparison-matrix' ? 'Compare' : '4×4 Grid'}</span>
               </button>
             ))}
-          </div>
+          </RibbonGroup>
+
+          <RibbonGroup title="2D & 3D Graphs">
+            {GRAPH_PRESETS.map((gp) => (
+              <button
+                key={gp.id}
+                type="button"
+                onClick={() => props.onInsertGraph(gp.id)}
+                className={tileCls(false)}
+                title={gp.label}
+              >
+                <GraphPresetThumbnail
+                  is3D={gp.is3D}
+                  kind={
+                    gp.id === 'linear-ohms-law'
+                      ? 'scatter'
+                      : gp.id === 'trig-sine-wave'
+                      ? 'wave'
+                      : gp.id === 'helix3d-parametric'
+                      ? 'helix'
+                      : gp.is3D
+                      ? 'surface'
+                      : 'curve'
+                  }
+                />
+                <span>
+                  {gp.id === 'quadratic-parabola'
+                    ? 'Parabola'
+                    : gp.id === 'linear-ohms-law'
+                    ? 'Ohm Fit'
+                    : gp.id === 'trig-sine-wave'
+                    ? 'Sine/Cos'
+                    : gp.id === 'implicit-circle-hyperbola'
+                    ? 'Conics'
+                    : gp.id === 'surface3d-ripple'
+                    ? '3D Wave'
+                    : gp.id === 'helix3d-parametric'
+                    ? '3D Helix'
+                    : '3D Vectors'}
+                </span>
+              </button>
+            ))}
+          </RibbonGroup>
+
+          <RibbonGroup title="Text & Math Symbols" last>
+            <button
+              type="button"
+              onClick={() => props.onInsertTextBox()}
+              className={tileCls(false)}
+            >
+              <Type className="w-4 h-4 text-blue-600" />
+              <span>Text Box</span>
+            </button>
+            <div className="grid grid-cols-6 gap-0.5 bg-white border border-slate-200 rounded-lg p-1 h-[52px]">
+              {MATH_SYMBOLS.slice(0, 12).map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() => props.onInsertMathSymbol(sym)}
+                  className="w-5 h-5 rounded hover:bg-blue-50 text-[11px] font-medium text-slate-800 flex items-center justify-center"
+                >
+                  {sym}
+                </button>
+              ))}
+            </div>
+          </RibbonGroup>
         </>
       )}
 
       {activeTab === 'insert' && (
         <>
-          <button
-            type="button"
-            onClick={() => props.onInsertTextBox()}
-            className="h-8 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium inline-flex items-center gap-1.5 shrink-0"
-          >
-            <Type className="w-3.5 h-3.5" />
-            Add Text Box
-          </button>
-          <button
-            type="button"
-            onClick={props.onTriggerImageUpload}
-            className="h-8 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium inline-flex items-center gap-1.5 shrink-0"
-          >
-            <ImageIcon className="w-3.5 h-3.5" />
-            Insert Image
-          </button>
-          <button
-            type="button"
-            onClick={props.onTriggerPrintoutUpload}
-            className="h-8 px-2.5 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Append Printout (PDF / TXT / MD / CSV)
-          </button>
-          <button
-            type="button"
-            onClick={props.onPasteClipboard}
-            className="h-8 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium inline-flex items-center gap-1.5 shrink-0"
-          >
-            <ClipboardPaste className="w-3.5 h-3.5" />
-            Paste Clipboard (Ctrl+V)
-          </button>
+          <RibbonGroup title="Blocks, Images & PDF Printouts">
+            <button type="button" onClick={() => props.onInsertTextBox()} className={tileCls(false)}>
+              <Type className="w-4 h-4 text-indigo-600" />
+              <span>Add Text Box</span>
+            </button>
+            <button type="button" onClick={props.onTriggerImageUpload} className={tileCls(false)}>
+              <ImageIcon className="w-4 h-4 text-emerald-600" />
+              <span>Insert Image</span>
+            </button>
+            <button
+              type="button"
+              onClick={props.onTriggerPrintoutUpload}
+              className="px-2.5 py-1 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10.5px] font-semibold flex flex-col items-center justify-center gap-1 min-w-[92px] h-[52px] shrink-0"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Append Printout</span>
+            </button>
+            <button type="button" onClick={props.onPasteClipboard} className={tileCls(false)}>
+              <ClipboardPaste className="w-4 h-4 text-amber-600" />
+              <span>Paste (Ctrl+V)</span>
+            </button>
+          </RibbonGroup>
+
+          <RibbonGroup title="Quick Notebook Layouts" last>
+            <button
+              type="button"
+              onClick={() => props.onInsertTable('blank-4x4')}
+              className={tileCls(false)}
+            >
+              <Table2 className="w-4 h-4 text-blue-600" />
+              <span>4×4 Table</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => props.onInsertGraph('quadratic-parabola')}
+              className={tileCls(false)}
+            >
+              <GraphPresetThumbnail kind="curve" />
+              <span>2D Graph</span>
+            </button>
+            <button
+              type="button"
+              onClick={props.onAddInterleafPair}
+              className={tileCls(false)}
+            >
+              <FilePlus2 className="w-4 h-4 text-emerald-600" />
+              <span>+ Interleaf Pair</span>
+            </button>
+          </RibbonGroup>
         </>
       )}
 
       {activeTab === 'paper' && (
         <>
-          <RibbonDropdown
-            id="paper-template"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label={`Sheet: ${activePage.template}`}
-            icon={<PaperTemplateThumbnail template={activePage.template} />}
-            width={300}
-          >
-            <div className="space-y-1.5">
-              {(
-                ['ruled', 'wide-ruled', 'graph', 'isometric', 'rectangular-dots', 'blank'] as PaperTemplate[]
-              ).map((tpl) => (
+          <RibbonGroup title="Paper Template Thumbnails">
+            {QUICK_PAPER_TEMPLATES.map((tpl) => {
+              const isCurr = activePage.template === tpl.id;
+              return (
                 <button
-                  key={tpl}
+                  key={tpl.id}
                   type="button"
-                  onClick={() => {
+                  onClick={() =>
                     props.onUpdatePage({
-                      template: tpl,
-                      showMargin: tpl === 'ruled' || tpl === 'wide-ruled',
+                      template: tpl.id,
+                      showMargin: tpl.id === 'ruled' || tpl.id === 'wide-ruled',
                       magneticGrid:
-                        tpl === 'isometric' || tpl === 'rectangular-dots' || tpl === 'graph',
-                    });
-                    setOpenDropdown(null);
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg border text-xs capitalize ${
-                    activePage.template === tpl ? 'border-blue-600 bg-blue-50 font-semibold' : 'border-slate-200 hover:bg-slate-50'
-                  }`}
+                        tpl.id === 'isometric' || tpl.id === 'rectangular-dots' || tpl.id === 'graph',
+                    })
+                  }
+                  className={tileCls(isCurr)}
                 >
-                  <PaperTemplateThumbnail template={tpl} />
-                  <span>{tpl.replace('-', ' ')}</span>
+                  <PaperTemplateThumbnail template={tpl.id} compact />
+                  <span>{tpl.label}</span>
                 </button>
+              );
+            })}
+          </RibbonGroup>
+
+          <RibbonGroup title="Tint, Ruling & Borders">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg border border-slate-200 bg-white h-[52px]">
+              {(Object.keys(PAPER_TINT_PALETTES) as PaperTint[]).slice(0, 6).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => props.onUpdatePage({ tint: t })}
+                  title={PAPER_TINT_PALETTES[t].label}
+                  style={{ backgroundColor: PAPER_TINT_PALETTES[t].bg }}
+                  className={`w-5 h-5 rounded border ${
+                    activePage.tint === t ? 'border-blue-600 ring-2 ring-blue-300' : 'border-slate-300'
+                  }`}
+                />
               ))}
             </div>
-          </RibbonDropdown>
 
-          <RibbonDropdown
-            id="paper-tint"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label="Tint & Lines"
-            width={270}
-          >
-            <div className="space-y-2.5 text-xs">
-              <div className="grid grid-cols-2 gap-1.5">
-                {(Object.keys(PAPER_TINT_PALETTES) as PaperTint[]).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => props.onUpdatePage({ tint: t })}
-                    className={`flex items-center gap-2 px-2 py-1.5 rounded border ${
-                      activePage.tint === t ? 'border-blue-600 bg-blue-50 font-semibold' : 'border-slate-200'
-                    }`}
-                  >
-                    <span
-                      className="w-4 h-4 rounded border border-slate-300"
-                      style={{ backgroundColor: PAPER_TINT_PALETTES[t].bg }}
-                    />
-                    <span>{PAPER_TINT_PALETTES[t].label}</span>
-                  </button>
-                ))}
-              </div>
-              {activePage.tint === 'custom' && (
-                <div className="flex items-center justify-between">
-                  <span>Custom Paper BG</span>
-                  <input
-                    type="color"
-                    value={activePage.customBgColor || '#FFFFFF'}
-                    onChange={(e) => props.onUpdatePage({ customBgColor: e.target.value })}
-                  />
-                </div>
-              )}
-              <div className="flex items-center justify-between">
-                <span>Line Color</span>
-                <input
-                  type="color"
-                  value={activePage.customLineColor || PAPER_TINT_PALETTES[activePage.tint].line}
-                  onChange={(e) => props.onUpdatePage({ customLineColor: e.target.value })}
-                />
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Dot Color</span>
-                <input
-                  type="color"
-                  value={activePage.dotColor || PAPER_TINT_PALETTES[activePage.tint].dot}
-                  onChange={(e) => props.onUpdatePage({ dotColor: e.target.value })}
-                />
-              </div>
-              <label className="flex items-center justify-between">
-                <span>Show Vertical Margin</span>
-                <input
-                  type="checkbox"
-                  checked={activePage.showMargin}
-                  onChange={(e) => props.onUpdatePage({ showMargin: e.target.checked })}
-                />
-              </label>
-              <div>
-                <div className="flex justify-between">
-                  <span>Margin Offset</span>
-                  <span className="asan-font-mono">{activePage.marginPx ?? 78}px</span>
-                </div>
-                <input
-                  type="range"
-                  min={16}
-                  max={140}
-                  value={activePage.marginPx ?? 78}
-                  onChange={(e) => props.onUpdatePage({ marginPx: Number(e.target.value) })}
-                  className="w-full"
-                />
-              </div>
-              <div>
-                <div className="flex justify-between">
-                  <span>Ruling Spacing</span>
-                  <span className="asan-font-mono">{activePage.lineSpacing}px</span>
-                </div>
-                <input
-                  type="range"
-                  min={14}
-                  max={72}
-                  value={activePage.lineSpacing}
-                  onChange={(e) => props.onUpdatePage({ lineSpacing: Number(e.target.value) })}
-                  className="w-full"
-                />
-              </div>
-            </div>
-          </RibbonDropdown>
-
-          {(activePage.template === 'graph' ||
-            activePage.template === 'isometric' ||
-            activePage.template === 'rectangular-dots' ||
-            activePage.template === 'blank') && (
             <RibbonDropdown
-              id="lattice-opts"
+              id="paper-tint"
               openId={openDropdown}
               setOpenId={setOpenDropdown}
-              label="Calibration & Borders"
+              label="Lines & Spacing"
+              icon={<SlidersHorizontal className="w-4 h-4 text-slate-700" />}
               width={270}
             >
               <div className="space-y-2.5 text-xs">
-                {activePage.template === 'graph' && (
-                  <>
-                    <label className="flex items-center justify-between font-medium">
-                      <span>Magnetic Grid Intersection Snap</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(Object.keys(PAPER_TINT_PALETTES) as PaperTint[]).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => props.onUpdatePage({ tint: t })}
+                      className={`flex items-center gap-2 px-2 py-1.5 rounded border ${
+                        activePage.tint === t ? 'border-blue-600 bg-blue-50 font-semibold' : 'border-slate-200'
+                      }`}
+                    >
+                      <span
+                        className="w-4 h-4 rounded border border-slate-300"
+                        style={{ backgroundColor: PAPER_TINT_PALETTES[t].bg }}
+                      />
+                      <span>{PAPER_TINT_PALETTES[t].label}</span>
+                    </button>
+                  ))}
+                </div>
+                {activePage.tint === 'custom' && (
+                  <div className="flex items-center justify-between">
+                    <span>Custom Paper BG</span>
+                    <input
+                      type="color"
+                      value={activePage.customBgColor || '#FFFFFF'}
+                      onChange={(e) => props.onUpdatePage({ customBgColor: e.target.value })}
+                    />
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <span>Line Color</span>
+                  <input
+                    type="color"
+                    value={activePage.customLineColor || PAPER_TINT_PALETTES[activePage.tint].line}
+                    onChange={(e) => props.onUpdatePage({ customLineColor: e.target.value })}
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Dot Color</span>
+                  <input
+                    type="color"
+                    value={activePage.dotColor || PAPER_TINT_PALETTES[activePage.tint].dot}
+                    onChange={(e) => props.onUpdatePage({ dotColor: e.target.value })}
+                  />
+                </div>
+                <label className="flex items-center justify-between">
+                  <span>Show Vertical Margin</span>
+                  <input
+                    type="checkbox"
+                    checked={activePage.showMargin}
+                    onChange={(e) => props.onUpdatePage({ showMargin: e.target.checked })}
+                  />
+                </label>
+                <div>
+                  <div className="flex justify-between">
+                    <span>Margin Offset</span>
+                    <span className="asan-font-mono">{activePage.marginPx ?? 78}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={16}
+                    max={140}
+                    value={activePage.marginPx ?? 78}
+                    onChange={(e) => props.onUpdatePage({ marginPx: Number(e.target.value) })}
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between">
+                    <span>Ruling Spacing</span>
+                    <span className="asan-font-mono">{activePage.lineSpacing}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={14}
+                    max={72}
+                    value={activePage.lineSpacing}
+                    onChange={(e) => props.onUpdatePage({ lineSpacing: Number(e.target.value) })}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+            </RibbonDropdown>
+
+            {(activePage.template === 'graph' ||
+              activePage.template === 'isometric' ||
+              activePage.template === 'rectangular-dots' ||
+              activePage.template === 'blank') && (
+              <RibbonDropdown
+                id="lattice-opts"
+                openId={openDropdown}
+                setOpenId={setOpenDropdown}
+                label="Snap & Frame"
+                icon={<Magnet className="w-4 h-4 text-emerald-600" />}
+                width={270}
+              >
+                <div className="space-y-2.5 text-xs">
+                  {activePage.template === 'graph' && (
+                    <>
+                      <label className="flex items-center justify-between font-medium">
+                        <span>Magnetic Grid Intersection Snap</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(activePage.magneticGrid)}
+                          onChange={(e) => props.onUpdatePage({ magneticGrid: e.target.checked })}
+                        />
+                      </label>
+                      <div>
+                        <div className="flex justify-between mb-1">
+                          <span>Major Square (cm)</span>
+                          <span className="asan-font-mono">{activePage.graphSquareCm ?? 1} cm</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.25}
+                          max={4}
+                          step={0.25}
+                          value={activePage.graphSquareCm ?? 1}
+                          onChange={(e) => props.onUpdatePage({ graphSquareCm: Number(e.target.value) })}
+                          className="w-full"
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between mb-1">
+                          <span>Subdivisions M×M</span>
+                          <span className="asan-font-mono">{activePage.graphSubdivisions ?? 5}×</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={2}
+                          max={20}
+                          value={activePage.graphSubdivisions ?? 5}
+                          onChange={(e) => props.onUpdatePage({ graphSubdivisions: Number(e.target.value) })}
+                          className="w-full"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {(activePage.template === 'isometric' || activePage.template === 'rectangular-dots') && (
+                    <>
+                      <label className="flex items-center justify-between font-medium">
+                        <span>Magnetic Dot Snap &amp; Segment Erase</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(activePage.magneticGrid)}
+                          onChange={(e) => props.onUpdatePage({ magneticGrid: e.target.checked })}
+                        />
+                      </label>
+                      <div>
+                        <div className="flex justify-between mb-1">
+                          <span>Dot Spacing</span>
+                          <span className="asan-font-mono">{activePage.dotDistancePx ?? 24}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={12}
+                          max={96}
+                          value={activePage.dotDistancePx ?? 24}
+                          onChange={(e) => props.onUpdatePage({ dotDistancePx: Number(e.target.value) })}
+                          className="w-full"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {activePage.template === 'blank' && (
+                    <>
+                      <div>
+                        <div className="font-medium mb-1">Blank Border Style</div>
+                        <select
+                          value={activePage.blankPageBorder || 'none'}
+                          onChange={(e) =>
+                            props.onUpdatePage({ blankPageBorder: e.target.value as BlankPageBorderStyle })
+                          }
+                          className="w-full border border-slate-300 rounded px-2 py-1"
+                        >
+                          <option value="none">None</option>
+                          <option value="single">Single Line Frame</option>
+                          <option value="double">Double Frame</option>
+                          <option value="dashed">Dashed Frame</option>
+                          <option value="margin-box">Margin Header Box</option>
+                          <option value="corner-ticks">Corner Registration Ticks</option>
+                        </select>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span>Border Color</span>
+                        <input
+                          type="color"
+                          value={activePage.blankBorderColor || '#94A3B8'}
+                          onChange={(e) => props.onUpdatePage({ blankBorderColor: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between">
+                          <span>Border Inset</span>
+                          <span className="asan-font-mono">{activePage.blankBorderInset ?? 28}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={72}
+                          value={activePage.blankBorderInset ?? 28}
+                          onChange={(e) => props.onUpdatePage({ blankBorderInset: Number(e.target.value) })}
+                          className="w-full"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+              </RibbonDropdown>
+            )}
+          </RibbonGroup>
+
+          <RibbonGroup title="Size & Pages" last>
+            <RibbonDropdown
+              id="page-size"
+              openId={openDropdown}
+              setOpenId={setOpenDropdown}
+              label={(activePage.pagePreset || 'a4').toUpperCase()}
+              icon={<FileText className="w-4 h-4 text-blue-600" />}
+              width={260}
+            >
+              <div className="space-y-1.5 text-xs">
+                {PAGE_SIZE_PRESETS.map((sz) => (
+                  <button
+                    key={sz.id}
+                    type="button"
+                    onClick={() => {
+                      if (sz.id !== 'custom') {
+                        props.onUpdatePage({
+                          pagePreset: sz.id,
+                          width: sz.width,
+                          height: sz.height,
+                        });
+                      } else {
+                        props.onUpdatePage({ pagePreset: 'custom' });
+                      }
+                    }}
+                    className={`w-full flex justify-between px-2.5 py-1.5 rounded ${
+                      activePage.pagePreset === sz.id ? 'bg-blue-50 text-blue-700 font-semibold' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{sz.label}</span>
+                    <span className="asan-font-mono text-[10px] text-slate-500">{sz.dimsLabel}</span>
+                  </button>
+                ))}
+                {activePage.pagePreset === 'custom' && (
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
+                    <label className="text-[11px]">
+                      W (px)
                       <input
-                        type="checkbox"
-                        checked={Boolean(activePage.magneticGrid)}
-                        onChange={(e) => props.onUpdatePage({ magneticGrid: e.target.checked })}
+                        type="number"
+                        min={360}
+                        max={2400}
+                        value={activePage.width}
+                        onChange={(e) => props.onUpdatePage({ width: Math.max(360, Number(e.target.value) || 794) })}
+                        className="w-full border border-slate-300 rounded px-1.5 py-1 mt-0.5"
                       />
                     </label>
-                    <div>
-                      <div className="flex justify-between mb-1">
-                        <span>Major Square (cm)</span>
-                        <span className="asan-font-mono">{activePage.graphSquareCm ?? 1} cm</span>
-                      </div>
+                    <label className="text-[11px]">
+                      H (px)
                       <input
-                        type="range"
-                        min={0.25}
-                        max={4}
-                        step={0.25}
-                        value={activePage.graphSquareCm ?? 1}
-                        onChange={(e) => props.onUpdatePage({ graphSquareCm: Number(e.target.value) })}
-                        className="w-full"
-                      />
-                    </div>
-                    <div>
-                      <div className="flex justify-between mb-1">
-                        <span>Subdivisions M×M</span>
-                        <span className="asan-font-mono">{activePage.graphSubdivisions ?? 5}×</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={2}
-                        max={20}
-                        value={activePage.graphSubdivisions ?? 5}
-                        onChange={(e) => props.onUpdatePage({ graphSubdivisions: Number(e.target.value) })}
-                        className="w-full"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {(activePage.template === 'isometric' || activePage.template === 'rectangular-dots') && (
-                  <>
-                    <label className="flex items-center justify-between font-medium">
-                      <span>Magnetic Dot Snap & Segment Erase</span>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(activePage.magneticGrid)}
-                        onChange={(e) => props.onUpdatePage({ magneticGrid: e.target.checked })}
+                        type="number"
+                        min={360}
+                        max={3200}
+                        value={activePage.height}
+                        onChange={(e) => props.onUpdatePage({ height: Math.max(360, Number(e.target.value) || 1123) })}
+                        className="w-full border border-slate-300 rounded px-1.5 py-1 mt-0.5"
                       />
                     </label>
-                    <div>
-                      <div className="flex justify-between mb-1">
-                        <span>Dot Spacing</span>
-                        <span className="asan-font-mono">{activePage.dotDistancePx ?? 24}px</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={12}
-                        max={96}
-                        value={activePage.dotDistancePx ?? 24}
-                        onChange={(e) => props.onUpdatePage({ dotDistancePx: Number(e.target.value) })}
-                        className="w-full"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {activePage.template === 'blank' && (
-                  <>
-                    <div>
-                      <div className="font-medium mb-1">Blank Border Style</div>
-                      <select
-                        value={activePage.blankPageBorder || 'none'}
-                        onChange={(e) =>
-                          props.onUpdatePage({ blankPageBorder: e.target.value as BlankPageBorderStyle })
-                        }
-                        className="w-full border border-slate-300 rounded px-2 py-1"
-                      >
-                        <option value="none">None</option>
-                        <option value="single">Single Line Frame</option>
-                        <option value="double">Double Frame</option>
-                        <option value="dashed">Dashed Frame</option>
-                        <option value="margin-box">Margin Header Box</option>
-                        <option value="corner-ticks">Corner Registration Ticks</option>
-                      </select>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>Border Color</span>
-                      <input
-                        type="color"
-                        value={activePage.blankBorderColor || '#94A3B8'}
-                        onChange={(e) => props.onUpdatePage({ blankBorderColor: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <div className="flex justify-between">
-                        <span>Border Inset</span>
-                        <span className="asan-font-mono">{activePage.blankBorderInset ?? 28}px</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={10}
-                        max={72}
-                        value={activePage.blankBorderInset ?? 28}
-                        onChange={(e) => props.onUpdatePage({ blankBorderInset: Number(e.target.value) })}
-                        className="w-full"
-                      />
-                    </div>
-                  </>
+                  </div>
                 )}
               </div>
             </RibbonDropdown>
-          )}
 
-          <RibbonDropdown
-            id="page-size"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label={`Size: ${(activePage.pagePreset || 'a4').toUpperCase()}`}
-            width={260}
-          >
-            <div className="space-y-1.5 text-xs">
-              {PAGE_SIZE_PRESETS.map((sz) => (
-                <button
-                  key={sz.id}
-                  type="button"
-                  onClick={() => {
-                    if (sz.id !== 'custom') {
-                      props.onUpdatePage({
-                        pagePreset: sz.id,
-                        width: sz.width,
-                        height: sz.height,
-                      });
-                    } else {
-                      props.onUpdatePage({ pagePreset: 'custom' });
-                    }
-                  }}
-                  className={`w-full flex justify-between px-2.5 py-1.5 rounded ${
-                    activePage.pagePreset === sz.id ? 'bg-blue-50 text-blue-700 font-semibold' : 'hover:bg-slate-100'
-                  }`}
+            <RibbonDropdown
+              id="header-footer"
+              openId={openDropdown}
+              setOpenId={setOpenDropdown}
+              label="Page # / Title"
+              icon={<Type className="w-4 h-4 text-slate-700" />}
+              width={260}
+            >
+              <div className="space-y-2.5 text-xs">
+                <label className="flex items-center justify-between font-medium">
+                  <span>Show Page Number</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(activePage.showPageNumber)}
+                    onChange={(e) => props.onUpdatePage({ showPageNumber: e.target.checked })}
+                  />
+                </label>
+                <select
+                  value={activePage.pageNumberFormat || 'x-of-y'}
+                  onChange={(e) => props.onUpdatePage({ pageNumberFormat: e.target.value as PageNumberFormat })}
+                  className="w-full border border-slate-300 rounded px-2 py-1"
                 >
-                  <span>{sz.label}</span>
-                  <span className="asan-font-mono text-[10px] text-slate-500">{sz.dimsLabel}</span>
-                </button>
-              ))}
-              {activePage.pagePreset === 'custom' && (
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
-                  <label className="text-[11px]">
-                    W (px)
-                    <input
-                      type="number"
-                      min={360}
-                      max={2400}
-                      value={activePage.width}
-                      onChange={(e) => props.onUpdatePage({ width: Math.max(360, Number(e.target.value) || 794) })}
-                      className="w-full border border-slate-300 rounded px-1.5 py-1 mt-0.5"
-                    />
-                  </label>
-                  <label className="text-[11px]">
-                    H (px)
-                    <input
-                      type="number"
-                      min={360}
-                      max={3200}
-                      value={activePage.height}
-                      onChange={(e) => props.onUpdatePage({ height: Math.max(360, Number(e.target.value) || 1123) })}
-                      className="w-full border border-slate-300 rounded px-1.5 py-1 mt-0.5"
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
-          </RibbonDropdown>
-
-          <RibbonDropdown
-            id="header-footer"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label="Page # & Title"
-            width={260}
-          >
-            <div className="space-y-2.5 text-xs">
-              <label className="flex items-center justify-between font-medium">
-                <span>Show Page Number</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(activePage.showPageNumber)}
-                  onChange={(e) => props.onUpdatePage({ showPageNumber: e.target.checked })}
-                />
-              </label>
-              <select
-                value={activePage.pageNumberFormat || 'x-of-y'}
-                onChange={(e) => props.onUpdatePage({ pageNumberFormat: e.target.value as PageNumberFormat })}
-                className="w-full border border-slate-300 rounded px-2 py-1"
-              >
-                <option value="x-of-y">Page 1 / N</option>
-                <option value="page-x">Page 1</option>
-                <option value="number">1</option>
-              </select>
-              <select
-                value={activePage.pageNumberPosition || 'bottom-right'}
-                onChange={(e) => props.onUpdatePage({ pageNumberPosition: e.target.value as PageNumberPosition })}
-                className="w-full border border-slate-300 rounded px-2 py-1"
-              >
-                <option value="bottom-right">Bottom Right</option>
-                <option value="bottom-center">Bottom Center</option>
-                <option value="bottom-left">Bottom Left</option>
-                <option value="top-right">Top Right</option>
-                <option value="top-left">Top Left</option>
-              </select>
-              <hr className="border-slate-200" />
-              <label className="flex items-center justify-between font-medium">
-                <span>Show Notebook Title</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(activePage.showFileTitle)}
-                  onChange={(e) => props.onUpdatePage({ showFileTitle: e.target.checked })}
-                />
-              </label>
-              <select
-                value={activePage.fileTitlePosition || 'top-left'}
-                onChange={(e) => props.onUpdatePage({ fileTitlePosition: e.target.value as FileTitlePosition })}
-                className="w-full border border-slate-300 rounded px-2 py-1"
-              >
-                <option value="top-left">Top Left</option>
-                <option value="top-center">Top Center</option>
-                <option value="top-right">Top Right</option>
-                <option value="bottom-left">Bottom Left</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => {
-                  props.onApplyHeaderFooterAll();
-                  setOpenDropdown(null);
-                }}
-                className="w-full py-1.5 rounded bg-blue-600 text-white font-semibold"
-              >
-                Apply to All Pages
-              </button>
-            </div>
-          </RibbonDropdown>
-
-          <RibbonDropdown
-            id="add-sheet"
-            openId={openDropdown}
-            setOpenId={setOpenDropdown}
-            label="Add Sheet"
-            icon={<FilePlus2 className="w-3.5 h-3.5" />}
-            width={240}
-          >
-            <div className="space-y-1.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  props.onAddPage(activePage.template, activePage.tint);
-                  setOpenDropdown(null);
-                }}
-                className="w-full text-left px-2.5 py-1.5 rounded bg-blue-50 text-blue-700 font-semibold flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" /> + Current Template Page
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  props.onAddInterleafPair();
-                  setOpenDropdown(null);
-                }}
-                className="w-full text-left px-2.5 py-1.5 rounded bg-emerald-50 text-emerald-700 font-semibold"
-              >
-                + Interleaf Pair (Blank + Ruled)
-              </button>
-              <hr className="border-slate-200" />
-              {(['ruled', 'graph', 'isometric', 'rectangular-dots', 'blank'] as PaperTemplate[]).map((tpl) => (
+                  <option value="x-of-y">Page 1 / N</option>
+                  <option value="page-x">Page 1</option>
+                  <option value="number">1</option>
+                </select>
+                <select
+                  value={activePage.pageNumberPosition || 'bottom-right'}
+                  onChange={(e) => props.onUpdatePage({ pageNumberPosition: e.target.value as PageNumberPosition })}
+                  className="w-full border border-slate-300 rounded px-2 py-1"
+                >
+                  <option value="bottom-right">Bottom Right</option>
+                  <option value="bottom-center">Bottom Center</option>
+                  <option value="bottom-left">Bottom Left</option>
+                  <option value="top-right">Top Right</option>
+                  <option value="top-left">Top Left</option>
+                </select>
+                <hr className="border-slate-200" />
+                <label className="flex items-center justify-between font-medium">
+                  <span>Show Notebook Title</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(activePage.showFileTitle)}
+                    onChange={(e) => props.onUpdatePage({ showFileTitle: e.target.checked })}
+                  />
+                </label>
+                <select
+                  value={activePage.fileTitlePosition || 'top-left'}
+                  onChange={(e) => props.onUpdatePage({ fileTitlePosition: e.target.value as FileTitlePosition })}
+                  className="w-full border border-slate-300 rounded px-2 py-1"
+                >
+                  <option value="top-left">Top Left</option>
+                  <option value="top-center">Top Center</option>
+                  <option value="top-right">Top Right</option>
+                  <option value="bottom-left">Bottom Left</option>
+                </select>
                 <button
-                  key={tpl}
                   type="button"
                   onClick={() => {
-                    props.onAddPage(tpl, activePage.tint);
+                    props.onApplyHeaderFooterAll();
                     setOpenDropdown(null);
                   }}
-                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 capitalize"
+                  className="w-full py-1.5 rounded bg-blue-600 text-white font-semibold"
                 >
-                  + {tpl.replace('-', ' ')} Sheet
+                  Apply to All Pages
                 </button>
-              ))}
-            </div>
-          </RibbonDropdown>
+              </div>
+            </RibbonDropdown>
+
+            <button
+              type="button"
+              onClick={() => props.onAddPage(activePage.template, activePage.tint)}
+              className={tileCls(false)}
+            >
+              <Plus className="w-4 h-4 text-blue-600" />
+              <span>+ Sheet</span>
+            </button>
+
+            <RibbonDropdown
+              id="add-sheet"
+              openId={openDropdown}
+              setOpenId={setOpenDropdown}
+              label="More Sheets"
+              icon={<FilePlus2 className="w-4 h-4 text-emerald-600" />}
+              width={240}
+            >
+              <div className="space-y-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    props.onAddPage(activePage.template, activePage.tint);
+                    setOpenDropdown(null);
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded bg-blue-50 text-blue-700 font-semibold flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> + Current Template Page
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    props.onAddInterleafPair();
+                    setOpenDropdown(null);
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded bg-emerald-50 text-emerald-700 font-semibold"
+                >
+                  + Interleaf Pair (Blank + Ruled)
+                </button>
+                <hr className="border-slate-200" />
+                {(['ruled', 'graph', 'isometric', 'rectangular-dots', 'blank'] as PaperTemplate[]).map((tpl) => (
+                  <button
+                    key={tpl}
+                    type="button"
+                    onClick={() => {
+                      props.onAddPage(tpl, activePage.tint);
+                      setOpenDropdown(null);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 capitalize"
+                  >
+                    + {tpl.replace('-', ' ')} Sheet
+                  </button>
+                ))}
+              </div>
+            </RibbonDropdown>
+          </RibbonGroup>
         </>
       )}
     </div>

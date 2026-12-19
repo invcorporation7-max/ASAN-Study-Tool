@@ -614,7 +614,7 @@ export function recomputePlan(plan: InterpretedArrangementPlan): InterpretedArra
           cameraMode: 'orbit_in_frame',
           cameraOffset: [0, 5, 14],
           cameraLookAt: 'origin',
-          showAxes: true,
+          showAxes: false,
         },
       },
       {
@@ -641,7 +641,7 @@ export function recomputePlan(plan: InterpretedArrangementPlan): InterpretedArra
           cameraMode: 'orbit_in_frame',
           cameraOffset: [0, 3.5, 11],
           cameraLookAt: 'origin',
-          showAxes: true,
+          showAxes: false,
         },
       },
     ];
@@ -732,7 +732,7 @@ export function recomputePlan(plan: InterpretedArrangementPlan): InterpretedArra
           cameraMode: 'orbit_in_frame',
           cameraOffset: [0, 3, 10],
           cameraLookAt: 'origin',
-          showAxes: true,
+          showAxes: false,
         },
       },
     ];
@@ -821,7 +821,7 @@ export function recomputePlan(plan: InterpretedArrangementPlan): InterpretedArra
           cameraMode: 'orbit_in_frame',
           cameraOffset: [0, 1.5, 9],
           cameraLookAt: 'origin',
-          showAxes: true,
+          showAxes: false,
         },
       },
     ];
@@ -909,7 +909,7 @@ export function recomputePlan(plan: InterpretedArrangementPlan): InterpretedArra
           cameraMode: 'orbit_in_frame',
           cameraOffset: [0, 3, 9],
           cameraLookAt: 'origin',
-          showAxes: true,
+          showAxes: false,
         },
       },
     ];
@@ -1002,7 +1002,7 @@ export function recomputePlan(plan: InterpretedArrangementPlan): InterpretedArra
           cameraMode: 'orbit_in_frame',
           cameraOffset: [0, 4, 10],
           cameraLookAt: 'origin',
-          showAxes: true,
+          showAxes: false,
         },
       },
     ];
@@ -1102,7 +1102,7 @@ export function recomputePlan(plan: InterpretedArrangementPlan): InterpretedArra
           cameraMode: 'orbit_in_frame',
           cameraOffset: [0, 11, 9],
           cameraLookAt: 'origin',
-          showAxes: true,
+          showAxes: false,
         },
       },
     ];
@@ -1226,7 +1226,7 @@ export function recomputePlan(plan: InterpretedArrangementPlan): InterpretedArra
         cameraMode: 'orbit_in_frame',
         cameraOffset: [0, 4, 11],
         cameraLookAt: 'origin',
-        showAxes: true,
+        showAxes: false,
       },
     },
   ];
@@ -1368,7 +1368,7 @@ export function buildPlanFromAiBlueprint(
           cameraMode: 'orbit_in_frame',
           cameraOffset: [0, 5, 12],
           cameraLookAt: 'origin',
-          showAxes: true,
+          showAxes: false,
         },
       };
     }

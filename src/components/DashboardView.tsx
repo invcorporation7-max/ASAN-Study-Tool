@@ -72,7 +72,7 @@ import {
   type LiveWeatherData,
   type WeatherStudyPrefs,
 } from '../lib/weatherFocusEngine';
-import { WeatherBriefingModal, WeatherFocusWidgetCard } from './WeatherFocusWidget';
+import { WeatherBriefingModal, WeatherFocusWidgetCard, WeatherMiniWidgetCard } from './WeatherFocusWidget';
 import type {
   AdminPointTransactionsResponse,
   CalendarEventItem,
@@ -726,6 +726,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             });
           }}
           onNavigate={onNavigate}
+        />
+      );
+    }
+
+    if (widgetId === 'weather-mini') {
+      return wrapWidgetTile(
+        'weather-mini',
+        <WeatherMiniWidgetCard
+          weather={liveWeather}
+          prefs={weatherPrefs}
+          loading={weatherLoading}
+          error={weatherError}
+          onRefresh={() => void loadWeatherNow(weatherPrefs)}
+          onOpenModal={() => setWeatherModalOpen(true)}
+          onOpenSettings={() => {
+            onNavigate('plans');
+            requestAnimationFrame(() => {
+              document
+                .getElementById('supernav-plans-weather')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+          }}
         />
       );
     }

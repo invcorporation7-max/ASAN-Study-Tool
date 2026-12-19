@@ -56,7 +56,7 @@ export function createInitialReferenceFrames(): CustomReferenceFrame[] {
       cameraPitchDeg: -10,
       cameraOffset: [0, 10, 11],
       cameraLookAt: 'origin',
-      showAxes: true,
+      showAxes: false,
     },
     {
       id: 'frame_turntable',
@@ -78,7 +78,7 @@ export function createInitialReferenceFrames(): CustomReferenceFrame[] {
       cameraPitchDeg: -15,
       cameraOffset: [0, 11, 10],
       cameraLookAt: 'origin',
-      showAxes: true,
+      showAxes: false,
     },
   ];
 }
@@ -235,7 +235,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
         cameraPitchDeg: -22,
         cameraOffset: [0, 11.5, 9.5],
         cameraLookAt: 'origin',
-        showAxes: true,
+        showAxes: false,
       },
       {
         id: 'frame_lab_world',
@@ -255,7 +255,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
         cameraMode: 'orbit_in_frame',
         cameraOffset: [0, 10, 12],
         cameraLookAt: 'origin',
-        showAxes: true,
+        showAxes: false,
       },
     ];
     return {
@@ -340,7 +340,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
         cameraMode: 'orbit_in_frame',
         cameraOffset: [0, 9.5, 11],
         cameraLookAt: 'origin',
-        showAxes: true,
+        showAxes: false,
       },
       {
         id: 'frame_heliocentric',
@@ -360,7 +360,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
         cameraMode: 'orbit_in_frame',
         cameraOffset: [0, 14, 14],
         cameraLookAt: 'origin',
-        showAxes: true,
+        showAxes: false,
       },
     ];
     return {
@@ -456,7 +456,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
         cameraMode: 'orbit_in_frame',
         cameraOffset: [0, 2.4, 8.5],
         cameraLookAt: 'origin',
-        showAxes: true,
+        showAxes: false,
       },
       {
         id: 'frame_ground',
@@ -476,7 +476,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
         cameraMode: 'orbit_in_frame',
         cameraOffset: [0, 5, 11],
         cameraLookAt: 'origin',
-        showAxes: true,
+        showAxes: false,
       },
     ];
     return {
@@ -590,7 +590,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
         cameraPitchDeg: -4,
         cameraOffset: [0, 1.45, 0],
         cameraLookAt: 'forward',
-        showAxes: true,
+        showAxes: false,
       },
       {
         id: 'frame_station_ground',
@@ -610,7 +610,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
         cameraMode: 'orbit_in_frame',
         cameraOffset: [0, 10, 15],
         cameraLookAt: 'origin',
-        showAxes: true,
+        showAxes: false,
       },
     ];
     return {
@@ -722,7 +722,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
       cameraMode: 'orbit_in_frame',
       cameraOffset: [0, 3.2, 11.5],
       cameraLookAt: 'origin',
-      showAxes: true,
+      showAxes: false,
     },
     {
       id: 'frame_ground_lab',
@@ -742,7 +742,7 @@ export function buildFrameLabPreset(id: FrameLabPresetId): FrameLabPresetBundle 
       cameraMode: 'orbit_in_frame',
       cameraOffset: [0, 5, 13],
       cameraLookAt: 'origin',
-      showAxes: true,
+      showAxes: false,
     },
   ];
   return {
@@ -769,6 +769,18 @@ function eulerDegToQuat(rot: Vec3Tuple): THREE.Quaternion {
   );
 }
 
+function quatFacingVelocity(vel: Vec3Tuple, fallback: THREE.Quaternion): THREE.Quaternion {
+  const vx = vel[0];
+  const vy = vel[1];
+  const vz = vel[2];
+  const lenSq = vx * vx + vy * vy + vz * vz;
+  if (lenSq < 1e-6) return fallback.clone();
+  const fwd = new THREE.Vector3(vx, vy, vz).normalize();
+  const up = Math.abs(fwd.y) > 0.96 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+  const m = new THREE.Matrix4().lookAt(new THREE.Vector3(0, 0, 0), fwd, up);
+  return new THREE.Quaternion().setFromRotationMatrix(m).normalize();
+}
+
 export function evaluateCustomFrameAtTime(
   frame: CustomReferenceFrame,
   simTime: number,
@@ -784,10 +796,13 @@ export function evaluateCustomFrameAtTime(
       frame.initialOrigin[1] + frame.velocity[1] * t,
       frame.initialOrigin[2] + frame.velocity[2] * t,
     ];
+    const qFinal = frame.lockOrientationToMotion
+      ? quatFacingVelocity(frame.velocity, baseQ)
+      : baseQ;
     return {
       frame,
       origin,
-      quaternion: [baseQ.x, baseQ.y, baseQ.z, baseQ.w],
+      quaternion: [qFinal.x, qFinal.y, qFinal.z, qFinal.w],
       linearVelocity: [...frame.velocity],
       linearAcceleration: [0, 0, 0],
       angularVelocity: [0, 0, 0],
@@ -805,10 +820,15 @@ export function evaluateCustomFrameAtTime(
       frame.velocity[1] + frame.acceleration[1] * t,
       frame.velocity[2] + frame.acceleration[2] * t,
     ];
+    const dirVel: Vec3Tuple =
+      Math.hypot(lv[0], lv[1], lv[2]) > 1e-4 ? lv : frame.acceleration;
+    const qFinal = frame.lockOrientationToMotion
+      ? quatFacingVelocity(dirVel, baseQ)
+      : baseQ;
     return {
       frame,
       origin,
-      quaternion: [baseQ.x, baseQ.y, baseQ.z, baseQ.w],
+      quaternion: [qFinal.x, qFinal.y, qFinal.z, qFinal.w],
       linearVelocity: lv,
       linearAcceleration: [...frame.acceleration],
       angularVelocity: [0, 0, 0],
@@ -886,15 +906,22 @@ export function evaluateCustomFrameAtTime(
       yaw = -th;
     }
     const qFinal = frame.lockOrientationToMotion
-      ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw).multiply(baseQ)
+      ? quatFacingVelocity([vx, vy, vz], baseQ)
       : baseQ;
+    const omegaVec: Vec3Tuple = !frame.lockOrientationToMotion
+      ? [0, 0, 0]
+      : frame.orbitPlane === 'xy'
+      ? [0, 0, w]
+      : frame.orbitPlane === 'yz'
+      ? [w, 0, 0]
+      : [0, w, 0];
     return {
       frame,
       origin: [ox, oy, oz],
       quaternion: [qFinal.x, qFinal.y, qFinal.z, qFinal.w],
       linearVelocity: [vx, vy, vz],
       linearAcceleration: [ax, ay, az],
-      angularVelocity: frame.lockOrientationToMotion ? [0, w, 0] : [0, 0, 0],
+      angularVelocity: omegaVec,
     };
   }
 
@@ -920,10 +947,12 @@ export function evaluateCustomFrameAtTime(
               (evNext.position[2] - 2 * evNow.position[2] + evPrev.position[2]) / (dt * dt),
             ]
           : [0, 0, 0];
-      const qRes =
-        frame.lockOrientationToMotion && evNow.quaternion
-          ? evNow.quaternion
-          : ([baseQ.x, baseQ.y, baseQ.z, baseQ.w] as QuatTuple);
+      const qRes: QuatTuple = frame.lockOrientationToMotion
+        ? (() => {
+            const qv = quatFacingVelocity(lv, baseQ);
+            return [qv.x, qv.y, qv.z, qv.w];
+          })()
+        : [baseQ.x, baseQ.y, baseQ.z, baseQ.w];
       return {
         frame,
         origin: [...evNow.position],

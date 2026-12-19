@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db, isPostgresConfigured } from './index.ts';
 import {
   ADMIN_OWNER_EMAIL,
@@ -2650,6 +2650,41 @@ export async function listPublicCreditsContributors() {
   }
 }
 
+export const POINTS_LEDGER_RETENTION_DAYS = 45;
+const POINTS_PRUNE_INTERVAL_MS = 10 * 60 * 1000;
+let lastPointsPruneAtMs = 0;
+
+export async function pruneOldPointTransactions(force = false): Promise<number> {
+  const now = Date.now();
+  if (!force && now - lastPointsPruneAtMs < POINTS_PRUNE_INTERVAL_MS) {
+    return 0;
+  }
+  lastPointsPruneAtMs = now;
+  const cutoff = new Date(now - POINTS_LEDGER_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  try {
+    const deleted = await db
+      .delete(pointTransactions)
+      .where(lt(pointTransactions.createdAt, cutoff))
+      .returning({ id: pointTransactions.id });
+    return deleted.length;
+  } catch (error) {
+    if (!isDbUnavailableError(error)) {
+      console.error('Failed to prune old point transactions:', error);
+      return 0;
+    }
+    const store = getLocalStore();
+    const before = store.pointTransactions.length;
+    const cutoffMs = cutoff.getTime();
+    store.pointTransactions = store.pointTransactions.filter((t) => {
+      const ts = new Date(t.createdAt).getTime();
+      return Number.isNaN(ts) || ts >= cutoffMs;
+    });
+    const removed = before - store.pointTransactions.length;
+    if (removed > 0) persistLocalStore();
+    return removed;
+  }
+}
+
 export async function awardPoints(
   userId: number,
   amount: number,
@@ -2675,23 +2710,33 @@ export async function awardPoints(
       reason,
       category,
     });
+    void pruneOldPointTransactions(false);
     return updated;
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
-    return localAwardPoints(userId, intAmount, reason, category) || null;
+    const res = localAwardPoints(userId, intAmount, reason, category) || null;
+    void pruneOldPointTransactions(false);
+    return res;
   }
 }
 
 export async function getPointTransactions(userId: number) {
+  await pruneOldPointTransactions(false);
+  const cutoff = new Date(Date.now() - POINTS_LEDGER_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   try {
     return await db
       .select()
       .from(pointTransactions)
-      .where(eq(pointTransactions.userId, userId))
+      .where(and(eq(pointTransactions.userId, userId), gte(pointTransactions.createdAt, cutoff)))
       .orderBy(desc(pointTransactions.createdAt));
   } catch (error) {
     if (!isDbUnavailableError(error)) throw error;
-    return getLocalStore().pointTransactions.filter((t) => t.userId === userId);
+    const cutoffMs = cutoff.getTime();
+    return getLocalStore().pointTransactions.filter((t) => {
+      if (t.userId !== userId) return false;
+      const ts = new Date(t.createdAt).getTime();
+      return Number.isNaN(ts) || ts >= cutoffMs;
+    });
   }
 }
 

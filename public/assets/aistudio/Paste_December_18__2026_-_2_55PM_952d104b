@@ -1,0 +1,2315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyPulse — Personalized Plan vs. Reality, Climate & Commute Engine</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --bg-elev: #121933;
+      --bg-card: #172042;
+      --bg-soft: #1e2952;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-strong: #0ea5e9;
+      --accent: #34d399;
+      --purple: #a78bfa;
+      --amber: #fbbf24;
+      --danger: #fb7185;
+      --cyan: #22d3ee;
+      --shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      padding: 18px;
+    }
+
+    .container { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+    /* Header */
+    header {
+      background: rgba(18, 25, 51, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      box-shadow: var(--shadow);
+    }
+
+    .brand h1 { font-size: 1.26rem; font-weight: 700; letter-spacing: -0.02em; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .brand-badge {
+      font-size: 0.71rem; padding: 3px 9px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16); color: var(--primary);
+      border: 1px solid rgba(56, 189, 248, 0.35); font-weight: 600;
+    }
+    .archetype-badge {
+      font-size: 0.71rem; padding: 3px 9px; border-radius: 999px;
+      background: rgba(167, 139, 250, 0.16); color: var(--purple);
+      border: 1px solid rgba(167, 139, 250, 0.35); font-weight: 600; cursor: pointer;
+    }
+    .brand p { color: var(--muted); font-size: 0.83rem; margin-top: 3px; }
+    .header-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    button, select, input { font-family: inherit; font-size: 0.85rem; }
+    .btn {
+      border: 1px solid var(--border); background: var(--bg-soft); color: var(--text);
+      padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 600;
+      transition: all 0.18s ease; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: rgba(148, 163, 184, 0.45); }
+    .btn-primary { background: linear-gradient(135deg, var(--primary-strong), #6366f1); border-color: transparent; color: #fff; }
+    .btn-accent { background: rgba(52, 211, 153, 0.16); border-color: rgba(52, 211, 153, 0.4); color: var(--accent); }
+    .btn-danger { background: rgba(251, 113, 133, 0.12); border-color: rgba(251, 113, 133, 0.35); color: var(--danger); }
+    .btn-sm { padding: 5px 10px; font-size: 0.77rem; border-radius: 8px; }
+
+    /* Top KPI & Quotient Strip */
+    .kpi-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; }
+    .headline-card {
+      grid-column: span 3;
+      background: linear-gradient(160deg, var(--bg-card), var(--bg-elev));
+      border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px 18px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .headline-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+    .headline-value { font-size: 2.25rem; font-weight: 800; font-variant-numeric: tabular-nums; margin: 6px 0 4px; line-height: 1.1; }
+    .headline-sub { font-size: 0.79rem; color: var(--muted); }
+
+    .quotient-strip {
+      grid-column: span 6; background: var(--bg-elev); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow);
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px;
+    }
+    .q-pill {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .q-pill-top { display: flex; justify-content: space-between; align-items: center; font-size: 0.73rem; font-weight: 700; color: var(--muted); }
+    .q-pill-val { font-size: 1.22rem; font-weight: 800; font-variant-numeric: tabular-nums; margin: 2px 0; }
+    .q-pill-name { font-size: 0.69rem; color: var(--muted); line-height: 1.25; }
+
+    .bar-track { height: 6px; width: 100%; background: rgba(148, 163, 184, 0.15); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.35s ease; }
+
+    /* Workspace */
+    .workspace { display: grid; grid-template-columns: 1.16fr 0.84fr; gap: 16px; align-items: start; }
+    .panel { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+
+    .tabs {
+      display: flex; flex-wrap: wrap; background: rgba(11, 16, 32, 0.55);
+      border-bottom: 1px solid var(--border); padding: 8px 10px; gap: 5px;
+    }
+    .tab-btn {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 7px 10px; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 0.8rem; transition: all 0.16s ease;
+    }
+    .tab-btn:hover { color: var(--text); background: rgba(148, 163, 184, 0.08); }
+    .tab-btn.active { background: var(--bg-card); color: var(--primary); border-color: rgba(56, 189, 248, 0.35); }
+    .tab-btn.profile-tab { color: var(--purple); }
+    .tab-btn.profile-tab.active { border-color: rgba(167, 139, 250, 0.45); color: var(--purple); }
+
+    .tab-content { display: none; padding: 16px 18px; }
+    .tab-content.active { display: block; }
+
+    .section-title { font-size: 0.98rem; font-weight: 700; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .section-desc { font-size: 0.81rem; color: var(--muted); margin-bottom: 12px; }
+
+    /* One-Time Profile Grid */
+    .profile-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 11px; }
+    .profile-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 11px 13px; display: flex; flex-direction: column; gap: 6px; }
+    .profile-card label { font-size: 0.83rem; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 7px; }
+    .profile-card small { font-size: 0.73rem; color: var(--muted); }
+
+    .profile-banner {
+      background: linear-gradient(135deg, rgba(167, 139, 250, 0.14), rgba(56, 189, 248, 0.10));
+      border: 1px solid rgba(167, 139, 250, 0.32); border-radius: 12px; padding: 12px 14px;
+      margin-bottom: 13px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }
+
+    /* Plan vs Reality Summary Banner */
+    .pvr-box {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.10), rgba(99, 102, 241, 0.10));
+      border: 1px solid rgba(34, 211, 238, 0.28); border-radius: 12px; padding: 13px; margin-bottom: 14px;
+    }
+    .pvr-inputs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-top: 8px; }
+    .pvr-bar-wrap { margin-top: 11px; background: rgba(11, 16, 32, 0.55); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .stacked-bar { height: 12px; border-radius: 999px; background: rgba(148, 163, 184, 0.15); display: flex; overflow: hidden; margin: 6px 0; }
+    .sb-seg { height: 100%; transition: width 0.3s ease; }
+    .pvr-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.74rem; color: var(--muted); }
+
+    /* Questionnaire Grid */
+    .q-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 11px; }
+    .q-item { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 11px 13px; display: flex; flex-direction: column; gap: 7px; }
+    .q-item-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .q-num { font-size: 0.71rem; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: rgba(56, 189, 248, 0.15); color: var(--primary); flex-shrink: 0; }
+    .q-title { font-size: 0.85rem; font-weight: 600; flex: 1; }
+    .q-val-badge { font-size: 0.83rem; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .q-hint { font-size: 0.73rem; color: var(--muted); }
+
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    input[type="text"], input[type="number"], input[type="date"], select {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--primary); }
+
+    /* Form Rows & Lists */
+    .form-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px;
+      background: var(--bg-card); border: 1px solid var(--border); padding: 12px; border-radius: 12px; margin-bottom: 13px;
+    }
+    .field label { display: block; font-size: 0.71rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+
+    .item-list { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; padding-right: 4px; }
+    .list-row {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .list-main { flex: 1; min-width: 190px; }
+    .list-title { font-weight: 600; font-size: 0.87rem; }
+    .list-meta { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+
+    .tag { display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+    .tag-good { background: rgba(52, 211, 153, 0.14); color: var(--accent); border-color: rgba(52, 211, 153, 0.35); }
+    .tag-warn { background: rgba(251, 191, 36, 0.14); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
+    .tag-bad  { background: rgba(251, 113, 133, 0.14); color: var(--danger); border-color: rgba(251, 113, 133, 0.35); }
+    .tag-info { background: rgba(56, 189, 248, 0.14); color: var(--primary); border-color: rgba(56, 189, 248, 0.35); }
+    .tag-purple { background: rgba(167, 139, 250, 0.14); color: var(--purple); border-color: rgba(167, 139, 250, 0.35); }
+
+    /* Right Dashboard */
+    .dash-col { display: flex; flex-direction: column; gap: 15px; }
+    .card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius); padding: 15px 17px; box-shadow: var(--shadow); }
+    .diag-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-top: 8px; }
+    .diag-tile { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
+    .diag-tile span { font-size: 0.71rem; color: var(--muted); display: block; }
+    .diag-tile strong { font-size: 1.02rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+    .pred-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 10px; }
+    .pred-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 11px; display: flex; flex-direction: column; gap: 5px; }
+    .pred-day { font-size: 0.76rem; font-weight: 700; color: var(--primary); display: flex; justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .pred-scores { display: flex; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+    .pred-metric span { display: block; font-size: 0.67rem; color: var(--muted); }
+    .pred-metric strong { font-size: 1.1rem; font-weight: 800; }
+    .pred-mini-q { font-size: 0.7rem; color: var(--muted); border-top: 1px solid var(--border); padding-top: 5px; display: flex; justify-content: space-between; gap: 4px; }
+
+    .chart-wrap { margin-top: 11px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 11px; }
+    canvas { width: 100%; height: 205px; display: block; }
+
+    .sug-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .sug-card { background: var(--bg-card); border-left: 4px solid var(--primary); border-radius: 10px; padding: 9px 12px; }
+    .sug-card.crit { border-left-color: var(--danger); }
+    .sug-card.warn { border-left-color: var(--amber); }
+    .sug-card.good { border-left-color: var(--accent); }
+    .sug-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.83rem; font-weight: 700; margin-bottom: 3px; gap: 6px; }
+    .sug-body { font-size: 0.78rem; color: var(--muted); }
+
+    .weather-banner {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(99, 102, 241, 0.12));
+      border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 12px; padding: 13px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 13px;
+    }
+    .forecast-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+    .fc-box { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 9px; text-align: center; font-size: 0.76rem; }
+
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: #0f172a; border: 1px solid var(--accent); color: var(--text);
+      padding: 10px 16px; border-radius: 10px; font-size: 0.84rem; font-weight: 600;
+      box-shadow: var(--shadow); opacity: 0; transform: translateY(10px); pointer-events: none; transition: all 0.25s ease; z-index: 99;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 1180px) {
+      .headline-card { grid-column: span 6; }
+      .quotient-strip { grid-column: span 12; }
+      .workspace { grid-template-columns: 1fr; }
+      .pvr-inputs { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 720px) {
+      .headline-card { grid-column: span 12; }
+      .quotient-strip { grid-template-columns: repeat(3, 1fr); }
+      .pvr-inputs, .profile-grid, .q-list, .pred-grid { grid-template-columns: 1fr; }
+      .forecast-strip { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- HEADER -->
+    <header>
+      <div class="brand">
+        <h1>
+          StudyPulse Telemetry
+          <span class="brand-badge">Plan vs. Reality • PQ • ERQ • PIQ • TMQ</span>
+          <span class="archetype-badge" id="headerArchetypeBtn" title="Click to edit your One-Time Student Profile">Profile: Calibrating...</span>
+        </h1>
+        <p>Personalized to your traits (rain, humidity, winter/summer, holidays, tuition commute &amp; schedule stiffness), contrasting <strong>planned vs. realistic execution</strong>.</p>
+      </div>
+      <div class="header-actions">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <label for="logDate" style="font-size:0.78rem;color:var(--muted);font-weight:600;">Log Date:</label>
+          <input type="date" id="logDate" style="width:auto;padding:6px 9px;" />
+        </div>
+        <button class="btn btn-primary" id="saveLogBtn">Save Daily Record</button>
+        <button class="btn btn-accent" id="loadSampleBtn">Load 10-Day Sample</button>
+        <button class="btn btn-danger" id="resetBtn">Reset Data</button>
+      </div>
+    </header>
+
+    <!-- TOP KPI & QUOTIENT STRIP -->
+    <section class="kpi-grid">
+      <div class="headline-card">
+        <span class="headline-label">Study Efficiency</span>
+        <div class="headline-value" id="effScore" style="color: var(--primary);">--%</div>
+        <div class="headline-sub" id="effSub">Realized output vs climate, commute &amp; distraction</div>
+        <div class="bar-track"><div class="bar-fill" id="effBar" style="width:0%;background:var(--primary);"></div></div>
+      </div>
+
+      <div class="headline-card">
+        <span class="headline-label">Study Effectiveness</span>
+        <div class="headline-value" id="eftScore" style="color: var(--accent);">--%</div>
+        <div class="headline-sub" id="eftSub">Plan fulfillment, mastery &amp; exam alignment</div>
+        <div class="bar-track"><div class="bar-fill" id="eftBar" style="width:0%;background:var(--accent);"></div></div>
+      </div>
+
+      <div class="quotient-strip">
+        <div class="q-pill" title="Progress Quotient: Syllabus velocity, planned task execution, test trajectory & revision">
+          <div class="q-pill-top"><span>PQ</span><span id="qPQBadge">--</span></div>
+          <div class="q-pill-val" id="qPQ" style="color:var(--accent);">--</div>
+          <div class="q-pill-name">Progress Quotient</div>
+        </div>
+        <div class="q-pill" title="Effort & Emotional Regulation Quotient: Distraction control, sleep, commute fatigue & schedule stress">
+          <div class="q-pill-top"><span>ERQ</span><span id="qERQBadge">--</span></div>
+          <div class="q-pill-val" id="qERQ" style="color:var(--purple);">--</div>
+          <div class="q-pill-name">Emotional &amp; Effort Reg.</div>
+        </div>
+        <div class="q-pill" title="Personal Implementation Quotient: Active recall, focus blocks, time-boxing & custom criteria">
+          <div class="q-pill-top"><span>PIQ</span><span id="qPIQBadge">--</span></div>
+          <div class="q-pill-val" id="qPIQ" style="color:var(--primary);">--</div>
+          <div class="q-pill-name">Personal Implementation</div>
+        </div>
+        <div class="q-pill" title="Time Management & Planning Quotient: Planned vs Actual accuracy, stiffness resilience & schedule adherence">
+          <div class="q-pill-top"><span>TMQ</span><span id="qTMQBadge">--</span></div>
+          <div class="q-pill-val" id="qTMQ" style="color:var(--cyan);">--</div>
+          <div class="q-pill-name">Time Mgmt &amp; Planning</div>
+        </div>
+        <div class="q-pill" title="Consistency & Regularity Quotient: 14-day logging density, streak & study-hour stability">
+          <div class="q-pill-top"><span>CRQ</span><span id="qCRQBadge">--</span></div>
+          <div class="q-pill-val" id="qCRQ" style="color:var(--amber);">--</div>
+          <div class="q-pill-name">Regularity &amp; Streak</div>
+        </div>
+        <div class="q-pill" title="Mastery & Retention Quotient: Recency-weighted test scores & error control">
+          <div class="q-pill-top"><span>MRQ</span><span id="qMRQBadge">--</span></div>
+          <div class="q-pill-val" id="qMRQ">--</div>
+          <div class="q-pill-name">Mastery &amp; Retention</div>
+        </div>
+        <div class="q-pill" title="Pressure Resilience Index: Personalized Yerkes-Dodson balance vs exam pressure & stiffness">
+          <div class="q-pill-top"><span>PRI</span><span id="qPRIBadge">--</span></div>
+          <div class="q-pill-val" id="qPRI">--</div>
+          <div class="q-pill-name">Pressure Resilience</div>
+        </div>
+        <div class="q-pill" title="Environmental Synergy Quotient: Ergonomics + Rain/Humidity/Temp weighted by your traits">
+          <div class="q-pill-top"><span>ESQ</span><span id="qESQBadge">--</span></div>
+          <div class="q-pill-val" id="qESQ">--</div>
+          <div class="q-pill-name">Environment &amp; Climate</div>
+        </div>
+        <div class="q-pill" title="Academic Pressure Factor computed from upcoming exam proximity & syllabus gap">
+          <div class="q-pill-top"><span>APF</span><span id="qAPFBadge">--</span></div>
+          <div class="q-pill-val" id="qAPF">--</div>
+          <div class="q-pill-name">Exam Pressure Load</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT INPUT PANEL -->
+      <section class="panel">
+        <div class="tabs">
+          <button class="tab-btn profile-tab" data-tab="tab-profile">0. Student Profile (1-Time)</button>
+          <button class="tab-btn active" data-tab="tab-q">1. Plan vs. Reality &amp; 10 Questions</button>
+          <button class="tab-btn" data-tab="tab-blocks">2. Time-Block Ledger</button>
+          <button class="tab-btn" data-tab="tab-tests">3. Recent Tests</button>
+          <button class="tab-btn" data-tab="tab-exams">4. Future Exams</button>
+          <button class="tab-btn" data-tab="tab-weather">5. Weather</button>
+          <button class="tab-btn" data-tab="tab-history">6. Regularity Log</button>
+        </div>
+
+        <!-- TAB 0: ONE-TIME STUDENT ARCHETYPE PROFILE -->
+        <div class="tab-content" id="tab-profile">
+          <div class="profile-banner">
+            <div>
+              <div style="font-weight:700;font-size:0.98rem;" id="profileSummaryTitle">Student Profile Active</div>
+              <div style="font-size:0.8rem;color:var(--muted);">One-time setup so the engine adapts to how rain, humidity, seasons, holidays, tuition travel &amp; schedule stiffness affect you.</div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="saveProfileBtn">Confirm &amp; Calibrate Profile</button>
+          </div>
+
+          <div class="profile-grid">
+            <div class="profile-card">
+              <label><span class="q-num">P1</span> Seasonal / Temperature Effect</label>
+              <select id="profSeason">
+                <option value="winter_slump">Winter slows me down (cold lethargy / shorter days reduce study)</option>
+                <option value="winter_boost">Winter helps me focus (cool weather boosts stamina; heat drains me)</option>
+                <option value="summer_slump">Summer heat drains me heavily (winter is mostly fine)</option>
+                <option value="both_sensitive">Both extreme cold &amp; extreme heat disrupt my concentration</option>
+                <option value="neutral">Temperature-Neutral (seasons rarely change my study output)</option>
+              </select>
+              <small>Weights temperature deviations in ESQ &amp; 3-day forecasts.</small>
+            </div>
+
+            <div class="profile-card">
+              <label><span class="q-num">P2</span> Rain &amp; Monsoon Impact</label>
+              <select id="profRain">
+                <option value="rain_drain">Rain disrupts my day (sleepiness, gloom, or tuition traffic delays)</option>
+                <option value="rain_boost">Rain helps me focus indoors (cozy atmosphere, fewer outside distractions)</option>
+                <option value="neutral">Rain-Neutral (only heavy storms/commute delays affect me)</option>
+              </select>
+              <small>Interacts with live Open-Meteo precipitation (mm) and tuition travel time.</small>
+            </div>
+
+            <div class="profile-card">
+              <label><span class="q-num">P3</span> Humid / Muggy Climate Impact</label>
+              <select id="profHumidity">
+                <option value="humid_drain">High humidity (&gt;70%) drains me (sticky fatigue, sweat &amp; brain fog)</option>
+                <option value="mild">Moderately affected by extreme mugginess (&gt;78%)</option>
+                <option value="neutral">Humidity-Adapted (high humidity rarely bothers my study)</option>
+              </select>
+              <small>Uses live Open-Meteo humidity % (dampened if studying in an AC/dehumidified room).</small>
+            </div>
+
+            <div class="profile-card">
+              <label><span class="q-num">P4</span> Holiday &amp; Weekend Effect</label>
+              <select id="profHoliday">
+                <option value="boost">Holidays boost my study (free hours = deep uninterrupted progress)</option>
+                <option value="adverse">Holidays have an adverse effect (routine breaks, laziness &amp; lower hours)</option>
+                <option value="neutral">Neutral (my study pace stays steady on holidays &amp; weekdays)</option>
+              </select>
+              <small>Auto-applied to Saturdays/Sundays in Today &amp; 3-Day forecasts.</small>
+            </div>
+
+            <div class="profile-card">
+              <label><span class="q-num">P5</span> Default Schedule Stiffness</label>
+              <select id="profStiffness">
+                <option value="rigid">Rigid / Tightly Packed (Fixed school + tuitions; very hard to reschedule misses)</option>
+                <option value="semi">Semi-Flexible (Fixed classes, flexible evening self-study slots)</option>
+                <option value="flexible">Highly Flexible (Self-paced / online; easy to shift blocks around)</option>
+              </select>
+              <small>Determines overrun cascade penalty in TMQ &amp; flexibility of focus suggestions.</small>
+            </div>
+
+            <div class="profile-card">
+              <label><span class="q-num">P6</span> Typical Daily Tuition / Coaching Travel</label>
+              <select id="profTravel">
+                <option value="0">0 mins (Self-study / Online / Walking distance)</option>
+                <option value="30">~30 mins/day round-trip</option>
+                <option value="60">~60 mins/day round-trip</option>
+                <option value="90">~90 mins/day round-trip</option>
+                <option value="120">120+ mins/day heavy commute</option>
+              </select>
+              <small>Pre-fills daily tuition travel fatigue &amp; rain-commute risk checks.</small>
+            </div>
+
+            <div class="profile-card">
+              <label><span class="q-num">P7</span> Chronotype (Peak Cognitive Window)</label>
+              <select id="profChrono">
+                <option value="early_bird">Early Bird (Sharpest 5 AM – 11 AM)</option>
+                <option value="daytime">Balanced Daytime (Sharpest 10 AM – 6 PM)</option>
+                <option value="night_owl">Night Owl (Sharpest 8 PM – 2 AM)</option>
+              </select>
+              <small>Shapes sleep guidance and when to schedule hardest weak chapters.</small>
+            </div>
+
+            <div class="profile-card">
+              <label><span class="q-num">P8</span> Exam Pressure Response Type</label>
+              <select id="profPressure">
+                <option value="clutch">Clutch Performer (Approaching deadlines sharpen my focus)</option>
+                <option value="balanced">Balanced (Moderate pressure helps, extreme pressure tires me)</option>
+                <option value="anxious">Steady Planner (High deadline pressure triggers anxiety &amp; freeze)</option>
+              </select>
+              <small>Personalizes the Yerkes–Dodson pressure curve in PRI.</small>
+            </div>
+
+            <div class="profile-card">
+              <label><span class="q-num">P9</span> Primary Time-Management Bottleneck</label>
+              <select id="profPlanning">
+                <option value="overplanner">Optimistic Over-Planner (I plan too much &amp; finish less)</option>
+                <option value="procrastinator">Late Starter (Hardest part is starting the first block on time)</option>
+                <option value="overrunner">Perfectionist / Overrunner (I get stuck too long on single topics)</option>
+                <option value="distractible">Distraction-Prone (Phone/notifications break my concentration)</option>
+                <option value="disciplined">Mostly Calibrated (Rarely suffer major time-management breakdowns)</option>
+              </select>
+              <small>Targets realistic capacity &amp; TMQ diagnostics to your habit bottleneck.</small>
+            </div>
+
+            <div class="profile-card">
+              <label><span class="q-num">P10</span> Dominant Learning &amp; Retention Style</label>
+              <select id="profLearning">
+                <option value="practice_first">Practice-First (Learn fastest through problems &amp; error analysis)</option>
+                <option value="concept_first">Concept-First (Need thorough theory clarity before solving)</option>
+                <option value="mixed">Balanced Spaced-Repetition (Equal blend of notes &amp; drills)</option>
+              </select>
+              <small>Adjusts Active Recall weighting in PIQ &amp; chapter repair advice.</small>
+            </div>
+
+            <div class="profile-card" style="grid-column: span 2;">
+              <label><span class="q-num">P11</span> Realistic Daily Self-Study Baseline Tier</label>
+              <select id="profCapacityTier">
+                <option value="light">Light / Heavy-School Schedule (Realistic self-study: 3.0 – 4.5 hrs/day)</option>
+                <option value="standard">Standard Balanced Schedule (Realistic self-study: 5.0 – 6.5 hrs/day)</option>
+                <option value="intensive">Intensive Exam / Dropper Prep (Realistic self-study: 7.5 – 10.0 hrs/day)</option>
+              </select>
+              <small>Anchors capacity calculations fairly alongside your tuition travel time.</small>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 1: PLAN VS REALITY CORE + 10 OBJECTIVE QUESTIONS + CUSTOM CRITERIA -->
+        <div class="tab-content active" id="tab-q">
+          <div class="pvr-box">
+            <div class="section-title" style="margin-bottom:2px;">
+              <span>What Was Planned vs. What Realistically Happened</span>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="tag tag-purple" id="todayTraitTag">Day Context: --</span>
+                <span class="tag tag-info" id="pvrBiasTag">Calibration: --</span>
+              </div>
+            </div>
+            <p class="section-desc" style="margin-bottom:6px;">
+              Contrasts intended plan, tuition travel, schedule stiffness, and realistic execution (synced with Q1 Hours &amp; Q2 Distraction).
+            </p>
+
+            <div class="pvr-inputs">
+              <div class="field">
+                <label>Planned Study Hours</label>
+                <input type="number" id="planHours" min="0.5" max="16" step="0.5" />
+              </div>
+              <div class="field">
+                <label>Planned Tasks / Topics</label>
+                <input type="number" id="planTasks" min="1" max="30" step="1" />
+              </div>
+              <div class="field">
+                <label>Actually Finished Tasks</label>
+                <input type="number" id="actualTasks" min="0" max="30" step="1" />
+              </div>
+              <div class="field">
+                <label>Timetable Adherence (%)</label>
+                <input type="number" id="scheduleAdherence" min="0" max="100" step="5" />
+              </div>
+              <div class="field">
+                <label>Tuition Travel Today (mins)</label>
+                <input type="number" id="tuitionTravelMins" min="0" max="300" step="10" />
+              </div>
+              <div class="field">
+                <label>Schedule Stiffness Today</label>
+                <select id="stiffnessSelect">
+                  <option value="rigid">Rigid (Zero buffer)</option>
+                  <option value="semi">Semi-Flexible</option>
+                  <option value="flexible">Highly Flexible</option>
+                </select>
+              </div>
+              <div class="field" style="grid-column: span 2;">
+                <label>Today's Day Type</label>
+                <select id="dayTypeSelect">
+                  <option value="auto">Auto-Detect (Weekday / Weekend)</option>
+                  <option value="regular">Regular School / Tuition Day</option>
+                  <option value="holiday">Holiday / Off-Day</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="pvr-bar-wrap">
+              <div style="display:flex;justify-content:space-between;font-size:0.75rem;font-weight:600;flex-wrap:wrap;gap:6px;">
+                <span id="pvrSummaryLabel">Plan: --h | Focus: --h | Travel: --h | Distraction: --h</span>
+                <span id="pvrFulfillLabel" style="color:var(--cyan);">Fulfillment: --%</span>
+              </div>
+              <div class="stacked-bar">
+                <div class="sb-seg" id="sbFocus" style="background:var(--accent);width:0%;" title="Actual Focused Study"></div>
+                <div class="sb-seg" id="sbTravel" style="background:var(--purple);width:0%;" title="Tuition Travel Time"></div>
+                <div class="sb-seg" id="sbDist" style="background:var(--danger);width:0%;" title="Distraction Loss"></div>
+                <div class="sb-seg" id="sbDrift" style="background:var(--amber);width:0%;" title="Unaccounted Drift / Shortfall"></div>
+              </div>
+              <div class="pvr-legend">
+                <span><strong style="color:var(--accent);">■</strong> Focused Output</span>
+                <span><strong style="color:var(--purple);">■</strong> Tuition Travel</span>
+                <span><strong style="color:var(--danger);">■</strong> Distraction Loss</span>
+                <span><strong style="color:var(--amber);">■</strong> Unaccounted / Shortfall</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-title">
+            <span>10 Objective Study Questions</span>
+            <span class="tag tag-info" id="distractionRatioTag">Distraction Ratio: --%</span>
+          </div>
+          <p class="section-desc">Log realistic actuals below. Q1 (Actual Hours) and Q2 (Distraction Mins) feed directly into Plan vs. Reality.</p>
+
+          <div class="q-list" id="questionsContainer"></div>
+
+          <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+
+          <div class="section-title">
+            <span>User-Defined Criteria</span>
+            <span class="tag tag-good" id="customCriteriaScoreTag">Criteria Score: --%</span>
+          </div>
+          <p class="section-desc">Add personal habits or commute/time-management rules (e.g., revised flashcards during tuition travel).</p>
+
+          <div class="form-grid">
+            <div class="field" style="grid-column: span 2;">
+              <label>Criterion Name</label>
+              <input type="text" id="critName" placeholder="e.g., Used tuition transit for audio/flashcards" />
+            </div>
+            <div class="field">
+              <label>Impact Weight</label>
+              <select id="critWeight">
+                <option value="1">Normal (1.0x)</option>
+                <option value="1.5" selected>High (1.5x)</option>
+                <option value="2">Critical (2.0x)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Type</label>
+              <select id="critType">
+                <option value="positive">Positive Habit (+)</option>
+                <option value="negative">Negative Drag (-)</option>
+              </select>
+            </div>
+            <div class="field" style="display:flex;align-items:flex-end;">
+              <button class="btn btn-primary" id="addCritBtn" style="width:100%;justify-content:center;">+ Add Criterion</button>
+            </div>
+          </div>
+
+          <div class="item-list" id="criteriaList"></div>
+        </div>
+
+        <!-- TAB 2: TIME-BLOCK PLAN VS REALITY LEDGER -->
+        <div class="tab-content" id="tab-blocks">
+          <div class="section-title">
+            <span>Time-Block Ledger: Planned vs. Realistically Happened</span>
+            <span class="tag tag-info" id="blockAccuracyTag">Time-Est. Accuracy: --%</span>
+          </div>
+          <p class="section-desc">Record planned study slots and what actually happened to catch overruns, rigid-schedule collisions, and commute delays.</p>
+
+          <div class="form-grid">
+            <div class="field" style="grid-column: span 2;">
+              <label>Planned Subject / Topic Block</label>
+              <input type="text" id="blkTopic" placeholder="e.g., Physics — Rotational Motion Problems" />
+            </div>
+            <div class="field">
+              <label>Planned Mins</label>
+              <input type="number" id="blkPlanned" min="10" max="480" step="5" value="90" />
+            </div>
+            <div class="field">
+              <label>Actual Focused Mins</label>
+              <input type="number" id="blkActual" min="0" max="480" step="5" value="65" />
+            </div>
+            <div class="field">
+              <label>Realistic Outcome</label>
+              <select id="blkStatus">
+                <option value="Completed On Time">Completed On Time</option>
+                <option value="Overran Time">Overran Planned Time</option>
+                <option value="Cut Short">Cut Short / Interrupted</option>
+                <option value="Skipped">Skipped / Deferred</option>
+                <option value="Switched Task">Switched to Easier Task</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Variance Cause</label>
+              <select id="blkReason">
+                <option value="On Target">On Target</option>
+                <option value="Tuition / Commute Delay">Tuition / Commute Delay</option>
+                <option value="Rain / Weather Disruption">Rain / Weather Disruption</option>
+                <option value="Underestimated Difficulty">Underestimated Difficulty</option>
+                <option value="Phone / Social Distraction">Phone / Social Distraction</option>
+                <option value="Late Start / Procrastination">Late Start / Procrastination</option>
+                <option value="Fatigue / Humidity Drain">Fatigue / Humidity Drain</option>
+              </select>
+            </div>
+            <div class="field" style="display:flex;align-items:flex-end;">
+              <button class="btn btn-primary" id="addBlockBtn" style="width:100%;justify-content:center;">+ Add Block</button>
+            </div>
+          </div>
+
+          <div class="item-list" id="blocksList"></div>
+        </div>
+
+        <!-- TAB 3: RECENT TEST MARKS & CHAPTERS -->
+        <div class="tab-content" id="tab-tests">
+          <div class="section-title">
+            <span>Recent Test Marks, Chapters &amp; Subjects</span>
+            <span class="tag tag-info" id="testSummaryTag">0 Tests Logged</span>
+          </div>
+          <p class="section-desc">Recency-weighted in MRQ &amp; PQ. Weak chapters (&lt;65%) trigger targeted planning suggestions.</p>
+
+          <div class="form-grid">
+            <div class="field">
+              <label>Subject</label>
+              <input type="text" id="testSubject" placeholder="e.g., Physics" />
+            </div>
+            <div class="field">
+              <label>Chapter(s) / Topic</label>
+              <input type="text" id="testChapter" placeholder="e.g., Rotational Motion" />
+            </div>
+            <div class="field">
+              <label>Test Date</label>
+              <input type="date" id="testDate" />
+            </div>
+            <div class="field">
+              <label>Marks Obtained</label>
+              <input type="number" id="testObtained" min="0" step="0.5" placeholder="68" />
+            </div>
+            <div class="field">
+              <label>Max Marks</label>
+              <input type="number" id="testMax" min="1" step="0.5" placeholder="100" />
+            </div>
+            <div class="field">
+              <label>Primary Error Cause</label>
+              <select id="testError">
+                <option value="Concept Gap">Concept Gap</option>
+                <option value="Silly Mistakes">Silly Mistakes</option>
+                <option value="Time Pressure">Time Pressure</option>
+                <option value="Lack of Revision">Lack of Revision</option>
+                <option value="Strong Mastery">Strong Mastery (Minimal Errors)</option>
+              </select>
+            </div>
+            <div class="field" style="display:flex;align-items:flex-end;">
+              <button class="btn btn-primary" id="addTestBtn" style="width:100%;justify-content:center;">+ Log Test</button>
+            </div>
+          </div>
+
+          <div class="item-list" id="testsList"></div>
+        </div>
+
+        <!-- TAB 4: FUTURE EXAM PLANS -->
+        <div class="tab-content" id="tab-exams">
+          <div class="section-title">
+            <span>Future Exam Plans &amp; Pressure Modeling</span>
+            <span class="tag tag-warn" id="examPressureTag">Pressure Load: --</span>
+          </div>
+          <p class="section-desc">Models Academic Pressure Factor (APF) calibrated to your Pressure Response &amp; Schedule Stiffness.</p>
+
+          <div class="form-grid">
+            <div class="field">
+              <label>Exam / Subject Name</label>
+              <input type="text" id="examName" placeholder="e.g., Physics Unit Exam" />
+            </div>
+            <div class="field">
+              <label>Target Exam Date</label>
+              <input type="date" id="examDate" />
+            </div>
+            <div class="field">
+              <label>Syllabus Readiness (%)</label>
+              <input type="number" id="examReadiness" min="0" max="100" value="60" />
+            </div>
+            <div class="field">
+              <label>Exam Stakes / Weight</label>
+              <select id="examWeight">
+                <option value="0.7">Low (Quiz / Unit Test)</option>
+                <option value="1.0" selected>Medium (Term Exam)</option>
+                <option value="1.4">High (Major Mock / Pre-Board)</option>
+                <option value="1.8">Critical (Final / Competitive)</option>
+              </select>
+            </div>
+            <div class="field" style="display:flex;align-items:flex-end;">
+              <button class="btn btn-primary" id="addExamBtn" style="width:100%;justify-content:center;">+ Add Exam Plan</button>
+            </div>
+          </div>
+
+          <div class="item-list" id="examsList"></div>
+        </div>
+
+        <!-- TAB 5: WEATHER & ENVIRONMENT -->
+        <div class="tab-content" id="tab-weather">
+          <div class="section-title">
+            <span>Live Weather, Rain &amp; Humidity Forecast (Open-Meteo API)</span>
+            <span class="tag tag-info" id="weatherStatusTag">Not Loaded</span>
+          </div>
+          <p class="section-desc">Free, keyless Open-Meteo API (10,000 req/day). Combines temperature, rain (mm) &amp; humidity (%) with your P1–P3 climate traits.</p>
+
+          <div class="form-grid">
+            <div class="field" style="grid-column: span 2;">
+              <label>Search City</label>
+              <input type="text" id="cityInput" placeholder="e.g., Mumbai, Chennai, Bengaluru, Delhi" />
+            </div>
+            <div class="field" style="display:flex;align-items:flex-end;">
+              <button class="btn btn-primary" id="searchCityBtn" style="width:100%;justify-content:center;">Fetch City Weather</button>
+            </div>
+            <div class="field" style="display:flex;align-items:flex-end;">
+              <button class="btn btn-accent" id="geoBtn" style="width:100%;justify-content:center;">Use GPS Location</button>
+            </div>
+            <div class="field" style="grid-column: span 2;">
+              <label>Indoor Climate Control (AC / Dehumidifier / Heater)</label>
+              <select id="acToggle">
+                <option value="no">No — Exposed to Ambient Humidity &amp; Temperature</option>
+                <option value="yes">Yes — Climate-Controlled Room (buffers heat/humidity by 65–70%)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="weather-banner">
+            <div>
+              <div style="font-weight:700;font-size:1rem;" id="wLocationName">Default Baseline Climate</div>
+              <div style="font-size:0.81rem;color:var(--muted);" id="wSummary">Click "Use GPS Location" or search a city to pull live Open-Meteo temp, rain &amp; humidity.</div>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:1.45rem;font-weight:800;color:var(--primary);" id="wComfortScore">78/100</div>
+              <div style="font-size:0.73rem;color:var(--muted);">Personalized Climate Index</div>
+            </div>
+          </div>
+
+          <div class="forecast-strip" id="weatherForecastStrip"></div>
+        </div>
+
+        <!-- TAB 6: REGULARITY & HISTORY LOG -->
+        <div class="tab-content" id="tab-history">
+          <div class="section-title">
+            <span>Daily Log History &amp; Planning Regularity</span>
+            <span class="tag tag-good" id="streakTag">Streak: 0 days</span>
+          </div>
+          <p class="section-desc">Tracks logging regularity (CRQ) and historical Plan-to-Reality Fulfillment ratio to calibrate future predictions.</p>
+
+          <div class="item-list" id="historyList"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT DASHBOARD PANEL -->
+      <aside class="dash-col">
+        <!-- PLAN VS REALITY DIAGNOSTICS -->
+        <div class="card">
+          <div class="section-title">
+            <span>Planning, Commute &amp; Stiffness Diagnostics</span>
+            <span class="tag tag-info" id="diagBiasBadge">--</span>
+          </div>
+          <div class="diag-grid">
+            <div class="diag-tile">
+              <span>Plan Fulfillment (Hours)</span>
+              <strong id="diagHourFulfill" style="color:var(--cyan);">--%</strong>
+            </div>
+            <div class="diag-tile">
+              <span>Task Completion Ratio</span>
+              <strong id="diagTaskFulfill" style="color:var(--accent);">--%</strong>
+            </div>
+            <div class="diag-tile">
+              <span>Time-Estimation Accuracy</span>
+              <strong id="diagEstAcc" style="color:var(--primary);">--%</strong>
+            </div>
+            <div class="diag-tile">
+              <span>Calibrated Capacity (after commute)</span>
+              <strong id="diagCapHrs" style="color:var(--amber);">-- hrs/day</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- NEXT 3 DAYS PREDICTION -->
+        <div class="card">
+          <div class="section-title">
+            <span>Next 3 Days’ Record Prediction</span>
+            <span class="tag tag-info" id="predConfidenceTag">Confidence: --%</span>
+          </div>
+          <p class="section-desc" style="margin-bottom:6px;">
+            Incorporates Rain, Humidity, Tuition Commute, Schedule Stiffness, Holiday Traits, CRQ &amp; Exam Pressure.
+          </p>
+
+          <div class="pred-grid" id="predGrid"></div>
+
+          <div class="chart-wrap">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.75rem;color:var(--muted);">
+              <span><strong>Trajectory:</strong> History → Today → 3-Day Forecast</span>
+              <span>
+                <span style="color:var(--primary);">● Eff</span> &nbsp;
+                <span style="color:var(--accent);">● Eft</span> &nbsp;
+                <span style="color:var(--cyan);">● TMQ</span>
+              </span>
+            </div>
+            <canvas id="trendChart"></canvas>
+          </div>
+        </div>
+
+        <!-- FOCUS AREA SUGGESTIONS -->
+        <div class="card">
+          <div class="section-title">
+            <span>Personalized Focus Area Suggestions</span>
+            <span class="tag tag-warn" id="focusCountTag">0 Insights</span>
+          </div>
+          <div class="sug-list" id="suggestionsList"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div class="toast" id="toast">Saved!</div>
+
+  <script>
+    /*****************************************************************
+     * UTILITY HELPERS
+     *****************************************************************/
+    const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, v));
+    const round = (v, d = 0) => Number(v.toFixed(d));
+    const escapeHtml = (str) => String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
+    function localDateStr(offsetDays = 0) {
+      const dt = new Date();
+      dt.setDate(dt.getDate() + offsetDays);
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, "0");
+      const d = String(dt.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function daysBetween(dateStrA, dateStrB) {
+      const a = new Date(dateStrA + "T00:00:00");
+      const b = new Date(dateStrB + "T00:00:00");
+      return Math.round((b - a) / 86400000);
+    }
+
+    function isWeekendDate(dateStr) {
+      const day = new Date(dateStr + "T00:00:00").getDay();
+      return day === 0 || day === 6;
+    }
+
+    function dayNameShort(dateStr) {
+      return new Date(dateStr + "T00:00:00").toLocaleDateString("en-US", { weekday: "short" });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 2400);
+    }
+
+    function wmoDesc(code) {
+      const map = {
+        0: "Clear Sky", 1: "Mainly Clear", 2: "Partly Cloudy", 3: "Overcast",
+        45: "Fog", 48: "Rime Fog", 51: "Light Drizzle", 53: "Drizzle", 55: "Dense Drizzle",
+        61: "Light Rain", 63: "Moderate Rain", 65: "Heavy Rain",
+        71: "Light Snow", 73: "Snow", 75: "Heavy Snow",
+        80: "Rain Showers", 81: "Mod. Showers", 82: "Violent Showers",
+        95: "Thunderstorm", 96: "Storm + Hail", 99: "Severe Storm"
+      };
+      return map[code] || "Mixed Conditions";
+    }
+
+    /*****************************************************************
+     * STATE & STORAGE
+     *****************************************************************/
+    const STORAGE_KEY = "studypulse_v4_full_state";
+
+    const QUESTIONS_META = [
+      { id: "studyHours", num: "Q1", title: "Actual Focused Study Duration", hint: "What realistically happened: pure focused hours today", min: 0, max: 14, step: 0.5, format: v => `${v} hrs` },
+      { id: "distractionMins", num: "Q2", title: "Time Spent on Distraction", hint: "Unplanned phone, social media & drift during intended blocks", min: 0, max: 300, step: 5, format: v => `${v} mins` },
+      { id: "syllabusCompletion", num: "Q3", title: "Planned Syllabus / Target Depth Achieved", hint: "Realistic % of today's planned depth & deliverables met", min: 0, max: 100, step: 5, format: v => `${v}%` },
+      { id: "activeRecallPct", num: "Q4", title: "Active Recall & Problem-Solving Share", hint: "% time spent solving/testing vs passive reading", min: 0, max: 100, step: 5, format: v => `${v}%` },
+      { id: "focusBlockMins", num: "Q5", title: "Avg. Unbroken Deep-Focus Block", hint: "Realistic continuous concentration span before break", min: 5, max: 120, step: 5, format: v => `${v} mins` },
+      { id: "sleepHours", num: "Q6", title: "Restorative Sleep Last Night", hint: "Optimal cognitive recovery sits around 7–8.5 hrs", min: 3, max: 11, step: 0.5, format: v => `${v} hrs` },
+      { id: "cognitiveClarity", num: "Q7", title: "Cognitive Clarity & Mental Energy", hint: "1 = brain fog/exhausted, 10 = crisp & alert", min: 1, max: 10, step: 1, format: v => `${v}/10` },
+      { id: "emotionalReg", num: "Q8", title: "Emotional & Stress Regulation", hint: "1 = anxious/avoidant, 10 = calm & composed on hard topics", min: 1, max: 10, step: 1, format: v => `${v}/10` },
+      { id: "revisionPct", num: "Q9", title: "Revision & Error-Log Follow-Through", hint: "% of planned revision / past-mistake review completed", min: 0, max: 100, step: 5, format: v => `${v}%` },
+      { id: "envErgonomics", num: "Q10", title: "Study Environment Ergonomics", hint: "Desk lighting, noise control, posture & clutter-free setup", min: 1, max: 10, step: 1, format: v => `${v}/10` }
+    ];
+
+    function defaultState() {
+      return {
+        profile: {
+          calibrated: false,
+          seasonalTrait: "winter_slump",
+          rainTrait: "rain_drain",
+          humidityTrait: "humid_drain",
+          holidayTrait: "adverse",
+          stiffness: "semi",
+          defaultTravelMins: 60,
+          chronotype: "night_owl",
+          pressureTrait: "balanced",
+          planningTrait: "overplanner",
+          learningStyle: "practice_first",
+          capacityTier: "standard"
+        },
+        planVsReality: {
+          plannedHours: 6.5,
+          plannedTasks: 6,
+          actualTasks: 4,
+          scheduleAdherence: 68,
+          tuitionTravelMins: 60,
+          stiffness: "semi",
+          dayType: "auto"
+        },
+        answers: {
+          studyHours: 4.5,
+          distractionMins: 50,
+          syllabusCompletion: 70,
+          activeRecallPct: 60,
+          focusBlockMins: 40,
+          sleepHours: 7.0,
+          cognitiveClarity: 7,
+          emotionalReg: 7,
+          revisionPct: 55,
+          envErgonomics: 8
+        },
+        timeBlocks: [
+          { id: "b1", topic: "Physics — Rotational Motion Drills", plannedMins: 90, actualMins: 65, status: "Cut Short", reason: "Tuition / Commute Delay" },
+          { id: "b2", topic: "Mathematics — Definite Integrals", plannedMins: 90, actualMins: 95, status: "Completed On Time", reason: "On Target" },
+          { id: "b3", topic: "Chemistry — Organic Mechanisms Review", plannedMins: 60, actualMins: 45, status: "Switched Task", reason: "Fatigue / Humidity Drain" }
+        ],
+        customCriteria: [
+          { id: "c1", name: "Used tuition commute for flashcards/revision", weight: 1.5, type: "positive", score: 50 },
+          { id: "c2", name: "Phone kept outside study room", weight: 1.5, type: "positive", score: 75 },
+          { id: "c3", name: "Time-box overrun / unplanned drifting", weight: 1.5, type: "negative", score: 35 }
+        ],
+        tests: [
+          { id: "t1", subject: "Mathematics", chapter: "Integration & Applications", date: localDateStr(-6), obtained: 78, max: 100, errorType: "Time Pressure" },
+          { id: "t2", subject: "Physics", chapter: "Rotational Motion", date: localDateStr(-2), obtained: 56, max: 100, errorType: "Concept Gap" }
+        ],
+        exams: [
+          { id: "e1", name: "Physics Unit Assessment", date: localDateStr(7), readiness: 58, weight: 1.4 },
+          { id: "e2", name: "Full Term Mock Exam", date: localDateStr(21), readiness: 68, weight: 1.8 }
+        ],
+        weather: {
+          city: "Baseline (Click GPS or Search)",
+          climateControlled: "no",
+          current: { temp: 22, apparent: 23, humidity: 72, rain: 0, code: 2, wind: 9 },
+          daily: [
+            { date: localDateStr(0), maxT: 25, minT: 16, hum: 72, rain: 0.4, code: 2 },
+            { date: localDateStr(1), maxT: 24, minT: 16, hum: 78, rain: 4.5, code: 61 },
+            { date: localDateStr(2), maxT: 23, minT: 15, hum: 74, rain: 1.2, code: 51 },
+            { date: localDateStr(3), maxT: 25, minT: 16, hum: 62, rain: 0, code: 1 }
+          ],
+          liveLoaded: false
+        },
+        history: []
+      };
+    }
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        const def = defaultState();
+        return {
+          ...def,
+          ...parsed,
+          profile: { ...def.profile, ...(parsed.profile || {}) },
+          planVsReality: { ...def.planVsReality, ...(parsed.planVsReality || {}) },
+          answers: { ...def.answers, ...(parsed.answers || {}) }
+        };
+      } catch {
+        return defaultState();
+      }
+    }
+
+    function persistState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    /*****************************************************************
+     * PERSONALIZED CLIMATE (TEMP + HUMIDITY + RAIN) MODEL
+     *****************************************************************/
+    function computePersonalizedClimateComfort(tempC, humidity, rainMm, weatherCode, climateControlled, prof) {
+      // 1. Temperature Penalty weighted by Seasonal Trait
+      const coldGap = Math.max(0, 19 - tempC);
+      const heatGap = Math.max(0, tempC - 24);
+      let tempPenalty = (coldGap + heatGap) * 2.5;
+      let bonus = 0;
+
+      if (prof.seasonalTrait === "winter_slump") {
+        tempPenalty = (coldGap * 4.2) + (heatGap * 2.0);
+      } else if (prof.seasonalTrait === "winter_boost") {
+        tempPenalty = (Math.max(0, 12 - tempC) * 1.8) + (heatGap * 4.0);
+        if (tempC >= 12 && tempC <= 22) bonus += 4;
+      } else if (prof.seasonalTrait === "summer_slump") {
+        tempPenalty = (coldGap * 1.5) + (heatGap * 4.3);
+      } else if (prof.seasonalTrait === "both_sensitive") {
+        tempPenalty = (coldGap * 3.8) + (heatGap * 3.8);
+      } else if (prof.seasonalTrait === "neutral") {
+        tempPenalty *= 0.35;
+      }
+
+      // 2. Humid Climate Penalty (P3)
+      let humPenalty = 0;
+      if (prof.humidityTrait === "humid_drain") {
+        humPenalty = Math.max(0, humidity - 60) * 0.92;
+      } else if (prof.humidityTrait === "mild") {
+        humPenalty = Math.max(0, humidity - 68) * 0.65;
+      } else {
+        humPenalty = Math.max(0, humidity - 78) * 0.25;
+      }
+
+      // 3. Rain & Monsoon Penalty/Bonus (P2)
+      const isRainyCode = (weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 99);
+      const effectiveRain = Math.max(rainMm || 0, isRainyCode ? 1.5 : 0);
+      let rainPenalty = 0;
+
+      if (prof.rainTrait === "rain_drain") {
+        if (effectiveRain > 0.2) rainPenalty = 4 + Math.min(14, effectiveRain * 1.6);
+      } else if (prof.rainTrait === "rain_boost") {
+        if (effectiveRain > 0.2 && effectiveRain < 12) bonus += 4.5;
+        else if (effectiveRain >= 12) rainPenalty = 3; // severe storm still disrupts
+      } else {
+        if (effectiveRain > 4) rainPenalty = Math.min(9, effectiveRain * 0.7);
+      }
+      if (weatherCode >= 95) rainPenalty += 6;
+
+      // Apply AC / Climate Control dampening to indoor thermal & humidity discomfort
+      let indoorDiscomfort = tempPenalty + humPenalty;
+      if (climateControlled === "yes") {
+        indoorDiscomfort *= (prof.seasonalTrait === "winter_slump" ? 0.45 : 0.30);
+      }
+
+      const totalDiscomfort = indoorDiscomfort + rainPenalty;
+      return round(clamp(100 - totalDiscomfort + bonus, 20, 100), 1);
+    }
+
+    function getArchetypeSummary(p) {
+      const stf = { rigid: "Rigid Sched", semi: "Semi-Flex", flexible: "Flexible" }[p.stiffness];
+      const hum = p.humidityTrait === "humid_drain" ? "Humid-Sens" : (p.rainTrait === "rain_drain" ? "Rain-Sens" : "Climate-Steady");
+      const hol = { boost: "Holiday+", adverse: "Holiday-", neutral: "Holiday=" }[p.holidayTrait];
+      return `${stf} • ${p.defaultTravelMins}m Commute • ${hum} • ${hol}`;
+    }
+
+    /*****************************************************************
+     * FULL ANALYTICS ENGINE
+     *****************************************************************/
+    function evaluateModel(refDate = localDateStr(0)) {
+      const a = state.answers;
+      const pvr = state.planVsReality;
+      const prof = state.profile;
+
+      const isTodayHoliday = pvr.dayType === "holiday"
+        ? true
+        : (pvr.dayType === "regular" ? false : isWeekendDate(refDate));
+
+      const stiffness = pvr.stiffness || prof.stiffness || "semi";
+      const travelMins = Math.max(0, Number(pvr.tuitionTravelMins) || 0);
+      const travelHrs = round(travelMins / 60, 2);
+
+      const tierRefHours = prof.capacityTier === "light" ? 4.0 : (prof.capacityTier === "intensive" ? 8.5 : 6.0);
+
+      // 1. Plan vs. Reality Metrics
+      const plannedHrs = Math.max(0.5, Number(pvr.plannedHours) || 0.5);
+      const actualHrs = Number(a.studyHours) || 0;
+      const distHrs = (Number(a.distractionMins) || 0) / 60;
+      const plannedTasks = Math.max(1, Number(pvr.plannedTasks) || 1);
+      const actualTasks = clamp(Number(pvr.actualTasks) || 0, 0, plannedTasks * 1.5);
+      const scheduleAdherence = clamp(Number(pvr.scheduleAdherence) || 0, 0, 100);
+
+      const hourFulfillPct = round(clamp((actualHrs / plannedHrs) * 100, 0, 135), 1);
+      const taskFulfillPct = round(clamp((actualTasks / plannedTasks) * 100, 0, 125), 1);
+
+      const hrDiffRatio = Math.abs(actualHrs - plannedHrs) / plannedHrs;
+      let macroEstAccuracy = clamp(100 - hrDiffRatio * 100, 10, 100);
+      if (plannedHrs > Math.max(2, tierRefHours + 2.0 - travelHrs * 0.6) && actualHrs < plannedHrs * 0.8) {
+        macroEstAccuracy = Math.max(10, macroEstAccuracy - 10);
+      }
+
+      // Block-level Plan vs Reality accuracy
+      let blockEstAcc = macroEstAccuracy;
+      let blockExecutionScore = taskFulfillPct;
+      const overranBlocks = [], cutShortBlocks = [];
+      if (state.timeBlocks.length > 0) {
+        let sumAcc = 0, sumExec = 0;
+        state.timeBlocks.forEach(b => {
+          const pm = Math.max(10, Number(b.plannedMins) || 10);
+          const am = Math.max(0, Number(b.actualMins) || 0);
+          const diff = Math.abs(am - pm) / pm;
+          const bAcc = clamp(100 - diff * 95, 5, 100);
+          let statusFactor = 1.0;
+          if (b.status === "Skipped") statusFactor = 0.15;
+          else if (b.status === "Cut Short") statusFactor = 0.65;
+          else if (b.status === "Switched Task") statusFactor = 0.55;
+          else if (b.status === "Overran Time") statusFactor = 0.82;
+
+          sumAcc += bAcc;
+          sumExec += clamp((am / pm) * 100, 0, 105) * statusFactor;
+          if (b.status === "Overran Time" || am > pm * 1.2) overranBlocks.push(b);
+          if (b.status === "Cut Short" || b.status === "Skipped" || am < pm * 0.65) cutShortBlocks.push(b);
+        });
+        blockEstAcc = sumAcc / state.timeBlocks.length;
+        blockExecutionScore = clamp(sumExec / state.timeBlocks.length, 0, 100);
+      }
+
+      const timeEstAccuracy = round((macroEstAccuracy * 0.55) + (blockEstAcc * 0.45), 1);
+
+      const gapHrs = round(plannedHrs - actualHrs, 1);
+      let planningBias = "Calibrated";
+      let biasClass = "tag-good";
+      if (gapHrs > 1.2) { planningBias = `Over-Planned (+${gapHrs}h gap)`; biasClass = "tag-bad"; }
+      else if (gapHrs > 0.5) { planningBias = `Slightly Optimistic (+${gapHrs}h)`; biasClass = "tag-warn"; }
+      else if (gapHrs < -1.0) { planningBias = `Under-Scheduled (${Math.abs(gapHrs)}h extra)`; biasClass = "tag-info"; }
+
+      // Schedule Stiffness effect on TMQ
+      // Rigid schedules suffer sharper TMQ penalties on low adherence or block misses;
+      // Flexible schedules paired with procrastinator/adverse-holiday risk drift if adherence is low
+      let stiffnessTMQAdjust = 0;
+      if (stiffness === "rigid") {
+        if (scheduleAdherence < 75) stiffnessTMQAdjust -= (75 - scheduleAdherence) * 0.18;
+        if (overranBlocks.length > 0) stiffnessTMQAdjust -= 3.0;
+      } else if (stiffness === "flexible") {
+        if ((prof.planningTrait === "procrastinator" || prof.holidayTrait === "adverse") && scheduleAdherence < 70) {
+          stiffnessTMQAdjust -= 4.5; // unstructured drift
+        } else if (scheduleAdherence >= 75) {
+          stiffnessTMQAdjust += 2.5; // agility advantage
+        }
+      }
+
+      const tmq = round(clamp(
+        timeEstAccuracy * 0.32 +
+        clamp(taskFulfillPct, 0, 100) * 0.28 +
+        scheduleAdherence * 0.24 +
+        blockExecutionScore * 0.16 +
+        stiffnessTMQAdjust,
+        5, 100
+      ), 1);
+
+      // 2. Climate (Rain + Humidity + Temp) & Rain×Commute Interaction
+      const wCurr = state.weather.current;
+      const wTodayDaily = state.weather.daily[0] || { rain: 0, hum: wCurr.humidity };
+      const rainTodayMm = Math.max(wCurr.rain || 0, wTodayDaily.rain || 0);
+      const weatherComfortToday = computePersonalizedClimateComfort(
+        wCurr.temp, wCurr.humidity, rainTodayMm, wCurr.code, state.weather.climateControlled, prof
+      );
+
+      // Travel Fatigue & Rain×Travel Crunch
+      const commuteBaseFatigue = travelMins > 30 ? (travelMins - 30) * 0.09 : 0;
+      const rainCommuteCrunch = (travelMins >= 30 && rainTodayMm >= 1.5) ? Math.min(9, (travelMins / 30) * 2.1 + (rainTodayMm > 8 ? 2.5 : 0)) : 0;
+
+      // Flexible schedules let students adapt to weather slightly better
+      const flexClimateBonus = stiffness === "flexible" ? 2.0 : (stiffness === "rigid" && rainCommuteCrunch > 0 ? -3.0 : 0);
+      const esq = round(clamp((a.envErgonomics * 10 * 0.58) + (weatherComfortToday * 0.42) + flexClimateBonus, 10, 100), 1);
+
+      // 3. Distraction, Sleep & Study Volume
+      const studyMins = Math.max(30, actualHrs * 60);
+      const distractionRatio = clamp((a.distractionMins / (studyMins + a.distractionMins)) * 100, 0, 100);
+      const distPenaltyMult = prof.planningTrait === "distractible" ? 1.6 : 1.45;
+      const distractionResistance = clamp(100 - distractionRatio * distPenaltyMult, 0, 100);
+
+      const sleepScore = a.sleepHours >= 7 && a.sleepHours <= 8.5
+        ? 100
+        : clamp(100 - Math.abs(a.sleepHours - 7.75) * 18, 15, 100);
+
+      const effectiveTargetHrs = Math.max(2.0, tierRefHours - (travelHrs * 0.45));
+      const hoursScore = actualHrs <= effectiveTargetHrs + 1.5
+        ? clamp((actualHrs / effectiveTargetHrs) * 100, 0, 100)
+        : clamp(100 - (actualHrs - (effectiveTargetHrs + 1.5)) * 7, 55, 100);
+
+      const focusBlockScore = clamp(((a.focusBlockMins - 10) / 65) * 100, 10, 100);
+
+      // 4. User-Defined Criteria
+      let critSum = 0, critW = 0;
+      state.customCriteria.forEach(c => {
+        const w = Number(c.weight) || 1;
+        const val = c.type === "positive" ? Number(c.score) : (100 - Number(c.score));
+        critSum += clamp(val, 0, 100) * w;
+        critW += w;
+      });
+      const customScore = critW > 0 ? critSum / critW : 75;
+
+      // 5. Recent Test Mastery (MRQ)
+      let weightedTestSum = 0, testW = 0;
+      const weakChapters = [];
+      const sortedTests = [...state.tests].sort((x, y) => x.date.localeCompare(y.date));
+      sortedTests.forEach(t => {
+        const pct = clamp((t.obtained / Math.max(1, t.max)) * 100, 0, 100);
+        const ageDays = Math.max(0, daysBetween(t.date, refDate));
+        const recencyW = Math.exp(-ageDays / 18);
+        weightedTestSum += pct * recencyW;
+        testW += recencyW;
+        if (pct < 68 || t.errorType !== "Strong Mastery") weakChapters.push({ ...t, pct: round(pct, 1), ageDays });
+      });
+      const mrq = testW > 0 ? round(weightedTestSum / testW, 1) : 70;
+      let testTrend = 0;
+      if (sortedTests.length >= 2) {
+        const first = (sortedTests[0].obtained / sortedTests[0].max) * 100;
+        const last = (sortedTests[sortedTests.length - 1].obtained / sortedTests[sortedTests.length - 1].max) * 100;
+        testTrend = clamp(last - first, -25, 25);
+      }
+
+      // 6. Future Exam Pressure (APF)
+      function calcPressureForDate(targetDate) {
+        let totalPressure = 0, urgentExam = null, maxUrgency = -1;
+        state.exams.forEach(ex => {
+          const daysLeft = daysBetween(targetDate, ex.date);
+          if (daysLeft >= 0) {
+            const gap = 100 - clamp(Number(ex.readiness), 0, 100);
+            const urgency = (Number(ex.weight) * (gap + 18)) / (daysLeft + 3.5);
+            totalPressure += urgency * 2.2;
+            if (urgency > maxUrgency) { maxUrgency = urgency; urgentExam = { ...ex, daysLeft, gap }; }
+          }
+        });
+        return { apf: round(clamp(totalPressure, 0, 100), 1), urgentExam };
+      }
+
+      const todayPressure = calcPressureForDate(refDate);
+      const apf = todayPressure.apf;
+
+      // 7. Regularity (CRQ) & Calibrated Capacity (explicitly subtracts tuition commute drain!)
+      const hist = [...state.history].sort((x, y) => x.date.localeCompare(y.date));
+      const recent14 = hist.filter(h => {
+        const d = daysBetween(h.date, refDate);
+        return d >= 0 && d <= 13;
+      });
+      const logDensity = clamp((recent14.length / 10) * 100, 0, 100);
+
+      const dateSet = new Set(hist.map(h => h.date));
+      let streak = 0, cursor = dateSet.has(refDate) ? 0 : -1;
+      while (dateSet.has(localDateStr(cursor))) { streak++; cursor--; }
+      const streakScore = clamp((streak / 7) * 100, 0, 100);
+
+      let stabilityScore = 65;
+      if (recent14.length >= 3) {
+        const hrsArr = recent14.map(h => h.studyHours ?? 5);
+        const mean = hrsArr.reduce((s, v) => s + v, 0) / hrsArr.length;
+        const std = Math.sqrt(hrsArr.reduce((s, v) => s + (v - mean) ** 2, 0) / hrsArr.length);
+        stabilityScore = clamp(100 - std * 18, 25, 100);
+      }
+
+      const crq = hist.length === 0 ? 42 : round(logDensity * 0.45 + streakScore * 0.30 + stabilityScore * 0.25, 1);
+
+      const histWithPlans = recent14.filter(h => h.plannedHours > 0);
+      const avgFulfillRatio = histWithPlans.length > 0
+        ? histWithPlans.reduce((s, h) => s + clamp(h.studyHours / h.plannedHours, 0.25, 1.25), 0) / histWithPlans.length
+        : clamp(actualHrs / plannedHrs, 0.35, 1.15);
+
+      const avgRealisticHours = recent14.length > 0
+        ? (recent14.reduce((s, h) => s + h.studyHours, 0) + actualHrs) / (recent14.length + 1)
+        : actualHrs;
+
+      const travelCapacityDrag = travelHrs * 0.50;
+      const calibratedCapacityHrs = round(clamp(
+        (avgRealisticHours * 0.55) + (plannedHrs * avgFulfillRatio * 0.25) + ((tierRefHours - travelCapacityDrag) * 0.20),
+        1.5, 11.0
+      ), 1);
+
+      // 8. ERQ — Effort & Emotional Regulation (includes commute + rain fatigue!)
+      const driftPenalty = gapHrs > 2.0 ? (gapHrs - 2.0) * 3.5 : 0;
+      const erq = round(clamp(
+        distractionResistance * 0.26 +
+        sleepScore * 0.23 +
+        (a.emotionalReg * 10) * 0.25 +
+        (a.cognitiveClarity * 10) * 0.17 +
+        scheduleAdherence * 0.09 -
+        driftPenalty -
+        commuteBaseFatigue -
+        (rainCommuteCrunch * 0.7),
+        8, 100
+      ), 1);
+
+      // 9. PRI — Pressure Resilience Index (Stiffness adds pressure friction under high APF)
+      let pressureSweetSpot = 55, distressSlope = 0.32;
+      if (prof.pressureTrait === "clutch") { pressureSweetSpot = 70; distressSlope = 0.20; }
+      else if (prof.pressureTrait === "anxious") { pressureSweetSpot = 42; distressSlope = 0.48; }
+
+      const stiffnessPressureDrag = (stiffness === "rigid" && apf > 55) ? 3.5 : 0;
+      const eustressBonus = apf <= pressureSweetSpot
+        ? (apf * 0.15)
+        : ((pressureSweetSpot * 0.15) - (apf - pressureSweetSpot) * distressSlope);
+      const pri = round(clamp(erq * 0.72 + (100 - apf) * 0.28 + eustressBonus - stiffnessPressureDrag, 10, 100), 1);
+
+      // 10. PIQ — Personal Implementation Quotient
+      const recallWeight = prof.learningStyle === "practice_first" ? 0.28 : (prof.learningStyle === "concept_first" ? 0.18 : 0.24);
+      const focusWeight = prof.learningStyle === "concept_first" ? 0.26 : 0.20;
+      const piq = round(clamp(
+        (a.activeRecallPct) * recallWeight +
+        focusBlockScore * focusWeight +
+        customScore * 0.22 +
+        tmq * 0.20 +
+        esq * (1 - recallWeight - focusWeight - 0.42),
+        5, 100
+      ), 1);
+
+      // 11. PQ — Progress Quotient
+      const pq = round(clamp(
+        (a.syllabusCompletion) * 0.26 +
+        clamp(taskFulfillPct, 0, 100) * 0.18 +
+        mrq * 0.26 +
+        (a.revisionPct) * 0.18 +
+        hoursScore * 0.12 +
+        testTrend * 0.22,
+        0, 100
+      ), 1);
+
+      // 12. Headline Efficiency & Effectiveness
+      const efficiency = round(clamp(
+        distractionResistance * 0.21 +
+        focusBlockScore * 0.16 +
+        (a.cognitiveClarity * 10) * 0.16 +
+        timeEstAccuracy * 0.15 +
+        scheduleAdherence * 0.10 +
+        esq * 0.12 +
+        (a.activeRecallPct) * 0.10 +
+        (eustressBonus * 0.35) -
+        (rainCommuteCrunch * 0.65),
+        5, 99.5
+      ), 1);
+
+      const effectiveness = round(clamp(
+        clamp(taskFulfillPct, 0, 100) * 0.20 +
+        (a.syllabusCompletion) * 0.18 +
+        mrq * 0.22 +
+        (a.revisionPct) * 0.14 +
+        customScore * 0.14 +
+        pri * 0.12,
+        5, 99.5
+      ), 1);
+
+      // 13. Next 3 Days' Prediction Engine (Rain + Humidity + Tuition Travel + Stiffness + Holiday)
+      let effSlope = 0, eftSlope = 0, tmqSlope = 0;
+      if (hist.length >= 3) {
+        const lastN = hist.slice(-6);
+        const n = lastN.length;
+        const meanX = (n - 1) / 2;
+        const meanEff = lastN.reduce((s, r) => s + r.efficiency, 0) / n;
+        const meanEft = lastN.reduce((s, r) => s + r.effectiveness, 0) / n;
+        const meanTmq = lastN.reduce((s, r) => s + (r.tmq ?? tmq), 0) / n;
+        let numEff = 0, numEft = 0, numTmq = 0, den = 0;
+        for (let i = 0; i < n; i++) {
+          numEff += (i - meanX) * (lastN[i].efficiency - meanEff);
+          numEft += (i - meanX) * (lastN[i].effectiveness - meanEft);
+          numTmq += (i - meanX) * ((lastN[i].tmq ?? tmq) - meanTmq);
+          den += (i - meanX) ** 2;
+        }
+        if (den > 0) {
+          effSlope = clamp(numEff / den, -3.5, 3.5);
+          eftSlope = clamp(numEft / den, -3.5, 3.5);
+          tmqSlope = clamp(numTmq / den, -3.5, 3.5);
+        }
+      }
+
+      const fatigueDrag = (a.sleepHours < 6 ? (6 - a.sleepHours) * 4.5 : 0) + (actualHrs > effectiveTargetHrs + 2.5 ? (actualHrs - (effectiveTargetHrs + 2.5)) * 2.5 : 0);
+      const regMomentum = (crq - 50) * 0.06;
+      const planCalibrationEffect = (avgFulfillRatio < 0.72) ? -((0.72 - avgFulfillRatio) * 10) : ((avgFulfillRatio - 0.75) * 4);
+
+      const predictions = [1, 2, 3].map(d => {
+        const futureDate = localDateStr(d);
+        const isWknd = isWeekendDate(futureDate);
+        const fc = state.weather.daily[d] || state.weather.daily[state.weather.daily.length - 1] || { maxT: 24, minT: 16, hum: 70, rain: 0, code: 1 };
+        const avgFcTemp = (fc.maxT + fc.minT) / 2;
+        const fcComfort = computePersonalizedClimateComfort(
+          avgFcTemp, fc.hum ?? 65, fc.rain ?? 0, fc.code ?? 1, state.weather.climateControlled, prof
+        );
+        const weatherDelta = (fcComfort - weatherComfortToday) * 0.16;
+
+        // Rain + Tuition Travel on future day (assume weekday tuitions unless holiday reduces commute or weekend coaching exists)
+        const fcRain = fc.rain ?? 0;
+        const futureRainCrunch = (travelMins >= 30 && fcRain >= 1.5) ? Math.min(8, (travelMins / 30) * 1.9) : 0;
+        const futureStiffnessDrag = (stiffness === "rigid" && futureRainCrunch > 0) ? 2.5 : 0;
+
+        let holidayEffShift = 0, holidayHrsShift = 0, holidayTag = "";
+        if (isWknd) {
+          if (prof.holidayTrait === "boost") {
+            holidayEffShift = 4.5; holidayHrsShift = 0.8; holidayTag = "Weekend Boost";
+          } else if (prof.holidayTrait === "adverse") {
+            holidayEffShift = -6.5; holidayHrsShift = -0.9; holidayTag = "Weekend Slump Risk";
+          }
+        } else if (isTodayHoliday && !isWknd && prof.holidayTrait === "adverse") {
+          holidayEffShift = 2.5;
+        }
+
+        const pInfo = calcPressureForDate(futureDate);
+        const pressureDelta = pInfo.apf - apf;
+        const pressureEffect = (pInfo.apf > pressureSweetSpot + 15 || erq < 60)
+          ? -Math.abs(pressureDelta) * 0.35 - (pInfo.apf > pressureSweetSpot + 18 ? 2.2 : 0)
+          : pressureDelta * 0.24;
+
+        const decay = d === 1 ? 1.0 : (d === 2 ? 0.65 : 0.4);
+        const predEff = round(clamp(
+          efficiency + (effSlope * d * 0.65) + regMomentum + weatherDelta + holidayEffShift - (fatigueDrag * decay) + pressureEffect + (planCalibrationEffect * 0.4) - (futureRainCrunch * 0.4) - futureStiffnessDrag,
+          12, 99
+        ), 1);
+
+        const predEft = round(clamp(
+          effectiveness + (eftSlope * d * 0.65) + regMomentum * 1.15 + (weatherDelta * 0.65) + (holidayEffShift * 0.85) - (fatigueDrag * 0.55 * decay) + (pressureEffect * 0.7) + (planCalibrationEffect * 0.7) - (futureRainCrunch * 0.25),
+          12, 99
+        ), 1);
+
+        const predTMQ = round(clamp(tmq + (tmqSlope * d * 0.6) + regMomentum * 0.9 + (holidayEffShift * 0.8) - (fatigueDrag * 0.3 * decay) - futureStiffnessDrag, 10, 99), 0);
+        const predPQ = round(clamp(pq + (predEft - effectiveness) * 0.75, 10, 99), 0);
+        const predERQ = round(clamp(erq + weatherDelta * 0.8 - fatigueDrag * 0.7 * decay + (pressureEffect * 0.5) - (futureRainCrunch * 0.5), 10, 99), 0);
+        const predPIQ = round(clamp(piq + (predEff - efficiency) * 0.7, 10, 99), 0);
+
+        const predRealisticHrs = round(clamp(
+          calibratedCapacityHrs + holidayHrsShift + (predEff - efficiency) * 0.025 - (fatigueDrag * 0.08 * decay) - (futureRainCrunch > 0 ? 0.3 : 0),
+          1.5, 11.0
+        ), 1);
+
+        let outlook = "Balanced Flow";
+        let outlookClass = "tag-good";
+        if (fatigueDrag > 6 && d === 1) { outlook = "Fatigue Risk"; outlookClass = "tag-bad"; }
+        else if (futureRainCrunch >= 3) { outlook = "Rain + Commute Drag"; outlookClass = "tag-bad"; }
+        else if (holidayTag === "Weekend Slump Risk") { outlook = "Weekend Slump Risk"; outlookClass = "tag-bad"; }
+        else if (fcComfort < 62) {
+          outlook = (fc.hum ?? 55) > 72 && prof.humidityTrait === "humid_drain"
+            ? "Humid Fatigue Risk"
+            : (fcRain > 1.5 ? "Rainy Day Drag" : "Weather Drag");
+          outlookClass = "tag-warn";
+        }
+        else if (pInfo.apf > pressureSweetSpot + 15) { outlook = "High Exam Pressure"; outlookClass = "tag-warn"; }
+        else if (holidayTag === "Weekend Boost") { outlook = "Weekend Deep-Study"; outlookClass = "tag-good"; }
+        else if (predEff >= 78 && predEft >= 78) { outlook = "Peak Window"; outlookClass = "tag-good"; }
+
+        return {
+          dayOffset: d, date: futureDate, dayName: dayNameShort(futureDate), isWknd,
+          efficiency: predEff, effectiveness: predEft,
+          pq: predPQ, erq: predERQ, piq: predPIQ, tmq: predTMQ,
+          realisticHrs: predRealisticHrs,
+          apf: pInfo.apf, fcComfort, fc, outlook, outlookClass
+        };
+      });
+
+      const predConfidence = round(clamp(
+        45 + Math.min(hist.length, 10) * 3.2 + (state.weather.liveLoaded ? 9 : 0) + (prof.calibrated ? 6 : 0) + (crq * 0.10),
+        45, 97
+      ), 0);
+
+      // 14. Personalized Focus Area Suggestions
+      const suggestions = [];
+
+      // Rain + Commute Crunch Alert
+      const rainyPred = predictions.find(p => (p.fc.rain ?? 0) >= 1.5);
+      if (rainCommuteCrunch > 0 || (rainyPred && travelMins >= 30)) {
+        const targetRainDay = rainCommuteCrunch > 0 ? "Today" : `${rainyPred.dayName} (${rainyPred.fc.rain}mm rain)`;
+        suggestions.push({
+          severity: "crit",
+          title: `Rain × Tuition Commute Crunch (${targetRainDay}, ${travelMins}m travel)`,
+          badge: "Commute Guard",
+          body: `Rainy travel delays and energy drain reduce self-study output. Leave 15 mins early, carry pocket formula cards for transit, and trim planned self-study by 0.5–1.0h to keep TMQ realistic.`
+        });
+      }
+
+      // Humidity Fatigue Alert
+      if (prof.humidityTrait === "humid_drain" && wCurr.humidity >= 68 && state.weather.climateControlled !== "yes") {
+        suggestions.push({
+          severity: "warn",
+          title: `High Humidity Energy Drain (${wCurr.humidity}% RH)`,
+          badge: "Climate Comfort",
+          body: `Muggy air without AC/dehumidification speeds up brain fog. Use high-airflow ventilation, hydrate with electrolytes, and do active problem-solving rather than passive reading.`
+        });
+      }
+
+      // Schedule Stiffness Strategy
+      if (stiffness === "rigid" && (scheduleAdherence < 75 || gapHrs > 1.0)) {
+        suggestions.push({
+          severity: "warn",
+          title: `Rigid Timetable Bottleneck (Adherence ${scheduleAdherence}%, ${travelMins}m commute)`,
+          badge: "Stiff Schedule",
+          body: `With fixed school/tuition blocks, missed tasks cascade fast. Switch to 30-min micro-blocks between classes and leave a mandatory 30-min catch-up buffer at night.`
+        });
+      } else if (stiffness === "flexible" && scheduleAdherence < 65) {
+        suggestions.push({
+          severity: "warn",
+          title: `Unstructured Drift on Flexible Schedule (${scheduleAdherence}% adherence)`,
+          badge: "Structure Needed",
+          body: `High flexibility without fixed external anchors is causing drift. Lock two non-negotiable start times matching your ${prof.chronotype === "night_owl" ? "evening" : "morning"} peak.`
+        });
+      }
+
+      // Holiday / Weekend Alert
+      const wkndPred = predictions.find(p => p.isWknd);
+      if (wkndPred && prof.holidayTrait === "adverse") {
+        suggestions.push({
+          severity: "crit",
+          title: `Upcoming ${wkndPred.dayName} (${wkndPred.date.slice(5)}) Routine Protection`,
+          badge: "Holiday Trait",
+          body: `Weekends usually hurt your momentum (${wkndPred.realisticHrs}h predicted). Pre-commit a morning anchor block outside your bedroom to prevent weekend slippage.`
+        });
+      } else if (wkndPred && prof.holidayTrait === "boost") {
+        suggestions.push({
+          severity: "good",
+          title: `Upcoming ${wkndPred.dayName} (${wkndPred.date.slice(5)}) Deep-Work Opportunity`,
+          badge: "Holiday Boost",
+          body: `Holidays amplify your capacity (~${wkndPred.realisticHrs}h). Front-load weak chapters or a timed mock paper onto ${wkndPred.dayName}.`
+        });
+      }
+
+      // Planning Fallacy
+      if (gapHrs > 1.2 || avgFulfillRatio < 0.75) {
+        suggestions.push({
+          severity: gapHrs > 2.0 ? "crit" : "warn",
+          title: `Correct Over-Planning (Planned ${plannedHrs}h vs Realistic ${actualHrs}h)`,
+          badge: `TMQ ${round(tmq,0)}`,
+          body: `Accounting for your ${travelMins}m tuition travel, realistic capacity is ~${calibratedCapacityHrs}h/day. Plan ${calibratedCapacityHrs}h tomorrow so fulfillment rises above 85%.`
+        });
+      }
+
+      if (overranBlocks.length > 0 || cutShortBlocks.length > 0) {
+        const sampleBlk = cutShortBlocks[0] || overranBlocks[0];
+        suggestions.push({
+          severity: cutShortBlocks.length > 0 ? "warn" : "info",
+          title: `Block Variance: "${sampleBlk.topic}" (${sampleBlk.plannedMins}m → ${sampleBlk.actualMins}m)`,
+          badge: sampleBlk.status,
+          body: `Cause: "${sampleBlk.reason}". ${sampleBlk.actualMins < sampleBlk.plannedMins ? "Break 90m sessions into two 45m timed sprints." : "Add a +20% time-box buffer."}`
+        });
+      }
+
+      if (distractionRatio > 15) {
+        suggestions.push({
+          severity: distractionRatio > 28 ? "crit" : "warn",
+          title: `Plug Distraction Leakage (${round(distractionRatio, 1)}% of study window)`,
+          badge: "Efficiency Drain",
+          body: `You lost ${a.distractionMins} mins to unplanned drift vs ${actualHrs}h focused study. Phone-free 45m sprints lift ERQ & Efficiency immediately.`
+        });
+      }
+
+      if (weakChapters.length > 0) {
+        const worst = [...weakChapters].sort((x, y) => x.pct - y.pct)[0];
+        suggestions.push({
+          severity: worst.pct < 60 ? "crit" : "warn",
+          title: `Priority Chapter Repair: ${worst.subject} — ${worst.chapter} (${worst.pct}%)`,
+          badge: worst.errorType,
+          body: `Scored ${worst.obtained}/${worst.max} (${worst.ageDays}d ago). ${prof.learningStyle === "concept_first" ? "Review derivations briefly, then solve 15 targeted problems." : "Run timed error-log drills to fix '" + worst.errorType + "'."}`
+        });
+      }
+
+      if (todayPressure.urgentExam && todayPressure.urgentExam.daysLeft <= 10 && todayPressure.urgentExam.gap > 25) {
+        const ue = todayPressure.urgentExam;
+        suggestions.push({
+          severity: "crit",
+          title: `Exam Gap Alert: ${ue.name} in ${ue.daysLeft}d (${ue.readiness}% ready)`,
+          badge: `APF ${apf}`,
+          body: `${prof.pressureTrait === "anxious" ? "Break the remaining " + ue.gap + "% into small daily checklists." : "Channel exam urgency into timed past-paper sprints."}`
+        });
+      }
+
+      if (a.sleepHours < 6.5 || (apf > pressureSweetSpot + 10 && erq < 65)) {
+        suggestions.push({
+          severity: "crit",
+          title: `Recovery Guard (Sleep ${a.sleepHours}h, PRI ${pri})`,
+          badge: "ERQ Guard",
+          body: `Low sleep paired with commute/exam stress degrades Day+1 focus. Protect 7.5h sleep tonight.`
+        });
+      }
+
+      if (suggestions.length === 0) {
+        suggestions.push({
+          severity: "good",
+          title: "Profile, Climate, Commute & Plan Synchronized",
+          badge: "Peak Sync",
+          body: `Efficiency (${efficiency}%), Effectiveness (${effectiveness}%), and TMQ (${tmq}) are well calibrated to your daily constraints.`
+        });
+      }
+
+      return {
+        efficiency, effectiveness,
+        pq, erq, piq, tmq, crq, mrq, pri, esq, apf,
+        plannedHrs, actualHrs, distHrs, travelHrs, travelMins, stiffness, isTodayHoliday,
+        hourFulfillPct, taskFulfillPct, timeEstAccuracy,
+        planningBias, biasClass, calibratedCapacityHrs,
+        distractionRatio: round(distractionRatio, 1),
+        customScore: round(customScore, 1),
+        weatherComfortToday, streak, predConfidence,
+        predictions, suggestions
+      };
+    }
+
+    /*****************************************************************
+     * RENDERING & BINDINGS
+     *****************************************************************/
+    function bindProfileInputs() {
+      const map = [
+        ["profSeason", "seasonalTrait"],
+        ["profRain", "rainTrait"],
+        ["profHumidity", "humidityTrait"],
+        ["profHoliday", "holidayTrait"],
+        ["profStiffness", "stiffness"],
+        ["profTravel", "defaultTravelMins"],
+        ["profChrono", "chronotype"],
+        ["profPressure", "pressureTrait"],
+        ["profPlanning", "planningTrait"],
+        ["profLearning", "learningStyle"],
+        ["profCapacityTier", "capacityTier"]
+      ];
+      map.forEach(([elId, key]) => {
+        const el = document.getElementById(elId);
+        el.value = state.profile[key];
+        el.addEventListener("change", () => {
+          const val = key === "defaultTravelMins" ? Number(el.value) : el.value;
+          state.profile[key] = val;
+          state.profile.calibrated = true;
+          // Sync daily defaults if user updates profile travel or stiffness
+          if (key === "defaultTravelMins") {
+            state.planVsReality.tuitionTravelMins = val;
+            document.getElementById("tuitionTravelMins").value = val;
+          }
+          if (key === "stiffness") {
+            state.planVsReality.stiffness = val;
+            document.getElementById("stiffnessSelect").value = val;
+          }
+          persistState();
+          updateDashboard();
+        });
+      });
+    }
+
+    function bindPvRInputs() {
+      const map = [
+        ["planHours", "plannedHours", "number"],
+        ["planTasks", "plannedTasks", "number"],
+        ["actualTasks", "actualTasks", "number"],
+        ["scheduleAdherence", "scheduleAdherence", "number"],
+        ["tuitionTravelMins", "tuitionTravelMins", "number"],
+        ["stiffnessSelect", "stiffness", "select"],
+        ["dayTypeSelect", "dayType", "select"]
+      ];
+      map.forEach(([elId, key, kind]) => {
+        const el = document.getElementById(elId);
+        el.value = state.planVsReality[key];
+        const evt = kind === "select" ? "change" : "input";
+        el.addEventListener(evt, () => {
+          state.planVsReality[key] = kind === "select" ? el.value : (Number(el.value) || 0);
+          persistState();
+          updateDashboard();
+        });
+      });
+    }
+
+    function renderQuestions() {
+      const wrap = document.getElementById("questionsContainer");
+      wrap.innerHTML = "";
+      QUESTIONS_META.forEach(q => {
+        const val = state.answers[q.id];
+        const div = document.createElement("div");
+        div.className = "q-item";
+        div.innerHTML = `
+          <div class="q-item-head">
+            <span class="q-num">${q.num}</span>
+            <span class="q-title">${escapeHtml(q.title)}</span>
+            <span class="q-val-badge" id="val_${q.id}">${q.format(val)}</span>
+          </div>
+          <input type="range" min="${q.min}" max="${q.max}" step="${q.step}" value="${val}" data-qid="${q.id}" />
+          <div class="q-hint">${escapeHtml(q.hint)}</div>
+        `;
+        div.querySelector("input").addEventListener("input", (e) => {
+          const nv = Number(e.target.value);
+          state.answers[q.id] = nv;
+          document.getElementById(`val_${q.id}`).textContent = q.format(nv);
+          persistState();
+          updateDashboard();
+        });
+        wrap.appendChild(div);
+      });
+    }
+
+    function renderBlocks() {
+      const list = document.getElementById("blocksList");
+      list.innerHTML = "";
+      if (state.timeBlocks.length === 0) {
+        list.innerHTML = `<div class="list-row"><span class="list-meta">No time blocks logged yet.</span></div>`;
+        return;
+      }
+      state.timeBlocks.forEach(b => {
+        const pm = Math.max(1, Number(b.plannedMins));
+        const am = Number(b.actualMins);
+        const pct = round((am / pm) * 100, 0);
+        const cls = b.status === "Completed On Time" ? "tag-good" : (b.status === "Skipped" || b.status === "Cut Short" ? "tag-bad" : "tag-warn");
+        const row = document.createElement("div");
+        row.className = "list-row";
+        row.innerHTML = `
+          <div class="list-main">
+            <div class="list-title">${escapeHtml(b.topic)}</div>
+            <div class="list-meta">Planned: <strong>${pm}m</strong> → Actual: <strong>${am}m</strong> (${pct}%) • Cause: ${escapeHtml(b.reason)}</div>
+            <div class="bar-track" style="height:5px;margin-top:5px;">
+              <div class="bar-fill" style="width:${clamp(pct,0,100)}%;background:${pct >= 85 && pct <= 115 ? "var(--accent)" : (pct > 115 ? "var(--amber)" : "var(--danger)")};"></div>
+            </div>
+          </div>
+          <span class="tag ${cls}">${escapeHtml(b.status)}</span>
+          <button class="btn btn-danger btn-sm">Delete</button>
+        `;
+        row.querySelector("button").addEventListener("click", () => {
+          state.timeBlocks = state.timeBlocks.filter(x => x.id !== b.id);
+          persistState(); renderBlocks(); updateDashboard();
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function renderCriteria() {
+      const list = document.getElementById("criteriaList");
+      list.innerHTML = "";
+      state.customCriteria.forEach(c => {
+        const row = document.createElement("div");
+        row.className = "list-row";
+        row.innerHTML = `
+          <div class="list-main">
+            <div class="list-title">${escapeHtml(c.name)}</div>
+            <div class="list-meta">
+              <span class="tag ${c.type === "positive" ? "tag-good" : "tag-bad"}">${c.type === "positive" ? "Positive Habit" : "Negative Drag"}</span>
+              &nbsp;Weight: <strong>${c.weight}x</strong> • Level: <strong id="cs_${c.id}">${c.score}%</strong>
+            </div>
+            <input type="range" min="0" max="100" step="5" value="${c.score}" style="margin-top:6px;" />
+          </div>
+          <button class="btn btn-danger btn-sm">Remove</button>
+        `;
+        row.querySelector("input").addEventListener("input", (e) => {
+          c.score = Number(e.target.value);
+          document.getElementById(`cs_${c.id}`).textContent = `${c.score}%`;
+          persistState(); updateDashboard();
+        });
+        row.querySelector("button").addEventListener("click", () => {
+          state.customCriteria = state.customCriteria.filter(x => x.id !== c.id);
+          persistState(); renderCriteria(); updateDashboard();
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function renderTests() {
+      const list = document.getElementById("testsList");
+      list.innerHTML = "";
+      document.getElementById("testSummaryTag").textContent = `${state.tests.length} Tests Logged`;
+      const sorted = [...state.tests].sort((a, b) => b.date.localeCompare(a.date));
+      if (sorted.length === 0) {
+        list.innerHTML = `<div class="list-row"><span class="list-meta">No test records yet.</span></div>`;
+        return;
+      }
+      sorted.forEach(t => {
+        const pct = round((t.obtained / Math.max(1, t.max)) * 100, 1);
+        const cls = pct >= 80 ? "tag-good" : (pct >= 62 ? "tag-warn" : "tag-bad");
+        const row = document.createElement("div");
+        row.className = "list-row";
+        row.innerHTML = `
+          <div class="list-main">
+            <div class="list-title">${escapeHtml(t.subject)} — ${escapeHtml(t.chapter)}</div>
+            <div class="list-meta">Date: ${t.date} • Score: <strong>${t.obtained}/${t.max}</strong> • Focus Note: ${escapeHtml(t.errorType)}</div>
+          </div>
+          <span class="tag ${cls}">${pct}%</span>
+          <button class="btn btn-danger btn-sm">Delete</button>
+        `;
+        row.querySelector("button").addEventListener("click", () => {
+          state.tests = state.tests.filter(x => x.id !== t.id);
+          persistState(); renderTests(); updateDashboard();
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function renderExams() {
+      const list = document.getElementById("examsList");
+      list.innerHTML = "";
+      const today = localDateStr(0);
+      const sorted = [...state.exams].sort((a, b) => a.date.localeCompare(b.date));
+      if (sorted.length === 0) {
+        list.innerHTML = `<div class="list-row"><span class="list-meta">No upcoming exams added.</span></div>`;
+        return;
+      }
+      sorted.forEach(ex => {
+        const dLeft = daysBetween(today, ex.date);
+        const cls = dLeft <= 7 && ex.readiness < 70 ? "tag-bad" : (dLeft <= 14 ? "tag-warn" : "tag-info");
+        const row = document.createElement("div");
+        row.className = "list-row";
+        row.innerHTML = `
+          <div class="list-main">
+            <div class="list-title">${escapeHtml(ex.name)}</div>
+            <div class="list-meta">Date: ${ex.date} • Readiness: <strong>${ex.readiness}%</strong> • Stakes: ${ex.weight}x</div>
+          </div>
+          <span class="tag ${cls}">${dLeft >= 0 ? dLeft + "d left" : "Passed"}</span>
+          <button class="btn btn-danger btn-sm">Delete</button>
+        `;
+        row.querySelector("button").addEventListener("click", () => {
+          state.exams = state.exams.filter(x => x.id !== ex.id);
+          persistState(); renderExams(); updateDashboard();
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function renderWeatherUI(comfortToday) {
+      const w = state.weather;
+      document.getElementById("acToggle").value = w.climateControlled;
+      document.getElementById("wLocationName").textContent = `${w.city} — ${wmoDesc(w.current.code)}`;
+      document.getElementById("wSummary").textContent = `Temp: ${w.current.temp}°C (Feels ${w.current.apparent}°C) • Humidity: ${w.current.humidity}% • Rain: ${w.current.rain ?? 0}mm • Wind: ${w.current.wind} km/h`;
+      document.getElementById("wComfortScore").textContent = `${comfortToday}/100`;
+      document.getElementById("weatherStatusTag").textContent = w.liveLoaded ? "Live Open-Meteo Synced" : "Baseline Mode";
+      document.getElementById("weatherStatusTag").className = `tag ${w.liveLoaded ? "tag-good" : "tag-info"}`;
+
+      const strip = document.getElementById("weatherForecastStrip");
+      strip.innerHTML = "";
+      w.daily.slice(0, 4).forEach((d, idx) => {
+        const avgT = (d.maxT + d.minT) / 2;
+        const cScore = computePersonalizedClimateComfort(avgT, d.hum ?? 65, d.rain ?? 0, d.code ?? 1, w.climateControlled, state.profile);
+        const box = document.createElement("div");
+        box.className = "fc-box";
+        box.innerHTML = `
+          <div style="font-weight:700;color:var(--primary);">${idx === 0 ? "Today" : dayNameShort(d.date)}</div>
+          <div style="font-size:0.69rem;color:var(--muted);">${d.date}</div>
+          <div style="font-weight:700;margin:3px 0;">${round(d.minT,0)}° / ${round(d.maxT,0)}°C</div>
+          <div style="font-size:0.71rem;color:var(--muted);">${wmoDesc(d.code)}</div>
+          <div style="font-size:0.7rem;color:var(--cyan);margin-top:2px;">💧 ${round(d.hum ?? 65,0)}% RH • 🌧 ${round(d.rain ?? 0,1)}mm</div>
+          <div class="tag ${cScore >= 75 ? "tag-good" : "tag-warn"}" style="margin-top:5px;">Index ${round(cScore,0)}</div>
+        `;
+        strip.appendChild(box);
+      });
+    }
+
+    function renderHistory() {
+      const list = document.getElementById("historyList");
+      list.innerHTML = "";
+      const sorted = [...state.history].sort((a, b) => b.date.localeCompare(a.date));
+      if (sorted.length === 0) {
+        list.innerHTML = `<div class="list-row"><span class="list-meta">No daily logs saved yet. Click "Save Daily Record" or "Load 10-Day Sample".</span></div>`;
+        return;
+      }
+      sorted.forEach(h => {
+        const pH = h.plannedHours ?? h.studyHours;
+        const fulf = round((h.studyHours / Math.max(0.5, pH)) * 100, 0);
+        const row = document.createElement("div");
+        row.className = "list-row";
+        row.innerHTML = `
+          <div class="list-main">
+            <div class="list-title">${h.date} — Eff: ${h.efficiency}% | Eft: ${h.effectiveness}% | TMQ: ${h.tmq ?? "--"}</div>
+            <div class="list-meta">Plan: ${pH}h → Focus: ${h.studyHours}h (${fulf}%) • Travel: ${h.travelMins ?? 0}m • Distraction: ${h.distractionMins}m • PQ ${h.pq}</div>
+          </div>
+          <button class="btn btn-danger btn-sm">Delete</button>
+        `;
+        row.querySelector("button").addEventListener("click", () => {
+          state.history = state.history.filter(x => x.date !== h.date);
+          persistState(); renderHistory(); updateDashboard();
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function drawTrendChart(model) {
+      const canvas = document.getElementById("trendChart");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0) return;
+      canvas.width = rect.width * dpr;
+      canvas.height = 205 * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+
+      const W = rect.width, H = 205;
+      ctx.clearRect(0, 0, W, H);
+
+      const recentHist = [...state.history]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(-7)
+        .map(h => ({ label: h.date.slice(5), eff: h.efficiency, eft: h.effectiveness, tmq: h.tmq ?? model.tmq, future: false }));
+
+      const pts = [
+        ...recentHist,
+        { label: "Today", eff: model.efficiency, eft: model.effectiveness, tmq: model.tmq, future: false },
+        ...model.predictions.map(p => ({ label: p.dayName, eff: p.efficiency, eft: p.effectiveness, tmq: p.tmq, future: true }))
+      ];
+
+      const padL = 34, padR = 14, padT = 14, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      ctx.lineWidth = 1;
+      ctx.font = "11px Inter, sans-serif";
+      ctx.fillStyle = "#94a3b8";
+      [25, 50, 75, 100].forEach(val => {
+        const y = padT + plotH * (1 - val / 100);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillText(val + "%", 2, y + 4);
+      });
+
+      const xFor = i => pts.length === 1 ? padL + plotW / 2 : padL + (i / (pts.length - 1)) * plotW;
+      const yFor = v => padT + plotH * (1 - clamp(v, 0, 100) / 100);
+
+      const todayIdx = pts.findIndex(p => p.label === "Today");
+      if (todayIdx >= 0) {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.06)";
+        ctx.fillRect(xFor(todayIdx), padT, W - padR - xFor(todayIdx), plotH);
+      }
+
+      function drawSeries(key, color) {
+        for (let i = 0; i < pts.length - 1; i++) {
+          ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 2.2;
+          ctx.setLineDash(pts[i + 1].future ? [5, 4] : []);
+          ctx.moveTo(xFor(i), yFor(pts[i][key]));
+          ctx.lineTo(xFor(i + 1), yFor(pts[i + 1][key]));
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        pts.forEach((p, i) => {
+          ctx.beginPath(); ctx.arc(xFor(i), yFor(p[key]), p.future ? 3.8 : 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = p.future ? "#0b1020" : color; ctx.fill();
+          ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.stroke();
+        });
+      }
+
+      drawSeries("eff", "#38bdf8");
+      drawSeries("eft", "#34d399");
+      drawSeries("tmq", "#22d3ee");
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.textAlign = "center";
+      pts.forEach((p, i) => ctx.fillText(p.label, xFor(i), H - 7));
+    }
+
+    function updateDashboard() {
+      const m = evaluateModel(localDateStr(0));
+      const archStr = getArchetypeSummary(state.profile);
+      document.getElementById("headerArchetypeBtn").textContent = `Profile: ${archStr}`;
+      document.getElementById("profileSummaryTitle").textContent = `Active Archetype: ${archStr}`;
+
+      const todayCtxTag = document.getElementById("todayTraitTag");
+      todayCtxTag.textContent = m.isTodayHoliday
+        ? `Holiday/Wknd (${state.profile.holidayTrait === "boost" ? "+Boost" : (state.profile.holidayTrait === "adverse" ? "Slump Risk" : "Neutral")})`
+        : `Regular Day (${dayNameShort(localDateStr(0))})`;
+
+      // Headline KPIs
+      document.getElementById("effScore").textContent = `${m.efficiency}%`;
+      document.getElementById("effBar").style.width = `${m.efficiency}%`;
+      document.getElementById("eftScore").textContent = `${m.effectiveness}%`;
+      document.getElementById("eftBar").style.width = `${m.effectiveness}%`;
+
+      const setQ = (id, val, badgeId) => {
+        document.getElementById(id).textContent = round(val, 0);
+        document.getElementById(badgeId).textContent = val >= 78 ? "Strong" : (val >= 58 ? "Moderate" : "Needs Care");
+      };
+      setQ("qPQ", m.pq, "qPQBadge");
+      setQ("qERQ", m.erq, "qERQBadge");
+      setQ("qPIQ", m.piq, "qPIQBadge");
+      setQ("qTMQ", m.tmq, "qTMQBadge");
+      setQ("qCRQ", m.crq, "qCRQBadge");
+      setQ("qMRQ", m.mrq, "qMRQBadge");
+      setQ("qPRI", m.pri, "qPRIBadge");
+      setQ("qESQ", m.esq, "qESQBadge");
+
+      document.getElementById("qAPF").textContent = round(m.apf, 0);
+      document.getElementById("qAPFBadge").textContent = m.apf > 70 ? "High" : (m.apf > 35 ? "Eustress" : "Calm");
+
+      // 4-segment Plan vs Reality bar
+      const totalDenom = Math.max(m.plannedHrs, m.actualHrs + m.travelHrs + m.distHrs, 0.5);
+      const focusW = clamp((m.actualHrs / totalDenom) * 100, 0, 100);
+      const travelW = clamp((m.travelHrs / totalDenom) * 100, 0, 100 - focusW);
+      const distW = clamp((m.distHrs / totalDenom) * 100, 0, 100 - focusW - travelW);
+      const driftW = clamp(100 - focusW - travelW - distW, 0, 100);
+
+      document.getElementById("sbFocus").style.width = `${focusW}%`;
+      document.getElementById("sbTravel").style.width = `${travelW}%`;
+      document.getElementById("sbDist").style.width = `${distW}%`;
+      document.getElementById("sbDrift").style.width = `${driftW}%`;
+      document.getElementById("pvrSummaryLabel").textContent = `Plan: ${m.plannedHrs}h | Focus: ${m.actualHrs}h | Travel: ${m.travelMins}m | Dist: ${round(m.distHrs, 1)}h`;
+      document.getElementById("pvrFulfillLabel").textContent = `Fulfillment: ${m.hourFulfillPct}%`;
+
+      const biasTag = document.getElementById("pvrBiasTag");
+      biasTag.textContent = m.planningBias;
+      biasTag.className = `tag ${m.biasClass}`;
+
+      const diagBias = document.getElementById("diagBiasBadge");
+      diagBias.textContent = m.planningBias;
+      diagBias.className = `tag ${m.biasClass}`;
+      document.getElementById("diagHourFulfill").textContent = `${m.hourFulfillPct}%`;
+      document.getElementById("diagTaskFulfill").textContent = `${m.taskFulfillPct}%`;
+      document.getElementById("diagEstAcc").textContent = `${m.timeEstAccuracy}%`;
+      document.getElementById("diagCapHrs").textContent = `${m.calibratedCapacityHrs} hrs/day`;
+      document.getElementById("blockAccuracyTag").textContent = `Time-Est. Accuracy: ${m.timeEstAccuracy}%`;
+
+      document.getElementById("distractionRatioTag").textContent = `Distraction Ratio: ${m.distractionRatio}%`;
+      document.getElementById("distractionRatioTag").className = `tag ${m.distractionRatio > 22 ? "tag-bad" : (m.distractionRatio > 12 ? "tag-warn" : "tag-good")}`;
+      document.getElementById("customCriteriaScoreTag").textContent = `Criteria Score: ${m.customScore}%`;
+      document.getElementById("examPressureTag").textContent = `Pressure Load: ${round(m.apf, 0)}/100`;
+      document.getElementById("streakTag").textContent = `Streak: ${m.streak} day(s)`;
+      document.getElementById("predConfidenceTag").textContent = `Confidence: ${m.predConfidence}%`;
+
+      renderWeatherUI(m.weatherComfortToday);
+
+      // Next 3 Days Cards
+      const predGrid = document.getElementById("predGrid");
+      predGrid.innerHTML = "";
+      m.predictions.forEach(p => {
+        const card = document.createElement("div");
+        card.className = "pred-card";
+        card.innerHTML = `
+          <div class="pred-day">
+            <span>${p.dayName} (${p.date.slice(5)})</span>
+            <span class="tag ${p.outlookClass}" style="font-size:0.62rem;">${p.outlook}</span>
+          </div>
+          <div class="pred-scores">
+            <div class="pred-metric">
+              <span>Efficiency</span>
+              <strong style="color:var(--primary);">${p.efficiency}%</strong>
+            </div>
+            <div class="pred-metric" style="text-align:right;">
+              <span>Effectiveness</span>
+              <strong style="color:var(--accent);">${p.effectiveness}%</strong>
+            </div>
+          </div>
+          <div class="pred-mini-q">
+            <span>Cap: <strong>${p.realisticHrs}h</strong>${p.isWknd ? " (Wknd)" : ""}</span>
+            <span>🌧 ${round(p.fc.rain ?? 0,1)}mm • ${round(p.fc.hum ?? 65,0)}%RH</span>
+          </div>
+          <div class="pred-mini-q" style="border-top:none;padding-top:0;">
+            <span>PQ ${p.pq} • ERQ ${p.erq} • PIQ ${p.piq} • TMQ ${p.tmq}</span>
+          </div>
+        `;
+        predGrid.appendChild(card);
+      });
+
+      // Suggestions
+      const sugList = document.getElementById("suggestionsList");
+      sugList.innerHTML = "";
+      document.getElementById("focusCountTag").textContent = `${m.suggestions.length} Insights`;
+      m.suggestions.forEach(s => {
+        const el = document.createElement("div");
+        el.className = `sug-card ${s.severity}`;
+        el.innerHTML = `
+          <div class="sug-head">
+            <span>${escapeHtml(s.title)}</span>
+            <span class="tag ${s.severity === "crit" ? "tag-bad" : (s.severity === "warn" ? "tag-warn" : "tag-good")}">${escapeHtml(s.badge)}</span>
+          </div>
+          <div class="sug-body">${escapeHtml(s.body)}</div>
+        `;
+        sugList.appendChild(el);
+      });
+
+      drawTrendChart(m);
+    }
+
+    /*****************************************************************
+     * OPEN-METEO LIVE WEATHER FETCH (WITH RAIN + HUMIDITY)
+     *****************************************************************/
+    async function fetchWeatherByCoords(lat, lon, labelName) {
+      try {
+        document.getElementById("weatherStatusTag").textContent = "Syncing Open-Meteo...";
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean,precipitation_sum,weather_code&timezone=auto&forecast_days=4`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Weather API error");
+        const data = await res.json();
+
+        const curr = data.current;
+        const d = data.daily;
+        const dailyArr = d.time.map((dt, i) => ({
+          date: dt,
+          maxT: d.temperature_2m_max[i],
+          minT: d.temperature_2m_min[i],
+          hum: d.relative_humidity_2m_mean ? d.relative_humidity_2m_mean[i] : curr.relative_humidity_2m,
+          rain: d.precipitation_sum[i],
+          code: d.weather_code[i]
+        }));
+
+        state.weather = {
+          ...state.weather,
+          city: labelName,
+          current: {
+            temp: curr.temperature_2m,
+            apparent: curr.apparent_temperature,
+            humidity: curr.relative_humidity_2m,
+            rain: curr.precipitation ?? 0,
+            code: curr.weather_code,
+            wind: curr.wind_speed_10m
+          },
+          daily: dailyArr,
+          liveLoaded: true
+        };
+        persistState(); updateDashboard();
+        showToast(`Weather synced for ${labelName}`);
+      } catch {
+        showToast("Could not reach Open-Meteo (using fallback).");
+        document.getElementById("weatherStatusTag").textContent = "Offline Fallback";
+      }
+    }
+
+    async function searchCityWeather() {
+      const city = document.getElementById("cityInput").value.trim();
+      if (!city) return showToast("Enter a city name first.");
+      try {
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`;
+        const res = await fetch(geoUrl);
+        const data = await res.json();
+        if (!data.results || data.results.length === 0) return showToast("City not found.");
+        const r = data.results[0];
+        await fetchWeatherByCoords(r.latitude, r.longitude, `${r.name}, ${r.country || ""}`);
+      } catch {
+        showToast("Geocoding error. Check internet connection.");
+      }
+    }
+
+    function useGeoWeather() {
+      if (!navigator.geolocation) return showToast("Geolocation not supported.");
+      navigator.geolocation.getCurrentPosition(
+        pos => fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude, "My Current Location"),
+        () => showToast("Location permission denied. Try searching your city.")
+      );
+    }
+
+    /*****************************************************************
+     * EVENT LISTENERS & NAVIGATION
+     *****************************************************************/
+    function switchTab(tabId) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+      document.querySelectorAll(".tab-content").forEach(c => c.classList.toggle("active", c.id === tabId));
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById("headerArchetypeBtn").addEventListener("click", () => switchTab("tab-profile"));
+
+    document.getElementById("saveProfileBtn").addEventListener("click", () => {
+      state.profile.calibrated = true;
+      persistState();
+      updateDashboard();
+      switchTab("tab-q");
+      showToast("Student profile calibrated! Model updated.");
+    });
+
+    document.getElementById("addBlockBtn").addEventListener("click", () => {
+      const topic = document.getElementById("blkTopic").value.trim();
+      const plannedMins = Number(document.getElementById("blkPlanned").value);
+      const actualMins = Number(document.getElementById("blkActual").value);
+      const status = document.getElementById("blkStatus").value;
+      const reason = document.getElementById("blkReason").value;
+      if (!topic || isNaN(plannedMins) || plannedMins <= 0 || isNaN(actualMins)) {
+        return showToast("Enter topic and valid planned/actual minutes.");
+      }
+      state.timeBlocks.push({ id: "b_" + Date.now(), topic, plannedMins, actualMins, status, reason });
+      document.getElementById("blkTopic").value = "";
+      persistState(); renderBlocks(); updateDashboard();
+      showToast("Study block logged!");
+    });
+
+    document.getElementById("addCritBtn").addEventListener("click", () => {
+      const name = document.getElementById("critName").value.trim();
+      if (!name) return showToast("Enter a criterion name.");
+      state.customCriteria.push({
+        id: "c_" + Date.now(), name,
+        weight: Number(document.getElementById("critWeight").value),
+        type: document.getElementById("critType").value,
+        score: 70
+      });
+      document.getElementById("critName").value = "";
+      persistState(); renderCriteria(); updateDashboard();
+      showToast("Criterion added.");
+    });
+
+    document.getElementById("addTestBtn").addEventListener("click", () => {
+      const subject = document.getElementById("testSubject").value.trim();
+      const chapter = document.getElementById("testChapter").value.trim();
+      const date = document.getElementById("testDate").value || localDateStr(0);
+      const obtained = Number(document.getElementById("testObtained").value);
+      const max = Number(document.getElementById("testMax").value);
+      const errorType = document.getElementById("testError").value;
+      if (!subject || !chapter || isNaN(obtained) || isNaN(max) || max <= 0) {
+        return showToast("Fill subject, chapter, and valid marks.");
+      }
+      state.tests.push({ id: "t_" + Date.now(), subject, chapter, date, obtained, max, errorType });
+      document.getElementById("testSubject").value = "";
+      document.getElementById("testChapter").value = "";
+      document.getElementById("testObtained").value = "";
+      persistState(); renderTests(); updateDashboard();
+      showToast("Test logged!");
+    });
+
+    document.getElementById("addExamBtn").addEventListener("click", () => {
+      const name = document.getElementById("examName").value.trim();
+      const date = document.getElementById("examDate").value;
+      const readiness = clamp(Number(document.getElementById("examReadiness").value), 0, 100);
+      const weight = Number(document.getElementById("examWeight").value);
+      if (!name || !date) return showToast("Enter exam name and target date.");
+      state.exams.push({ id: "e_" + Date.now(), name, date, readiness, weight });
+      document.getElementById("examName").value = "";
+      persistState(); renderExams(); updateDashboard();
+      showToast("Exam plan added.");
+    });
+
+    document.getElementById("searchCityBtn").addEventListener("click", searchCityWeather);
+    document.getElementById("geoBtn").addEventListener("click", useGeoWeather);
+    document.getElementById("acToggle").addEventListener("change", (e) => {
+      state.weather.climateControlled = e.target.value;
+      persistState(); updateDashboard();
+    });
+
+    document.getElementById("saveLogBtn").addEventListener("click", () => {
+      const dt = document.getElementById("logDate").value || localDateStr(0);
+      const m = evaluateModel(dt);
+      const entry = {
+        date: dt,
+        plannedHours: state.planVsReality.plannedHours,
+        travelMins: state.planVsReality.tuitionTravelMins,
+        studyHours: state.answers.studyHours,
+        distractionMins: state.answers.distractionMins,
+        efficiency: m.efficiency,
+        effectiveness: m.effectiveness,
+        tmq: round(m.tmq, 0),
+        pq: round(m.pq, 0),
+        erq: round(m.erq, 0),
+        piq: round(m.piq, 0)
+      };
+      state.history = state.history.filter(h => h.date !== dt);
+      state.history.push(entry);
+      persistState(); renderHistory(); updateDashboard();
+      showToast(`Saved record for ${dt}!`);
+    });
+
+    document.getElementById("loadSampleBtn").addEventListener("click", () => {
+      const sample = [];
+      for (let i = 10; i >= 1; i--) {
+        const dt = localDateStr(-i);
+        const wknd = isWeekendDate(dt);
+        const planned = 6.5;
+        const wkndShift = wknd ? (state.profile.holidayTrait === "adverse" ? -0.9 : (state.profile.holidayTrait === "boost" ? 0.8 : 0)) : 0;
+        const actual = round(clamp(4.6 + (10 - i) * 0.16 + wkndShift, 2.5, 9), 1);
+        const eff = round(clamp(60 + (10 - i) * 1.4 + wkndShift * 4, 40, 92), 1);
+        const eft = round(clamp(58 + (10 - i) * 1.5 + wkndShift * 3.5, 40, 92), 1);
+        const tmqVal = round(clamp(56 + (10 - i) * 1.8 + wkndShift * 5, 35, 95), 0);
+        sample.push({
+          date: dt, plannedHours: planned,
+          travelMins: wknd ? 30 : state.profile.defaultTravelMins,
+          studyHours: actual,
+          distractionMins: Math.max(25, 80 - (10 - i) * 4),
+          efficiency: eff, effectiveness: eft, tmq: tmqVal,
+          pq: round(eft + 2, 0), erq: round(eff - 1, 0), piq: round((eff + eft + tmqVal) / 3, 0)
+        });
+      }
+      state.history = sample;
+      persistState(); renderHistory(); updateDashboard();
+      showToast("10-day personalized sample history loaded!");
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      state = defaultState();
+      init();
+      showToast("Data reset to baseline.");
+    });
+
+    window.addEventListener("resize", () => updateDashboard());
+
+    function init() {
+      document.getElementById("logDate").value = localDateStr(0);
+      document.getElementById("testDate").value = localDateStr(0);
+      document.getElementById("examDate").value = localDateStr(10);
+      bindProfileInputs();
+      bindPvRInputs();
+      renderQuestions();
+      renderBlocks();
+      renderCriteria();
+      renderTests();
+      renderExams();
+      renderHistory();
+      updateDashboard();
+      if (!state.profile.calibrated) {
+        switchTab("tab-profile");
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

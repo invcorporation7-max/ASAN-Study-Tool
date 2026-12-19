@@ -20,6 +20,7 @@ export const DASHBOARD_PREFS_UPDATED_EVENT = 'asan-dashboard-prefs-updated';
 export const DEFAULT_DASHBOARD_WIDGET_ORDER: DashboardWidgetId[] = [
   'metrics',
   'weather-focus',
+  'weather-mini',
   'exam-tracker',
   'exam-countdowns',
   'forum-highlights',
@@ -44,6 +45,7 @@ export const DEFAULT_DASHBOARD_WIDGET_ORDER: DashboardWidgetId[] = [
 ];
 
 export const DEFAULT_HIDDEN_WIDGETS: DashboardWidgetId[] = [
+  'weather-mini',
   'monthly-calendar',
   'whiteboards',
   'notes',
@@ -62,6 +64,7 @@ const AUTO_HIDDEN_OPTIONAL_SET = new Set<DashboardWidgetId>(DEFAULT_HIDDEN_WIDGE
 export const DEFAULT_WIDGET_SIZES: Record<DashboardWidgetId, DashboardTileSize> = {
   metrics: { colSpan: 2, rowSpan: 1 },
   'weather-focus': { colSpan: 2, rowSpan: 1 },
+  'weather-mini': { colSpan: 1, rowSpan: 1 },
   'exam-tracker': { colSpan: 2, rowSpan: 1 },
   'exam-countdowns': { colSpan: 2, rowSpan: 1 },
   'forum-highlights': { colSpan: 1, rowSpan: 1 },
@@ -96,6 +99,10 @@ export const DASHBOARD_WIDGET_META: Record<
   'weather-focus': {
     label: 'Weather Focus & Study Strategy',
     description: 'Live local weather condition, focus power %, productive hours, and weather-tailored study guidance.',
+  },
+  'weather-mini': {
+    label: 'Weather Widget (Compact)',
+    description: 'Compact live weather tile with temperature, feels-like, humidity, rain probability, wind speed, and quick refresh.',
   },
   'exam-tracker': {
     label: 'Exam Ledger Dashboard',
@@ -416,6 +423,7 @@ export const APP_SHORTCUT_CATALOG: AppShortcutCatalogEntry[] = [
   { id: 'timers', label: 'Timers', category: 'Study Workspace' },
   { id: 'calculator', label: 'fx-82MS Calc', category: 'Study Workspace' },
   { id: 'formula-calculator', label: 'Universal Equation Solver', category: 'Study Workspace' },
+  { id: 'study-pulse', label: 'StudyPulse Telemetry', category: 'Study Workspace' },
   { id: 'forum', label: 'Study Forum', category: 'Community & Account' },
   { id: 'messages', label: 'Tool Mail', category: 'Community & Account' },
   { id: 'study-materials', label: 'Study Material Notes', category: 'Community & Account' },

@@ -42,6 +42,7 @@ export const ALLOWED_WORKSPACE_STATE_KEYS = new Set<string>([
   'bio_lab_state',
   'asan_paper_state',
   'asan_paper_rooms',
+  'study_pulse_state',
 ]);
 
 const MAX_WORKSPACE_STATE_BYTES = 2_000_000;

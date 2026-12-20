@@ -3,19 +3,24 @@ import {
   AlignHorizontalJustifyCenter,
   Check,
   Copy,
+  EyeOff,
+  FlaskConical,
   Grid,
   Layers,
   Link2,
+  ListChecks,
   Lock,
   MousePointer2,
   Move,
   Pause,
+  Pipette,
   Play,
   Plus,
   Redo2,
   RotateCcw,
   Scale,
   Search,
+  SlidersHorizontal,
   Trash2,
   Type,
   Undo2,
@@ -56,6 +61,10 @@ import {
 } from '../utils/mechanicsPhysics';
 import {
   buildAtwoodPulleyRig,
+  buildChemDistillationRig,
+  buildChemGasCollectionRig,
+  buildChemHeatingRefluxRig,
+  buildChemTitrationRig,
   buildCompoundPulleyRig,
   buildCustomCircuitRig,
   buildInclinedPlanePulleyRig,
@@ -84,6 +93,7 @@ import {
   StarterRigPreview,
   type StarterRigKey,
 } from './DiagramPresetPreview';
+import { EnclosureSelectionPane } from './EnclosureSelectionPane';
 import { PhasorEditorPanel } from './PhasorEditorPanel';
 import { LinearNumberInput } from './LinearNumberInput';
 
@@ -94,7 +104,7 @@ interface Props {
   onClose: () => void;
 }
 
-type ModalTool = 'select' | 'sync-drag' | 'wire' | 'string' | 'spring';
+type ModalTool = 'select' | 'sync-drag' | 'wire' | 'string' | 'spring' | 'tube';
 
 const CIRCUIT_PALETTE_IDS = [
   'elec-node',
@@ -156,6 +166,29 @@ const PULLEY_PALETTE_IDS = [
   'fbd-buoyancy',
 ];
 
+const CHEMISTRY_PALETTE_IDS = [
+  'chem-retort-stand',
+  'chem-bunsen-burner',
+  'chem-tripod-gauze',
+  'titration-burette',
+  'conical-flask',
+  'round-bottom-flask',
+  'graduated-beaker',
+  'chem-test-tube',
+  'chem-boiling-tube',
+  'chem-separating-funnel',
+  'chem-liebig-condenser',
+  'chem-measuring-cylinder',
+  'chem-gas-jar',
+  'chem-water-trough',
+  'chem-thermometer',
+  'chem-evaporating-dish',
+  'distillation-setup',
+  'galvanic-cell',
+  'benzene-ring',
+  'cyclohexane-chair',
+];
+
 function cloneElements(els: BoardElement[]): BoardElement[] {
   return structuredClone(els);
 }
@@ -168,16 +201,23 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
 }) => {
   const [draft, setDraft] = useState<DiagramFrameElement | null>(null);
   const [tool, setTool] = useState<ModalTool>('select');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [paletteTab, setPaletteTab] = useState<'circuit' | 'pulley'>('pulley');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [paletteTab, setPaletteTab] = useState<'circuit' | 'pulley' | 'chemistry'>('pulley');
+  const [rightTab, setRightTab] = useState<'inspector' | 'selection'>('inspector');
   const [paletteSearch, setPaletteSearch] = useState('');
   const [zoom, setZoom] = useState(1);
   const [connectStart, setConnectStart] = useState<{ elId: string; portId: string; x: number; y: number } | null>(null);
   const [connectHover, setConnectHover] = useState<{ x: number; y: number } | null>(null);
+  const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [mechBadge, setMechBadge] = useState<string | null>(null);
   const [simPlaying, setSimPlaying] = useState(false);
   const [syncPlaying, setSyncPlaying] = useState(false);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+
+  const selectedId = selectedIds.length > 0 ? selectedIds[selectedIds.length - 1] : null;
+  const setSelectedId = useCallback((id: string | null) => {
+    setSelectedIds(id ? [id] : []);
+  }, []);
 
   const undoStackRef = useRef<BoardElement[][]>([]);
   const redoStackRef = useRef<BoardElement[][]>([]);
@@ -190,10 +230,18 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
     if (open && frame) {
       const cloned = structuredClone(frame);
       setDraft(cloned);
-      setPaletteTab(cloned.frameKind === 'circuit' ? 'circuit' : 'pulley');
-      setSelectedId(cloned.children[0]?.id || null);
+      setPaletteTab(
+        cloned.frameKind === 'circuit'
+          ? 'circuit'
+          : cloned.frameKind === 'chemistry'
+          ? 'chemistry'
+          : 'pulley'
+      );
+      setRightTab('inspector');
+      setSelectedIds(cloned.children[0]?.id ? [cloned.children[0].id] : []);
       setTool('select');
       setConnectStart(null);
+      setMarqueeRect(null);
       setSimPlaying(false);
       setSyncPlaying(false);
       setEditingTextId(null);
@@ -207,6 +255,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
       setSimPlaying(false);
       setSyncPlaying(false);
       setEditingTextId(null);
+      setMarqueeRect(null);
     }
   }, [open, frame?.id]);
 
@@ -412,7 +461,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
     setTool('select');
   };
 
-  const addStarterRig = (rig: 'circuit' | 'atwood' | 'compound' | 'inclined-plane' | 'pendulum-phasor') => {
+  const addStarterRig = (rig: StarterRigKey) => {
     if (!draft) return;
     setSimPlaying(false);
     setSyncPlaying(false);
@@ -426,12 +475,36 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
             ? buildInclinedPlanePulleyRig(52, 46)
             : rig === 'pendulum-phasor'
               ? buildPendulumPhasorRig(24, 34)
-              : buildCompoundPulleyRig(105, 18);
+              : rig === 'chem-titration'
+                ? buildChemTitrationRig(78, 22)
+                : rig === 'chem-distillation'
+                  ? buildChemDistillationRig(36, 28)
+                  : rig === 'chem-gas'
+                    ? buildChemGasCollectionRig(44, 30)
+                    : rig === 'chem-heating'
+                      ? buildChemHeatingRefluxRig(98, 22)
+                      : buildCompoundPulleyRig(105, 18);
     simSnapshotRef.current = null;
     simStateRef.current = null;
+    const isChemRig = rig.startsWith('chem-');
+    const nextKind: DiagramFrameKind =
+      rig === 'circuit'
+        ? 'circuit'
+        : isChemRig
+          ? 'chemistry'
+          : rig === 'pendulum-phasor'
+            ? 'mixed'
+            : 'pulley-fbd';
     setDraft({
       ...draft,
-      frameKind: rig === 'circuit' ? 'circuit' : rig === 'pendulum-phasor' ? 'mixed' : 'pulley-fbd',
+      frameKind: nextKind,
+      borderColor:
+        nextKind === 'circuit'
+          ? '#F59E0B'
+          : nextKind === 'chemistry'
+            ? '#0D9488'
+            : '#3B82F6',
+      showGravityBadge: nextKind !== 'circuit' && nextKind !== 'chemistry',
       children: [...draft.children, ...built],
     });
     setSelectedId(built[0]?.id || null);
@@ -465,34 +538,85 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
     setTool('select');
   };
 
-  const deleteSelected = () => {
-    if (!draft || !selectedId) return;
+  const deleteIds = (ids: string[]) => {
+    if (!draft || ids.length === 0) return;
+    const delSet = new Set(ids);
     setSimPlaying(false);
     pushHistory(draft.children);
     setDraft({
       ...draft,
       children: draft.children.filter(
         (c) =>
-          c.id !== selectedId &&
-          !(c.type === 'connector' && (c.fromElementId === selectedId || c.toElementId === selectedId))
+          !delSet.has(c.id) &&
+          !(
+            c.type === 'connector' &&
+            ((c.fromElementId && delSet.has(c.fromElementId)) ||
+              (c.toElementId && delSet.has(c.toElementId)))
+          )
       ),
     });
-    setSelectedId(null);
+    setSelectedIds((prev) => prev.filter((id) => !delSet.has(id)));
+  };
+
+  const duplicateIds = (ids: string[]) => {
+    if (!draft || ids.length === 0) return;
+    const srcSet = new Set(ids);
+    const sources = draft.children.filter((c) => srcSet.has(c.id) && c.type !== 'connector');
+    if (sources.length === 0) return;
+    pushHistory(draft.children);
+    const copies = sources.map((src, idx) => ({
+      ...structuredClone(src),
+      id: `${src.type}-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+      x: Math.min(draft.canvasWidth - src.width, src.x + 20),
+      y: Math.min(draft.canvasHeight - src.height, src.y + 20),
+    })) as BoardElement[];
+    setDraft({ ...draft, children: [...draft.children, ...copies] });
+    setSelectedIds(copies.map((c) => c.id));
+  };
+
+  const reorderElement = (id: string, dir: 'up' | 'down' | 'front' | 'back') => {
+    if (!draft) return;
+    const idx = draft.children.findIndex((c) => c.id === id);
+    if (idx === -1) return;
+    const next = [...draft.children];
+    const [item] = next.splice(idx, 1);
+    let target = idx;
+    if (dir === 'up') target = Math.min(next.length, idx + 1);
+    else if (dir === 'down') target = Math.max(0, idx - 1);
+    else if (dir === 'front') target = next.length;
+    else if (dir === 'back') target = 0;
+    if (target === idx) return;
+    pushHistory(draft.children);
+    next.splice(target, 0, item);
+    setDraft({ ...draft, children: next });
+  };
+
+  const batchVisibility = (ids: string[], visible: boolean) => {
+    if (!draft || ids.length === 0) return;
+    const set = new Set(ids);
+    pushHistory(draft.children);
+    setDraft({
+      ...draft,
+      children: draft.children.map((c) => (set.has(c.id) ? { ...c, visible } : c)),
+    });
+  };
+
+  const batchLock = (ids: string[], locked: boolean) => {
+    if (!draft || ids.length === 0) return;
+    const set = new Set(ids);
+    pushHistory(draft.children);
+    setDraft({
+      ...draft,
+      children: draft.children.map((c) => (set.has(c.id) ? { ...c, locked } : c)),
+    });
+  };
+
+  const deleteSelected = () => {
+    if (selectedIds.length > 0) deleteIds(selectedIds);
   };
 
   const duplicateSelected = () => {
-    if (!draft || !selectedId) return;
-    const src = draft.children.find((c) => c.id === selectedId);
-    if (!src || src.type === 'connector') return;
-    pushHistory(draft.children);
-    const copy = {
-      ...structuredClone(src),
-      id: `${src.type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      x: src.x + 20,
-      y: src.y + 20,
-    } as BoardElement;
-    setDraft({ ...draft, children: [...draft.children, copy] });
-    setSelectedId(copy.id);
+    if (selectedIds.length > 0) duplicateIds(selectedIds);
   };
 
   const selectedEl = useMemo(
@@ -534,6 +658,13 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
   const startDrag = (el: BoardElement, e: React.PointerEvent) => {
     if (!draft || (tool !== 'select' && tool !== 'sync-drag') || el.type === 'connector') return;
     e.stopPropagation();
+
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      setSelectedIds((prev) =>
+        prev.includes(el.id) ? prev.filter((id) => id !== el.id) : [...prev, el.id]
+      );
+      return;
+    }
 
     // Direct interactive Phasor ↔ Pendulum drag-sync editing!
     if (
@@ -584,18 +715,26 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
       return;
     }
 
+    const activeGroup = selectedIds.includes(el.id) && selectedIds.length > 1 ? selectedIds : [el.id];
+    if (!selectedIds.includes(el.id)) {
+      setSelectedIds([el.id]);
+    }
     if (el.locked) return;
     setSimPlaying(false);
-    setSelectedId(el.id);
     pushHistory(draft.children);
 
     const sx = e.clientX;
     const sy = e.clientY;
-    const origX = el.x;
-    const origY = el.y;
     const baseChildren = draft.children;
+    const origPosMap = new Map<string, { x: number; y: number }>();
+    for (const item of baseChildren) {
+      if (activeGroup.includes(item.id) && !item.locked && item.type !== 'connector') {
+        origPosMap.set(item.id, { x: item.x, y: item.y });
+      }
+    }
 
     const isMech =
+      activeGroup.length === 1 &&
       el.type === 'shape' &&
       (el.shapeId.startsWith('mech-') || el.shapeId === 'inclined-pulley') &&
       baseChildren.some(
@@ -617,15 +756,15 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
           prev
             ? {
                 ...prev,
-                children: prev.children.map((item) =>
-                  item.id === el.id
-                    ? {
-                        ...item,
-                        x: Math.max(0, Math.min(prev.canvasWidth - item.width, origX + dx)),
-                        y: Math.max(0, Math.min(prev.canvasHeight - item.height, origY + dy)),
-                      }
-                    : item
-                ),
+                children: prev.children.map((item) => {
+                  const orig = origPosMap.get(item.id);
+                  if (!orig) return item;
+                  return {
+                    ...item,
+                    x: Math.max(0, Math.min(prev.canvasWidth - item.width, orig.x + dx)),
+                    y: Math.max(0, Math.min(prev.canvasHeight - item.height, orig.y + dy)),
+                  };
+                }),
               }
             : prev
         );
@@ -675,11 +814,11 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
       toElementId: el.id,
       toPortId: portId,
       connectorKind: kind,
-      routeStyle: kind === 'wire' ? 'ortho' : 'straight',
+      routeStyle: kind === 'wire' || kind === 'tube' ? 'ortho' : 'straight',
       arrowStart: false,
       arrowEnd: false,
-      strokeColor: kind === 'spring' ? '#059669' : '#0F172A',
-      strokeWidth: kind === 'string' ? 2.4 : 2.1,
+      strokeColor: kind === 'spring' ? '#059669' : kind === 'tube' ? '#334155' : '#0F172A',
+      strokeWidth: kind === 'string' || kind === 'tube' ? 2.4 : 2.1,
       dashed: false,
       naturalLength: dist,
       allowSlack: kind === 'string',
@@ -694,7 +833,13 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
   if (!open || !draft) return null;
 
   const isCircuit = draft.frameKind === 'circuit';
-  const paletteIds = paletteTab === 'circuit' ? CIRCUIT_PALETTE_IDS : PULLEY_PALETTE_IDS;
+  const isChem = draft.frameKind === 'chemistry';
+  const paletteIds =
+    paletteTab === 'circuit'
+      ? CIRCUIT_PALETTE_IDS
+      : paletteTab === 'chemistry'
+        ? CHEMISTRY_PALETTE_IDS
+        : PULLEY_PALETTE_IDS;
   const q = paletteSearch.trim().toLowerCase();
   const paletteItems = paletteIds
     .map((id) => DIAGRAM_LIBRARY.find((d) => d.id === id))
@@ -713,10 +858,20 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                isCircuit ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'
+                isCircuit
+                  ? 'bg-amber-100 text-amber-700'
+                  : isChem
+                    ? 'bg-teal-100 text-teal-700'
+                    : 'bg-blue-100 text-blue-700'
               }`}
             >
-              {isCircuit ? <Zap className="w-4 h-4" /> : <Scale className="w-4 h-4" />}
+              {isCircuit ? (
+                <Zap className="w-4 h-4" />
+              ) : isChem ? (
+                <FlaskConical className="w-4 h-4" />
+              ) : (
+                <Scale className="w-4 h-4" />
+              )}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -731,7 +886,12 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                 </span>
               </div>
               <div className="text-[10px] text-slate-500 px-1.5">
-                Double-click anytime to edit · g = {formatGravity(draft.gravity ?? 9.81)}
+                Double-click anytime to edit ·{' '}
+                {isChem
+                  ? 'Glassware, Stand & Delivery Tube Lab'
+                  : isCircuit
+                    ? 'Schematic Nodes & Orthogonal Wires'
+                    : `g = ${formatGravity(draft.gravity ?? 9.81)}`}
               </div>
             </div>
           </div>
@@ -771,6 +931,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
               { id: 'wire' as ModalTool, label: 'Wire', icon: <Zap className="w-3.5 h-3.5 text-amber-600" /> },
               { id: 'string' as ModalTool, label: 'String', icon: <Waypoints className="w-3.5 h-3.5 text-slate-700" /> },
               { id: 'spring' as ModalTool, label: 'Spring', icon: <Scale className="w-3.5 h-3.5 text-emerald-600" /> },
+              { id: 'tube' as ModalTool, label: 'Tube', icon: <Pipette className="w-3.5 h-3.5 text-teal-600" /> },
             ]
           ).map((t) => (
             <button
@@ -824,6 +985,20 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
           >
             <Grid className="w-3.5 h-3.5" />
             Grid
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setRightTab((t) => (t === 'selection' ? 'inspector' : 'selection'))}
+            className={`h-7 px-2.5 rounded-md border font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
+              rightTab === 'selection'
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+            title="Toggle Selection Pane (layers, visibility, lock, z-order)"
+          >
+            <ListChecks className="w-3.5 h-3.5" />
+            Selection Pane ({draft.children.length})
           </button>
 
           <div className="h-5 w-px bg-slate-200 mx-1" />
@@ -898,13 +1073,13 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
         {/* Main 3-Column Body */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* Left Visual Component Library */}
-          <aside className="w-[248px] sm:w-[272px] shrink-0 border-r border-slate-200 bg-slate-50/80 flex flex-col min-h-0">
+          <aside className="w-[260px] sm:w-[286px] shrink-0 border-r border-slate-200 bg-slate-50/80 flex flex-col min-h-0">
             <div className="p-2 border-b border-slate-200 space-y-1.5">
-              <div className="flex gap-1">
+              <div className="grid grid-cols-3 gap-1">
                 <button
                   type="button"
                   onClick={() => setPaletteTab('pulley')}
-                  className={`flex-1 py-1.5 rounded-md text-[11px] font-bold transition-colors ${
+                  className={`py-1.5 px-1 rounded-md text-[10.5px] font-bold transition-colors truncate ${
                     paletteTab === 'pulley' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
                   }`}
                 >
@@ -913,11 +1088,20 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setPaletteTab('circuit')}
-                  className={`flex-1 py-1.5 rounded-md text-[11px] font-bold transition-colors ${
+                  className={`py-1.5 px-1 rounded-md text-[10.5px] font-bold transition-colors truncate ${
                     paletteTab === 'circuit' ? 'bg-amber-500 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
                   }`}
                 >
                   Circuit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaletteTab('chemistry')}
+                  className={`py-1.5 px-1 rounded-md text-[10.5px] font-bold transition-colors truncate ${
+                    paletteTab === 'chemistry' ? 'bg-teal-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Chemistry
                 </button>
               </div>
               <div className="relative">
@@ -926,7 +1110,13 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                   type="text"
                   value={paletteSearch}
                   onChange={(e) => setPaletteSearch(e.target.value)}
-                  placeholder={`Search ${paletteTab === 'circuit' ? 'circuit symbols' : 'FBD parts'}...`}
+                  placeholder={`Search ${
+                    paletteTab === 'circuit'
+                      ? 'circuit symbols'
+                      : paletteTab === 'chemistry'
+                        ? 'chemistry apparatus'
+                        : 'FBD parts'
+                  }...`}
                   className="w-full h-7 pl-7 pr-6 rounded-md border border-slate-200 bg-white text-[11px] text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500"
                 />
                 {paletteSearch && (
@@ -971,10 +1161,32 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
 
               <div className="border-t border-slate-200 pt-2.5 space-y-1.5">
                 <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400 px-1">
-                  Starter Rigs
+                  {paletteTab === 'chemistry' ? 'Chemistry Apparatus Setups' : 'Starter Setups & Rigs'}
                 </div>
-                {(
-                  [
+                {(() => {
+                  const chemRigs = [
+                    {
+                      rig: 'chem-titration' as StarterRigKey,
+                      label: 'Acid-Base Titration Setup',
+                      cls: 'border-teal-200 hover:border-teal-400 bg-teal-50/60 hover:bg-teal-50 text-teal-950',
+                    },
+                    {
+                      rig: 'chem-distillation' as StarterRigKey,
+                      label: 'Liebig Distillation Setup',
+                      cls: 'border-cyan-200 hover:border-cyan-400 bg-cyan-50/60 hover:bg-cyan-50 text-cyan-950',
+                    },
+                    {
+                      rig: 'chem-gas' as StarterRigKey,
+                      label: 'Gas Collection (Water Trough)',
+                      cls: 'border-sky-200 hover:border-sky-400 bg-sky-50/60 hover:bg-sky-50 text-sky-950',
+                    },
+                    {
+                      rig: 'chem-heating' as StarterRigKey,
+                      label: 'Heating & Reflux Setup',
+                      cls: 'border-rose-200 hover:border-rose-400 bg-rose-50/60 hover:bg-rose-50 text-rose-950',
+                    },
+                  ];
+                  const physicsCircuitRigs = [
                     {
                       rig: 'atwood' as StarterRigKey,
                       label: 'Atwood Pulley',
@@ -1000,25 +1212,32 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                       label: 'Pendulum ↔ Phasor Sync',
                       cls: 'border-fuchsia-200 hover:border-fuchsia-400 bg-fuchsia-50/60 hover:bg-fuchsia-50 text-fuchsia-950',
                     },
-                  ]
-                ).map((item) => (
-                  <button
-                    key={item.rig}
-                    type="button"
-                    onClick={() => addStarterRig(item.rig)}
-                    title={`Insert ${item.label}`}
-                    className={`group w-full p-1.5 rounded-lg border text-left flex flex-col gap-1 transition-all hover:shadow-xs ${item.cls}`}
-                  >
-                    <StarterRigPreview rig={item.rig} boxWidth={232} boxHeight={74} />
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-[10.5px] font-bold">{item.label}</span>
-                      <span className="text-[9.5px] font-semibold opacity-60 group-hover:opacity-100 inline-flex items-center gap-0.5">
-                        <Plus className="w-2.5 h-2.5" />
-                        Add
-                      </span>
-                    </div>
-                  </button>
-                ))}
+                  ];
+                  const ordered =
+                    paletteTab === 'chemistry'
+                      ? [...chemRigs, ...physicsCircuitRigs]
+                      : paletteTab === 'circuit'
+                        ? [physicsCircuitRigs[3], physicsCircuitRigs[4], ...chemRigs, ...physicsCircuitRigs.slice(0, 3)]
+                        : [...physicsCircuitRigs, ...chemRigs];
+                  return ordered.map((item) => (
+                    <button
+                      key={item.rig}
+                      type="button"
+                      onClick={() => addStarterRig(item.rig)}
+                      title={`Insert ${item.label}`}
+                      className={`group w-full p-1.5 rounded-lg border text-left flex flex-col gap-1 transition-all hover:shadow-xs ${item.cls}`}
+                    >
+                      <StarterRigPreview rig={item.rig} boxWidth={242} boxHeight={74} />
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[10.5px] font-bold">{item.label}</span>
+                        <span className="text-[9.5px] font-semibold opacity-60 group-hover:opacity-100 inline-flex items-center gap-0.5">
+                          <Plus className="w-2.5 h-2.5" />
+                          Add
+                        </span>
+                      </div>
+                    </button>
+                  ));
+                })()}
               </div>
             </div>
           </aside>
@@ -1027,7 +1246,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
           <main
             className="flex-1 overflow-auto bg-[#E8EEF5] p-6 flex items-center justify-center relative"
             onPointerDown={() => {
-              setSelectedId(null);
+              setSelectedIds([]);
               setConnectStart(null);
               setEditingTextId(null);
             }}
@@ -1063,6 +1282,56 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
 
             <div
               ref={canvasRef}
+              onPointerDown={(e) => {
+                if (tool !== 'select') return;
+                e.stopPropagation();
+                setConnectStart(null);
+                setEditingTextId(null);
+                const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+                const baseSelection = additive ? [...selectedIds] : [];
+                const startPt = toCanvasCoords(e.clientX, e.clientY);
+                let latestRect: { x: number; y: number; w: number; h: number } | null = null;
+                const onMove = (ev: PointerEvent) => {
+                  const curPt = toCanvasCoords(ev.clientX, ev.clientY);
+                  const x = Math.min(startPt.x, curPt.x);
+                  const y = Math.min(startPt.y, curPt.y);
+                  const w = Math.abs(curPt.x - startPt.x);
+                  const h = Math.abs(curPt.y - startPt.y);
+                  if (w > 4 || h > 4) {
+                    latestRect = { x, y, w, h };
+                    setMarqueeRect(latestRect);
+                  }
+                };
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                  window.removeEventListener('pointercancel', onUp);
+                  setMarqueeRect(null);
+                  if (latestRect && draft) {
+                    const r = latestRect;
+                    const hitIds = draft.children
+                      .filter((c) => {
+                        if (c.visible === false || c.type === 'connector') return false;
+                        return (
+                          c.x + c.width >= r.x &&
+                          c.x <= r.x + r.w &&
+                          c.y + c.height >= r.y &&
+                          c.y <= r.y + r.h
+                        );
+                      })
+                      .map((c) => c.id);
+                    const merged = additive
+                      ? Array.from(new Set([...baseSelection, ...hitIds]))
+                      : hitIds;
+                    setSelectedIds(merged);
+                  } else if (!additive) {
+                    setSelectedIds([]);
+                  }
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+                window.addEventListener('pointercancel', onUp);
+              }}
               onPointerMove={(e) => {
                 if (connectStart) {
                   setConnectHover(toCanvasCoords(e.clientX, e.clientY));
@@ -1096,7 +1365,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
               {draft.children.length === 0 && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center pointer-events-none">
                   <div className="text-xs font-bold text-slate-600">
-                    Add nodes from the left panel and connect ports with Wire, String, or Spring — or pick a starter:
+                    Add nodes from the left panel and connect ports with Wire, String, Spring, or Tube — or pick a starter:
                   </div>
                   <div className="flex flex-wrap justify-center gap-2 pointer-events-auto">
                     <button
@@ -1134,13 +1403,35 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                     >
                       Pendulum ↔ Phasor Sync
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => addStarterRig('chem-titration')}
+                      className="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-300 text-teal-900 text-[11px] font-bold shadow-xs"
+                    >
+                      Titration Setup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addStarterRig('chem-distillation')}
+                      className="px-3 py-1.5 rounded-lg bg-cyan-50 hover:bg-cyan-100 border border-cyan-300 text-cyan-900 text-[11px] font-bold shadow-xs"
+                    >
+                      Distillation Rig
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addStarterRig('chem-gas')}
+                      className="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-300 text-teal-900 text-[11px] font-bold shadow-xs"
+                    >
+                      Gas Collection
+                    </button>
                   </div>
                 </div>
               )}
 
               {/* Shapes */}
               {shapes.map((sh) => {
-                const isSel = selectedId === sh.id;
+                if (sh.visible === false) return null;
+                const isSel = selectedIds.includes(sh.id);
                 return (
                   <div
                     key={sh.id}
@@ -1177,6 +1468,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                 className="absolute inset-0 z-[15] pointer-events-none overflow-visible"
               >
                 {connectors.map((c) => {
+                  if (c.visible === false) return null;
                   const fEl = c.fromElementId ? draft.children.find((e) => e.id === c.fromElementId) : undefined;
                   const tEl = c.toElementId ? draft.children.find((e) => e.id === c.toElementId) : undefined;
                   const p1 = fEl ? getPortWorldPos(fEl, c.fromPortId) : { x: c.fromX, y: c.fromY };
@@ -1213,15 +1505,22 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                     const geom = getConnectorWireGeometry(c, draft.children);
                     d = geom.path;
                     labelX = geom.mid.x;
-                    labelY = geom.mid.y - 6;
+                    labelY = geom.mid.y - (c.connectorKind === 'tube' ? 8 : 6);
                   }
-                  const isSel = selectedId === c.id;
+                  const isSel = selectedIds.includes(c.id);
+                  const wBase = c.strokeWidth || (c.connectorKind === 'tube' ? 2.4 : 2.1);
                   return (
                     <g
                       key={c.id}
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        setSelectedId(c.id);
+                        if (e.shiftKey || e.metaKey || e.ctrlKey) {
+                          setSelectedIds((prev) =>
+                            prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                          );
+                        } else {
+                          setSelectedId(c.id);
+                        }
                       }}
                       className="pointer-events-auto cursor-pointer"
                     >
@@ -1231,15 +1530,37 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                         stroke="transparent"
                         strokeWidth={12}
                       />
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke={isSel ? '#2563EB' : c.strokeColor || '#0F172A'}
-                        strokeWidth={isSel ? (c.strokeWidth || 2.1) + 1.2 : c.strokeWidth || 2.1}
-                        strokeDasharray={c.dashed ? '6 4' : undefined}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
+                      {c.connectorKind === 'tube' ? (
+                        <>
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke={isSel ? '#2563EB' : c.strokeColor || '#334155'}
+                            strokeWidth={isSel ? wBase + 4.4 : wBase + 3.4}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke="#E0F2FE"
+                            strokeWidth={Math.max(1.6, wBase * 0.9)}
+                            strokeDasharray={c.dashed ? '6 4' : undefined}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </>
+                      ) : (
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke={isSel ? '#2563EB' : c.strokeColor || '#0F172A'}
+                          strokeWidth={isSel ? wBase + 1.2 : wBase}
+                          strokeDasharray={c.dashed ? '6 4' : undefined}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
                       {c.label && (
                         <text
                           x={labelX}
@@ -1333,7 +1654,8 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
 
               {/* Texts (double-click to edit inline) */}
               {texts.map((tx) => {
-                const isSel = selectedId === tx.id;
+                if (tx.visible === false) return null;
+                const isSel = selectedIds.includes(tx.id);
                 const isEditing = editingTextId === tx.id;
                 return (
                   <div
@@ -1383,155 +1705,267 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                 );
               })}
 
+              {/* Marquee Selection Box */}
+              {marqueeRect && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: marqueeRect.x,
+                    top: marqueeRect.y,
+                    width: marqueeRect.w,
+                    height: marqueeRect.h,
+                  }}
+                  className="z-[45] pointer-events-none border border-blue-500 bg-blue-500/12 rounded-xs"
+                />
+              )}
+
               {/* Color-coded Port Overlay in Connect Mode */}
               {tool !== 'select' && tool !== 'sync-drag' && (
                 <div className="absolute inset-0 z-[40] pointer-events-none">
-                  {shapes.flatMap((sh) =>
-                    getAllPortsWorld(sh).map((port) => {
-                      const colorCls =
-                        port.kind === 'terminal'
-                          ? 'bg-amber-500 border-white'
-                          : port.kind === 'mount'
-                            ? 'bg-rose-500 border-white'
-                            : port.kind === 'axle'
-                              ? 'bg-violet-600 border-white'
-                              : port.kind === 'rim'
-                                ? 'bg-emerald-500 border-white'
-                                : 'bg-blue-600 border-white';
-                      const isStart = connectStart?.elId === sh.id && connectStart?.portId === port.id;
-                      return (
-                        <button
-                          key={`${sh.id}-${port.id}`}
-                          type="button"
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            handlePortClick(sh, port.id, port.x, port.y);
-                          }}
-                          style={{ left: port.x - 7, top: port.y - 7 }}
-                          title={`${sh.title} · ${port.id} (${port.kind})`}
-                          className={`absolute w-3.5 h-3.5 rounded-full border-2 shadow pointer-events-auto transition-transform hover:scale-125 ${colorCls} ${
-                            isStart ? 'ring-4 ring-blue-300 scale-125' : ''
-                          }`}
-                        />
-                      );
-                    })
-                  )}
+                  {shapes
+                    .filter((sh) => sh.visible !== false)
+                    .flatMap((sh) =>
+                      getAllPortsWorld(sh).map((port) => {
+                        const colorCls =
+                          port.kind === 'terminal'
+                            ? 'bg-amber-500 border-white'
+                            : port.kind === 'mount'
+                              ? 'bg-rose-500 border-white'
+                              : port.kind === 'axle'
+                                ? 'bg-violet-600 border-white'
+                                : port.kind === 'rim'
+                                  ? 'bg-emerald-500 border-white'
+                                  : 'bg-blue-600 border-white';
+                        const isStart = connectStart?.elId === sh.id && connectStart?.portId === port.id;
+                        return (
+                          <button
+                            key={`${sh.id}-${port.id}`}
+                            type="button"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              handlePortClick(sh, port.id, port.x, port.y);
+                            }}
+                            style={{ left: port.x - 7, top: port.y - 7 }}
+                            title={`${sh.title} · ${port.id} (${port.kind})`}
+                            className={`absolute w-3.5 h-3.5 rounded-full border-2 shadow pointer-events-auto transition-transform hover:scale-125 ${colorCls} ${
+                              isStart ? 'ring-4 ring-blue-300 scale-125' : ''
+                            }`}
+                          />
+                        );
+                      })
+                    )}
                 </div>
               )}
             </div>
           </main>
 
-          {/* Right Parameter & Gravity Inspector */}
-          <aside className="w-[310px] shrink-0 border-l border-slate-200 bg-white overflow-y-auto p-3 space-y-3 text-xs">
-            {/* Gravity Control Card */}
-            <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-                  <Scale className="w-3.5 h-3.5 text-indigo-600" />
-                  Gravity (g)
-                </span>
-                <span className="font-mono font-bold text-indigo-700 text-[11px]">
-                  {formatGravity(draft.gravity ?? 9.81)}
-                </span>
-              </div>
-              <LinearNumberInput
-                min={0}
-                max={30}
-                step={0.01}
-                value={draft.gravity ?? 9.81}
-                accentClass="accent-indigo-600"
-                onChange={(v) => setDraft({ ...draft, gravity: clampGravity(v) })}
-              />
-              <div className="flex flex-wrap gap-1">
-                {GRAVITY_PRESETS.map((gp) => {
-                  const active = Math.abs((draft.gravity ?? 9.81) - gp.value) < 0.05;
-                  return (
-                    <button
-                      key={gp.id}
-                      type="button"
-                      onClick={() => setDraft({ ...draft, gravity: gp.value })}
-                      title={`${gp.label}: ${gp.value} m/s² (${gp.description})`}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors ${
-                        active
-                          ? 'border-indigo-600 bg-indigo-600 text-white'
-                          : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100'
-                      }`}
-                    >
-                      {gp.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-              {systemGravityInfo && (
-                <div className="pt-1.5 border-t border-indigo-200/80 space-y-0.5 text-[10.5px]">
-                  <div className="flex justify-between">
-                    <span className="text-indigo-800/80">Total Load ({systemGravityInfo.count} masses)</span>
-                    <span className="font-mono font-bold text-indigo-900">
-                      {systemGravityInfo.totalMass.toFixed(1)} kg · {systemGravityInfo.totalWeight.toFixed(1)} N
-                    </span>
-                  </div>
-                  {systemGravityInfo.atwoodLine && (
-                    <>
-                      <div className="flex justify-between">
-                        <span className="text-indigo-800/80">Atwood Accel a</span>
-                        <span className="font-mono font-bold text-indigo-700">
-                          {systemGravityInfo.atwoodLine.a.toFixed(2)} m/s²
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-indigo-800/80">String Tension T</span>
-                        <span className="font-mono font-bold text-indigo-700">
-                          {systemGravityInfo.atwoodLine.T.toFixed(1)} N
-                        </span>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
+          {/* Right Parameter Inspector & Selection Pane */}
+          <aside className="w-[322px] shrink-0 border-l border-slate-200 bg-white flex flex-col min-h-0 text-xs">
+            {/* Switchable Properties / Selection Pane Header */}
+            <div className="p-2 border-b border-slate-200 bg-slate-50/70 shrink-0 grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => setRightTab('inspector')}
+                className={`py-1.5 px-2 rounded-md text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  rightTab === 'inspector'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Properties
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('selection')}
+                className={`py-1.5 px-2 rounded-md text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  rightTab === 'selection'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <ListChecks className="w-3.5 h-3.5" />
+                Selection ({draft.children.length})
+              </button>
             </div>
 
-            {/* Selected Element Inspector */}
-            {selectedEl ? (
-              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-bold text-slate-800 text-[11px] truncate">
-                    {'title' in selectedEl && selectedEl.title ? selectedEl.title : selectedEl.type.toUpperCase()}
-                  </span>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {selectedEl.type !== 'connector' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={duplicateSelected}
-                          className="p-1 rounded hover:bg-slate-200"
-                          title="Duplicate"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateChild({ ...selectedEl, locked: !selectedEl.locked })}
-                          className="p-1 rounded hover:bg-slate-200"
-                          title={selectedEl.locked ? 'Unlock' : 'Lock'}
-                        >
-                          {selectedEl.locked ? (
-                            <Lock className="w-3.5 h-3.5 text-amber-600" />
-                          ) : (
-                            <Unlock className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={deleteSelected}
-                      className="p-1 rounded hover:bg-red-100 text-red-600"
-                      title="Delete"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+            {rightTab === 'selection' ? (
+              <div className="flex-1 min-h-0 p-3 flex flex-col">
+                <EnclosureSelectionPane
+                  elements={draft.children}
+                  selectedIds={selectedIds}
+                  onSelectIds={setSelectedIds}
+                  onUpdateElement={updateChild}
+                  onReorderElement={reorderElement}
+                  onDeleteIds={deleteIds}
+                  onDuplicateIds={duplicateIds}
+                  onBatchVisibility={batchVisibility}
+                  onBatchLock={batchLock}
+                />
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto p-3 space-y-3">
+                {/* Gravity Control Card */}
+                <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+                      <Scale className="w-3.5 h-3.5 text-indigo-600" />
+                      Gravity (g)
+                    </span>
+                    <span className="font-mono font-bold text-indigo-700 text-[11px]">
+                      {formatGravity(draft.gravity ?? 9.81)}
+                    </span>
                   </div>
+                  <LinearNumberInput
+                    min={0}
+                    max={30}
+                    step={0.01}
+                    value={draft.gravity ?? 9.81}
+                    accentClass="accent-indigo-600"
+                    onChange={(v) => setDraft({ ...draft, gravity: clampGravity(v) })}
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {GRAVITY_PRESETS.map((gp) => {
+                      const active = Math.abs((draft.gravity ?? 9.81) - gp.value) < 0.05;
+                      return (
+                        <button
+                          key={gp.id}
+                          type="button"
+                          onClick={() => setDraft({ ...draft, gravity: gp.value })}
+                          title={`${gp.label}: ${gp.value} m/s² (${gp.description})`}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors ${
+                            active
+                              ? 'border-indigo-600 bg-indigo-600 text-white'
+                              : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100'
+                          }`}
+                        >
+                          {gp.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {systemGravityInfo && (
+                    <div className="pt-1.5 border-t border-indigo-200/80 space-y-0.5 text-[10.5px]">
+                      <div className="flex justify-between">
+                        <span className="text-indigo-800/80">Total Load ({systemGravityInfo.count} masses)</span>
+                        <span className="font-mono font-bold text-indigo-900">
+                          {systemGravityInfo.totalMass.toFixed(1)} kg · {systemGravityInfo.totalWeight.toFixed(1)} N
+                        </span>
+                      </div>
+                      {systemGravityInfo.atwoodLine && (
+                        <>
+                          <div className="flex justify-between">
+                            <span className="text-indigo-800/80">Atwood Accel a</span>
+                            <span className="font-mono font-bold text-indigo-700">
+                              {systemGravityInfo.atwoodLine.a.toFixed(2)} m/s²
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-indigo-800/80">String Tension T</span>
+                            <span className="font-mono font-bold text-indigo-700">
+                              {systemGravityInfo.atwoodLine.T.toFixed(1)} N
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
+
+                {/* Batch Multi-Selection Card */}
+                {selectedIds.length > 1 && (
+                  <div className="p-2.5 rounded-xl bg-blue-50/80 border border-blue-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-blue-900 text-[11px]">
+                        {selectedIds.length} Elements Selected
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedIds([])}
+                        className="text-[10px] font-semibold text-blue-700 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => duplicateIds(selectedIds)}
+                        className="py-1 px-1 rounded border border-blue-200 bg-white hover:bg-blue-50 text-[10px] font-semibold inline-flex items-center justify-center gap-0.5"
+                      >
+                        <Copy className="w-3 h-3" />
+                        Dup
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => batchVisibility(selectedIds, false)}
+                        className="py-1 px-1 rounded border border-blue-200 bg-white hover:bg-blue-50 text-[10px] font-semibold inline-flex items-center justify-center gap-0.5"
+                      >
+                        <EyeOff className="w-3 h-3" />
+                        Hide
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => batchLock(selectedIds, true)}
+                        className="py-1 px-1 rounded border border-blue-200 bg-white hover:bg-blue-50 text-[10px] font-semibold inline-flex items-center justify-center gap-0.5"
+                      >
+                        <Lock className="w-3 h-3" />
+                        Lock
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteIds(selectedIds)}
+                        className="py-1 px-1 rounded border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[10px] font-bold inline-flex items-center justify-center gap-0.5"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Del
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Selected Element Inspector */}
+                {selectedEl ? (
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-bold text-slate-800 text-[11px] truncate">
+                        {'title' in selectedEl && selectedEl.title ? selectedEl.title : selectedEl.type.toUpperCase()}
+                      </span>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {selectedEl.type !== 'connector' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={duplicateSelected}
+                              className="p-1 rounded hover:bg-slate-200"
+                              title="Duplicate"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateChild({ ...selectedEl, locked: !selectedEl.locked })}
+                              className="p-1 rounded hover:bg-slate-200"
+                              title={selectedEl.locked ? 'Unlock' : 'Lock'}
+                            >
+                              {selectedEl.locked ? (
+                                <Lock className="w-3.5 h-3.5 text-amber-600" />
+                              ) : (
+                                <Unlock className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={deleteSelected}
+                          className="p-1 rounded hover:bg-red-100 text-red-600"
+                          title="Delete"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
 
                 {/* Shape Parameters (ALL with Linear Slider + Numerical Input) */}
                 {selectedEl.type === 'shape' && (() => {
@@ -1811,6 +2245,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                         <option value="wire">Electrical Wire</option>
                         <option value="string">String / Rope</option>
                         <option value="spring">Spring</option>
+                        <option value="tube">Glass Delivery Tube</option>
                       </select>
                       <input
                         value={cn.label || ''}
@@ -1894,8 +2329,8 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                 <Layers className="w-3.5 h-3.5 text-slate-500" />
                 Enclosure Settings
               </div>
-              <div className="flex gap-1">
-                {(['circuit', 'pulley-fbd', 'mixed'] as DiagramFrameKind[]).map((k) => (
+              <div className="grid grid-cols-2 gap-1">
+                {(['circuit', 'pulley-fbd', 'chemistry', 'mixed'] as DiagramFrameKind[]).map((k) => (
                   <button
                     key={k}
                     type="button"
@@ -1903,17 +2338,30 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                       setDraft({
                         ...draft,
                         frameKind: k,
-                        borderColor: k === 'circuit' ? '#F59E0B' : k === 'pulley-fbd' ? '#3B82F6' : '#64748B',
-                        showGravityBadge: k !== 'circuit',
+                        borderColor:
+                          k === 'circuit'
+                            ? '#F59E0B'
+                            : k === 'pulley-fbd'
+                              ? '#3B82F6'
+                              : k === 'chemistry'
+                                ? '#0D9488'
+                                : '#64748B',
+                        showGravityBadge: k !== 'circuit' && k !== 'chemistry',
                       })
                     }
-                    className={`flex-1 py-1 rounded text-[10px] font-semibold border ${
+                    className={`py-1 rounded text-[10px] font-semibold border ${
                       draft.frameKind === k
                         ? 'border-blue-600 bg-blue-50 text-blue-700'
                         : 'border-slate-200 bg-white'
                     }`}
                   >
-                    {k === 'circuit' ? 'Circuit' : k === 'pulley-fbd' ? 'Pulley/FBD' : 'Mixed'}
+                    {k === 'circuit'
+                      ? 'Circuit'
+                      : k === 'pulley-fbd'
+                        ? 'Pulley/FBD'
+                        : k === 'chemistry'
+                          ? 'Chemistry'
+                          : 'Mixed'}
                   </button>
                 ))}
               </div>
@@ -1974,6 +2422,8 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                 </label>
               </div>
             </div>
+            </div>
+            )}
           </aside>
         </div>
       </div>

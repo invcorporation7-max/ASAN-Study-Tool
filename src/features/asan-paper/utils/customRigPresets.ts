@@ -47,7 +47,7 @@ function makeConn(
   fromPortId: string,
   toEl: BoardElement,
   toPortId: string,
-  kind: 'wire' | 'string' | 'spring',
+  kind: 'wire' | 'string' | 'spring' | 'tube',
   label?: string
 ): ConnectorElement {
   const p1 = getPortWorldPos(fromEl, fromPortId);
@@ -72,11 +72,11 @@ function makeConn(
     toElementId: toEl.id,
     toPortId,
     connectorKind: kind,
-    routeStyle: kind === 'wire' ? 'ortho' : 'straight',
+    routeStyle: kind === 'wire' || kind === 'tube' ? 'ortho' : 'straight',
     arrowStart: false,
     arrowEnd: false,
-    strokeColor: kind === 'spring' ? '#059669' : '#0F172A',
-    strokeWidth: kind === 'string' ? 2.4 : 2.1,
+    strokeColor: kind === 'spring' ? '#059669' : kind === 'tube' ? '#334155' : '#0F172A',
+    strokeWidth: kind === 'string' || kind === 'tube' ? 2.4 : 2.1,
     dashed: false,
     label,
     naturalLength: dist,
@@ -243,12 +243,17 @@ export function buildDiagramFrame(options: {
     canvasWidth: cw,
     canvasHeight: ch,
     backgroundColor: '#FFFFFF',
-    borderColor: options.frameKind === 'circuit' ? '#F59E0B' : '#3B82F6',
+    borderColor:
+      options.frameKind === 'circuit'
+        ? '#F59E0B'
+        : options.frameKind === 'chemistry'
+        ? '#0D9488'
+        : '#3B82F6',
     borderWidth: 1.5,
     borderRadius: 12,
     showGrid: true,
     showHeader: true,
-    showGravityBadge: options.frameKind !== 'circuit',
+    showGravityBadge: options.frameKind !== 'circuit' && options.frameKind !== 'chemistry',
     gravity: options.gravity ?? DEFAULT_GRAVITY,
     children: options.children,
   };
@@ -310,6 +315,19 @@ export function buildShapeEnclosure(
     shape.shapeId.startsWith('elec-') ||
     shape.shapeId === 'phasor-diagram' ||
     shape.shapeId === 'linear-phasor';
+  const isChemistry =
+    shape.category === 'chemistry' ||
+    shape.shapeId.startsWith('chem-') ||
+    [
+      'titration-burette',
+      'conical-flask',
+      'graduated-beaker',
+      'round-bottom-flask',
+      'distillation-setup',
+      'galvanic-cell',
+      'benzene-ring',
+      'cyclohexane-chair',
+    ].includes(shape.shapeId);
   const cw = Math.max(460, Math.round(shape.width * 2.2));
   const ch = Math.max(320, Math.round(shape.height * 1.95));
   const centeredChild: ShapeElement = {
@@ -322,7 +340,7 @@ export function buildShapeEnclosure(
   const frameH = Math.round((frameW * ch) / cw) + 34;
   return buildDiagramFrame({
     title: shape.title,
-    frameKind: isCircuit ? 'circuit' : 'pulley-fbd',
+    frameKind: isCircuit ? 'circuit' : isChemistry ? 'chemistry' : 'pulley-fbd',
     x: Math.max(24, Math.round((pageWidth - frameW) / 2)),
     y: Math.max(24, Math.round((pageHeight - frameH) / 2)),
     canvasWidth: cw,
@@ -437,4 +455,218 @@ export function buildInclinedPlaneEnclosure(x = 95, y = 115): DiagramFrameElemen
     children: buildInclinedPlanePulleyRig(52, 46),
   });
 }
+
+/** Build an Acid-Base Titration apparatus rig (retort stand, burette, conical flask, beaker). */
+export function buildChemTitrationRig(ox = 84, oy = 22): BoardElement[] {
+  const stand = makeShape('chem-retort-stand', ox + 20, oy + 14, {
+    width: 170,
+    height: 330,
+    locked: false,
+    params: { clampY: 28, clampArm: 68 },
+  });
+  const burette = makeShape('titration-burette', ox + 124, oy + 20, {
+    width: 108,
+    height: 224,
+    params: { liquidLevel: 68, stopcockOpen: 1 },
+  });
+  const flask = makeShape('conical-flask', ox + 120, oy + 236, {
+    width: 112,
+    height: 116,
+    params: { liquidLevel: 44 },
+    fillColor: '#FCE7F3',
+  });
+  const beaker = makeShape('graduated-beaker', ox + 276, oy + 250, {
+    width: 96,
+    height: 102,
+    params: { liquidLevel: 62 },
+    fillColor: '#E0F2FE',
+  });
+  return [stand, burette, flask, beaker];
+}
+
+export function buildChemTitrationEnclosure(x = 100, y = 115): DiagramFrameElement {
+  return buildDiagramFrame({
+    title: 'Acid-Base Titration Setup',
+    frameKind: 'chemistry',
+    x,
+    y,
+    canvasWidth: 560,
+    canvasHeight: 410,
+    width: 520,
+    height: 410,
+    gravity: DEFAULT_GRAVITY,
+    children: buildChemTitrationRig(80, 22),
+  });
+}
+
+/** Build a Liebig Distillation apparatus rig connected with glass delivery tubing. */
+export function buildChemDistillationRig(ox = 32, oy = 32): BoardElement[] {
+  const burner = makeShape('chem-bunsen-burner', ox + 52, oy + 206, {
+    width: 84,
+    height: 120,
+    params: { flameHeight: 62, blueFlame: 1 },
+  });
+  const tripod = makeShape('chem-tripod-gauze', ox + 34, oy + 178, {
+    width: 120,
+    height: 148,
+  });
+  const rbf = makeShape('round-bottom-flask', ox + 38, oy + 72, {
+    width: 112,
+    height: 128,
+    params: { liquidLevel: 48, showFlame: 0 },
+    fillColor: '#BFDBFE',
+  });
+  const therm = makeShape('chem-thermometer', ox + 75, oy + 4, {
+    width: 38,
+    height: 112,
+    params: { tempC: 78 },
+  });
+  const condenser = makeShape('chem-liebig-condenser', ox + 190, oy + 96, {
+    width: 196,
+    height: 92,
+    rotation: 18,
+    params: { jacketFlow: 1 },
+  });
+  const receiver = makeShape('conical-flask', ox + 394, oy + 196, {
+    width: 108,
+    height: 124,
+    params: { liquidLevel: 38 },
+    fillColor: '#CCFBF1',
+  });
+
+  return [
+    burner,
+    tripod,
+    rbf,
+    therm,
+    condenser,
+    receiver,
+    makeConn(rbf, 'S', condenser, 'L', 'tube', 'Vapor'),
+    makeConn(condenser, 'R', receiver, 'T', 'tube', 'Distillate'),
+  ];
+}
+
+export function buildChemDistillationEnclosure(x = 95, y = 115): DiagramFrameElement {
+  return buildDiagramFrame({
+    title: 'Liebig Distillation Setup',
+    frameKind: 'chemistry',
+    x,
+    y,
+    canvasWidth: 620,
+    canvasHeight: 400,
+    width: 570,
+    height: 398,
+    gravity: DEFAULT_GRAVITY,
+    children: buildChemDistillationRig(38, 28),
+  });
+}
+
+/** Build a Gas Preparation & Water-Displacement Collection rig. */
+export function buildChemGasCollectionRig(ox = 44, oy = 32): BoardElement[] {
+  const stand = makeShape('chem-retort-stand', ox + 14, oy + 46, {
+    width: 144,
+    height: 286,
+    params: { clampY: 34, clampArm: 68 },
+  });
+  const funnel = makeShape('chem-separating-funnel', ox + 112, oy + 2, {
+    width: 72,
+    height: 126,
+    params: { liquidLevel: 54, stopcockOpen: 1 },
+  });
+  const tube = makeShape('chem-boiling-tube', ox + 112, oy + 118, {
+    width: 72,
+    height: 162,
+    params: { liquidLevel: 40, hasStopper: 1, showBubbles: 1 },
+  });
+  const trough = makeShape('chem-water-trough', ox + 258, oy + 216, {
+    width: 210,
+    height: 112,
+    params: { waterLevel: 68, hasBeehive: 1 },
+  });
+  const jar = makeShape('chem-gas-jar', ox + 324, oy + 106, {
+    width: 88,
+    height: 158,
+    params: { gasLevel: 46, inverted: 1 },
+  });
+
+  return [
+    stand,
+    funnel,
+    tube,
+    trough,
+    jar,
+    makeConn(funnel, 'B', tube, 'T', 'tube'),
+    makeConn(tube, 'S', trough, 'S', 'tube', 'Delivery Tube'),
+  ];
+}
+
+export function buildChemGasCollectionEnclosure(x = 95, y = 115): DiagramFrameElement {
+  return buildDiagramFrame({
+    title: 'Gas Preparation & Water Displacement',
+    frameKind: 'chemistry',
+    x,
+    y,
+    canvasWidth: 600,
+    canvasHeight: 400,
+    width: 560,
+    height: 404,
+    gravity: DEFAULT_GRAVITY,
+    children: buildChemGasCollectionRig(44, 30),
+  });
+}
+
+/** Build a Heating & Reflux Synthesis rig. */
+export function buildChemHeatingRefluxRig(ox = 110, oy = 16): BoardElement[] {
+  const stand = makeShape('chem-retort-stand', ox + 18, oy + 28, {
+    width: 170,
+    height: 332,
+    params: { clampY: 30, clampArm: 70 },
+  });
+  const burner = makeShape('chem-bunsen-burner', ox + 136, oy + 238, {
+    width: 82,
+    height: 118,
+    params: { flameHeight: 58, blueFlame: 1 },
+  });
+  const tripod = makeShape('chem-tripod-gauze', ox + 118, oy + 206, {
+    width: 118,
+    height: 150,
+  });
+  const rbf = makeShape('round-bottom-flask', ox + 122, oy + 112, {
+    width: 110,
+    height: 120,
+    params: { liquidLevel: 50, showFlame: 0 },
+    fillColor: '#FDE68A',
+  });
+  const condenser = makeShape('chem-liebig-condenser', ox + 90, oy + 26, {
+    width: 174,
+    height: 82,
+    rotation: -90,
+    params: { jacketFlow: 1 },
+  });
+
+  return [
+    stand,
+    burner,
+    tripod,
+    rbf,
+    condenser,
+    makeConn(rbf, 'T', condenser, 'L', 'tube'),
+  ];
+}
+
+export function buildChemRefluxEnclosure(x = 110, y = 115): DiagramFrameElement {
+  return buildDiagramFrame({
+    title: 'Heating & Reflux Synthesis',
+    frameKind: 'chemistry',
+    x,
+    y,
+    canvasWidth: 520,
+    canvasHeight: 420,
+    width: 490,
+    height: 426,
+    gravity: DEFAULT_GRAVITY,
+    children: buildChemHeatingRefluxRig(98, 22),
+  });
+}
+
 

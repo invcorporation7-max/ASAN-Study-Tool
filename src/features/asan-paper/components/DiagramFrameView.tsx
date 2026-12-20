@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pencil, Zap, Scale, Layers } from 'lucide-react';
+import { Pencil, Zap, Scale, Layers, FlaskConical } from 'lucide-react';
 import type {
   ConnectorElement,
   DiagramFrameElement,
@@ -43,14 +43,25 @@ export const DiagramFrameView: React.FC<Props> = ({
   const gravityVectors = computeGravityVectors(children, element.gravity ?? 9.81);
 
   const isCircuit = element.frameKind === 'circuit';
-  const kindLabel = isCircuit ? 'Circuit' : element.frameKind === 'pulley-fbd' ? 'Pulley / FBD' : 'Diagram';
-  const accentBg = isCircuit ? 'bg-amber-50 border-amber-200/80 text-amber-800' : 'bg-blue-50 border-blue-200/80 text-blue-800';
+  const isChem = element.frameKind === 'chemistry';
+  const kindLabel = isCircuit
+    ? 'Circuit'
+    : element.frameKind === 'pulley-fbd'
+    ? 'Pulley / FBD'
+    : isChem
+    ? 'Chemistry'
+    : 'Diagram';
+  const accentBg = isCircuit
+    ? 'bg-amber-50 border-amber-200/80 text-amber-800'
+    : isChem
+    ? 'bg-teal-50 border-teal-200/80 text-teal-800'
+    : 'bg-blue-50 border-blue-200/80 text-blue-800';
 
   return (
     <div
       style={{
         backgroundColor: element.backgroundColor || '#FFFFFF',
-        borderColor: element.borderColor || (isCircuit ? '#F59E0B' : '#3B82F6'),
+        borderColor: element.borderColor || (isCircuit ? '#F59E0B' : isChem ? '#0D9488' : '#3B82F6'),
         borderWidth: element.borderWidth ?? 1.5,
         borderRadius: element.borderRadius ?? 12,
       }}
@@ -67,6 +78,8 @@ export const DiagramFrameView: React.FC<Props> = ({
             >
               {isCircuit ? (
                 <Zap className="w-2.5 h-2.5" />
+              ) : isChem ? (
+                <FlaskConical className="w-2.5 h-2.5" />
               ) : element.frameKind === 'pulley-fbd' ? (
                 <Scale className="w-2.5 h-2.5" />
               ) : (
@@ -214,6 +227,52 @@ export const DiagramFrameView: React.FC<Props> = ({
                 d = geom.path;
                 labelX = geom.mid.x;
                 labelY = geom.mid.y - 6;
+              }
+
+              if (c.connectorKind === 'tube') {
+                if (c.routeStyle === 'ortho' || c.orthogonal) {
+                  const geom = getConnectorWireGeometry(c, children);
+                  d = geom.path;
+                  labelX = geom.mid.x;
+                  labelY = geom.mid.y - 8;
+                }
+                const wBase = c.strokeWidth || 2.4;
+                return (
+                  <g key={c.id}>
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={c.strokeColor || '#334155'}
+                      strokeWidth={wBase + 3.4}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke="#E0F2FE"
+                      strokeWidth={Math.max(1.6, wBase * 0.9)}
+                      strokeDasharray={c.dashed ? '6 4' : undefined}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {c.label && (
+                      <text
+                        x={labelX}
+                        y={labelY}
+                        fontSize={11}
+                        fontWeight={700}
+                        textAnchor="middle"
+                        fill="#0F172A"
+                        stroke="#FFFFFF"
+                        strokeWidth={3}
+                        paintOrder="stroke"
+                      >
+                        {c.label}
+                      </text>
+                    )}
+                  </g>
+                );
               }
 
               return (

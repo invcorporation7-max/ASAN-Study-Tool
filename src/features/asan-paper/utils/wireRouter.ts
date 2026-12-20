@@ -31,7 +31,12 @@ export function getPortExitDir(el: BoardElement | undefined, portId?: string): P
     vx = 1;
   } else if (pid.startsWith('T') || pid === 'VP' || pid === 'D' || pid === 'W') {
     vy = -1;
-  } else if (pid.startsWith('B') || pid === 'VN' || pid === 'S' || pid === 'E') {
+  } else if (
+    pid.startsWith('B') ||
+    pid === 'VN' ||
+    pid === 'E' ||
+    (pid === 'S' && el.type === 'shape' && (el.shapeId === 'elec-nmos' || el.shapeId === 'elec-pmos'))
+  ) {
     vy = 1;
   } else {
     const dx = p.rx - 0.5;

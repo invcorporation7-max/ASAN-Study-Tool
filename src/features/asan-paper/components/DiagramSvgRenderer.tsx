@@ -1757,41 +1757,66 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
 
       // --- CHEMISTRY & BIOLOGY ---
       case 'titration-burette': {
-        const bLvl = p('buretteLevel') || 62;
-        const fLvl = p('flaskLevel') || 45;
+        const bLvl = Math.max(5, Math.min(95, p('buretteLevel') || 62));
+        const fLvl = Math.max(10, Math.min(85, p('flaskLevel') || 45));
+        const openTap = p('stopcockOpen') === 1;
         return (
           <g>
-            <rect x={68} y={14} width={16} height={96} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+            <rect x={68} y={14} width={16} height={96} rx={1.5} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
             {!isMargin && (
-              <rect x={70} y={110 - (bLvl / 100) * 86} width={12} height={(bLvl / 100) * 86} fill="#F472B6" fillOpacity={0.75} />
+              <>
+                <rect x={70} y={110 - (bLvl / 100) * 86} width={12} height={(bLvl / 100) * 86} fill="#F472B6" fillOpacity={0.78} />
+                {[28, 42, 56, 70, 84, 98].map((gy) => (
+                  <line key={gy} x1={68} y1={gy} x2={75} y2={gy} stroke={stroke} strokeWidth={1.1} />
+                ))}
+              </>
             )}
             <line x1={76} y1={110} x2={76} y2={134} stroke={stroke} strokeWidth={2} />
-            <polygon points="62,138 90,138 112,188 40,188" fill={fill} fillOpacity={mode === 'solid' ? 0.35 : 0} stroke={stroke} strokeWidth={sw} />
+            {/* Stopcock valve */}
+            <circle cx={76} cy={120} r={4.5} fill="#FFFFFF" stroke={stroke} strokeWidth={1.5} />
+            <line
+              x1={openTap ? 76 : 69}
+              y1={openTap ? 113 : 120}
+              x2={openTap ? 76 : 83}
+              y2={openTap ? 127 : 120}
+              stroke="#0F172A"
+              strokeWidth={2.2}
+              strokeLinecap="round"
+            />
+            {openTap && !isMargin && (
+              <circle cx={76} cy={138} r={2.2} fill="#F472B6" />
+            )}
+            <polygon points="64,138 88,138 112,188 40,188" fill={fill} fillOpacity={mode === 'solid' ? 0.32 : 0} stroke={stroke} strokeWidth={sw} />
             {!isMargin && (
-              <polygon points={`${58 - (fLvl/100)*8},${188 - (fLvl/100)*32} ${94 + (fLvl/100)*8},${188 - (fLvl/100)*32} 109,186 43,186`} fill="#FBCFE8" />
+              <polygon points={`${58 - (fLvl / 100) * 8},${188 - (fLvl / 100) * 32} ${94 + (fLvl / 100) * 8},${188 - (fLvl / 100) * 32} 109,186 43,186`} fill="#FBCFE8" />
             )}
           </g>
         );
       }
       case 'conical-flask': {
-        const lvl = p('liquidLevel') || 52;
+        const lvl = Math.max(8, Math.min(90, p('liquidLevel') || 52));
         return (
           <g>
-            <polygon points="82,22 118,22 118,62 168,176 32,176 82,62" fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+            <polygon points="82,22 118,22 118,62 168,176 32,176 82,62" fill="#FFFFFF" stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />
+            <line x1={78} y1={22} x2={122} y2={22} stroke={stroke} strokeWidth={sw + 0.6} strokeLinecap="round" />
             {!isMargin && (
-              <polygon points={`${56},${176 - lvl * 0.9} ${144},${176 - lvl * 0.9} 165,174 35,174`} fill={fill} />
+              <>
+                <polygon points={`${56},${176 - lvl * 0.9} ${144},${176 - lvl * 0.9} 165,174 35,174`} fill={fill} fillOpacity={0.85} />
+                <ellipse cx={100} cy={176 - lvl * 0.9} rx={44} ry={4} fill={fill} stroke={stroke} strokeWidth={0.8} strokeOpacity={0.35} />
+              </>
             )}
           </g>
         );
       }
       case 'graduated-beaker': {
-        const lvl = p('liquidLevel') || 52;
+        const lvl = Math.max(8, Math.min(90, p('liquidLevel') || 52));
         return (
           <g>
-            <rect x={44} y={32} width={112} height={144} rx={4} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+            <rect x={44} y={32} width={112} height={144} rx={5} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+            <path d="M 38 32 L 44 32 M 156 32 L 164 32" stroke={stroke} strokeWidth={sw + 0.5} strokeLinecap="round" />
             {!isMargin && (
               <>
-                <rect x={46} y={176 - lvl * 1.2} width={108} height={lvl * 1.2} fill={fill} />
+                <rect x={46} y={175 - lvl * 1.2} width={108} height={lvl * 1.2} rx={2} fill={fill} fillOpacity={0.85} />
                 {[60, 88, 116, 144].map((y) => (
                   <line key={y} x1={44} y1={y} x2={64} y2={y} stroke={stroke} strokeWidth={1.2} />
                 ))}
@@ -1800,19 +1825,41 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
           </g>
         );
       }
-      case 'round-bottom-flask':
+      case 'round-bottom-flask': {
+        const lvl = Math.max(10, Math.min(85, p('liquidLevel') || 50));
+        const flame = p('flameHeight') ?? 0;
+        const r = 44;
+        const cy = 104;
+        const liqTop = cy + r - (lvl / 100) * (r * 1.65);
         return (
           <g>
-            <rect x={86} y={18} width={28} height={46} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
-            <circle cx={100} cy={96} r={40} fill={fill} stroke={stroke} strokeWidth={sw} />
+            <defs>
+              <clipPath id={`rbf-clip-${element.id}`}>
+                <circle cx={100} cy={cy} r={r - 1.5} />
+              </clipPath>
+            </defs>
+            <rect x={85} y={18} width={30} height={48} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+            <line x1={80} y1={18} x2={120} y2={18} stroke={stroke} strokeWidth={sw + 0.8} strokeLinecap="round" />
+            <circle cx={100} cy={cy} r={r} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
             {!isMargin && (
+              <g clipPath={`url(#rbf-clip-${element.id})`}>
+                <rect x={50} y={liqTop} width={100} height={110} fill={fill} fillOpacity={0.88} />
+                <line x1={54} y1={liqTop} x2={146} y2={liqTop} stroke={stroke} strokeWidth={1} strokeOpacity={0.35} />
+              </g>
+            )}
+            <circle cx={100} cy={cy} r={r} fill="none" stroke={stroke} strokeWidth={sw} />
+            {!isMargin && flame > 5 && (
               <>
-                <line x1={48} y1={142} x2={152} y2={142} stroke={stroke} strokeWidth={3} />
-                <polygon points="100,152 88,180 112,180" fill="#F97316" />
+                <line x1={48} y1={154} x2={152} y2={154} stroke={stroke} strokeWidth={2.8} />
+                <polygon
+                  points={`100,${184 - (flame / 100) * 26} 88,186 112,186`}
+                  fill="#F97316"
+                />
               </>
             )}
           </g>
         );
+      }
       case 'distillation-setup':
         return (
           <g>
@@ -1859,6 +1906,254 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
             )}
           </g>
         );
+      case 'chem-retort-stand': {
+        const cy = (p('clampY') / 100) * 200;
+        const armX = (p('clampArm') / 100) * 200;
+        return (
+          <g>
+            {/* Heavy cast iron base */}
+            <rect x={24} y={176} width={152} height={14} rx={3} fill="#475569" stroke={stroke} strokeWidth={sw} />
+            {/* Vertical steel rod */}
+            <rect x={44} y={14} width={9} height={164} rx={2} fill="#94A3B8" stroke={stroke} strokeWidth={1.8} />
+            {/* Bosshead clamp block */}
+            <rect x={39} y={cy - 8} width={19} height={16} rx={2} fill="#334155" stroke={stroke} strokeWidth={1.5} />
+            {/* Horizontal clamp arm & jaws */}
+            <line x1={58} y1={cy} x2={armX - 10} y2={cy} stroke="#475569" strokeWidth={4} strokeLinecap="round" />
+            <path
+              d={`M ${armX - 10} ${cy} C ${armX - 2} ${cy - 10}, ${armX + 10} ${cy - 8}, ${armX + 10} ${cy - 2} M ${armX - 10} ${cy} C ${armX - 2} ${cy + 10}, ${armX + 10} ${cy + 8}, ${armX + 10} ${cy + 2}`}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={2.5}
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      }
+      case 'chem-bunsen-burner': {
+        const fh = Math.max(0, Math.min(100, p('flameHeight') ?? 75));
+        const blue = p('blueFlame') !== 0;
+        const flameTip = 62 - (fh / 100) * 46;
+        return (
+          <g>
+            {fh > 2 && !isMargin && (
+              <>
+                <path
+                  d={`M 100 ${flameTip} Q 124 44 110 74 L 90 74 Q 76 44 100 ${flameTip} Z`}
+                  fill={blue ? '#38BDF8' : '#FACC15'}
+                  fillOpacity={0.8}
+                  stroke={blue ? '#0284C7' : '#EA580C'}
+                  strokeWidth={1.4}
+                />
+                <path
+                  d={`M 100 ${flameTip + 14} Q 112 52 105 74 L 95 74 Q 88 52 100 ${flameTip + 14} Z`}
+                  fill={blue ? '#1D4ED8' : '#F97316'}
+                  fillOpacity={0.85}
+                />
+              </>
+            )}
+            {/* Barrel chimney */}
+            <rect x={88} y={74} width={24} height={74} rx={2} fill="#CBD5E1" stroke={stroke} strokeWidth={sw} />
+            {/* Air collar */}
+            <rect x={84} y={136} width={32} height={14} rx={2} fill="#64748B" stroke={stroke} strokeWidth={1.6} />
+            <circle cx={100} cy={143} r={3.5} fill={blue ? '#0F172A' : '#94A3B8'} />
+            {/* Base */}
+            <polygon points="64,178 136,178 122,158 78,158" fill="#475569" stroke={stroke} strokeWidth={sw} />
+            <rect x={54} y={178} width={92} height={10} rx={3} fill="#334155" stroke={stroke} strokeWidth={1.6} />
+            {/* Gas inlet nozzle */}
+            <rect x={120} y={162} width={52} height={8} rx={2} fill="#D97706" stroke={stroke} strokeWidth={1.5} />
+          </g>
+        );
+      }
+      case 'chem-tripod-gauze':
+        return (
+          <g>
+            {/* Wire gauze ceramic center */}
+            <rect x={28} y={24} width={144} height={10} rx={2} fill="#CBD5E1" stroke={stroke} strokeWidth={1.8} />
+            <ellipse cx={100} cy={24} rx={34} ry={4} fill="#F8FAFC" stroke="#64748B" strokeWidth={1.2} />
+            {/* Tripod ring & legs */}
+            <rect x={36} y={34} width={128} height={9} rx={2} fill="#475569" stroke={stroke} strokeWidth={1.8} />
+            <line x1={48} y1={43} x2={26} y2={182} stroke={stroke} strokeWidth={4.5} strokeLinecap="round" />
+            <line x1={100} y1={43} x2={100} y2={170} stroke="#64748B" strokeWidth={3.5} strokeLinecap="round" />
+            <line x1={152} y1={43} x2={174} y2={182} stroke={stroke} strokeWidth={4.5} strokeLinecap="round" />
+          </g>
+        );
+      case 'chem-test-tube':
+      case 'chem-boiling-tube': {
+        const lvl = Math.max(0, Math.min(85, p('liquidLevel') ?? 48));
+        const hasStopper = sid === 'chem-boiling-tube' || p('hasStopper') === 1;
+        const bubbles = sid === 'chem-boiling-tube' && p('showBubbles') !== 0;
+        const wTube = sid === 'chem-boiling-tube' ? 58 : 44;
+        const xL = 100 - wTube / 2;
+        const liqH = (lvl / 100) * 136;
+        return (
+          <g>
+            <defs>
+              <clipPath id={`tt-clip-${element.id}`}>
+                <rect x={xL + 1} y={24} width={wTube - 2} height={162} rx={wTube / 2} />
+              </clipPath>
+            </defs>
+            <rect x={xL} y={22} width={wTube} height={164} rx={wTube / 2} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+            {lvl > 1 && !isMargin && (
+              <g clipPath={`url(#tt-clip-${element.id})`}>
+                <rect x={xL} y={184 - liqH} width={wTube} height={liqH + 4} fill={fill} fillOpacity={0.85} />
+                {bubbles && (
+                  <>
+                    <circle cx={92} cy={166} r={2.5} fill="#FFFFFF" fillOpacity={0.85} />
+                    <circle cx={108} cy={150} r={3} fill="#FFFFFF" fillOpacity={0.85} />
+                    <circle cx={99} cy={134} r={2} fill="#FFFFFF" fillOpacity={0.85} />
+                  </>
+                )}
+              </g>
+            )}
+            <rect x={xL} y={22} width={wTube} height={164} rx={wTube / 2} fill="none" stroke={stroke} strokeWidth={sw} />
+            {/* Rim or Stopper */}
+            {hasStopper ? (
+              <polygon points={`${xL - 3},12 ${xL + wTube + 3},12 ${xL + wTube - 2},30 ${xL + 2},30`} fill="#94A3B8" stroke={stroke} strokeWidth={1.8} />
+            ) : (
+              <line x1={xL - 5} y1={22} x2={xL + wTube + 5} y2={22} stroke={stroke} strokeWidth={sw + 0.6} strokeLinecap="round" />
+            )}
+          </g>
+        );
+      }
+      case 'chem-separating-funnel': {
+        const lvl = Math.max(10, Math.min(90, p('liquidLevel') ?? 58));
+        const openTap = p('stopcockOpen') === 1;
+        const liqY = 98 - (lvl / 100) * 58;
+        return (
+          <g>
+            {/* Stopper */}
+            <rect x={88} y={10} width={24} height={14} rx={2} fill="#94A3B8" stroke={stroke} strokeWidth={1.8} />
+            {/* Pear-shaped funnel body */}
+            <path d="M 86 24 L 114 24 L 142 74 C 144 98, 122 114, 108 118 L 108 188 L 92 188 L 92 118 C 78 114, 56 98, 58 74 Z" fill="#FFFFFF" stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />
+            {!isMargin && (
+              <path d={`M 62 ${Math.max(44, liqY)} L 138 ${Math.max(44, liqY)} C 138 96, 120 112, 106 116 L 94 116 C 80 112, 62 96, 62 ${Math.max(44, liqY)} Z`} fill={fill} fillOpacity={0.82} />
+            )}
+            {/* Stopcock */}
+            <circle cx={100} cy={146} r={7} fill="#FFFFFF" stroke={stroke} strokeWidth={1.8} />
+            <line
+              x1={openTap ? 100 : 88}
+              y1={openTap ? 134 : 146}
+              x2={openTap ? 100 : 112}
+              y2={openTap ? 158 : 146}
+              stroke="#0F172A"
+              strokeWidth={2.8}
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      }
+      case 'chem-liebig-condenser': {
+        const flow = p('jacketFlow') !== 0;
+        return (
+          <g>
+            {/* Outer cooling water jacket */}
+            <rect x={34} y={48} width={132} height={104} rx={8} fill={flow ? fill : '#FFFFFF'} fillOpacity={flow ? 0.55 : 0.9} stroke={stroke} strokeWidth={sw} />
+            {/* Water Out (Top Left) and Water In (Bottom Right) nozzles */}
+            <rect x={52} y={18} width={14} height={30} fill={flow ? '#BAE6FD' : '#FFFFFF'} stroke={stroke} strokeWidth={1.8} />
+            <rect x={134} y={152} width={14} height={30} fill={flow ? '#BAE6FD' : '#FFFFFF'} stroke={stroke} strokeWidth={1.8} />
+            {/* Inner vapor/condensate tube */}
+            <rect x={6} y={88} width={188} height={24} rx={4} fill="#FFFFFF" fillOpacity={0.92} stroke={stroke} strokeWidth={sw} />
+            {!isMargin && flow && (
+              <>
+                <path d="M 141 188 L 141 162" stroke="#0284C7" strokeWidth={2} markerEnd="url(#arr-blue)" />
+                <text x={59} y={13} textAnchor="middle" fontSize={10} fontWeight={700} fill="#0369A1">Out ↑</text>
+                <text x={141} y={196} textAnchor="middle" fontSize={10} fontWeight={700} fill="#0369A1">In ↑</text>
+              </>
+            )}
+          </g>
+        );
+      }
+      case 'chem-gas-jar': {
+        const gasLvl = Math.max(10, Math.min(95, p('gasLevel') ?? 64));
+        const inv = p('inverted') === 1;
+        const bodyH = 152;
+        const gasH = (gasLvl / 100) * (bodyH - 14);
+        return (
+          <g>
+            {inv ? (
+              <>
+                <path d="M 54 184 L 54 34 C 54 22, 146 22, 146 34 L 146 184" fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+                {!isMargin && (
+                  <>
+                    <path d={`M 56 ${36 + gasH} L 56 34 C 56 24, 144 24, 144 34 L 144 ${36 + gasH} Z`} fill={fill} fillOpacity={0.7} />
+                    <rect x={56} y={36 + gasH} width={88} height={Math.max(0, 182 - (36 + gasH))} fill="#93C5FD" fillOpacity={0.55} />
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <path d="M 54 20 L 54 172 C 54 182, 146 182, 146 172 L 146 20" fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+                <line x1={46} y1={20} x2={154} y2={20} stroke={stroke} strokeWidth={sw + 0.8} strokeLinecap="round" />
+                {!isMargin && (
+                  <rect x={56} y={172 - gasH} width={88} height={gasH} fill={fill} fillOpacity={0.7} />
+                )}
+              </>
+            )}
+          </g>
+        );
+      }
+      case 'chem-water-trough': {
+        const wLvl = Math.max(25, Math.min(88, p('waterLevel') ?? 68));
+        const hasBeehive = p('hasBeehive') !== 0;
+        const wH = (wLvl / 100) * 124;
+        return (
+          <g>
+            <path d="M 20 34 L 20 170 L 180 170 L 180 34" fill="#FFFFFF" stroke={stroke} strokeWidth={sw + 0.5} strokeLinejoin="round" />
+            {!isMargin && (
+              <rect x={23} y={168 - wH} width={154} height={wH} fill={fill} fillOpacity={0.72} />
+            )}
+            {hasBeehive && (
+              <path d="M 76 168 L 82 132 L 126 132 L 132 168 Z" fill="#CBD5E1" stroke={stroke} strokeWidth={1.8} />
+            )}
+          </g>
+        );
+      }
+      case 'chem-measuring-cylinder': {
+        const lvl = Math.max(10, Math.min(95, p('liquidLevel') ?? 60));
+        const liqH = (lvl / 100) * 136;
+        return (
+          <g>
+            <rect x={68} y={20} width={64} height={154} rx={3} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+            <rect x={44} y={174} width={112} height={12} rx={3} fill="#CBD5E1" stroke={stroke} strokeWidth={sw} />
+            {!isMargin && (
+              <>
+                <rect x={70} y={172 - liqH} width={60} height={liqH} fill={fill} fillOpacity={0.85} />
+                {[38, 60, 82, 104, 126, 148].map((gy) => (
+                  <line key={gy} x1={68} y1={gy} x2={88} y2={gy} stroke={stroke} strokeWidth={1.3} />
+                ))}
+              </>
+            )}
+          </g>
+        );
+      }
+      case 'chem-thermometer': {
+        const tC = Math.max(0, Math.min(150, p('tempC') ?? 78));
+        const colH = (tC / 150) * 116;
+        return (
+          <g>
+            <rect x={86} y={16} width={28} height={138} rx={14} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+            <circle cx={100} cy={166} r={20} fill="#EF4444" stroke={stroke} strokeWidth={sw} />
+            <rect x={95} y={148 - colH} width={10} height={colH + 14} rx={4} fill="#EF4444" />
+            {!isMargin &&
+              [34, 58, 82, 106, 130].map((ty) => (
+                <line key={ty} x1={86} y1={ty} x2={96} y2={ty} stroke={stroke} strokeWidth={1.2} />
+              ))}
+          </g>
+        );
+      }
+      case 'chem-evaporating-dish': {
+        const lvl = Math.max(0, Math.min(85, p('liquidLevel') ?? 52));
+        return (
+          <g>
+            <path d="M 26 62 C 34 152, 166 152, 174 62 Z" fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
+            {lvl > 5 && !isMargin && (
+              <path d={`M ${48} ${102 - (lvl / 100) * 28} Q 100 ${150} ${152} ${102 - (lvl / 100) * 28} Z`} fill={fill} fillOpacity={0.8} />
+            )}
+            <path d="M 26 62 C 34 152, 166 152, 174 62" fill="none" stroke={stroke} strokeWidth={sw} />
+            <ellipse cx={100} cy={62} rx={74} ry={10} fill="#FFFFFF" fillOpacity={0.35} stroke={stroke} strokeWidth={1.6} />
+          </g>
+        );
+      }
       case 'dna-helix':
         return (
           <g>

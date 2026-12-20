@@ -400,6 +400,46 @@ export const SETUP_PARAMS_REGISTRY: Record<string, SetupParameterDef[]> = {
   'elec-ac-source': [
     { key: 'phaseDeg', label: 'Wave Phase', unit: '°', min: 0, max: 360, step: 5, defaultValue: 0, control: 'dial' },
   ],
+  'chem-retort-stand': [
+    { key: 'clampY', label: 'Clamp Height', unit: '%', min: 20, max: 82, step: 2, defaultValue: 38, control: 'slider' },
+    { key: 'clampArm', label: 'Arm Reach', unit: '%', min: 35, max: 88, step: 2, defaultValue: 64, control: 'slider' },
+  ],
+  'chem-bunsen-burner': [
+    { key: 'flameHeight', label: 'Flame Height', unit: '%', min: 0, max: 100, step: 5, defaultValue: 75, control: 'slider' },
+    { key: 'blueFlame', label: 'Air Hole Open (Blue)', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+  ],
+  'chem-test-tube': [
+    { key: 'liquidLevel', label: 'Liquid Level', unit: '%', min: 0, max: 85, step: 2, defaultValue: 48, control: 'slider' },
+    { key: 'hasStopper', label: 'Rubber Stopper', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
+  ],
+  'chem-boiling-tube': [
+    { key: 'liquidLevel', label: 'Liquid Level', unit: '%', min: 0, max: 85, step: 2, defaultValue: 45, control: 'slider' },
+    { key: 'showBubbles', label: 'Effervescence / Boil', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+  ],
+  'chem-separating-funnel': [
+    { key: 'liquidLevel', label: 'Liquid Level', unit: '%', min: 10, max: 90, step: 2, defaultValue: 58, control: 'slider' },
+    { key: 'stopcockOpen', label: 'Stopcock Open', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
+  ],
+  'chem-liebig-condenser': [
+    { key: 'jacketFlow', label: 'Cooling Water Jacket', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+  ],
+  'chem-gas-jar': [
+    { key: 'gasLevel', label: 'Collected Gas %', unit: '%', min: 10, max: 95, step: 2, defaultValue: 64, control: 'slider' },
+    { key: 'inverted', label: 'Inverted (Over Water)', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+  ],
+  'chem-water-trough': [
+    { key: 'waterLevel', label: 'Water Level', unit: '%', min: 25, max: 88, step: 2, defaultValue: 68, control: 'slider' },
+    { key: 'hasBeehive', label: 'Beehive Shelf', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+  ],
+  'chem-measuring-cylinder': [
+    { key: 'liquidLevel', label: 'Reading Level', unit: '%', min: 10, max: 95, step: 2, defaultValue: 60, control: 'slider' },
+  ],
+  'chem-thermometer': [
+    { key: 'tempC', label: 'Temperature', unit: '°C', min: 0, max: 150, step: 1, defaultValue: 78, control: 'slider' },
+  ],
+  'chem-evaporating-dish': [
+    { key: 'liquidLevel', label: 'Sample Level', unit: '%', min: 0, max: 85, step: 2, defaultValue: 52, control: 'slider' },
+  ],
 };
 
 export function getSetupParamDefs(shapeId: string): SetupParameterDef[] {

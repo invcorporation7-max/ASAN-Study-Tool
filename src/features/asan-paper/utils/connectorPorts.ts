@@ -237,6 +237,96 @@ export function getElementPorts(el: BoardElement): ElementPortDef[] {
         { id: 'R', label: 'Terminal R', rx: 1, ry: 0.5, kind: 'terminal' },
       ];
     }
+    if (sid === 'chem-retort-stand') {
+      const clampY = getSetupParam('chem-retort-stand', el.params, 'clampY') / 100;
+      const armX = getSetupParam('chem-retort-stand', el.params, 'clampArm') / 100;
+      return [
+        { id: 'CL', label: 'Clamp Grip', rx: armX, ry: clampY, kind: 'mount' },
+        { id: 'B', label: 'Base Plate', rx: 0.5, ry: 0.92, kind: 'mount' },
+      ];
+    }
+    if (sid === 'chem-bunsen-burner') {
+      return [
+        { id: 'T', label: 'Flame Tip', rx: 0.5, ry: 0.08, kind: 'mount' },
+        { id: 'G', label: 'Gas Inlet', rx: 0.88, ry: 0.82, kind: 'endpoint' },
+      ];
+    }
+    if (sid === 'chem-tripod-gauze') {
+      return [
+        { id: 'T', label: 'Gauze Top', rx: 0.5, ry: 0.14, kind: 'mount' },
+        { id: 'B', label: 'Burner Center', rx: 0.5, ry: 0.88, kind: 'mount' },
+      ];
+    }
+    if (sid === 'chem-test-tube' || sid === 'chem-boiling-tube') {
+      return [
+        { id: 'T', label: 'Tube Mouth', rx: 0.5, ry: 0.08, kind: 'endpoint' },
+        { id: 'S', label: 'Side / Delivery', rx: 0.68, ry: 0.18, kind: 'endpoint' },
+        { id: 'C', label: 'Clamp Waist', rx: 0.5, ry: 0.42, kind: 'mount' },
+      ];
+    }
+    if (sid === 'chem-separating-funnel') {
+      return [
+        { id: 'T', label: 'Funnel Top', rx: 0.5, ry: 0.06, kind: 'endpoint' },
+        { id: 'B', label: 'Stem Tip', rx: 0.5, ry: 0.96, kind: 'endpoint' },
+        { id: 'C', label: 'Clamp Collar', rx: 0.5, ry: 0.36, kind: 'mount' },
+      ];
+    }
+    if (sid === 'chem-liebig-condenser') {
+      return [
+        { id: 'L', label: 'Vapor Inlet', rx: 0.04, ry: 0.5, kind: 'endpoint' },
+        { id: 'R', label: 'Condensate Outlet', rx: 0.96, ry: 0.5, kind: 'endpoint' },
+        { id: 'WI', label: 'Water In', rx: 0.72, ry: 0.9, kind: 'endpoint' },
+        { id: 'WO', label: 'Water Out', rx: 0.28, ry: 0.1, kind: 'endpoint' },
+        { id: 'C', label: 'Jacket Clamp', rx: 0.5, ry: 0.5, kind: 'mount' },
+      ];
+    }
+    if (sid === 'chem-gas-jar') {
+      const inv = getSetupParam('chem-gas-jar', el.params, 'inverted') === 1;
+      return [
+        { id: 'M', label: inv ? 'Jar Mouth (Bottom)' : 'Jar Mouth (Top)', rx: 0.5, ry: inv ? 0.94 : 0.06, kind: 'endpoint' },
+        { id: 'C', label: 'Jar Clamp', rx: 0.5, ry: 0.48, kind: 'mount' },
+      ];
+    }
+    if (sid === 'chem-water-trough') {
+      return [
+        { id: 'S', label: 'Beehive Delivery Slot', rx: 0.52, ry: 0.58, kind: 'endpoint' },
+        { id: 'L', label: 'Left Rim', rx: 0.12, ry: 0.26, kind: 'endpoint' },
+        { id: 'R', label: 'Right Rim', rx: 0.88, ry: 0.26, kind: 'endpoint' },
+      ];
+    }
+    if (sid === 'titration-burette') {
+      return [
+        { id: 'T', label: 'Burette Top', rx: 0.38, ry: 0.07, kind: 'endpoint' },
+        { id: 'B', label: 'Flask Base', rx: 0.38, ry: 0.94, kind: 'endpoint' },
+        { id: 'CL', label: 'Stand Clamp', rx: 0.38, ry: 0.32, kind: 'mount' },
+      ];
+    }
+    if (sid === 'conical-flask') {
+      return [
+        { id: 'T', label: 'Flask Neck', rx: 0.5, ry: 0.11, kind: 'endpoint' },
+        { id: 'L', label: 'Side Port L', rx: 0.38, ry: 0.22, kind: 'endpoint' },
+        { id: 'R', label: 'Side Port R', rx: 0.62, ry: 0.22, kind: 'endpoint' },
+      ];
+    }
+    if (sid === 'round-bottom-flask') {
+      return [
+        { id: 'T', label: 'Flask Neck', rx: 0.5, ry: 0.09, kind: 'endpoint' },
+        { id: 'S', label: 'Sidearm', rx: 0.6, ry: 0.22, kind: 'endpoint' },
+        { id: 'B', label: 'Heating Base', rx: 0.5, ry: 0.72, kind: 'mount' },
+      ];
+    }
+    if (sid === 'graduated-beaker' || sid === 'chem-measuring-cylinder' || sid === 'chem-evaporating-dish') {
+      return [
+        { id: 'T', label: 'Top Mouth', rx: 0.5, ry: 0.16, kind: 'endpoint' },
+        { id: 'B', label: 'Base', rx: 0.5, ry: 0.88, kind: 'mount' },
+      ];
+    }
+    if (sid === 'chem-thermometer') {
+      return [
+        { id: 'T', label: 'Top Stem', rx: 0.5, ry: 0.08, kind: 'endpoint' },
+        { id: 'B', label: 'Bulb Tip', rx: 0.5, ry: 0.9, kind: 'endpoint' },
+      ];
+    }
   }
 
   return [

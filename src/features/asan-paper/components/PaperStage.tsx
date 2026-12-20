@@ -1068,6 +1068,42 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
                 d = `M ${p1.x} ${p1.y} Q ${(p1.x + p2.x) / 2} ${(p1.y + p2.y) / 2 + droop} ${p2.x} ${p2.y}`;
                 labelY = (p1.y + p2.y) / 2 + droop * 0.5 - 6;
               }
+            } else if (c.connectorKind === 'tube') {
+              if (c.routeStyle === 'ortho' || c.orthogonal) {
+                const geom = getConnectorWireGeometry(c, page.elements);
+                d = geom.path;
+                labelX = geom.mid.x;
+                labelY = geom.mid.y - 8;
+              }
+              const wBase = c.strokeWidth || 2.4;
+              return (
+                <g
+                  key={c.id}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    props.onSelectIds([c.id]);
+                  }}
+                  className="pointer-events-auto cursor-pointer"
+                >
+                  <path d={d} fill="none" stroke={c.strokeColor || '#334155'} strokeWidth={wBase + 3.4} strokeLinecap="round" strokeLinejoin="round" />
+                  <path d={d} fill="none" stroke="#E0F2FE" strokeWidth={Math.max(1.6, wBase * 0.9)} strokeDasharray={c.dashed ? '6 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
+                  {c.label && (
+                    <text
+                      x={labelX}
+                      y={labelY}
+                      fontSize={10}
+                      fontWeight={700}
+                      textAnchor="middle"
+                      fill="#0F172A"
+                      stroke="#FFFFFF"
+                      strokeWidth={3}
+                      paintOrder="stroke"
+                    >
+                      {c.label}
+                    </text>
+                  )}
+                </g>
+              );
             } else if (c.routeStyle === 'ortho' || c.orthogonal) {
               const geom = getConnectorWireGeometry(c, page.elements);
               d = geom.path;
@@ -1186,11 +1222,11 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
                             toElementId: el.id,
                             toPortId: port.id,
                             connectorKind: props.connectKind,
-                            routeStyle: props.connectKind === 'wire' ? 'ortho' : 'straight',
+                            routeStyle: props.connectKind === 'wire' || props.connectKind === 'tube' ? 'ortho' : 'straight',
                             arrowStart: false,
                             arrowEnd: false,
-                            strokeColor: props.connectKind === 'spring' ? '#059669' : '#0F172A',
-                            strokeWidth: props.connectKind === 'string' ? 2.4 : 2.1,
+                            strokeColor: props.connectKind === 'spring' ? '#059669' : props.connectKind === 'tube' ? '#334155' : '#0F172A',
+                            strokeWidth: props.connectKind === 'string' || props.connectKind === 'tube' ? 2.4 : 2.1,
                             dashed: false,
                             naturalLength: dist,
                             allowSlack: props.connectKind === 'string',

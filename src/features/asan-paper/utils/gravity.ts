@@ -33,15 +33,21 @@ export function getGravityPresetLabel(g: number): string | null {
   return match ? match.label : null;
 }
 
-/** Shape IDs that represent circuits, pulley systems, mechanics parts, or FBDs. */
+/** Shape IDs that represent circuits, pulley systems, mechanics parts, chemistry apparatus, or FBDs. */
 export function isEnclosureRecommendedShape(category: string, shapeId: string): boolean {
-  if (category === 'circuits' || category === 'physics-fbd' || category === 'mechanics-parts') {
+  if (
+    category === 'circuits' ||
+    category === 'physics-fbd' ||
+    category === 'mechanics-parts' ||
+    category === 'chemistry'
+  ) {
     return true;
   }
   return (
     shapeId.startsWith('elec-') ||
     shapeId.startsWith('mech-') ||
     shapeId.startsWith('fbd-') ||
+    shapeId.startsWith('chem-') ||
     shapeId === 'inclined-pulley' ||
     shapeId === 'phasor-diagram' ||
     shapeId === 'linear-phasor'

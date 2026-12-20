@@ -208,6 +208,33 @@ function drawConnectorToCanvas(ctx: CanvasRenderingContext2D, conn: ConnectorEle
       ctx.lineTo(p2.x, p2.y);
     }
     ctx.stroke();
+  } else if (conn.connectorKind === 'tube') {
+    const geom = (conn.routeStyle === 'ortho' || conn.orthogonal)
+      ? getConnectorWireGeometry(conn, elements)
+      : null;
+    const pts = geom ? geom.points : [p1, p2];
+    if (geom) {
+      labelX = geom.mid.x;
+      labelY = geom.mid.y - 8;
+    }
+    const baseW = conn.strokeWidth || 2.4;
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.strokeStyle = conn.strokeColor || '#334155';
+    ctx.lineWidth = baseW + 3.4;
+    ctx.stroke();
+
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.strokeStyle = '#E0F2FE';
+    ctx.lineWidth = Math.max(1.6, baseW * 0.9);
+    ctx.stroke();
   } else if (conn.routeStyle === 'ortho' || conn.orthogonal) {
     const geom = getConnectorWireGeometry(conn, elements);
     ctx.beginPath();
@@ -366,7 +393,7 @@ async function renderDiagramFrameToCanvas(ctx: CanvasRenderingContext2D, frame: 
   ctx.restore();
 
   // Outer enclosure border
-  ctx.strokeStyle = frame.borderColor || (frame.frameKind === 'circuit' ? '#F59E0B' : '#3B82F6');
+  ctx.strokeStyle = frame.borderColor || (frame.frameKind === 'circuit' ? '#F59E0B' : frame.frameKind === 'chemistry' ? '#0D9488' : '#3B82F6');
   ctx.lineWidth = frame.borderWidth ?? 1.5;
   ctx.beginPath();
   ctx.moveTo(radius, 0);

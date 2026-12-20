@@ -6,6 +6,10 @@ import { getPortWorldPos } from '../utils/connectorPorts';
 import { getConnectorWireGeometry } from '../utils/wireRouter';
 import {
   buildAtwoodPulleyRig,
+  buildChemDistillationRig,
+  buildChemGasCollectionRig,
+  buildChemHeatingRefluxRig,
+  buildChemTitrationRig,
   buildCompoundPulleyRig,
   buildCustomCircuitRig,
   buildInclinedPlanePulleyRig,
@@ -13,7 +17,16 @@ import {
 } from '../utils/customRigPresets';
 import { DiagramSvgRenderer } from './DiagramSvgRenderer';
 
-export type StarterRigKey = 'atwood' | 'compound' | 'inclined-plane' | 'circuit' | 'pendulum-phasor';
+export type StarterRigKey =
+  | 'atwood'
+  | 'compound'
+  | 'inclined-plane'
+  | 'circuit'
+  | 'pendulum-phasor'
+  | 'chem-titration'
+  | 'chem-distillation'
+  | 'chem-gas'
+  | 'chem-heating';
 
 function buildPreviewElement(preset: DiagramPreset): ShapeElement {
   return {
@@ -95,6 +108,10 @@ function buildRigElements(rig: StarterRigKey): BoardElement[] {
   if (rig === 'atwood') return buildAtwoodPulleyRig(20, 20);
   if (rig === 'inclined-plane') return buildInclinedPlanePulleyRig(20, 20);
   if (rig === 'pendulum-phasor') return buildPendulumPhasorRig(20, 20);
+  if (rig === 'chem-titration') return buildChemTitrationRig(20, 20);
+  if (rig === 'chem-distillation') return buildChemDistillationRig(20, 20);
+  if (rig === 'chem-gas') return buildChemGasCollectionRig(20, 20);
+  if (rig === 'chem-heating') return buildChemHeatingRefluxRig(20, 20);
   return buildCompoundPulleyRig(20, 20);
 }
 
@@ -212,6 +229,31 @@ export const StarterRigPreview: React.FC<RigPreviewProps> = ({
               }
               pts.push(`L ${p2.x - bounds.minX} ${p2.y - bounds.minY}`);
               d = pts.join(' ');
+            } else if (c.connectorKind === 'tube') {
+              const pathD =
+                c.routeStyle === 'ortho' || c.orthogonal
+                  ? getConnectorWireGeometry(c, elements).path
+                  : `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`;
+              return (
+                <g key={c.id} transform={`translate(${-bounds.minX} ${-bounds.minY})`}>
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={c.strokeColor || '#334155'}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke="#E0F2FE"
+                    strokeWidth={2.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              );
             } else if (c.routeStyle === 'ortho' || c.orthogonal) {
               const geom = getConnectorWireGeometry(c, elements);
               return (

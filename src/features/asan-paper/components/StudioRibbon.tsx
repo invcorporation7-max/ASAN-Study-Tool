@@ -60,6 +60,7 @@ import {
   PenStylePreviewSvg,
   TablePresetThumbnail,
 } from './RibbonThumbnails';
+import type { StarterRigKey } from './DiagramPresetPreview';
 
 const DEFAULT_INK_PALETTE = [
   '#0F172A',
@@ -232,8 +233,8 @@ export interface StudioRibbonProps {
   onApplyHeaderFooterAll: () => void;
   onAddPage: (template: PaperTemplate, tint?: PaperTint) => void;
   onAddInterleafPair: () => void;
-  onInsertCustomRig?: (rig: 'circuit' | 'atwood' | 'compound' | 'inclined-plane' | 'pendulum-phasor') => void;
-  onCreateEnclosure?: (kind: 'circuit' | 'pulley-fbd') => void;
+  onInsertCustomRig?: (rig: StarterRigKey) => void;
+  onCreateEnclosure?: (kind: 'circuit' | 'pulley-fbd' | 'chemistry') => void;
   onOpenMotionStudio?: () => void;
   canvasAnimPlaying?: boolean;
   onToggleCanvasAnim?: () => void;
@@ -809,7 +810,7 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
           </RibbonGroup>
 
           <RibbonGroup title="Connectors & Strings">
-            {(['wire', 'string', 'spring'] as ConnectorKind[]).map((k) => (
+            {(['wire', 'string', 'spring', 'tube'] as ConnectorKind[]).map((k) => (
               <button
                 key={k}
                 type="button"
@@ -833,15 +834,26 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
 
           <RibbonGroup title="Nodes & Custom Rigs">
             {props.onCreateEnclosure && (
-              <button
-                type="button"
-                onClick={() => props.onCreateEnclosure?.('pulley-fbd')}
-                className="px-2.5 py-1 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800 text-[10.5px] font-bold flex flex-col items-center justify-center gap-1 min-w-[76px] h-[52px] shrink-0 transition-colors"
-                title="Open Node-Based FBD / Circuit / Pulley Builder Modal"
-              >
-                <Waypoints className="w-4 h-4 text-blue-600" />
-                <span className="leading-none">Build FBD</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => props.onCreateEnclosure?.('pulley-fbd')}
+                  className="px-2.5 py-1 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800 text-[10.5px] font-bold flex flex-col items-center justify-center gap-1 min-w-[72px] h-[52px] shrink-0 transition-colors"
+                  title="Open Node-Based FBD / Circuit / Pulley Builder Modal"
+                >
+                  <Waypoints className="w-4 h-4 text-blue-600" />
+                  <span className="leading-none">Build FBD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => props.onCreateEnclosure?.('chemistry')}
+                  className="px-2.5 py-1 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800 text-[10.5px] font-bold flex flex-col items-center justify-center gap-1 min-w-[74px] h-[52px] shrink-0 transition-colors"
+                  title="Open Chemistry Apparatus Builder Modal"
+                >
+                  <Sparkles className="w-4 h-4 text-teal-600" />
+                  <span className="leading-none">Chem Lab</span>
+                </button>
+              </>
             )}
             <RibbonDropdown
               id="custom-nodes"
@@ -934,6 +946,41 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
                     })}
                   </div>
                 </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1">
+                    Chemistry Apparatus Nodes
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {[
+                      'chem-retort-stand',
+                      'chem-bunsen-burner',
+                      'chem-tripod-gauze',
+                      'titration-burette',
+                      'conical-flask',
+                      'round-bottom-flask',
+                      'chem-liebig-condenser',
+                      'chem-separating-funnel',
+                      'chem-boiling-tube',
+                      'chem-gas-jar',
+                    ].map((id) => {
+                      const d = DIAGRAM_LIBRARY.find((item) => item.id === id);
+                      if (!d) return null;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            props.onInsertDiagram(d);
+                            setOpenDropdown(null);
+                          }}
+                          className="text-left px-2 py-1.5 rounded-lg border border-slate-200 hover:border-teal-400 hover:bg-teal-50/60 font-medium truncate"
+                        >
+                          {d.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 {(props.onInsertCustomRig || props.onCreateEnclosure) && (
                   <div className="border-t border-slate-200 pt-2">
                     <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1">
@@ -941,16 +988,16 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
                     </div>
                     <div className="space-y-1">
                       {props.onCreateEnclosure && (
-                        <div className="grid grid-cols-2 gap-1 pb-1">
+                        <div className="grid grid-cols-3 gap-1 pb-1">
                           <button
                             type="button"
                             onClick={() => {
                               props.onCreateEnclosure?.('pulley-fbd');
                               setOpenDropdown(null);
                             }}
-                            className="px-2 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10.5px] font-bold text-center"
+                            className="px-1.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold text-center"
                           >
-                            + Pulley Box
+                            + Pulley
                           </button>
                           <button
                             type="button"
@@ -958,9 +1005,19 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
                               props.onCreateEnclosure?.('circuit');
                               setOpenDropdown(null);
                             }}
-                            className="px-2 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-bold text-center"
+                            className="px-1.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold text-center"
                           >
-                            + Circuit Box
+                            + Circuit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onCreateEnclosure?.('chemistry');
+                              setOpenDropdown(null);
+                            }}
+                            className="px-1.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-bold text-center"
+                          >
+                            + Chem
                           </button>
                         </div>
                       )}
@@ -1015,6 +1072,46 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
                             className="w-full text-left px-2.5 py-1.5 rounded-lg bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-900 font-semibold"
                           >
                             + Enclosed Pendulum ↔ Phasor Sync Pair
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onInsertCustomRig?.('chem-titration');
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-900 font-semibold"
+                          >
+                            + Acid-Base Titration Setup
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onInsertCustomRig?.('chem-distillation');
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-900 font-semibold"
+                          >
+                            + Liebig Distillation Setup
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onInsertCustomRig?.('chem-gas');
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-900 font-semibold"
+                          >
+                            + Gas Collection (Water Trough)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onInsertCustomRig?.('chem-heating');
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-900 font-semibold"
+                          >
+                            + Heating &amp; Reflux Setup
                           </button>
                         </>
                       )}

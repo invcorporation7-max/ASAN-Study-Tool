@@ -609,8 +609,8 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                           placeholder="Enclosure title..."
                           className="w-full border border-slate-300 rounded px-2 py-1 font-semibold bg-white"
                         />
-                        <div className="flex gap-1">
-                          {(['circuit', 'pulley-fbd', 'mixed'] as DiagramFrameKind[]).map((k) => (
+                        <div className="grid grid-cols-2 gap-1">
+                          {(['circuit', 'pulley-fbd', 'chemistry', 'mixed'] as DiagramFrameKind[]).map((k) => (
                             <button
                               key={k}
                               type="button"
@@ -618,17 +618,30 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                                 onUpdateElement({
                                   ...frm,
                                   frameKind: k,
-                                  borderColor: k === 'circuit' ? '#F59E0B' : k === 'pulley-fbd' ? '#3B82F6' : '#64748B',
-                                  showGravityBadge: k !== 'circuit',
+                                  borderColor:
+                                    k === 'circuit'
+                                      ? '#F59E0B'
+                                      : k === 'pulley-fbd'
+                                        ? '#3B82F6'
+                                        : k === 'chemistry'
+                                          ? '#0D9488'
+                                          : '#64748B',
+                                  showGravityBadge: k !== 'circuit' && k !== 'chemistry',
                                 })
                               }
-                              className={`flex-1 py-1 rounded text-[10px] font-semibold border ${
+                              className={`py-1 rounded text-[10px] font-semibold border ${
                                 frm.frameKind === k
                                   ? 'border-blue-600 bg-blue-50 text-blue-700'
                                   : 'border-slate-200 bg-white'
                               }`}
                             >
-                              {k === 'circuit' ? 'Circuit' : k === 'pulley-fbd' ? 'Pulley/FBD' : 'Mixed'}
+                              {k === 'circuit'
+                                ? 'Circuit'
+                                : k === 'pulley-fbd'
+                                  ? 'Pulley/FBD'
+                                  : k === 'chemistry'
+                                    ? 'Chemistry'
+                                    : 'Mixed'}
                             </button>
                           ))}
                         </div>

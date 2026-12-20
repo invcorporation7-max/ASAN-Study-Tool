@@ -227,6 +227,14 @@ export const ConnectorThumbnail: React.FC<{ kind: ConnectorKind }> = ({ kind }) 
         strokeLinecap="round"
       />
     )}
+    {kind === 'tube' && (
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4,14 H14 V6 H30" stroke="#334155" strokeWidth="4.4" />
+        <path d="M4,14 H14 V6 H30" stroke="#E0F2FE" strokeWidth="1.8" />
+        <circle cx="4" cy="14" r="1.8" fill="#0D9488" />
+        <circle cx="30" cy="6" r="1.8" fill="#0D9488" />
+      </g>
+    )}
   </svg>
 );
 

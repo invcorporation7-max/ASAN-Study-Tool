@@ -389,7 +389,7 @@ export interface CurvePathElement extends BaseElement {
   speedMultiplier: number;
 }
 
-export type ConnectorKind = 'wire' | 'string' | 'spring';
+export type ConnectorKind = 'wire' | 'string' | 'spring' | 'tube';
 
 export interface ConnectorElement extends BaseElement {
   type: 'connector';
@@ -419,7 +419,7 @@ export interface ConnectorElement extends BaseElement {
   maxLengthRatio?: number;
 }
 
-export type DiagramFrameKind = 'circuit' | 'pulley-fbd' | 'mixed';
+export type DiagramFrameKind = 'circuit' | 'pulley-fbd' | 'chemistry' | 'mixed';
 
 export interface DiagramFrameElement extends BaseElement {
   type: 'diagram-frame';

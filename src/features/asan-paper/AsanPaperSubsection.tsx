@@ -68,6 +68,10 @@ import { useCollaboration } from './hooks/useCollaboration';
 import { alignMechanicalStringsOrtho } from './utils/mechanicsPhysics';
 import {
   buildAtwoodEnclosure,
+  buildChemDistillationEnclosure,
+  buildChemGasCollectionEnclosure,
+  buildChemRefluxEnclosure,
+  buildChemTitrationEnclosure,
   buildCircuitEnclosure,
   buildCompoundPulleyEnclosure,
   buildDiagramFrame,
@@ -1277,7 +1281,15 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
                   ? buildInclinedPlaneEnclosure(95, 115)
                   : rig === 'pendulum-phasor'
                     ? buildPendulumPhasorEnclosure(90, 120)
-                    : buildCompoundPulleyEnclosure(115, 100);
+                    : rig === 'chem-titration'
+                      ? buildChemTitrationEnclosure(100, 115)
+                      : rig === 'chem-distillation'
+                        ? buildChemDistillationEnclosure(95, 115)
+                        : rig === 'chem-gas'
+                          ? buildChemGasCollectionEnclosure(95, 115)
+                          : rig === 'chem-heating'
+                            ? buildChemRefluxEnclosure(110, 115)
+                            : buildCompoundPulleyEnclosure(115, 100);
           collab.upsertElement(activePage.id, enclosed);
           setSelectedIds([enclosed.id]);
           setDrawerTab('inspector');
@@ -1288,7 +1300,12 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
           if (readOnly) return;
           pushHistoryImmediate(board);
           const blank = buildDiagramFrame({
-            title: kind === 'circuit' ? 'Circuit Drawing' : 'Pulley & FBD Drawing',
+            title:
+              kind === 'circuit'
+                ? 'Circuit Drawing'
+                : kind === 'chemistry'
+                  ? 'Chemistry Apparatus Setup'
+                  : 'Pulley & FBD Drawing',
             frameKind: kind,
             children: [],
             x: 110,

@@ -52,7 +52,7 @@ for (const el of els) {
     code: `// Spin all phasor diagrams and AC voltage sources
 // Any pendulum or spring linked via Sync will move automatically!
 for (const el of els) {
-  if (el.shapeId === 'phasor-diagram') {
+  if (el.shapeId === 'phasor-diagram' || el.shapeId === 'linear-phasor') {
     setParam(el, 'omegaT', (progress * 360) % 360);
   }
   if (el.shapeId === 'elec-ac-source') {
@@ -116,7 +116,7 @@ export function blocksToCode(blocks: MotionCodeBlock[]): string {
       b.targetId === '__all_3d__'
         ? 'els.filter(is3D)'
         : b.targetId === '__all_phasors__'
-          ? `els.filter(e => e.shapeId === 'phasor-diagram' || e.shapeId === 'elec-ac-source')`
+          ? `els.filter(e => e.shapeId === 'phasor-diagram' || e.shapeId === 'linear-phasor' || e.shapeId === 'elec-ac-source')`
           : `[get(${JSON.stringify(b.targetId)})].filter(Boolean)`;
 
     const omega = `${b.frequency} * TAU`;
@@ -152,7 +152,7 @@ export function blocksToCode(blocks: MotionCodeBlock[]): string {
         break;
       case 'phasor-spin':
         lines.push(
-          `  if (el.shapeId === 'phasor-diagram') setParam(el, 'omegaT', (${b.offset} + progress * 360 * ${b.frequency}) % 360);`
+          `  if (el.shapeId === 'phasor-diagram' || el.shapeId === 'linear-phasor') setParam(el, 'omegaT', (${b.offset} + progress * 360 * ${b.frequency}) % 360);`
         );
         lines.push(
           `  if (el.shapeId === 'elec-ac-source') setParam(el, 'phaseDeg', (${b.offset} + progress * 360 * ${b.frequency}) % 360);`

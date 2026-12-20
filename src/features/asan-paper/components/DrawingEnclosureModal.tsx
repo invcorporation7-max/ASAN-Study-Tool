@@ -68,6 +68,7 @@ import {
   getDefaultSyncAmplitude,
   getPhaseDegFromShape,
   getSyncPartnerIds,
+  isPhasorShapeId,
   isPhasorSyncCompatible,
   propagatePhasorSync,
   toggleSyncPartnerBidirectionally,
@@ -129,6 +130,7 @@ const CIRCUIT_PALETTE_IDS = [
   'elec-bulb',
   'elec-rheostat',
   'phasor-diagram',
+  'linear-phasor',
 ];
 
 const PULLEY_PALETTE_IDS = [
@@ -256,7 +258,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
         // 1. Advance every active Phasor driver and propagate to ALL linked pendulums/oscillators
         const visited = new Set<string>();
         const phasors = next.filter(
-          (c): c is ShapeElement => c.type === 'shape' && c.shapeId === 'phasor-diagram'
+          (c): c is ShapeElement => c.type === 'shape' && isPhasorShapeId(c.shapeId)
         );
         for (const ph of phasors) {
           if (visited.has(ph.id)) continue;
@@ -403,6 +405,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
       labels: preset.labels.map((l) => ({ ...l, id: `lbl-${Math.random().toString(36).slice(2, 6)}` })),
       dimensions: preset.dimensions.map((d) => ({ ...d })),
       params: getDefaultParamsForShape(preset.id),
+      ...(preset.id === 'linear-phasor' ? { phasorMode: 'both' as const } : {}),
     };
     setDraft({ ...draft, children: [...draft.children, el] });
     setSelectedId(el.id);
@@ -534,9 +537,9 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
 
     // Direct interactive Phasor ↔ Pendulum drag-sync editing!
     if (
-      tool === 'sync-drag' &&
+      (tool === 'sync-drag' || (el.type === 'shape' && el.dragSyncEnabled)) &&
       el.type === 'shape' &&
-      (el.shapeId === 'phasor-diagram' || el.shapeId === 'fbd-pendulum')
+      (isPhasorShapeId(el.shapeId) || el.shapeId === 'fbd-pendulum')
     ) {
       setSimPlaying(false);
       setSyncPlaying(false);
@@ -550,7 +553,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
           if (!prev) return prev;
           const liveShape = prev.children.find((c): c is ShapeElement => c.id === el.id && c.type === 'shape');
           if (!liveShape) return prev;
-          if (liveShape.shapeId === 'phasor-diagram') {
+          if (isPhasorShapeId(liveShape.shapeId)) {
             const newDeg = computePhaseFromPhasorDrag(liveShape, lx, ly);
             const updated: ShapeElement = {
               ...liveShape,
@@ -1153,10 +1156,10 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                     }}
                     onPointerDown={(e) => startDrag(sh, e)}
                     className={`select-none ${
-                      tool === 'select'
-                        ? 'cursor-grab active:cursor-grabbing'
-                        : tool === 'sync-drag' && (sh.shapeId === 'phasor-diagram' || sh.shapeId === 'fbd-pendulum')
-                          ? 'cursor-crosshair ring-2 ring-fuchsia-400/70 rounded-lg'
+                      (tool === 'sync-drag' || sh.dragSyncEnabled) && (isPhasorShapeId(sh.shapeId) || sh.shapeId === 'fbd-pendulum')
+                        ? 'cursor-crosshair ring-2 ring-fuchsia-400/70 rounded-lg'
+                        : tool === 'select'
+                          ? 'cursor-grab active:cursor-grabbing'
                           : 'pointer-events-none'
                     } ${
                       isSel ? 'ring-2 ring-blue-600 ring-offset-1 rounded' : ''
@@ -1648,7 +1651,7 @@ export const DrawingEnclosureModal: React.FC<Props> = ({
                       )}
 
                       {/* Linear / Circular Phasor Type, Labels & Custom Points Editor */}
-                      {sh.shapeId === 'phasor-diagram' && (
+                      {isPhasorShapeId(sh.shapeId) && (
                         <PhasorEditorPanel
                           shape={sh}
                           onUpdate={(next) => {

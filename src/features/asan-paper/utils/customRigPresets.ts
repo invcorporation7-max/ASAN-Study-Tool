@@ -305,7 +305,11 @@ export function buildShapeEnclosure(
   pageHeight = 1123,
   gravity = DEFAULT_GRAVITY
 ): DiagramFrameElement {
-  const isCircuit = shape.category === 'circuits' || shape.shapeId.startsWith('elec-') || shape.shapeId === 'phasor-diagram';
+  const isCircuit =
+    shape.category === 'circuits' ||
+    shape.shapeId.startsWith('elec-') ||
+    shape.shapeId === 'phasor-diagram' ||
+    shape.shapeId === 'linear-phasor';
   const cw = Math.max(460, Math.round(shape.width * 2.2));
   const ch = Math.max(320, Math.round(shape.height * 1.95));
   const centeredChild: ShapeElement = {
@@ -335,20 +339,23 @@ export function buildPendulumPhasorRig(ox = 20, oy = 34): BoardElement[] {
   const pendulum = makeShape('fbd-pendulum', ox, oy, {
     width: 260,
     height: 300,
-    params: { angle: 15, phaseAngle: 30, length: 1.2, mass: 1, conicalMode: 0 },
+    params: { angle: 15, phaseAngle: 60, length: 1.2, mass: 1, conicalMode: 0 },
   });
-  const phasor = makeShape('phasor-diagram', ox + 300, oy + 12, {
+  const phasor = makeShape('linear-phasor', ox + 300, oy + 12, {
     width: 280,
     height: 280,
-    params: { omegaT: 30, phasePhi: 0, showWave: 1 },
+    phasorMode: 'both',
+    params: { omegaT: 60, vr: 60, vl: 96, vc: 48, showProjections: 1, showResultant: 1, showAxes: 1 },
   });
 
   pendulum.syncTargetId = phasor.id;
+  pendulum.syncTargetIds = [phasor.id];
   pendulum.syncEnabled = true;
   pendulum.syncAmplitude = 30;
   pendulum.syncPhaseOffsetDeg = 0;
 
   phasor.syncTargetId = pendulum.id;
+  phasor.syncTargetIds = [pendulum.id];
   phasor.syncEnabled = true;
   phasor.syncAmplitude = 30;
   phasor.syncPhaseOffsetDeg = 0;

@@ -627,6 +627,7 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
       labels: preset.labels,
       dimensions: preset.dimensions,
       params: getDefaultParamsForShape(preset.id),
+      ...(preset.id === 'linear-phasor' ? { phasorMode: 'both' as const } : {}),
     };
     pushHistoryImmediate(board);
     if (isEnclosureRecommendedShape(preset.category, preset.id)) {

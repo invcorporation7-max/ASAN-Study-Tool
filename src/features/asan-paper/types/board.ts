@@ -359,6 +359,8 @@ export interface ShapeElement extends BaseElement {
   syncPhaseOffsetDeg?: number;
   /** Independent oscillation speed multiplier (e.g. 1 = 1x, 1.5 = faster pendulum) */
   syncSpeed?: number;
+  /** User customization: dragging directly on this phasor/pendulum edits phase and synced pendulums instead of moving box */
+  dragSyncEnabled?: boolean;
 }
 
 export type CurvePathPresetKind = 'sine' | 'circle' | 'parabola' | 'figure8' | 'incline' | 'custom';

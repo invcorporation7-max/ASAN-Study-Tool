@@ -3,6 +3,7 @@ import { getSetupParam } from '../data/setupParams';
 
 export const PHASOR_SYNC_SHAPE_IDS = new Set<string>([
   'phasor-diagram',
+  'linear-phasor',
   'fbd-pendulum',
   'fbd-spring-mass',
   'elec-ac-source',
@@ -10,6 +11,10 @@ export const PHASOR_SYNC_SHAPE_IDS = new Set<string>([
   'inclined-pulley',
   'mech-pulley',
 ]);
+
+export function isPhasorShapeId(shapeId: string): boolean {
+  return shapeId === 'phasor-diagram' || shapeId === 'linear-phasor';
+}
 
 export function isPhasorSyncCompatible(shapeId: string): boolean {
   return PHASOR_SYNC_SHAPE_IDS.has(shapeId);
@@ -43,24 +48,24 @@ export function getPhaseDegFromShape(el: ShapeElement): number {
   const p = (k: string) => getSetupParam(el.shapeId, el.params, k);
   switch (el.shapeId) {
     case 'phasor-diagram':
+    case 'linear-phasor':
       return normalizeDeg(p('omegaT'));
     case 'elec-ac-source':
       return normalizeDeg(p('phaseDeg'));
     case 'fbd-pendulum': {
-      // If conical mode or phaseAngle was updated directly, prefer phaseAngle; otherwise infer from angle
+      // If conical mode or phaseAngle was updated directly, prefer phaseAngle; otherwise infer from cos horizontal projection
       if (p('conicalMode') === 1) {
         return normalizeDeg(p('phaseAngle'));
       }
       const amp = Math.max(4, el.syncAmplitude ?? getDefaultSyncAmplitude('fbd-pendulum'));
       const ang = p('angle');
       const phaseParam = p('phaseAngle');
-      const expectedSin = amp * Math.sin((phaseParam * Math.PI) / 180);
-      if (Math.abs(expectedSin - ang) < 2.2) {
+      const expectedCos = amp * Math.cos((phaseParam * Math.PI) / 180);
+      if (Math.abs(expectedCos - ang) < 2.2) {
         return normalizeDeg(phaseParam);
       }
-      // Map angle directly onto [-90°, 90°] phase quadrant
       const clamped = Math.max(-1, Math.min(1, ang / amp));
-      return normalizeDeg((Math.asin(clamped) * 180) / Math.PI);
+      return normalizeDeg((Math.acos(clamped) * 180) / Math.PI);
     }
     case 'fbd-spring-mass': {
       const amp = Math.max(4, el.syncAmplitude ?? getDefaultSyncAmplitude('fbd-spring-mass'));
@@ -93,6 +98,7 @@ export function applyPhaseDegToShape(el: ShapeElement, phaseDeg: number): ShapeE
 
   switch (el.shapeId) {
     case 'phasor-diagram':
+    case 'linear-phasor':
       return { ...el, params: { ...prev, omegaT: Math.round(norm) } };
     case 'elec-ac-source':
       return { ...el, params: { ...prev, phaseDeg: Math.round(norm) } };
@@ -104,7 +110,7 @@ export function applyPhaseDegToShape(el: ShapeElement, phaseDeg: number): ShapeE
         params: {
           ...prev,
           phaseAngle: Math.round(norm),
-          angle: conical ? amp : Number((amp * Math.sin(rad)).toFixed(1)),
+          angle: conical ? amp : Number((amp * Math.cos(rad)).toFixed(1)),
         },
       };
     }
@@ -404,7 +410,7 @@ export function toggleSyncPartnerBidirectionally(
 }
 
 /**
- * Interactive pointer-drag helper for a Phasor Diagram (supports circular, linear, and both modes).
+ * Interactive pointer-drag helper for a Phasor Diagram (supports circular, linear, and vertical-drop both modes).
  * Converts a local pointer coordinate (0..width, 0..height) into the new phase angle omegaT (0..360°).
  */
 export function computePhaseFromPhasorDrag(
@@ -414,33 +420,32 @@ export function computePhaseFromPhasorDrag(
 ): number {
   const vx = (localX / Math.max(1, el.width)) * 200;
   const vy = (localY / Math.max(1, el.height)) * 200;
-  const mode = el.phasorMode || 'circular';
+  const mode = el.phasorMode || (el.shapeId === 'linear-phasor' ? 'both' : 'circular');
 
   if (mode === 'linear') {
-    // Horizontal linear SHM track spans x=26..174 around center x=100
-    const nx = Math.max(-1, Math.min(1, (vx - 100) / 70));
-    // Upper half maps to 0..180° (going forward), lower half 180..360°
-    const deg = Math.asin(nx) * (180 / Math.PI);
-    return normalizeDeg(vy > 105 ? 180 - deg : deg);
+    // Horizontal linear SHM track spans x=28..172 around center x=100; projection x = A cos(ωt)
+    const nx = Math.max(-1, Math.min(1, (vx - 100) / 72));
+    const deg = (Math.acos(nx) * 180) / Math.PI;
+    return normalizeDeg(vy > 86 ? 360 - deg : deg);
   }
 
-  if (mode === 'both' && vx >= 112) {
-    // Dragging the right-hand vertical linear SHM track maps y (44..164) -> sin(ωt)
-    const ny = Math.max(-1, Math.min(1, (104 - vy) / 56));
-    const deg = (Math.asin(ny) * 180) / Math.PI;
-    return normalizeDeg(vx > 158 ? 180 - deg : deg);
+  if (mode === 'both' && vy >= 134) {
+    // Dragging directly along the lower horizontal linear projection track maps x (100 ± 46) -> cos(ωt)
+    const nx = Math.max(-1, Math.min(1, (vx - 100) / 46));
+    const deg = (Math.acos(nx) * 180) / Math.PI;
+    return normalizeDeg(vy > 166 ? 360 - deg : deg);
   }
 
-  // Circular center: (100,104) in circular mode, (62,104) in both mode
-  const cx = mode === 'both' ? 62 : 100;
-  const cy = 104;
+  // Circular center: (100,104) in circular mode, (100,74) in both mode
+  const cx = 100;
+  const cy = mode === 'both' ? 74 : 104;
   const angRad = Math.atan2(-(vy - cy), vx - cx); // CCW positive mathematically
   return normalizeDeg((angRad * 180) / Math.PI);
 }
 
 /**
  * Interactive pointer-drag helper for a Pendulum bob.
- * Converts a local pointer coordinate (0..width, 0..height) into the new swing angle & phase.
+ * Converts a local pointer coordinate (0..width, 0..height) into the new swing angle & matching horizontal cos(ωt) phase.
  */
 export function computePendulumUpdateFromDrag(
   el: ShapeElement,
@@ -456,8 +461,8 @@ export function computePendulumUpdateFromDrag(
   const rawAngDeg = (Math.atan2(dx, dy) * 180) / Math.PI;
   const amp = Math.max(8, Math.min(60, el.syncAmplitude ?? 36));
   const clampedAng = Number(Math.max(-amp, Math.min(amp, rawAngDeg)).toFixed(1));
-  const sinVal = Math.max(-1, Math.min(1, clampedAng / Math.max(4, amp)));
-  const phaseAngle = Math.round(normalizeDeg((Math.asin(sinVal) * 180) / Math.PI));
+  const cosVal = Math.max(-1, Math.min(1, clampedAng / Math.max(4, amp)));
+  const phaseAngle = Math.round(normalizeDeg((Math.acos(cosVal) * 180) / Math.PI));
 
   return {
     ...el,

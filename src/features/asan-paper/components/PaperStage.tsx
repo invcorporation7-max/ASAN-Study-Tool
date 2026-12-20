@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Lock, Move3d, RotateCcw, RotateCw, Trash2, Unlock, Layers } from 'lucide-react';
+import { Lock, Move, Move3d, RotateCcw, RotateCw, Trash2, Unlock, Layers } from 'lucide-react';
 import type {
   ActiveTool,
   BoardElement,
@@ -42,6 +42,11 @@ import {
 import { strokeToCurvePathPoints } from '../utils/curvePathEngine';
 import { DEFAULT_SOLID_ANGLES, isSolid3DShape } from '../utils/solid3DEngine';
 import { isGraph3DType } from '../utils/graph3DEngine';
+import {
+  computePendulumUpdateFromDrag,
+  computePhaseFromPhasorDrag,
+  isPhasorShapeId,
+} from '../utils/phasorSync';
 import { DiagramSvgRenderer } from './DiagramSvgRenderer';
 import { DiagramFrameView } from './DiagramFrameView';
 import { TableElementView } from './TableElementView';
@@ -121,6 +126,8 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
   const [mechBadge, setMechBadge] = useState<string | null>(null);
   const [orbitActiveId, setOrbitActiveId] = useState<string | null>(null);
   const [orbitBadge, setOrbitBadge] = useState<string | null>(null);
+  const [dragSyncActiveId, setDragSyncActiveId] = useState<string | null>(null);
+  const [dragSyncBadge, setDragSyncBadge] = useState<string | null>(null);
 
   const localLasersRef = useRef<LaserTrail[]>([]);
   const activeLaserRef = useRef<LaserTrail | null>(null);
@@ -551,6 +558,43 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
     }
   };
 
+  const isElementDragSyncable = (el: BoardElement): el is ShapeElement =>
+    el.type === 'shape' && (isPhasorShapeId(el.shapeId) || el.shapeId === 'fbd-pendulum');
+
+  const startPhasorPendulumDrag = (el: ShapeElement, e: React.PointerEvent) => {
+    e.stopPropagation();
+    props.onActivatePage();
+    props.onSelectIds([el.id]);
+    props.onBeginManualHistory();
+
+    const applyAt = (clientX: number, clientY: number) => {
+      const world = toWorld(clientX, clientY);
+      const lx = world.x - el.x;
+      const ly = world.y - el.y;
+      if (isPhasorShapeId(el.shapeId)) {
+        const deg = Math.round(computePhaseFromPhasorDrag(el, lx, ly));
+        setDragSyncBadge(`ωt = ${deg}° ⇄ Syncing`);
+        props.onUpsertElement({ ...el, params: { ...(el.params || {}), omegaT: deg } });
+      } else if (el.shapeId === 'fbd-pendulum') {
+        const nextEl = computePendulumUpdateFromDrag(el, lx, ly);
+        setDragSyncBadge(`θ = ${nextEl.params?.angle ?? 0}° ⇄ Syncing`);
+        props.onUpsertElement(nextEl);
+      }
+    };
+
+    applyAt(e.clientX, e.clientY);
+    const onMove = (ev: PointerEvent) => applyAt(ev.clientX, ev.clientY);
+    const onUp = () => {
+      setDragSyncBadge(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
   // Drag Element + XPBD Mechanics + Resize/Rotate
   const startElementDrag = (el: BoardElement, e: React.PointerEvent) => {
     if (el.locked || readOnly || activeTool === 'pen' || activeTool === 'eraser-stroke' || activeTool === 'eraser-point') {
@@ -558,6 +602,10 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
     }
     if (orbitActiveId === el.id && isElement3DRotatable(el)) {
       startOrbit3D(el, e);
+      return;
+    }
+    if (isElementDragSyncable(el) && (dragSyncActiveId === el.id || el.dragSyncEnabled)) {
+      startPhasorPendulumDrag(el, e);
       return;
     }
     e.stopPropagation();
@@ -852,6 +900,33 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
                       (el.type === 'shape'
                         ? `Drag to orbit · ${Math.round(el.params?.yaw ?? (DEFAULT_SOLID_ANGLES[el.shapeId]?.yaw ?? 32))}°/${Math.round(el.params?.pitch ?? (DEFAULT_SOLID_ANGLES[el.shapeId]?.pitch ?? 20))}°`
                         : `Drag to orbit · ${Math.round((el as GraphElement).azimuth ?? 40)}°/${Math.round((el as GraphElement).elevation ?? 28)}°`)}
+                  </div>
+                )}
+              </>
+            )}
+            {isElementDragSyncable(el) && (
+              <>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    const nextOn = dragSyncActiveId !== el.id && !el.dragSyncEnabled;
+                    setDragSyncActiveId(nextOn ? el.id : null);
+                    props.onUpsertElement({ ...el, dragSyncEnabled: nextOn });
+                  }}
+                  title="Toggle Drag Sync mode: drag directly on Phasor or Pendulum bob to move synced partners"
+                  className={`absolute -top-7 left-[calc(50%+20px)] h-5 px-2 rounded-full text-white text-[10px] font-bold flex items-center gap-1 shadow transition-colors ${
+                    dragSyncActiveId === el.id || el.dragSyncEnabled
+                      ? 'bg-fuchsia-600 ring-2 ring-fuchsia-300'
+                      : 'bg-violet-600 hover:bg-violet-700'
+                  }`}
+                >
+                  <Move className="w-3 h-3" />
+                  <span>{dragSyncActiveId === el.id || el.dragSyncEnabled ? 'Drag Sync On' : 'Drag Sync'}</span>
+                </button>
+                {(dragSyncBadge || dragSyncActiveId === el.id || el.dragSyncEnabled) && (
+                  <div className="absolute top-1.5 right-1.5 pointer-events-none px-1.5 py-0.5 rounded bg-fuchsia-950/90 text-white text-[9px] font-mono font-semibold shadow">
+                    {dragSyncBadge || 'Drag inside to adjust ωt / θ ⇄'}
                   </div>
                 )}
               </>

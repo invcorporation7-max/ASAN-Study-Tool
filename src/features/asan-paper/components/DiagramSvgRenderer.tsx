@@ -1068,7 +1068,8 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
             <circle cx={100} cy={156} r={16} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
           </g>
         );
-      case 'phasor-diagram': {
+      case 'phasor-diagram':
+      case 'linear-phasor': {
         const vr = p('vr');
         const vl = p('vl');
         const vc = p('vc');
@@ -1076,11 +1077,13 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
         const showProj = p('showProjections') !== 0;
         const showRes = p('showResultant') !== 0;
         const showAxes = p('showAxes') !== 0;
-        const pMode = element.phasorMode || 'circular';
+        const pMode = element.phasorMode || (sid === 'linear-phasor' ? 'both' : 'circular');
         const cLbl = element.phasorCustomLabels || {};
         const customPts = (element.phasorPoints || []).filter((pt) => pt.visible !== false);
 
-        const lblTitle = cLbl.title ?? (pMode === 'linear' ? 'Linear Phasor' : pMode === 'both' ? 'Circular ↔ Linear' : 'LCR Phasor');
+        const lblTitle =
+          cLbl.title ??
+          (pMode === 'linear' ? 'Linear Phasor' : pMode === 'both' ? 'Phasor → Linear' : 'LCR Phasor');
         const lblVR = cLbl.vr ?? 'V_R';
         const lblVL = cLbl.vl ?? 'V_L';
         const lblVC = cLbl.vc ?? 'V_C';
@@ -1097,6 +1100,8 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
         const maxMag = Math.max(85, vr, vl, vc, vRes, ...customPts.map((cp) => cp.magnitude), 1);
         const th = (-omegaDeg * Math.PI) / 180; // CCW positive mathematically
 
+        const clampBox = (v: number, lo = 18, hi = 182) => Math.max(lo, Math.min(hi, v));
+
         const drawArrow = (
           x1: number,
           y1: number,
@@ -1110,7 +1115,7 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
           const len = Math.hypot(x2 - x1, y2 - y1);
           if (len < 3) return null;
           const ang = Math.atan2(y2 - y1, x2 - x1);
-          const head = Math.min(8, Math.max(5, len * 0.25));
+          const head = Math.min(7.5, Math.max(4.5, len * 0.25));
           const ax1 = x2 - head * Math.cos(ang - 0.45);
           const ay1 = y2 - head * Math.sin(ang - 0.45);
           const ax2 = x2 - head * Math.cos(ang + 0.45);
@@ -1132,11 +1137,11 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
           );
         };
 
-        const labelAt = (x: number, y: number, text: string, color: string, dy = 0, keyStr?: string, fSize = 9.5) => (
+        const labelAt = (x: number, y: number, text: string, color: string, dy = 0, keyStr?: string, fSize = 9) => (
           <text
             key={keyStr}
-            x={x}
-            y={y + dy}
+            x={clampBox(x, 22, 178)}
+            y={clampBox(y + dy, 14, 190)}
             fontSize={fSize}
             fontWeight={700}
             textAnchor="middle"
@@ -1144,7 +1149,7 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
             fill={color}
             fontFamily="IBM Plex Mono, monospace"
             stroke="#FFFFFF"
-            strokeWidth={2.8}
+            strokeWidth={3}
             paintOrder="stroke"
           >
             {text}
@@ -1161,186 +1166,270 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
           return `M ${sx.toFixed(1)} ${sy.toFixed(1)} A ${radiusPx} ${radiusPx} 0 ${large} ${sweep} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
         };
 
-        // --- LINEAR SHM PHASOR MODE ---
+        // --- PURE HORIZONTAL LINEAR PHASOR MODE ---
         if (pMode === 'linear') {
-          const xL = 28;
-          const xR = 172;
+          const xL = 26;
+          const xR = 174;
           const cx = 100;
-          const yTrack = 102;
+          const yTrack = 82;
           const halfSpan = (xR - xL) / 2;
-          const normSin = Math.sin((omegaDeg * Math.PI) / 180);
-          const normCos = Math.cos((omegaDeg * Math.PI) / 180);
-          const px = cx + halfSpan * normSin;
+          const phiRad = Math.atan2(vNet, vr);
+          const xOf = (mag: number, offsetRad = 0) =>
+            cx + (mag / maxMag) * halfSpan * Math.cos(th - offsetRad);
+
+          const xRes = xOf(vRes, phiRad);
+          const xVR = xOf(vr, 0);
+          const xVL = xOf(vl, Math.PI / 2);
+          const xVC = xOf(vc, -Math.PI / 2);
+          const normCos = Math.cos(th);
+          const velSign = -Math.sin(th) >= 0 ? 1 : -1;
+          const velLen = Math.max(8, Math.abs(Math.sin(th)) * 22);
           const pyWaveBase = 148;
           const wavePts = Array.from({ length: 42 }, (_, i) => {
             const u = i / 41;
             const wx = xL + u * (xR - xL);
-            const wy = pyWaveBase - Math.sin(u * Math.PI * 2 + (omegaDeg * Math.PI) / 180) * 18;
+            const wy = pyWaveBase - Math.cos(u * Math.PI * 2 + (omegaDeg * Math.PI) / 180) * 18;
             return `${i === 0 ? 'M' : 'L'} ${wx.toFixed(1)} ${wy.toFixed(1)}`;
           }).join(' ');
-          const vDir = normCos >= 0 ? 1 : -1;
-          const velLen = Math.max(10, Math.abs(normCos) * 26);
 
           return (
             <g>
               {mode === 'solid' && (
                 <rect x={6} y={6} width={188} height={188} rx={10} fill={fill} fillOpacity={0.32} stroke="#CBD5E1" strokeWidth={1} />
               )}
-              {labelAt(100, 20, `${lblTitle} · ωt=${Math.round(omegaDeg)}°`, '#0F172A', 0, 'lbl-title')}
-              {/* Linear guide axis + scale ticks */}
+              {labelAt(100, 18, `${lblTitle} · ωt=${Math.round(omegaDeg)}°`, '#0F172A', 0, 'lbl-title', 9)}
+
+              {/* Linear capsule rail & ticks */}
+              <rect x={xL - 8} y={yTrack - 13} width={xR - xL + 16} height={26} rx={13} fill="#FFFFFF" stroke="#94A3B8" strokeWidth={1.5} />
               {showAxes && (
                 <g>
-                  <line x1={xL - 8} y1={yTrack} x2={xR + 8} y2={yTrack} stroke="#64748B" strokeWidth={1.6} />
+                  <line x1={xL} y1={yTrack} x2={xR} y2={yTrack} stroke="#94A3B8" strokeWidth={1.3} />
                   {[-1, -0.5, 0, 0.5, 1].map((frac) => {
                     const tx = cx + frac * halfSpan;
                     return (
                       <line
                         key={frac}
                         x1={tx}
-                        y1={yTrack - (frac === 0 ? 14 : 6)}
+                        y1={yTrack - (frac === 0 ? 10 : 5)}
                         x2={tx}
-                        y2={yTrack + (frac === 0 ? 14 : 6)}
-                        stroke={frac === 0 ? '#0F172A' : '#94A3B8'}
-                        strokeWidth={frac === 0 ? 1.6 : 1}
+                        y2={yTrack + (frac === 0 ? 10 : 5)}
+                        stroke={frac === 0 ? '#0F172A' : '#CBD5E1'}
+                        strokeWidth={frac === 0 ? 1.5 : 1}
                       />
                     );
                   })}
-                  {labelAt(xL, yTrack + 22, lblNegAmp, '#475569', 0, 'lin-neg', 9)}
-                  {labelAt(cx, yTrack + 22, lblOrigin, '#0F172A', 0, 'lin-org', 9)}
-                  {labelAt(xR, yTrack + 22, lblPosAmp, '#475569', 0, 'lin-pos', 9)}
-                  <text x={xR + 2} y={yTrack - 10} fontSize={7.5} fill="#64748B" textAnchor="end" fontFamily="IBM Plex Mono, monospace">
+                  {labelAt(xL, yTrack + 21, lblNegAmp, '#475569', 0, 'lin-neg', 8.5)}
+                  {labelAt(cx, yTrack + 21, lblOrigin, '#0F172A', 0, 'lin-org', 8.5)}
+                  {labelAt(xR, yTrack + 21, lblPosAmp, '#475569', 0, 'lin-pos', 8.5)}
+                  <text x={xR + 2} y={yTrack - 17} fontSize={7.5} fill="#64748B" textAnchor="end" fontFamily="IBM Plex Mono, monospace">
                     {lblAxisX}
                   </text>
                 </g>
               )}
 
-              {/* Spring/displacement bar from equilibrium O to live dot P */}
-              <line x1={cx} y1={yTrack} x2={px} y2={yTrack} stroke="#7C3AED" strokeWidth={4.5} strokeLinecap="round" opacity={0.45} />
+              {/* Component projection markers on the linear rail */}
+              <line x1={cx} y1={yTrack} x2={xRes} y2={yTrack} stroke="#DC2626" strokeWidth={4} strokeLinecap="round" opacity={0.32} />
+              {vl > 0 && <circle cx={xVL} cy={yTrack} r={4} fill="#0284C7" stroke="#FFFFFF" strokeWidth={1.2} />}
+              {vc > 0 && <circle cx={xVC} cy={yTrack} r={4} fill="#EA580C" stroke="#FFFFFF" strokeWidth={1.2} />}
+              <circle cx={xVR} cy={yTrack} r={4.3} fill="#059669" stroke="#FFFFFF" strokeWidth={1.2} />
 
-              {/* Custom editable points projected linearly */}
+              {/* Custom editable points on linear bar */}
               {customPts.map((cp) => {
-                const cFrac = Math.sin((cp.angleDeg * Math.PI) / 180) * Math.min(1, cp.magnitude / Math.max(1, maxMag));
-                const cxPt = cx + halfSpan * cFrac;
+                const cpx = cx + (cp.magnitude / maxMag) * halfSpan * Math.cos((-cp.angleDeg * Math.PI) / 180);
                 return (
                   <g key={cp.id}>
-                    <line x1={cxPt} y1={yTrack - 18} x2={cxPt} y2={yTrack + 10} stroke={cp.color} strokeWidth={1.1} strokeDasharray="2 2" />
-                    <circle cx={cxPt} cy={yTrack} r={4.5} fill={cp.color} stroke="#FFFFFF" strokeWidth={1.4} />
-                    {labelAt(cxPt, yTrack - 25, cp.label, cp.color, 0, `pt-${cp.id}`, 8.5)}
+                    <line x1={cpx} y1={yTrack - 18} x2={cpx} y2={yTrack + 10} stroke={cp.color} strokeWidth={1.1} strokeDasharray="2 2" />
+                    <circle cx={cpx} cy={yTrack} r={4.5} fill={cp.color} stroke="#FFFFFF" strokeWidth={1.3} />
+                    {labelAt(cpx, yTrack - 24, cp.label, cp.color, 0, `lp-${cp.id}`, 8.5)}
                   </g>
                 );
               })}
 
-              {/* Instantaneous velocity arrow */}
-              {showProj && drawArrow(px, yTrack - 14, px + vDir * velLen, yTrack - 14, '#059669', 1.8, undefined, 'lin-vel')}
+              {/* Velocity vector above active dot */}
+              {showProj && drawArrow(xRes, yTrack - 20, xRes + velSign * velLen, yTrack - 20, '#059669', 1.8, undefined, 'lin-vel')}
 
-              {/* Live draggable projection dot P */}
-              <circle cx={px} cy={yTrack} r={11} fill="#7C3AED" fillOpacity={0.14} stroke="#7C3AED" strokeWidth={1.2} strokeDasharray="2 2" />
-              <circle cx={px} cy={yTrack} r={6} fill="#DC2626" stroke="#FFFFFF" strokeWidth={1.8} />
-              {labelAt(px, yTrack - 28, `${lblProj} (${Math.round(normSin * 100)}%)`, '#B91C1C', 0, 'lin-p', 8.5)}
+              {/* Primary active resultant dot P */}
+              <circle cx={xRes} cy={yTrack} r={9.5} fill="#DC2626" fillOpacity={0.14} stroke="#DC2626" strokeWidth={1.1} strokeDasharray="2 2" />
+              <circle cx={xRes} cy={yTrack} r={5.5} fill="#DC2626" stroke="#FFFFFF" strokeWidth={1.6} />
+              {labelAt(xRes, yTrack - 32, `${lblProj} (${Math.round(normCos * 100)}%)`, '#B91C1C', 0, 'lin-p', 8.5)}
 
-              {/* Bottom reference sine wave strip */}
+              {/* Bottom cosine wave aligned with Re(+x) */}
               {showProj && (
                 <g>
                   <line x1={xL} y1={pyWaveBase} x2={xR} y2={pyWaveBase} stroke="#CBD5E1" strokeWidth={1} strokeDasharray="3 3" />
                   <path d={wavePts} fill="none" stroke="#2563EB" strokeWidth={1.8} />
-                  <line x1={px} y1={yTrack + 6} x2={px} y2={pyWaveBase - 18} stroke="#DC2626" strokeWidth={1} strokeDasharray="2 2" opacity={0.55} />
-                  <circle cx={xL} cy={pyWaveBase - normSin * 18} r={3.5} fill="#2563EB" />
+                  <line x1={xRes} y1={yTrack + 10} x2={xRes} y2={pyWaveBase - 16} stroke="#DC2626" strokeWidth={1} strokeDasharray="2 2" opacity={0.5} />
+                  <circle cx={xL} cy={pyWaveBase - normCos * 18} r={3.5} fill="#2563EB" />
                 </g>
               )}
               <text x={100} y={182} fontSize={8.5} fontWeight={600} fill="#475569" textAnchor="middle" fontFamily="IBM Plex Mono, monospace">
-                {`x = A sin(ωt) = ${(normSin).toFixed(2)}A`}
+                {`x = A cos(ωt) = ${normCos.toFixed(2)}A`}
               </text>
             </g>
           );
         }
 
-        // --- BOTH MODE: CIRCULAR PHASOR (LEFT) ↔ LINEAR SHM TRACK (RIGHT) ---
+        // --- BOTH MODE: CIRCULAR PHASOR ON TOP + VERTICAL PROJECTION DROP LINES ONTO HORIZONTAL LINEAR BAR BELOW ---
         if (pMode === 'both') {
-          const cx = 62;
-          const cy = 104;
-          const rOrb = 44;
-          const tx = cx + rOrb * Math.cos(th);
-          const ty = cy + rOrb * Math.sin(th);
-          const xLin = 152;
-          const yTop = cy - rOrb;
-          const yBot = cy + rOrb;
+          const cx = 100;
+          const cy = 74;
+          const rMax = 46;
+          const scaleB = rMax / maxMag;
+          const yTrack = 166;
+
+          const ptB = (r: number, angleOffsetRad = 0) => ({
+            x: cx + r * scaleB * Math.cos(th - angleOffsetRad),
+            y: cy + r * scaleB * Math.sin(th - angleOffsetRad),
+          });
+          const tipPix = (r: number, angleOffsetRad = 0, extraPx = 13, angShift = 0) => ({
+            x: cx + (r * scaleB + extraPx) * Math.cos(th - angleOffsetRad + angShift),
+            y: cy + (r * scaleB + extraPx) * Math.sin(th - angleOffsetRad + angShift),
+          });
+
+          const pVR = ptB(vr, 0);
+          const pVL = ptB(vl, Math.PI / 2);
+          const pVC = ptB(vc, -Math.PI / 2);
+          const pNet = ptB(Math.abs(vNet), vNet >= 0 ? Math.PI / 2 : -Math.PI / 2);
+          const phiRad = Math.atan2(vNet, vr);
+          const pRes = ptB(vRes, phiRad);
+          const phiDeg = Math.round((phiRad * 180) / Math.PI);
+
+          const pVRLbl = tipPix(vr, 0, 14, 0.22);
+          const pVLLbl = tipPix(vl, Math.PI / 2, 13, 0);
+          const pVCLbl = tipPix(vc, -Math.PI / 2, 13, 0);
+          const pResLbl = tipPix(vRes, phiRad, 14, -0.14);
 
           return (
             <g>
               {mode === 'solid' && (
-                <rect x={6} y={6} width={188} height={188} rx={10} fill={fill} fillOpacity={0.32} stroke="#CBD5E1" strokeWidth={1} />
+                <rect x={6} y={6} width={188} height={188} rx={10} fill={fill} fillOpacity={0.3} stroke="#CBD5E1" strokeWidth={1} />
               )}
-              {labelAt(100, 19, `${lblTitle} · ωt=${Math.round(omegaDeg)}°`, '#0F172A', 0, 'lbl-title', 9)}
+              {labelAt(100, 15, `${lblTitle} · ωt=${Math.round(omegaDeg)}°`, '#0F172A', 0, 'lbl-title', 8.5)}
 
-              {/* Left circular phasor axes & orbit */}
+              {/* Upper Circular Axes & Orbit */}
               {showAxes && (
                 <g>
-                  <line x1={cx - rOrb - 8} y1={cy} x2={cx + rOrb + 8} y2={cy} stroke="#94A3B8" strokeWidth={1} />
-                  <line x1={cx} y1={cy - rOrb - 10} x2={cx} y2={cy + rOrb + 10} stroke="#94A3B8" strokeWidth={1} />
-                  <circle cx={cx} cy={cy} r={rOrb} fill="none" stroke="#64748B" strokeWidth={1.1} strokeDasharray="3 3" />
+                  <line x1={cx - rMax - 16} y1={cy} x2={cx + rMax + 16} y2={cy} stroke="#94A3B8" strokeWidth={1} />
+                  <line x1={cx} y1={cy - rMax - 8} x2={cx} y2={cy + rMax + 8} stroke="#94A3B8" strokeWidth={1} />
+                  <circle cx={cx} cy={cy} r={Math.max(18, vRes * scaleB)} fill="none" stroke="#94A3B8" strokeWidth={0.9} strokeDasharray="3 3" opacity={0.75} />
+                  <text x={cx + rMax + 16} y={cy - 5} fontSize={7} fill="#64748B" textAnchor="end" fontFamily="IBM Plex Mono, monospace">
+                    {lblAxisX}
+                  </text>
+                  <text x={cx + 5} y={cy - rMax - 4} fontSize={7} fill="#64748B" fontFamily="IBM Plex Mono, monospace">
+                    {lblAxisY}
+                  </text>
                 </g>
               )}
 
-              {/* Right vertical linear SHM track */}
-              <line x1={xLin} y1={yTop - 6} x2={xLin} y2={yBot + 6} stroke="#64748B" strokeWidth={1.8} />
-              <line x1={xLin - 7} y1={yTop} x2={xLin + 7} y2={yTop} stroke="#94A3B8" strokeWidth={1.2} />
-              <line x1={xLin - 9} y1={cy} x2={xLin + 9} y2={cy} stroke="#0F172A" strokeWidth={1.4} />
-              <line x1={xLin - 7} y1={yBot} x2={xLin + 7} y2={yBot} stroke="#94A3B8" strokeWidth={1.2} />
-              {labelAt(xLin + 17, yTop, lblPosAmp, '#475569', 0, 'b-pos', 8)}
-              {labelAt(xLin + 14, cy, lblOrigin, '#0F172A', 0, 'b-org', 8)}
-              {labelAt(xLin + 17, yBot, lblNegAmp, '#475569', 0, 'b-neg', 8)}
+              {/* Vertical Projection Drop Lines Straight Down from Rotating Vectors -> Linear Bar */}
+              {showAxes && (
+                <g strokeLinecap="round">
+                  {vl > 0 && (
+                    <line x1={pVL.x} y1={pVL.y} x2={pVL.x} y2={yTrack} stroke="#0284C7" strokeWidth={1.15} strokeDasharray="3 2.5" opacity={0.72} />
+                  )}
+                  {vc > 0 && (
+                    <line x1={pVC.x} y1={pVC.y} x2={pVC.x} y2={yTrack} stroke="#EA580C" strokeWidth={1.15} strokeDasharray="3 2.5" opacity={0.72} />
+                  )}
+                  <line x1={pVR.x} y1={pVR.y} x2={pVR.x} y2={yTrack} stroke="#059669" strokeWidth={1.25} strokeDasharray="3 2.5" opacity={0.78} />
+                  {showRes && (
+                    <line x1={pRes.x} y1={pRes.y} x2={pRes.x} y2={yTrack} stroke="#DC2626" strokeWidth={1.45} strokeDasharray="3 2" opacity={0.88} />
+                  )}
+                </g>
+              )}
 
-              {/* Live horizontal projection connector linking Circular ↔ Linear! */}
-              <line x1={tx} y1={ty} x2={xLin} y2={ty} stroke="#7C3AED" strokeWidth={1.3} strokeDasharray="4 3" />
+              {/* Parallelogram dashed lines */}
+              {showProj && showRes && Math.abs(vNet) > 1 && (
+                <g stroke="#64748B" strokeWidth={1} strokeDasharray="2.5 2.5" fill="none">
+                  <line x1={pVR.x} y1={pVR.y} x2={pRes.x} y2={pRes.y} />
+                  <line x1={pNet.x} y1={pNet.y} x2={pRes.x} y2={pRes.y} />
+                </g>
+              )}
 
-              {/* Custom editable points on BOTH circle & linear track */}
+              {/* Circular Arrows */}
+              {vl > 0 && drawArrow(cx, cy, pVL.x, pVL.y, '#0284C7', 2.0, undefined, 'b-VL')}
+              {vc > 0 && drawArrow(cx, cy, pVC.x, pVC.y, '#EA580C', 2.0, undefined, 'b-VC')}
+              {drawArrow(cx, cy, pVR.x, pVR.y, '#059669', 2.1, undefined, 'b-VR')}
+              {Math.abs(vNet) > 2 && drawArrow(cx, cy, pNet.x, pNet.y, '#7C3AED', 1.7, undefined, 'b-Vnet')}
+              {showRes && drawArrow(cx, cy, pRes.x, pRes.y, '#DC2626', 2.5, undefined, 'b-Vres')}
+
+              {/* Lower Horizontal Linear Phasor Capsule Track */}
+              <rect x={24} y={yTrack - 11} width={152} height={22} rx={11} fill="#FFFFFF" stroke="#64748B" strokeWidth={1.5} />
+              <line x1={32} y1={yTrack} x2={168} y2={yTrack} stroke="#CBD5E1" strokeWidth={1.2} />
+              <line x1={cx - rMax} y1={yTrack - 6} x2={cx - rMax} y2={yTrack + 6} stroke="#94A3B8" strokeWidth={1.2} />
+              <line x1={cx} y1={yTrack - 8} x2={cx} y2={yTrack + 8} stroke="#0F172A" strokeWidth={1.4} />
+              <line x1={cx + rMax} y1={yTrack - 6} x2={cx + rMax} y2={yTrack + 6} stroke="#94A3B8" strokeWidth={1.2} />
+              {labelAt(cx - rMax, yTrack + 17, lblNegAmp, '#475569', 0, 'b-neg', 7.5)}
+              {labelAt(cx, yTrack + 17, lblOrigin, '#0F172A', 0, 'b-org', 7.5)}
+              {labelAt(cx + rMax, yTrack + 17, lblPosAmp, '#475569', 0, 'b-pos', 7.5)}
+
+              {/* Active linear bar displacement */}
+              {showRes && (
+                <line x1={cx} y1={yTrack} x2={pRes.x} y2={yTrack} stroke="#DC2626" strokeWidth={3.5} strokeLinecap="round" opacity={0.32} />
+              )}
+
+              {/* Projected Dots on Horizontal Linear Track */}
+              {vl > 0 && <circle cx={pVL.x} cy={yTrack} r={3.6} fill="#0284C7" stroke="#FFFFFF" strokeWidth={1.1} />}
+              {vc > 0 && <circle cx={pVC.x} cy={yTrack} r={3.6} fill="#EA580C" stroke="#FFFFFF" strokeWidth={1.1} />}
+              <circle cx={pVR.x} cy={yTrack} r={3.8} fill="#059669" stroke="#FFFFFF" strokeWidth={1.1} />
+
+              {/* Custom editable points with vertical projection drop to linear bar */}
               {customPts.map((cp) => {
                 const cTh = (-cp.angleDeg * Math.PI) / 180;
-                const rr = rOrb * Math.min(1, cp.magnitude / Math.max(1, maxMag));
+                const rr = Math.min(rMax, cp.magnitude * scaleB);
                 const cpx = cx + rr * Math.cos(cTh);
                 const cpy = cy + rr * Math.sin(cTh);
                 return (
                   <g key={cp.id}>
                     <line x1={cx} y1={cy} x2={cpx} y2={cpy} stroke={cp.color} strokeWidth={1.2} strokeDasharray="2 2" />
-                    <line x1={cpx} y1={cpy} x2={xLin} y2={cpy} stroke={cp.color} strokeWidth={0.9} strokeDasharray="2 3" opacity={0.5} />
+                    <line x1={cpx} y1={cpy} x2={cpx} y2={yTrack} stroke={cp.color} strokeWidth={1.1} strokeDasharray="2 2" opacity={0.75} />
                     <circle cx={cpx} cy={cpy} r={3.8} fill={cp.color} stroke="#FFFFFF" strokeWidth={1.2} />
-                    <circle cx={xLin} cy={cpy} r={3.5} fill={cp.color} stroke="#FFFFFF" strokeWidth={1.1} />
+                    <circle cx={cpx} cy={yTrack} r={3.8} fill={cp.color} stroke="#FFFFFF" strokeWidth={1.2} />
                     {labelAt(cpx, cpy - 9, cp.label, cp.color, 0, `bp-${cp.id}`, 8)}
                   </g>
                 );
               })}
 
-              {/* Main rotating vector + drag handle */}
-              {drawArrow(cx, cy, tx, ty, '#DC2626', 2.6, undefined, 'b-vec')}
-              <circle cx={tx} cy={ty} r={8.5} fill="#DC2626" fillOpacity={0.15} stroke="#DC2626" strokeWidth={1.1} strokeDasharray="2 2" />
-              <circle cx={cx} cy={cy} r={3} fill="#0F172A" />
+              {/* Primary Resultant Drag Handle + Linear Dot */}
+              {showRes && (
+                <>
+                  <circle cx={pRes.x} cy={pRes.y} r={7.5} fill="#DC2626" fillOpacity={0.14} stroke="#DC2626" strokeWidth={1} strokeDasharray="2 2" />
+                  <circle cx={pRes.x} cy={yTrack} r={6.5} fill="#DC2626" fillOpacity={0.16} stroke="#DC2626" strokeWidth={1} strokeDasharray="2 2" />
+                  <circle cx={pRes.x} cy={yTrack} r={4.6} fill="#DC2626" stroke="#FFFFFF" strokeWidth={1.4} />
+                  {labelAt(pRes.x, yTrack - 16, lblProj, '#B91C1C', 0, 'b-proj', 8)}
+                </>
+              )}
 
-              {/* Linear projection dot P */}
-              <circle cx={xLin} cy={ty} r={8} fill="#7C3AED" fillOpacity={0.15} stroke="#7C3AED" strokeWidth={1.1} strokeDasharray="2 2" />
-              <circle cx={xLin} cy={ty} r={5} fill="#7C3AED" stroke="#FFFFFF" strokeWidth={1.5} />
-              {labelAt(xLin - 14, ty, lblProj, '#6D28D9', 0, 'b-p', 8.5)}
+              {/* Arcs & Crisp Non-overlapping Labels */}
+              {showProj && showRes && Math.abs(phiDeg) >= 3 && (
+                <path d={arcPath(cx, cy, 17, th, th - phiRad)} fill="none" stroke="#DC2626" strokeWidth={1.3} />
+              )}
+              {showProj && omegaDeg > 3 && omegaDeg < 357 && (
+                <path d={arcPath(cx, cy, 10, 0, th)} fill="none" stroke="#2563EB" strokeWidth={1.2} />
+              )}
 
-              {/* Bottom caption */}
-              <text x={62} y={176} fontSize={8} fontWeight={700} fill="#475569" textAnchor="middle" fontFamily="IBM Plex Mono, monospace">
-                Circular
-              </text>
-              <text x={152} y={176} fontSize={8} fontWeight={700} fill="#475569" textAnchor="middle" fontFamily="IBM Plex Mono, monospace">
-                Linear SHM
-              </text>
+              <circle cx={cx} cy={cy} r={2.8} fill="#0F172A" stroke="#FFFFFF" strokeWidth={1} />
+              {labelAt(pVRLbl.x, pVRLbl.y, lblVR, '#047857', 0, 'b-lbl-vr', 8)}
+              {vl > 0 && labelAt(pVLLbl.x, pVLLbl.y, lblVL, '#0369A1', 0, 'b-lbl-vl', 8)}
+              {vc > 0 && labelAt(pVCLbl.x, pVCLbl.y, lblVC, '#C2410C', 0, 'b-lbl-vc', 8)}
+              {showRes && labelAt(pResLbl.x, pResLbl.y, `${lblRes} (${Math.round(vRes)})`, '#B91C1C', 0, 'b-lbl-res', 8)}
             </g>
           );
         }
 
-        // --- DEFAULT CIRCULAR LCR PHASOR MODE ---
-        const scale = 68 / maxMag;
+        // --- DEFAULT CIRCULAR LCR PHASOR MODE (Non-overlapping pixel-spaced labels) ---
+        const scale = 64 / maxMag;
         const cx = 100;
         const cy = 104;
         const pt = (r: number, angleOffsetRad = 0) => ({
           x: cx + r * scale * Math.cos(th - angleOffsetRad),
           y: cy + r * scale * Math.sin(th - angleOffsetRad),
         });
+        const labelPix = (mag: number, angleOffsetRad: number, padPx: number, shiftRad = 0) => ({
+          x: cx + (mag * scale + padPx) * Math.cos(th - angleOffsetRad + shiftRad),
+          y: cy + (mag * scale + padPx) * Math.sin(th - angleOffsetRad + shiftRad),
+        });
 
-        const pI = pt(Math.min(maxMag * 0.56, vr * 0.65), 0);
+        const pI = pt(Math.min(maxMag * 0.52, vr * 0.6), 0);
         const pVR = pt(vr, 0);
         const pVL = pt(vl, Math.PI / 2);
         const pVC = pt(vc, -Math.PI / 2);
@@ -1349,10 +1438,12 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
         const pRes = pt(vRes, phiRad);
         const phiDeg = Math.round((phiRad * 180) / Math.PI);
         const resR = vRes * scale;
-        const pVRTipLabel = pt(vr + 14, 0);
-        const pVLTipLabel = pt(vl + 14, Math.PI / 2);
-        const pVCTipLabel = pt(vc + 14, -Math.PI / 2);
-        const pResLabel = pt(vRes + 16, phiRad);
+
+        // Place V_R clockwise away from φ wedge, Resultant counter-clockwise away from φ wedge
+        const pVRTipLabel = labelPix(vr, 0, 17, phiDeg >= 0 ? 0.24 : -0.24);
+        const pVLTipLabel = labelPix(vl, Math.PI / 2, 14, 0);
+        const pVCTipLabel = labelPix(vc, -Math.PI / 2, 14, 0);
+        const pResLabel = labelPix(vRes, phiRad, 17, phiDeg >= 0 ? -0.14 : 0.14);
 
         return (
           <g>
@@ -1373,7 +1464,7 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
             {showAxes && (
               <g>
                 <line x1={18} y1={cy} x2={182} y2={cy} stroke="#94A3B8" strokeWidth={1} />
-                <line x1={cx} y1={22} x2={cx} y2={184} stroke="#94A3B8" strokeWidth={1} />
+                <line x1={cx} y1={24} x2={cx} y2={184} stroke="#94A3B8" strokeWidth={1} />
                 <circle
                   cx={cx}
                   cy={cy}
@@ -1384,10 +1475,10 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
                   strokeDasharray="3 3"
                   opacity={0.7}
                 />
-                <text x={178} y={cy - 6} fontSize={7.5} fill="#64748B" textAnchor="end" fontFamily="IBM Plex Mono, monospace">
+                <text x={179} y={cy - 6} fontSize={7.5} fill="#64748B" textAnchor="end" fontFamily="IBM Plex Mono, monospace">
                   {lblAxisX}
                 </text>
-                <text x={cx + 6} y={28} fontSize={7.5} fill="#64748B" fontFamily="IBM Plex Mono, monospace">
+                <text x={cx + 6} y={30} fontSize={7.5} fill="#64748B" fontFamily="IBM Plex Mono, monospace">
                   {lblAxisY}
                 </text>
               </g>
@@ -1412,8 +1503,8 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
               const cTh = (-cp.angleDeg * Math.PI) / 180;
               const cpx = cx + cp.magnitude * scale * Math.cos(cTh);
               const cpy = cy + cp.magnitude * scale * Math.sin(cTh);
-              const lx = cx + (cp.magnitude * scale + 12) * Math.cos(cTh);
-              const ly = cy + (cp.magnitude * scale + 12) * Math.sin(cTh);
+              const lx = cx + (cp.magnitude * scale + 13) * Math.cos(cTh);
+              const ly = cy + (cp.magnitude * scale + 13) * Math.sin(cTh);
               return (
                 <g key={cp.id}>
                   <line x1={cx} y1={cy} x2={cpx} y2={cpy} stroke={cp.color} strokeWidth={1.3} strokeDasharray="3 2" />
@@ -1425,30 +1516,37 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
 
             {showProj && showRes && Math.abs(phiDeg) >= 3 && (
               <g>
-                <path d={arcPath(cx, cy, 26, th, th - phiRad)} fill="none" stroke="#DC2626" strokeWidth={1.5} />
-                {labelAt(cx + 36 * Math.cos(th - phiRad / 2), cy + 36 * Math.sin(th - phiRad / 2), `φ=${phiDeg}°`, '#DC2626', 0, 'lbl-phi')}
+                <path d={arcPath(cx, cy, 22, th, th - phiRad)} fill="none" stroke="#DC2626" strokeWidth={1.5} />
+                {labelAt(
+                  cx + 31 * Math.cos(th - phiRad / 2),
+                  cy + 31 * Math.sin(th - phiRad / 2),
+                  `φ=${phiDeg}°`,
+                  '#DC2626',
+                  0,
+                  'lbl-phi',
+                  8
+                )}
               </g>
             )}
 
             {showProj && omegaDeg > 3 && omegaDeg < 357 && (
               <g>
-                <path d={arcPath(cx, cy, 15, 0, th)} fill="none" stroke="#2563EB" strokeWidth={1.3} />
-                {labelAt(cx + 22 * Math.cos(th / 2), cy + 22 * Math.sin(th / 2), 'ωt', '#2563EB', 0, 'lbl-wt')}
+                <path d={arcPath(cx, cy, 13, 0, th)} fill="none" stroke="#2563EB" strokeWidth={1.3} />
+                {labelAt(cx + 19 * Math.cos(th / 2), cy + 19 * Math.sin(th / 2), 'ωt', '#2563EB', 0, 'lbl-wt', 8)}
               </g>
             )}
 
-            {/* Interactive drag handle halo on resultant tip */}
             {showRes && (
               <circle cx={pRes.x} cy={pRes.y} r={8.5} fill="#DC2626" fillOpacity={0.12} stroke="#DC2626" strokeWidth={1} strokeDasharray="2 2" />
             )}
 
             <circle cx={cx} cy={cy} r={3.2} fill="#0F172A" stroke="#FFFFFF" strokeWidth={1.2} />
 
-            {labelAt(pVRTipLabel.x, pVRTipLabel.y, `${lblVR} (${vr})`, '#047857', 0, 'lbl-VR')}
-            {vl > 0 && labelAt(pVLTipLabel.x, pVLTipLabel.y, `${lblVL} (${vl})`, '#0369A1', 0, 'lbl-VL')}
-            {vc > 0 && labelAt(pVCTipLabel.x, pVCTipLabel.y, `${lblVC} (${vc})`, '#C2410C', 0, 'lbl-VC')}
-            {showRes && labelAt(pResLabel.x, pResLabel.y, `${lblRes} (${Math.round(vRes)})`, '#B91C1C', 0, 'lbl-Vres')}
-            {labelAt(100, 18, `${lblTitle} · ωt=${Math.round(omegaDeg)}°`, '#0F172A', 0, 'lbl-title')}
+            {labelAt(pVRTipLabel.x, pVRTipLabel.y, `${lblVR} (${vr})`, '#047857', 0, 'lbl-VR', 8.5)}
+            {vl > 0 && labelAt(pVLTipLabel.x, pVLTipLabel.y, `${lblVL} (${vl})`, '#0369A1', 0, 'lbl-VL', 8.5)}
+            {vc > 0 && labelAt(pVCTipLabel.x, pVCTipLabel.y, `${lblVC} (${vc})`, '#C2410C', 0, 'lbl-VC', 8.5)}
+            {showRes && labelAt(pResLabel.x, pResLabel.y, `${lblRes} (${Math.round(vRes)})`, '#B91C1C', 0, 'lbl-Vres', 8.5)}
+            {labelAt(100, 17, `${lblTitle} · ωt=${Math.round(omegaDeg)}°`, '#0F172A', 0, 'lbl-title', 9)}
           </g>
         );
       }

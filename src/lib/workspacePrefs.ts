@@ -629,7 +629,7 @@ export function saveAppShortcuts(userKey: string, map: AppShortcutMap): void {
 }
 
 // --- GENERAL WORKSPACE ACTION SHORTCUTS ---
-export type GeneralActionShortcutId = 'toggleTheme' | 'toggleSidebar';
+export type GeneralActionShortcutId = 'toggleTheme' | 'toggleSidebar' | 'toggleFullscreen';
 export type GeneralActionShortcutMap = Partial<Record<GeneralActionShortcutId, string>>;
 
 export const GENERAL_ACTION_SHORTCUT_EVENT = 'asan-general-action-shortcuts-updated';
@@ -637,6 +637,7 @@ export const GENERAL_ACTION_SHORTCUT_EVENT = 'asan-general-action-shortcuts-upda
 export const DEFAULT_GENERAL_ACTION_SHORTCUTS: GeneralActionShortcutMap = {
   toggleTheme: 'Alt+Shift+T',
   toggleSidebar: 'Alt+Shift+B',
+  toggleFullscreen: 'Alt+Shift+F',
 };
 
 export interface GeneralActionShortcutCatalogEntry {
@@ -657,6 +658,12 @@ export const GENERAL_ACTION_SHORTCUT_CATALOG: GeneralActionShortcutCatalogEntry[
     id: 'toggleSidebar',
     label: 'Toggle Navigation Sidebar',
     description: 'Show or collapse the left navigation sidebar.',
+    category: 'General Workspace',
+  },
+  {
+    id: 'toggleFullscreen',
+    label: 'Toggle App Fullscreen',
+    description: 'Collapse topnav and sidenav for distraction-free full-screen focus.',
     category: 'General Workspace',
   },
 ];

@@ -30,10 +30,19 @@ export const SETUP_PARAMS_REGISTRY: Record<string, SetupParameterDef[]> = {
     { key: 'vr', label: 'V_R (Resistive)', unit: 'V', min: 10, max: 120, step: 2, defaultValue: 60, control: 'slider' },
     { key: 'vl', label: 'V_L (Inductive)', unit: 'V', min: 0, max: 140, step: 2, defaultValue: 96, control: 'slider' },
     { key: 'vc', label: 'V_C (Capacitive)', unit: 'V', min: 0, max: 140, step: 2, defaultValue: 48, control: 'slider' },
-    { key: 'omegaT', label: 'Phase Angle ωt', unit: '°', min: 0, max: 360, step: 1, defaultValue: 22, control: 'dial' },
+    { key: 'omegaT', label: 'Phase Angle ωt', unit: '°', min: 0, max: 360, step: 1, defaultValue: 28, control: 'dial' },
     { key: 'showProjections', label: 'Projections & Arc', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
     { key: 'showResultant', label: 'Resultant V', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
     { key: 'showAxes', label: 'Grid & Orbit Circle', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+  ],
+  'linear-phasor': [
+    { key: 'vr', label: 'V_R (Resistive)', unit: 'V', min: 10, max: 120, step: 2, defaultValue: 60, control: 'slider' },
+    { key: 'vl', label: 'V_L (Inductive)', unit: 'V', min: 0, max: 140, step: 2, defaultValue: 96, control: 'slider' },
+    { key: 'vc', label: 'V_C (Capacitive)', unit: 'V', min: 0, max: 140, step: 2, defaultValue: 48, control: 'slider' },
+    { key: 'omegaT', label: 'Phase Angle ωt', unit: '°', min: 0, max: 360, step: 1, defaultValue: 28, control: 'dial' },
+    { key: 'showProjections', label: 'Projections & Arc', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+    { key: 'showResultant', label: 'Resultant V', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+    { key: 'showAxes', label: 'Track & Axes', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
   ],
   'convex-lens': [
     { key: 'lensPos', label: 'Lens Position', unit: '%', min: 25, max: 75, step: 1, defaultValue: 50, control: 'slider' },
@@ -741,7 +750,7 @@ export function getSetupComputedSummary(
     };
   }
 
-  if (shapeId === 'phasor-diagram') {
+  if (shapeId === 'phasor-diagram' || shapeId === 'linear-phasor') {
     const vr = p('vr');
     const vl = p('vl');
     const vc = p('vc');

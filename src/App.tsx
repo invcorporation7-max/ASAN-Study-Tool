@@ -36,6 +36,7 @@ import {
   LogIn,
   LogOut,
   Mail,
+  Maximize2,
   Menu,
   MessageSquare,
   Moon,
@@ -65,6 +66,7 @@ import { CasioFx82MsView } from './components/CasioFx82MsView';
 import { ContributorConsoleView } from './components/ContributorConsoleView';
 import { DashboardView } from './components/DashboardView';
 import { DummyAdminSandboxView } from './components/DummyAdminSandboxView';
+import { FloatingFullscreenExit } from './components/FloatingFullscreenExit';
 import { FormulaCalculatorView } from './components/FormulaCalculatorView';
 import { ForumView } from './components/ForumView';
 import {
@@ -575,6 +577,7 @@ const MainShell: React.FC = () => {
   const [thumbnailHoverExpanded, setThumbnailHoverExpanded] = useState(false);
   const [collapsedHoverReveal, setCollapsedHoverReveal] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [appFullscreen, setAppFullscreen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(
     () => loadSidenavViewMode(userKey) !== 'collapsed'
   );
@@ -849,6 +852,21 @@ const MainShell: React.FC = () => {
     },
     [userKey, isGuest]
   );
+
+  const toggleAppFullscreen = useCallback(() => {
+    setAppFullscreen((prev) => {
+      const next = !prev;
+      if (next) {
+        setMobileMenuOpen(false);
+        setBellOpen(false);
+        setSearchOpen(false);
+        setDesktopSidenavDimActive(false);
+        setThumbnailHoverExpanded(false);
+        setCollapsedHoverReveal(false);
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     setAppShortcuts(loadAppShortcuts(userKey));
@@ -1220,6 +1238,11 @@ const MainShell: React.FC = () => {
         });
         return;
       }
+      if (generalActionShortcuts.toggleFullscreen && combo === generalActionShortcuts.toggleFullscreen) {
+        e.preventDefault();
+        toggleAppFullscreen();
+        return;
+      }
 
       let matched: NavSection | null = null;
       for (const [sec, assigned] of Object.entries(appShortcuts) as [NavSection, string | undefined][]) {
@@ -1245,6 +1268,7 @@ const MainShell: React.FC = () => {
     appShortcuts,
     generalActionShortcuts,
     toggleTheme,
+    toggleAppFullscreen,
     switchModalOpen,
     isGuest,
     isSuper,
@@ -2437,6 +2461,32 @@ const MainShell: React.FC = () => {
                 </>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={toggleAppFullscreen}
+              title={`App Fullscreen (${generalActionShortcuts.toggleFullscreen || 'Alt+Shift+F'})`}
+              aria-label="Enter App Fullscreen"
+              className={
+                compactAppsRail
+                  ? 'flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors'
+                  : 'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors'
+              }
+            >
+              {compactAppsRail ? (
+                <Maximize2 className="h-4 w-4 text-slate-500 dark:text-slate-300" />
+              ) : (
+                <>
+                  <span className="flex items-center gap-3">
+                    <Maximize2 className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                    <span>App Fullscreen</span>
+                  </span>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                    FULL
+                  </span>
+                </>
+              )}
+            </button>
           </nav>
 
           {!forMobileDrawer && !compactAppsRail && (
@@ -2859,7 +2909,7 @@ const MainShell: React.FC = () => {
       } ${cardAnimClasses} ${densityClass} ${fontStyleClass} ${radiusClass}`}
     >
       {/* Desktop Dimming Backdrop strictly for Thumbnail Hover or Collapsed Reveal/Open */}
-      {showDesktopDimOverlay && (
+      {!appFullscreen && showDesktopDimOverlay && (
         <div
           aria-hidden="true"
           onClick={() => {
@@ -2880,7 +2930,7 @@ const MainShell: React.FC = () => {
       )}
 
       {/* Left-Edge Hover Reveal Hotzone when Desktop Sidemenu is Collapsed */}
-      {!desktopSidebarOpen && (
+      {!appFullscreen && !desktopSidebarOpen && (
         <div
           onMouseEnter={() => {
             clearHoverIntentTimer();
@@ -2900,113 +2950,118 @@ const MainShell: React.FC = () => {
       )}
 
       {/* Smooth Collapsible, Thumbnail-Shrinkable & Resizable Desktop SuperNav Drawer */}
-      <aside
-        style={{
-          ...defaultThemeSidenavVars,
-          '--app-sidebar-w': `${effectiveDesktopSidebarWidth}px`,
-        } as React.CSSProperties}
-        onMouseEnter={() => {
-          clearHoverIntentTimer();
-          if (sidenavViewMode === 'thumbnail' && desktopSidebarOpen) {
-            hoverIntentTimerRef.current = window.setTimeout(() => {
-              setThumbnailHoverExpanded(true);
-              if (sidenavPrefs.dimBackground) {
-                setDesktopSidenavDimActive(true);
-              }
-            }, 45);
-          } else if (sidenavViewMode !== 'fixed' && sidenavPrefs.dimBackground && desktopSidebarOpen) {
-            setDesktopSidenavDimActive(true);
-          }
-        }}
-        onMouseLeave={() => {
-          clearHoverIntentTimer();
-          setDesktopSidenavDimActive(false);
-          if (sidenavViewMode === 'thumbnail') {
-            setThumbnailHoverExpanded(false);
-          }
-          if (collapsedHoverReveal) {
-            setCollapsedHoverReveal(false);
-            setDesktopSidebarOpen(false);
-          }
-          if (isSuperNavSplit && forceExpandAppsRail && superNavHoverPrefs.hoverToOpenSecondary) {
-            hoverIntentTimerRef.current = window.setTimeout(() => {
-              setForceExpandAppsRail(false);
-            }, 110);
-          }
-        }}
-        className={`relative z-30 no-print hidden lg:block shrink-0 h-full overflow-hidden border-r border-slate-200 dark:border-slate-800 ${
-          desktopSidebarOpen ? sidenavEdgeGlowClass : ''
-        } ${
-          isResizingSidebar
-            ? 'transition-none select-none'
-            : 'asan-drawer-ease will-change-[width,opacity]'
-        } ${
-          desktopSidebarOpen
-            ? 'lg:w-[var(--app-sidebar-w)] opacity-100 pointer-events-auto'
-            : 'lg:w-0 opacity-0 pointer-events-none'
-        }`}
-        aria-hidden={!desktopSidebarOpen}
-      >
-        <div
-          key={`desktop-sidenav-${desktopSidebarOpen ? sidenavAnimNonce : 'closed'}`}
-          style={{ width: 'var(--app-sidebar-w)' }}
-          className={`h-full shrink-0 asan-drawer-ease ${
-            desktopSidebarOpen ? sidenavAnimClass : 'opacity-0 pointer-events-none'
+      {!appFullscreen && (
+        <aside
+          style={{
+            ...defaultThemeSidenavVars,
+            '--app-sidebar-w': `${effectiveDesktopSidebarWidth}px`,
+          } as React.CSSProperties}
+          onMouseEnter={() => {
+            clearHoverIntentTimer();
+            if (sidenavViewMode === 'thumbnail' && desktopSidebarOpen) {
+              hoverIntentTimerRef.current = window.setTimeout(() => {
+                setThumbnailHoverExpanded(true);
+                if (sidenavPrefs.dimBackground) {
+                  setDesktopSidenavDimActive(true);
+                }
+              }, 45);
+            } else if (sidenavViewMode !== 'fixed' && sidenavPrefs.dimBackground && desktopSidebarOpen) {
+              setDesktopSidenavDimActive(true);
+            }
+          }}
+          onMouseLeave={() => {
+            clearHoverIntentTimer();
+            setDesktopSidenavDimActive(false);
+            if (sidenavViewMode === 'thumbnail') {
+              setThumbnailHoverExpanded(false);
+            }
+            if (collapsedHoverReveal) {
+              setCollapsedHoverReveal(false);
+              setDesktopSidebarOpen(false);
+            }
+            if (isSuperNavSplit && forceExpandAppsRail && superNavHoverPrefs.hoverToOpenSecondary) {
+              hoverIntentTimerRef.current = window.setTimeout(() => {
+                setForceExpandAppsRail(false);
+              }, 110);
+            }
+          }}
+          className={`relative z-30 no-print hidden lg:block shrink-0 h-full overflow-hidden border-r border-slate-200 dark:border-slate-800 ${
+            desktopSidebarOpen ? sidenavEdgeGlowClass : ''
+          } ${
+            isResizingSidebar
+              ? 'transition-none select-none'
+              : 'asan-drawer-ease will-change-[width,opacity]'
+          } ${
+            desktopSidebarOpen
+              ? 'lg:w-[var(--app-sidebar-w)] opacity-100 pointer-events-auto'
+              : 'lg:w-0 opacity-0 pointer-events-none'
           }`}
+          aria-hidden={!desktopSidebarOpen}
         >
-          {renderSidebarContent(false)}
-        </div>
-        {desktopSidebarOpen && !(sidenavViewMode === 'thumbnail' && !thumbnailHoverExpanded) && (
           <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize navigation sidebar"
-            title="Drag to resize sidebar · Double-click to reset width"
-            onPointerDown={handleStartSidebarResize}
-            onDoubleClick={() => setDesktopSidebarWidth(256)}
-            className="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize z-20 flex items-center justify-center group hover:bg-blue-500/30 active:bg-blue-500/50 transition-colors"
+            key={`desktop-sidenav-${desktopSidebarOpen ? sidenavAnimNonce : 'closed'}`}
+            style={{ width: 'var(--app-sidebar-w)' }}
+            className={`h-full shrink-0 asan-drawer-ease ${
+              desktopSidebarOpen ? sidenavAnimClass : 'opacity-0 pointer-events-none'
+            }`}
           >
-            <div className="w-0.5 h-10 rounded-full bg-slate-300 dark:bg-slate-700 opacity-0 group-hover:opacity-100 transition-opacity" />
+            {renderSidebarContent(false)}
           </div>
-        )}
-      </aside>
+          {desktopSidebarOpen && !(sidenavViewMode === 'thumbnail' && !thumbnailHoverExpanded) && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize navigation sidebar"
+              title="Drag to resize sidebar · Double-click to reset width"
+              onPointerDown={handleStartSidebarResize}
+              onDoubleClick={() => setDesktopSidebarWidth(256)}
+              className="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize z-20 flex items-center justify-center group hover:bg-blue-500/30 active:bg-blue-500/50 transition-colors"
+            >
+              <div className="w-0.5 h-10 rounded-full bg-slate-300 dark:bg-slate-700 opacity-0 group-hover:opacity-100 transition-opacity" />
+            </div>
+          )}
+        </aside>
+      )}
 
       {/* Smooth Slide/Zoom/Bounce/Elastic Mobile SuperNav Drawer */}
-      <div
-        className={`no-print fixed inset-0 z-50 flex lg:hidden transition-opacity duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-        }`}
-        aria-hidden={!mobileMenuOpen}
-      >
+      {!appFullscreen && (
         <div
-          style={{
-            backgroundColor: sidenavPrefs.dimBackground
-              ? `rgba(15, 23, 42, ${sidenavPrefs.dimOpacity})`
-              : 'rgba(15, 23, 42, 0.14)',
-          }}
-          className={`fixed inset-0 transition-[opacity,backdrop-filter] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            mobileMenuOpen
-              ? sidenavPrefs.dimBackground
-                ? 'opacity-100 backdrop-blur-[2px]'
-                : 'opacity-100 backdrop-blur-0'
-              : 'opacity-0 backdrop-blur-0'
+          className={`no-print fixed inset-0 z-50 flex lg:hidden transition-opacity duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
-          onClick={() => setMobileMenuOpen(false)}
-        />
-        <div
-          key={`mobile-sidenav-${mobileMenuOpen ? sidenavAnimNonce : 'closed'}`}
-          style={defaultThemeSidenavVars}
-          className={`relative z-10 h-full border-r border-slate-200 dark:border-slate-800 ${
-            isSuperNavSplit ? 'w-[88vw] max-w-[340px]' : 'w-64'
-          } ${mobileMenuOpen ? `${sidenavAnimClass} ${sidenavEdgeGlowClass} shadow-2xl` : '-translate-x-full opacity-90 shadow-none'}`}
+          aria-hidden={!mobileMenuOpen}
         >
-          {renderSidebarContent(true)}
+          <div
+            style={{
+              backgroundColor: sidenavPrefs.dimBackground
+                ? `rgba(15, 23, 42, ${sidenavPrefs.dimOpacity})`
+                : 'rgba(15, 23, 42, 0.14)',
+            }}
+            className={`fixed inset-0 transition-[opacity,backdrop-filter] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              mobileMenuOpen
+                ? sidenavPrefs.dimBackground
+                  ? 'opacity-100 backdrop-blur-[2px]'
+                  : 'opacity-100 backdrop-blur-0'
+                : 'opacity-0 backdrop-blur-0'
+            }`}
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div
+            key={`mobile-sidenav-${mobileMenuOpen ? sidenavAnimNonce : 'closed'}`}
+            style={defaultThemeSidenavVars}
+            className={`relative z-10 h-full border-r border-slate-200 dark:border-slate-800 ${
+              isSuperNavSplit ? 'w-[88vw] max-w-[340px]' : 'w-64'
+            } ${mobileMenuOpen ? `${sidenavAnimClass} ${sidenavEdgeGlowClass} shadow-2xl` : '-translate-x-full opacity-90 shadow-none'}`}
+          >
+            {renderSidebarContent(true)}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main Content Shell */}
       <div className="flex flex-1 flex-col min-w-0 min-h-0 h-full overflow-hidden">
         {/* Top Navbar: Breadcrumb | Advanced Search | Theme Toggle + Notifications + Switch/Plan */}
+        {!appFullscreen && (
         <header className="no-print shrink-0 z-30 flex flex-wrap items-center justify-between gap-2 sm:gap-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-6 py-2.5 sm:py-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 sm:flex-initial">
             <button
@@ -3195,6 +3250,15 @@ const MainShell: React.FC = () => {
                 <Moon className="h-4 w-4" />
               )}
             </button>
+            <button
+              type="button"
+              onClick={toggleAppFullscreen}
+              aria-label="Enter App Fullscreen"
+              title={`App Fullscreen (${generalActionShortcuts.toggleFullscreen || 'Alt+Shift+F'})`}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
 
             <div ref={bellRef} className="relative">
               <button
@@ -3359,13 +3423,18 @@ const MainShell: React.FC = () => {
             )}
           </div>
         </header>
+        )}
 
         <main
           ref={mainScrollRef}
           className="asan-main-scroll asan-scroll relative flex-1 min-h-0 overflow-y-auto overscroll-y-contain"
         >
           <div
-            className={`p-3 sm:p-5 lg:p-8 max-w-[1440px] w-full mx-auto ${
+            className={`${
+              appFullscreen
+                ? 'p-2 sm:p-4 lg:p-5 max-w-none w-full mx-auto'
+                : 'p-3 sm:p-5 lg:p-8 max-w-[1440px] w-full mx-auto'
+            } ${
               navTransition
                 ? navTransition.phase === 'exiting'
                   ? `asan-stage-out-${navTransition.effect}`
@@ -3962,6 +4031,10 @@ const MainShell: React.FC = () => {
           </div>
         </main>
       </div>
+
+      {appFullscreen && (
+        <FloatingFullscreenExit onExit={() => setAppFullscreen(false)} />
+      )}
 
       {/* Tech-Circles / Custom Loading Screen Gateway Portal Overlay */}
       {navTransition && (

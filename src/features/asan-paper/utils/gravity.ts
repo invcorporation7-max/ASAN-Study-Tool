@@ -43,7 +43,8 @@ export function isEnclosureRecommendedShape(category: string, shapeId: string): 
     shapeId.startsWith('mech-') ||
     shapeId.startsWith('fbd-') ||
     shapeId === 'inclined-pulley' ||
-    shapeId === 'phasor-diagram'
+    shapeId === 'phasor-diagram' ||
+    shapeId === 'linear-phasor'
   );
 }
 

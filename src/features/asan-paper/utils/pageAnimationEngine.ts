@@ -7,6 +7,7 @@ import {
 import {
   applyPhaseDegToShape,
   getPhaseDegFromShape,
+  isPhasorShapeId,
   isPhasorSyncCompatible,
   propagatePhasorSync,
 } from './phasorSync';
@@ -88,7 +89,7 @@ export function detectAvailableChannels(elements: BoardElement[]): DetectedChann
     if (sid === 'fbd-pendulum' || sid === 'fbd-spring-mass') {
       pendulumSpring++;
     }
-    if (sid === 'phasor-diagram' || sid === 'elec-ac-source') {
+    if (isPhasorShapeId(sid) || sid === 'elec-ac-source') {
       phasorAC++;
     }
   }
@@ -148,7 +149,7 @@ function applyNonGravityChannelsToList(
         patchParams = {
           ...(patchParams || el.params || {}),
           phaseAngle: Number(effPhaseDeg.toFixed(1)),
-          angle: conical ? amp : Number((amp * Math.sin(effRad)).toFixed(2)),
+          angle: conical ? amp : Number((amp * Math.cos(effRad)).toFixed(2)),
         };
       }
 
@@ -173,7 +174,7 @@ function applyNonGravityChannelsToList(
         };
       }
 
-      if (channels.phasorAC && sid === 'phasor-diagram') {
+      if (channels.phasorAC && isPhasorShapeId(sid)) {
         const baseOmega = el.params?.omegaT ?? 0;
         const speed = Math.max(0.2, Math.min(4, el.syncSpeed ?? 1));
         patchParams = {
@@ -209,7 +210,7 @@ function applyNonGravityChannelsToList(
   const propagatedIds = new Set<string>();
   if (channels.phasorAC) {
     const phasorDrivers = next.filter(
-      (c): c is ShapeElement => c.type === 'shape' && c.shapeId === 'phasor-diagram' && hasAnyLink(c)
+      (c): c is ShapeElement => c.type === 'shape' && isPhasorShapeId(c.shapeId) && hasAnyLink(c)
     );
     for (const driver of phasorDrivers) {
       if (propagatedIds.has(driver.id)) continue;
@@ -223,7 +224,7 @@ function applyNonGravityChannelsToList(
       (c): c is ShapeElement =>
         c.type === 'shape' &&
         isPhasorSyncCompatible(c.shapeId) &&
-        c.shapeId !== 'phasor-diagram' &&
+        !isPhasorShapeId(c.shapeId) &&
         hasAnyLink(c)
     );
     for (const driver of oscDrivers) {

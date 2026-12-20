@@ -58,6 +58,7 @@ import {
   getDefaultSyncAmplitude,
   getPhaseDegFromShape,
   getSyncPartnerIds,
+  isPhasorShapeId,
   isPhasorSyncCompatible,
 } from '../utils/phasorSync';
 import { DiagramSvgRenderer } from './DiagramSvgRenderer';
@@ -935,7 +936,7 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                         </div>
                       )}
 
-                      {sh.shapeId === 'phasor-diagram' && (
+                      {isPhasorShapeId(sh.shapeId) && (
                         <PhasorEditorPanel
                           shape={sh}
                           onUpdate={(next) => onUpdateElement(next, 'phasor-edit')}
@@ -1051,6 +1052,19 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                                   onUpdateElement({ ...sh, syncSpeed: v }, 'sync-speed')
                                 }
                               />
+                              {(isPhasorShapeId(sh.shapeId) || sh.shapeId === 'fbd-pendulum') && (
+                                <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-fuchsia-300 bg-white text-[10.5px] font-semibold text-fuchsia-950 cursor-pointer">
+                                  <span>Drag Phasor ↔ Pendulum</span>
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(sh.dragSyncEnabled)}
+                                    onChange={(e) =>
+                                      onUpdateElement({ ...sh, dragSyncEnabled: e.target.checked })
+                                    }
+                                    title="Drag directly on canvas to edit pendulum position or phasor angle"
+                                  />
+                                </label>
+                              )}
                             </div>
                           </div>
                         );

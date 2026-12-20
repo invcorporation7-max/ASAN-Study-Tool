@@ -18,7 +18,7 @@ const POINT_COLORS = ['#7C3AED', '#0284C7', '#059669', '#EA580C', '#DC2626', '#0
  */
 export const PhasorEditorPanel: React.FC<Props> = ({ shape, onUpdate }) => {
   const [labelsOpen, setLabelsOpen] = useState(false);
-  const mode = shape.phasorMode || 'circular';
+  const mode = shape.phasorMode || (shape.shapeId === 'linear-phasor' ? 'both' : 'circular');
   const cLbl: PhasorCustomLabels = shape.phasorCustomLabels || {};
   const pts: PhasorPoint[] = shape.phasorPoints || [];
 
@@ -61,24 +61,24 @@ export const PhasorEditorPanel: React.FC<Props> = ({ shape, onUpdate }) => {
 
   return (
     <div className="space-y-2.5">
-      {/* Mode Switcher: Circular / Linear / Both */}
+      {/* Mode Switcher: Circular / Linear / Circ → Lin ↓ */}
       <div className="p-2 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-          Phasor Type
+          Phasor Display Mode
         </div>
         <div className="grid grid-cols-3 gap-1">
           {(
             [
               { id: 'circular', label: 'Circular' },
               { id: 'linear', label: 'Linear' },
-              { id: 'both', label: 'Both' },
+              { id: 'both', label: 'Circ → Lin ↓' },
             ] as const
           ).map((opt) => (
             <button
               key={opt.id}
               type="button"
               onClick={() => onUpdate({ ...shape, phasorMode: opt.id })}
-              className={`py-1 rounded-md text-[10.5px] font-bold border transition-colors ${
+              className={`py-1 rounded-md text-[10px] font-bold border transition-colors ${
                 mode === opt.id
                   ? 'border-blue-600 bg-blue-600 text-white'
                   : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'

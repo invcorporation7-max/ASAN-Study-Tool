@@ -1,6 +1,12 @@
 import React from 'react';
 import type { ShapeElement } from '../types/board';
 import { getSetupParam } from '../data/setupParams';
+import {
+  buildSolid3DRenderData,
+  isSolid3DShape,
+  shadeHexColor,
+} from '../utils/solid3DEngine';
+import { CircuitSymbolSvg, isCircuitSymbolShape } from './CircuitSymbolSvg';
 
 interface Props {
   element: ShapeElement;
@@ -12,9 +18,13 @@ const PRESERVE_ASPECT_IDS = new Set([
   'inclined-pulley',
   'circle',
   'sphere',
+  'phasor-diagram',
 ]);
 
 export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
+  if (isCircuitSymbolShape(element.shapeId)) {
+    return <CircuitSymbolSvg element={element} />;
+  }
   const sid = element.shapeId;
   const mode = element.styleMode || 'solid';
   const stroke = element.strokeColor || '#0F172A';
@@ -31,7 +41,9 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
   const p = (k: string) => getSetupParam(sid, element.params, k);
 
   const preserveAspect =
-    PRESERVE_ASPECT_IDS.has(sid) || sid.startsWith('fbd-') ? 'xMidYMid meet' : 'none';
+    PRESERVE_ASPECT_IDS.has(sid) || isSolid3DShape(sid) || sid.startsWith('fbd-')
+      ? 'xMidYMid meet'
+      : 'none';
 
   const renderGeometry = (): React.ReactNode => {
     switch (sid) {
@@ -165,146 +177,189 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
           </g>
         );
 
-      // --- 3D SOLIDS ---
+      // --- 3D SOLIDS (TRUE INTERACTIVE 3D PROJECTION) ---
       case 'cube':
       case 'crystal-bcc':
-      case 'crystal-fcc': {
+      case 'crystal-fcc':
+      case 'cuboid':
+      case 'cylinder':
+      case 'cone':
+      case 'frustum':
+      case 'sphere':
+      case 'hemisphere':
+      case 'triangular-prism':
+      case 'square-pyramid':
+      case 'tetrahedron':
+      case 'octahedron': {
+        const yaw = p('yaw');
+        const pitch = p('pitch');
+        const roll = p('roll');
+        const persp = p('perspective');
+        const showHidden = !isMargin && (p('showHidden') !== 0 || isHollow);
+        const data = buildSolid3DRenderData(sid, yaw, pitch, roll, persp, showHidden, 100, 100, 56);
+        const baseFill = element.fillColor || '#BAE6FD';
+        const gradId = `sph-grad-${element.id}`;
+
         return (
           <g>
-            <rect x={36} y={60} width={96} height={96} fill={fill} fillOpacity={mode === 'solid' ? 0.65 : 0} stroke={stroke} strokeWidth={sw} />
-            <polygon points="36,60 72,30 168,30 132,60" fill={fill} fillOpacity={mode === 'solid' ? 0.85 : 0} stroke={stroke} strokeWidth={sw} />
-            <polygon points="132,60 168,30 168,126 132,156" fill={fill} fillOpacity={mode === 'solid' ? 0.5 : 0} stroke={stroke} strokeWidth={sw} />
-            {(isHollow || !isMargin) && (
-              <g stroke={stroke} strokeWidth={1.2} strokeDasharray="5 4" opacity={0.6}>
-                <line x1={72} y1={30} x2={72} y2={126} />
-                <line x1={72} y1={126} x2={36} y2={156} />
-                <line x1={72} y1={126} x2={168} y2={126} />
-              </g>
+            {sid === 'sphere' && mode === 'solid' && (
+              <defs>
+                <radialGradient id={gradId} cx="35%" cy="32%" r="68%">
+                  <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
+                  <stop offset="48%" stopColor={baseFill} stopOpacity="0.9" />
+                  <stop offset="100%" stopColor={shadeHexColor(baseFill, 0.56)} stopOpacity="0.95" />
+                </radialGradient>
+              </defs>
             )}
-            {sid === 'crystal-bcc' && !isMargin && (
-              <>
-                <circle cx={102} cy={93} r={10} fill="#DC2626" stroke="#FFFFFF" strokeWidth={1.5} />
-                {[[36,60],[132,60],[36,156],[132,156],[72,30],[168,30],[72,126],[168,126]].map(([cx,cy], i) => (
-                  <circle key={i} cx={cx} cy={cy} r={5} fill="#1D4ED8" stroke="#FFFFFF" strokeWidth={1.2} />
+
+            {/* Back hidden curves (sphere meridians / cylinder rings) */}
+            {showHidden &&
+              data.curves
+                .filter((c) => c.hidden)
+                .map((c, idx) => (
+                  <path
+                    key={`cb-${idx}`}
+                    d={c.d}
+                    fill="none"
+                    stroke={c.stroke || stroke}
+                    strokeWidth={c.strokeWidth || 1.1}
+                    strokeDasharray={c.dash || '4 3'}
+                    opacity={0.48}
+                  />
                 ))}
-              </>
+
+            {/* Sphere base shaded disc */}
+            {sid === 'sphere' && (
+              <circle
+                cx={100}
+                cy={100}
+                r={66}
+                fill={mode === 'solid' ? `url(#${gradId})` : 'none'}
+                stroke={stroke}
+                strokeWidth={sw}
+              />
             )}
-            {sid === 'crystal-fcc' && !isMargin && (
-              <>
-                {[[36,60],[132,60],[36,156],[132,156],[72,30],[168,30],[72,126],[168,126]].map(([cx,cy], i) => (
-                  <circle key={i} cx={cx} cy={cy} r={4.5} fill="#059669" stroke="#FFFFFF" strokeWidth={1.2} />
+
+            {/* Hidden back edges behind solid faces */}
+            {showHidden &&
+              mode !== 'solid' &&
+              data.edges
+                .filter((e) => e.hidden)
+                .map((e, idx) => (
+                  <line
+                    key={`eh-${idx}`}
+                    x1={e.x1}
+                    y1={e.y1}
+                    x2={e.x2}
+                    y2={e.y2}
+                    stroke={e.stroke || stroke}
+                    strokeWidth={e.strokeWidth || 1.2}
+                    strokeDasharray="4 3"
+                    opacity={0.55}
+                  />
                 ))}
-                {[[84,108],[102,45],[150,93],[120,78],[54,93],[102,141]].map(([cx,cy], i) => (
-                  <circle key={`f${i}`} cx={cx} cy={cy} r={6} fill="#F59E0B" stroke="#FFFFFF" strokeWidth={1.2} />
+
+            {/* Depth-sorted shaded faces */}
+            {mode === 'solid' &&
+              data.faces.map((f, idx) => {
+                const faceOpacity =
+                  sid === 'crystal-bcc' || sid === 'crystal-fcc'
+                    ? f.isBack
+                      ? 0.14
+                      : 0.24
+                    : f.isBack
+                      ? 0.22
+                      : 0.88;
+                const fillColor = f.fill || shadeHexColor(baseFill, f.shade);
+                return (
+                  <polygon
+                    key={`f-${idx}`}
+                    points={f.points}
+                    fill={fillColor}
+                    fillOpacity={faceOpacity}
+                    stroke={f.strokeWidth ? fillColor : 'none'}
+                    strokeWidth={f.strokeWidth || 0}
+                    strokeLinejoin="round"
+                  />
+                );
+              })}
+
+            {/* Hidden dashed edges overlay (semi-transparent through solid) */}
+            {showHidden &&
+              mode === 'solid' &&
+              data.edges
+                .filter((e) => e.hidden)
+                .map((e, idx) => (
+                  <line
+                    key={`ehs-${idx}`}
+                    x1={e.x1}
+                    y1={e.y1}
+                    x2={e.x2}
+                    y2={e.y2}
+                    stroke={e.stroke || stroke}
+                    strokeWidth={e.strokeWidth || 1.15}
+                    strokeDasharray="4 3"
+                    opacity={sid === 'crystal-bcc' || sid === 'crystal-fcc' ? 0.65 : 0.45}
+                  />
                 ))}
-              </>
-            )}
+
+            {/* Crystal lattice / center atoms depth-sorted */}
+            {!isMargin &&
+              data.atoms.map((a, idx) => (
+                <g key={`at-${idx}`}>
+                  <circle
+                    cx={a.cx}
+                    cy={a.cy}
+                    r={a.r}
+                    fill={a.fill}
+                    stroke="#FFFFFF"
+                    strokeWidth={1.3}
+                  />
+                  {a.r >= 5 && (
+                    <circle
+                      cx={a.cx - a.r * 0.28}
+                      cy={a.cy - a.r * 0.28}
+                      r={a.r * 0.28}
+                      fill={a.highlight}
+                      opacity={0.75}
+                    />
+                  )}
+                </g>
+              ))}
+
+            {/* Front solid curves */}
+            {data.curves
+              .filter((c) => !c.hidden)
+              .map((c, idx) => (
+                <path
+                  key={`cf-${idx}`}
+                  d={c.d}
+                  fill="none"
+                  stroke={c.stroke || stroke}
+                  strokeWidth={c.strokeWidth || sw * 0.85}
+                  strokeDasharray={c.dash}
+                  strokeLinecap="round"
+                />
+              ))}
+
+            {/* Front visible edges */}
+            {data.edges
+              .filter((e) => !e.hidden)
+              .map((e, idx) => (
+                <line
+                  key={`ef-${idx}`}
+                  x1={e.x1}
+                  y1={e.y1}
+                  x2={e.x2}
+                  y2={e.y2}
+                  stroke={e.stroke || stroke}
+                  strokeWidth={e.strokeWidth || sw}
+                  strokeLinecap="round"
+                />
+              ))}
           </g>
         );
       }
-      case 'cuboid':
-        return (
-          <g>
-            <rect x={24} y={66} width={118} height={88} fill={fill} fillOpacity={mode === 'solid' ? 0.65 : 0} stroke={stroke} strokeWidth={sw} />
-            <polygon points="24,66 64,36 182,36 142,66" fill={fill} fillOpacity={mode === 'solid' ? 0.85 : 0} stroke={stroke} strokeWidth={sw} />
-            <polygon points="142,66 182,36 182,124 142,154" fill={fill} fillOpacity={mode === 'solid' ? 0.5 : 0} stroke={stroke} strokeWidth={sw} />
-            {!isMargin && (
-              <g stroke={stroke} strokeWidth={1.2} strokeDasharray="5 4" opacity={0.55}>
-                <line x1={64} y1={36} x2={64} y2={124} />
-                <line x1={64} y1={124} x2={24} y2={154} />
-                <line x1={64} y1={124} x2={182} y2={124} />
-              </g>
-            )}
-          </g>
-        );
-      case 'cylinder':
-        return (
-          <g>
-            <path d="M 44 42 L 44 156 A 56 20 0 0 0 156 156 L 156 42 Z" fill={fill} stroke={stroke} strokeWidth={sw} />
-            <ellipse cx={100} cy={42} rx={56} ry={20} fill={fill} stroke={stroke} strokeWidth={sw} />
-            {!isMargin && (
-              <path d="M 44 156 A 56 20 0 0 1 156 156" fill="none" stroke={stroke} strokeWidth={1.2} strokeDasharray="4 4" opacity={0.6} />
-            )}
-          </g>
-        );
-      case 'cone':
-        return (
-          <g>
-            <polygon points="100,24 38,158 162,158" fill={fill} stroke={stroke} strokeWidth={sw} />
-            <ellipse cx={100} cy={158} rx={62} ry={18} fill={fill} stroke={stroke} strokeWidth={sw} />
-            {!isMargin && <line x1={100} y1={24} x2={100} y2={158} stroke={stroke} strokeWidth={1.2} strokeDasharray="4 3" />}
-          </g>
-        );
-      case 'frustum':
-        return (
-          <g>
-            <polygon points="64,38 136,38 168,158 32,158" fill={fill} stroke={stroke} strokeWidth={sw} />
-            <ellipse cx={100} cy={38} rx={36} ry={12} fill={fill} stroke={stroke} strokeWidth={sw} />
-            <ellipse cx={100} cy={158} rx={68} ry={18} fill={fill} stroke={stroke} strokeWidth={sw} />
-            {!isMargin && <line x1={100} y1={38} x2={100} y2={158} stroke={stroke} strokeWidth={1.2} strokeDasharray="4 3" />}
-          </g>
-        );
-      case 'sphere':
-        return (
-          <g>
-            <circle cx={100} cy={100} r={72} fill={fill} stroke={stroke} strokeWidth={sw} />
-            {!isMargin && (
-              <>
-                <ellipse cx={100} cy={100} rx={72} ry={22} fill="none" stroke={stroke} strokeWidth={1.3} strokeDasharray="5 4" />
-                <line x1={100} y1={100} x2={172} y2={100} stroke="#DC2626" strokeWidth={1.5} />
-                <circle cx={100} cy={100} r={3} fill={stroke} />
-              </>
-            )}
-          </g>
-        );
-      case 'hemisphere':
-        return (
-          <g>
-            <path d="M 28 70 A 72 72 0 0 0 172 70 Z" fill={fill} stroke={stroke} strokeWidth={sw} />
-            <ellipse cx={100} cy={70} rx={72} ry={22} fill={fill} stroke={stroke} strokeWidth={sw} />
-          </g>
-        );
-      case 'triangular-prism':
-        return (
-          <g>
-            <polygon points="56,36 26,154 96,154" fill={fill} stroke={stroke} strokeWidth={sw} />
-            <polygon points="56,36 144,36 174,154 96,154" fill={fill} fillOpacity={mode === 'solid' ? 0.7 : 0} stroke={stroke} strokeWidth={sw} />
-            {!isMargin && (
-              <line x1={26} y1={154} x2={114} y2={154} stroke={stroke} strokeWidth={1.2} strokeDasharray="4 4" />
-            )}
-          </g>
-        );
-      case 'square-pyramid':
-        return (
-          <g>
-            <polygon points="48,146 138,146 168,172 24,172" fill={fill} stroke={stroke} strokeWidth={sw} />
-            <polygon points="100,24 24,172 138,146" fill={fill} fillOpacity={mode === 'solid' ? 0.7 : 0} stroke={stroke} strokeWidth={sw} />
-            <line x1={100} y1={24} x2={168} y2={172} stroke={stroke} strokeWidth={sw} />
-            {!isMargin && <line x1={100} y1={24} x2={96} y2={158} stroke={stroke} strokeWidth={1.2} strokeDasharray="4 3" />}
-          </g>
-        );
-      case 'tetrahedron':
-        return (
-          <g>
-            <polygon points="100,24 26,164 146,174 176,128" fill={fill} stroke={stroke} strokeWidth={sw} />
-            <line x1={100} y1={24} x2={146} y2={174} stroke={stroke} strokeWidth={sw} />
-            {!isMargin && <line x1={26} y1={164} x2={176} y2={128} stroke={stroke} strokeWidth={1.2} strokeDasharray="5 4" />}
-          </g>
-        );
-      case 'octahedron':
-        return (
-          <g>
-            <polygon points="100,18 32,100 100,182 168,100" fill={fill} stroke={stroke} strokeWidth={sw} />
-            {!isMargin && (
-              <>
-                <polyline points="32,100 90,118 168,100" fill="none" stroke={stroke} strokeWidth={1.5} />
-                <polyline points="32,100 112,84 168,100" fill="none" stroke={stroke} strokeWidth={1.2} strokeDasharray="4 4" />
-                <line x1={100} y1={18} x2={90} y2={118} stroke={stroke} strokeWidth={1.4} />
-                <line x1={100} y1={182} x2={90} y2={118} stroke={stroke} strokeWidth={1.4} />
-              </>
-            )}
-          </g>
-        );
 
       // --- PHYSICS OPTICS ---
       case 'convex-lens': {
@@ -570,6 +625,9 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
               <ellipse cx={100} cy={28 + 112 * Math.cos(ang)} rx={112 * Math.sin(ang)} ry={14} fill="none" stroke="#7C3AED" strokeWidth={1.4} strokeDasharray="4 3" />
             )}
             <line x1={100} y1={28} x2={bx} y2={by} stroke={stroke} strokeWidth={2} />
+            {!isMargin && (
+              <circle cx={bx} cy={by} r={18.5} fill="none" stroke="#7C3AED" strokeWidth={1.1} strokeDasharray="3 2.5" opacity={0.55} />
+            )}
             <circle cx={bx} cy={by} r={14} fill={fill} stroke={stroke} strokeWidth={sw} />
           </g>
         );
@@ -702,17 +760,207 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
         const wr = p('widthRatio') || 80;
         const bw = (150 * wr) / 100;
         const bx = 100 - bw / 2;
+        const mVal = p('mass');
         return (
           <g>
-            {hasHook && <circle cx={100} cy={28} r={9} fill="none" stroke={stroke} strokeWidth={2.5} />}
+            {hasHook && <circle cx={100} cy={28} r={9} fill="#FFFFFF" stroke={stroke} strokeWidth={2.5} />}
             <rect x={bx} y={44} width={bw} height={126} rx={6} fill={fill} stroke={stroke} strokeWidth={sw} />
+            {!isMargin && (
+              <>
+                <circle cx={100} cy={170} r={5} fill="#FFFFFF" stroke={stroke} strokeWidth={1.8} />
+                <circle cx={bx} cy={108} r={5} fill="#FFFFFF" stroke={stroke} strokeWidth={1.8} />
+                <circle cx={bx + bw} cy={108} r={5} fill="#FFFFFF" stroke={stroke} strokeWidth={1.8} />
+                <text
+                  x={100}
+                  y={146}
+                  textAnchor="middle"
+                  fontSize={18}
+                  fontWeight={700}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fill="#0F172A"
+                >
+                  {`${Number.isInteger(mVal) ? mVal : mVal.toFixed(1)} kg`}
+                </text>
+              </>
+            )}
           </g>
         );
       }
-      case 'mech-wedge': {
+      case 'mech-mass-multi': {
+        const showHooks = p('showHooks') === 1;
+        const mVal = p('mass');
+        const hookPts: [number, number][] = [
+          [52, 16], [100, 16], [148, 16],
+          [52, 184], [100, 184], [148, 184],
+          [12, 58], [12, 100], [12, 142],
+          [188, 58], [188, 100], [188, 142],
+        ];
+        return (
+          <g>
+            <rect x={22} y={24} width={156} height={152} rx={10} fill={fill} stroke={stroke} strokeWidth={sw + 0.4} />
+            {!isMargin && (
+              <>
+                <rect x={34} y={36} width={132} height={128} rx={6} fill="none" stroke={stroke} strokeWidth={1} strokeOpacity={0.28} />
+                <text
+                  x={100}
+                  y={96}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fontSize={26}
+                  fontWeight={800}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fill="#0F172A"
+                >
+                  {`${Number.isInteger(mVal) ? mVal : mVal.toFixed(1)} kg`}
+                </text>
+                <text
+                  x={100}
+                  y={128}
+                  textAnchor="middle"
+                  fontSize={13}
+                  fontWeight={700}
+                  fontFamily="DM Sans, sans-serif"
+                  fill="#1D4ED8"
+                >
+                  12-PORT MASS
+                </text>
+              </>
+            )}
+            {showHooks &&
+              hookPts.map(([hx, hy], idx) => (
+                <g key={idx}>
+                  <circle cx={hx} cy={hy} r={6.5} fill="#FFFFFF" stroke="#1D4ED8" strokeWidth={2.2} />
+                  <circle cx={hx} cy={hy} r={2} fill="#1D4ED8" />
+                </g>
+              ))}
+          </g>
+        );
+      }
+      case 'mech-wedge':
+      case 'mech-inclined-plane': {
+        const isPlane = sid === 'mech-inclined-plane';
+        const deg = Math.max(10, Math.min(70, p('inclineAngle') || 30));
         const flipped = p('flipped') === 1;
-        const pts = flipped ? '164,48 24,172 176,172' : '36,48 24,172 176,172';
-        return <polygon points={pts} fill={fill} stroke={stroke} strokeWidth={sw} />;
+        const mu = p('frictionMu') || 0;
+        const showFloor = !isPlane || p('showFloor') === 1;
+        const rad = (deg * Math.PI) / 180;
+        const baseY = 172;
+        const xMin = 20;
+        const xMax = 180;
+        const h = Math.min(138, (xMax - xMin) * Math.tan(rad));
+        const peakY = baseY - h;
+        const runX = h / Math.max(0.1, Math.tan(rad));
+        const peakX = flipped ? xMax : xMin;
+        const toeX = flipped ? Math.max(xMin, xMax - runX) : Math.min(xMax, xMin + runX);
+        const dir = flipped ? 1 : -1; // direction from toe to right-angle corner along base
+        const arcR = Math.min(34, Math.abs(toeX - peakX) * 0.34, h * 0.55);
+        const arcX1 = toeX + dir * arcR;
+        const arcY1 = baseY;
+        const arcX2 = toeX + dir * arcR * Math.cos(rad);
+        const arcY2 = baseY - arcR * Math.sin(rad);
+        const sweep = flipped ? 1 : 0;
+        const lblX = toeX + dir * (arcR + 18) * Math.cos(rad * 0.5);
+        const lblY = baseY - (arcR + 14) * Math.sin(rad * 0.5);
+        const raSize = Math.min(14, h * 0.25);
+        const raX = flipped ? peakX - raSize : peakX + raSize;
+        const midSlopeX = (peakX + toeX) / 2;
+        const midSlopeY = (peakY + baseY) / 2;
+        const hatchCount = 10;
+        return (
+          <g>
+            {/* Wedge / inclined plane body */}
+            <polygon
+              points={`${peakX},${peakY} ${peakX},${baseY} ${toeX},${baseY}`}
+              fill={fill}
+              stroke={stroke}
+              strokeWidth={sw + 0.3}
+              strokeLinejoin="round"
+            />
+            {/* Rough surface ticks when friction > 0 */}
+            {mu > 0 && !isMargin && (
+              <line
+                x1={peakX}
+                y1={peakY}
+                x2={toeX}
+                y2={baseY}
+                stroke="#B45309"
+                strokeWidth={3.2}
+                strokeDasharray="6 5"
+                strokeLinecap="round"
+                opacity={0.75}
+              />
+            )}
+            {/* Hatched ground floor for fixed inclined plane (or reference floor for wedge) */}
+            {showFloor && (
+              <g>
+                <line x1={8} y1={baseY} x2={192} y2={baseY} stroke={stroke} strokeWidth={2.8} strokeLinecap="round" />
+                {isPlane &&
+                  Array.from({ length: hatchCount }).map((_, i) => {
+                    const hx = 14 + i * 18;
+                    return (
+                      <line
+                        key={i}
+                        x1={hx}
+                        y1={baseY}
+                        x2={hx - 9}
+                        y2={baseY + 12}
+                        stroke={stroke}
+                        strokeWidth={1.3}
+                        opacity={0.55}
+                      />
+                    );
+                  })}
+              </g>
+            )}
+            {!isMargin && (
+              <>
+                {/* Right-angle marker */}
+                <polyline
+                  points={`${raX},${baseY} ${raX},${baseY - raSize} ${peakX},${baseY - raSize}`}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={1.4}
+                  opacity={0.75}
+                />
+                {/* Angle arc + live degrees */}
+                <path
+                  d={`M ${arcX1} ${arcY1} A ${arcR} ${arcR} 0 0 ${sweep} ${arcX2} ${arcY2}`}
+                  fill="none"
+                  stroke="#1D4ED8"
+                  strokeWidth={1.8}
+                />
+                <text
+                  x={lblX}
+                  y={lblY}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fontSize={14}
+                  fontWeight={700}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fill="#1D4ED8"
+                >
+                  {`${Math.round(deg)}°`}
+                </text>
+                {/* Friction / Mass badge inside wedge body */}
+                <text
+                  x={flipped ? peakX - Math.abs(peakX - toeX) * 0.28 : peakX + Math.abs(toeX - peakX) * 0.28}
+                  y={baseY - h * 0.26}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fontSize={13}
+                  fontWeight={700}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fill="#334155"
+                >
+                  {isPlane ? (mu > 0 ? `μ=${mu.toFixed(2)}` : 'Smooth') : `M=${p('mass') || 10}kg`}
+                </text>
+                {/* Pulley mount pin marker at apex */}
+                <circle cx={peakX} cy={peakY} r={4} fill="#E11D48" stroke="#FFFFFF" strokeWidth={1.4} />
+                <circle cx={midSlopeX} cy={midSlopeY} r={3} fill="#1D4ED8" opacity={0.45} />
+              </>
+            )}
+          </g>
+        );
       }
       case 'mech-rod': {
         const pivotPct = p('pivotPos') / 100;
@@ -744,6 +992,61 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
         d += ` L ${x2 - 10} 100 L ${x2} 100`;
         return <path d={d} fill="none" stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />;
       }
+      case 'mech-anchor': {
+        const side = p('mountSide');
+        const rotDeg = side === 1 ? 180 : side === 2 ? -90 : 0;
+        return (
+          <g transform={`rotate(${rotDeg} 100 100)`}>
+            {/* Wall/Ceiling beam */}
+            <rect x={28} y={24} width={144} height={24} rx={3} fill={fill} stroke={stroke} strokeWidth={sw} />
+            {/* Hatch lines */}
+            {[-48, -28, -8, 12, 32, 52].map((dx) => (
+              <line key={dx} x1={100 + dx} y1={24} x2={100 + dx + 14} y2={48} stroke={stroke} strokeWidth={1.3} opacity={0.55} />
+            ))}
+            {/* Stem & tie ring */}
+            <line x1={100} y1={48} x2={100} y2={128} stroke={stroke} strokeWidth={5} strokeLinecap="round" />
+            <circle cx={100} cy={146} r={18} fill="#FFFFFF" stroke="#E11D48" strokeWidth={4} />
+            <circle cx={100} cy={146} r={5} fill="#E11D48" />
+          </g>
+        );
+      }
+      case 'mech-knot': {
+        const r = Math.max(18, p('ringRadius') || 34);
+        return (
+          <g>
+            <circle cx={100} cy={100} r={r + 12} fill="#FEF3C7" fillOpacity={0.55} stroke="#7C3AED" strokeWidth={2} strokeDasharray="6 4" />
+            <circle cx={100} cy={100} r={r} fill={fill} stroke={stroke} strokeWidth={3.5} />
+            <circle cx={100} cy={100} r={Math.max(8, r * 0.42)} fill="#7C3AED" />
+          </g>
+        );
+      }
+      case 'mech-fixed-support': {
+        const h = p('beamThickness') || 44;
+        const y0 = 100 - h / 2;
+        return (
+          <g>
+            <rect x={8} y={y0} width={184} height={h} rx={4} fill={fill} stroke={stroke} strokeWidth={sw} />
+            {Array.from({ length: 12 }).map((_, i) => (
+              <line
+                key={i}
+                x1={16 + i * 16}
+                y1={y0}
+                x2={26 + i * 16}
+                y2={y0 + h}
+                stroke={stroke}
+                strokeWidth={1.2}
+                opacity={0.45}
+              />
+            ))}
+            {[28, 64, 100, 136, 172].map((px) => (
+              <circle key={px} cx={px} cy={156} r={7} fill="#E11D48" stroke="#FFFFFF" strokeWidth={2} />
+            ))}
+            {[28, 64, 100, 136, 172].map((px) => (
+              <line key={`s-${px}`} x1={px} y1={y0 + h} x2={px} y2={150} stroke={stroke} strokeWidth={2.4} />
+            ))}
+          </g>
+        );
+      }
 
       // --- CIRCUITS ---
       case 'wheatstone-bridge':
@@ -765,6 +1068,390 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
             <circle cx={100} cy={156} r={16} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />
           </g>
         );
+      case 'phasor-diagram': {
+        const vr = p('vr');
+        const vl = p('vl');
+        const vc = p('vc');
+        const omegaDeg = p('omegaT');
+        const showProj = p('showProjections') !== 0;
+        const showRes = p('showResultant') !== 0;
+        const showAxes = p('showAxes') !== 0;
+        const pMode = element.phasorMode || 'circular';
+        const cLbl = element.phasorCustomLabels || {};
+        const customPts = (element.phasorPoints || []).filter((pt) => pt.visible !== false);
+
+        const lblTitle = cLbl.title ?? (pMode === 'linear' ? 'Linear Phasor' : pMode === 'both' ? 'Circular ↔ Linear' : 'LCR Phasor');
+        const lblVR = cLbl.vr ?? 'V_R';
+        const lblVL = cLbl.vl ?? 'V_L';
+        const lblVC = cLbl.vc ?? 'V_C';
+        const lblRes = cLbl.resultant ?? 'V';
+        const lblAxisX = cLbl.axisX ?? 'Re (+x)';
+        const lblAxisY = cLbl.axisY ?? '+j';
+        const lblProj = cLbl.projection ?? 'P';
+        const lblNegAmp = cLbl.negAmp ?? '−A';
+        const lblPosAmp = cLbl.posAmp ?? '+A';
+        const lblOrigin = cLbl.origin ?? 'O';
+
+        const vNet = vl - vc;
+        const vRes = Math.hypot(vr, vNet);
+        const maxMag = Math.max(85, vr, vl, vc, vRes, ...customPts.map((cp) => cp.magnitude), 1);
+        const th = (-omegaDeg * Math.PI) / 180; // CCW positive mathematically
+
+        const drawArrow = (
+          x1: number,
+          y1: number,
+          x2: number,
+          y2: number,
+          color: string,
+          width = 2.2,
+          dashArr?: string,
+          keyStr?: string
+        ) => {
+          const len = Math.hypot(x2 - x1, y2 - y1);
+          if (len < 3) return null;
+          const ang = Math.atan2(y2 - y1, x2 - x1);
+          const head = Math.min(8, Math.max(5, len * 0.25));
+          const ax1 = x2 - head * Math.cos(ang - 0.45);
+          const ay1 = y2 - head * Math.sin(ang - 0.45);
+          const ax2 = x2 - head * Math.cos(ang + 0.45);
+          const ay2 = y2 - head * Math.sin(ang + 0.45);
+          return (
+            <g key={keyStr}>
+              <line
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={color}
+                strokeWidth={width}
+                strokeDasharray={dashArr}
+                strokeLinecap="round"
+              />
+              <polygon points={`${x2},${y2} ${ax1},${ay1} ${ax2},${ay2}`} fill={color} />
+            </g>
+          );
+        };
+
+        const labelAt = (x: number, y: number, text: string, color: string, dy = 0, keyStr?: string, fSize = 9.5) => (
+          <text
+            key={keyStr}
+            x={x}
+            y={y + dy}
+            fontSize={fSize}
+            fontWeight={700}
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fill={color}
+            fontFamily="IBM Plex Mono, monospace"
+            stroke="#FFFFFF"
+            strokeWidth={2.8}
+            paintOrder="stroke"
+          >
+            {text}
+          </text>
+        );
+
+        const arcPath = (cx: number, cy: number, radiusPx: number, aStart: number, aEnd: number) => {
+          const sx = cx + radiusPx * Math.cos(aStart);
+          const sy = cy + radiusPx * Math.sin(aStart);
+          const ex = cx + radiusPx * Math.cos(aEnd);
+          const ey = cy + radiusPx * Math.sin(aEnd);
+          const sweep = aEnd < aStart ? 0 : 1;
+          const large = Math.abs(aEnd - aStart) > Math.PI ? 1 : 0;
+          return `M ${sx.toFixed(1)} ${sy.toFixed(1)} A ${radiusPx} ${radiusPx} 0 ${large} ${sweep} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+        };
+
+        // --- LINEAR SHM PHASOR MODE ---
+        if (pMode === 'linear') {
+          const xL = 28;
+          const xR = 172;
+          const cx = 100;
+          const yTrack = 102;
+          const halfSpan = (xR - xL) / 2;
+          const normSin = Math.sin((omegaDeg * Math.PI) / 180);
+          const normCos = Math.cos((omegaDeg * Math.PI) / 180);
+          const px = cx + halfSpan * normSin;
+          const pyWaveBase = 148;
+          const wavePts = Array.from({ length: 42 }, (_, i) => {
+            const u = i / 41;
+            const wx = xL + u * (xR - xL);
+            const wy = pyWaveBase - Math.sin(u * Math.PI * 2 + (omegaDeg * Math.PI) / 180) * 18;
+            return `${i === 0 ? 'M' : 'L'} ${wx.toFixed(1)} ${wy.toFixed(1)}`;
+          }).join(' ');
+          const vDir = normCos >= 0 ? 1 : -1;
+          const velLen = Math.max(10, Math.abs(normCos) * 26);
+
+          return (
+            <g>
+              {mode === 'solid' && (
+                <rect x={6} y={6} width={188} height={188} rx={10} fill={fill} fillOpacity={0.32} stroke="#CBD5E1" strokeWidth={1} />
+              )}
+              {labelAt(100, 20, `${lblTitle} · ωt=${Math.round(omegaDeg)}°`, '#0F172A', 0, 'lbl-title')}
+              {/* Linear guide axis + scale ticks */}
+              {showAxes && (
+                <g>
+                  <line x1={xL - 8} y1={yTrack} x2={xR + 8} y2={yTrack} stroke="#64748B" strokeWidth={1.6} />
+                  {[-1, -0.5, 0, 0.5, 1].map((frac) => {
+                    const tx = cx + frac * halfSpan;
+                    return (
+                      <line
+                        key={frac}
+                        x1={tx}
+                        y1={yTrack - (frac === 0 ? 14 : 6)}
+                        x2={tx}
+                        y2={yTrack + (frac === 0 ? 14 : 6)}
+                        stroke={frac === 0 ? '#0F172A' : '#94A3B8'}
+                        strokeWidth={frac === 0 ? 1.6 : 1}
+                      />
+                    );
+                  })}
+                  {labelAt(xL, yTrack + 22, lblNegAmp, '#475569', 0, 'lin-neg', 9)}
+                  {labelAt(cx, yTrack + 22, lblOrigin, '#0F172A', 0, 'lin-org', 9)}
+                  {labelAt(xR, yTrack + 22, lblPosAmp, '#475569', 0, 'lin-pos', 9)}
+                  <text x={xR + 2} y={yTrack - 10} fontSize={7.5} fill="#64748B" textAnchor="end" fontFamily="IBM Plex Mono, monospace">
+                    {lblAxisX}
+                  </text>
+                </g>
+              )}
+
+              {/* Spring/displacement bar from equilibrium O to live dot P */}
+              <line x1={cx} y1={yTrack} x2={px} y2={yTrack} stroke="#7C3AED" strokeWidth={4.5} strokeLinecap="round" opacity={0.45} />
+
+              {/* Custom editable points projected linearly */}
+              {customPts.map((cp) => {
+                const cFrac = Math.sin((cp.angleDeg * Math.PI) / 180) * Math.min(1, cp.magnitude / Math.max(1, maxMag));
+                const cxPt = cx + halfSpan * cFrac;
+                return (
+                  <g key={cp.id}>
+                    <line x1={cxPt} y1={yTrack - 18} x2={cxPt} y2={yTrack + 10} stroke={cp.color} strokeWidth={1.1} strokeDasharray="2 2" />
+                    <circle cx={cxPt} cy={yTrack} r={4.5} fill={cp.color} stroke="#FFFFFF" strokeWidth={1.4} />
+                    {labelAt(cxPt, yTrack - 25, cp.label, cp.color, 0, `pt-${cp.id}`, 8.5)}
+                  </g>
+                );
+              })}
+
+              {/* Instantaneous velocity arrow */}
+              {showProj && drawArrow(px, yTrack - 14, px + vDir * velLen, yTrack - 14, '#059669', 1.8, undefined, 'lin-vel')}
+
+              {/* Live draggable projection dot P */}
+              <circle cx={px} cy={yTrack} r={11} fill="#7C3AED" fillOpacity={0.14} stroke="#7C3AED" strokeWidth={1.2} strokeDasharray="2 2" />
+              <circle cx={px} cy={yTrack} r={6} fill="#DC2626" stroke="#FFFFFF" strokeWidth={1.8} />
+              {labelAt(px, yTrack - 28, `${lblProj} (${Math.round(normSin * 100)}%)`, '#B91C1C', 0, 'lin-p', 8.5)}
+
+              {/* Bottom reference sine wave strip */}
+              {showProj && (
+                <g>
+                  <line x1={xL} y1={pyWaveBase} x2={xR} y2={pyWaveBase} stroke="#CBD5E1" strokeWidth={1} strokeDasharray="3 3" />
+                  <path d={wavePts} fill="none" stroke="#2563EB" strokeWidth={1.8} />
+                  <line x1={px} y1={yTrack + 6} x2={px} y2={pyWaveBase - 18} stroke="#DC2626" strokeWidth={1} strokeDasharray="2 2" opacity={0.55} />
+                  <circle cx={xL} cy={pyWaveBase - normSin * 18} r={3.5} fill="#2563EB" />
+                </g>
+              )}
+              <text x={100} y={182} fontSize={8.5} fontWeight={600} fill="#475569" textAnchor="middle" fontFamily="IBM Plex Mono, monospace">
+                {`x = A sin(ωt) = ${(normSin).toFixed(2)}A`}
+              </text>
+            </g>
+          );
+        }
+
+        // --- BOTH MODE: CIRCULAR PHASOR (LEFT) ↔ LINEAR SHM TRACK (RIGHT) ---
+        if (pMode === 'both') {
+          const cx = 62;
+          const cy = 104;
+          const rOrb = 44;
+          const tx = cx + rOrb * Math.cos(th);
+          const ty = cy + rOrb * Math.sin(th);
+          const xLin = 152;
+          const yTop = cy - rOrb;
+          const yBot = cy + rOrb;
+
+          return (
+            <g>
+              {mode === 'solid' && (
+                <rect x={6} y={6} width={188} height={188} rx={10} fill={fill} fillOpacity={0.32} stroke="#CBD5E1" strokeWidth={1} />
+              )}
+              {labelAt(100, 19, `${lblTitle} · ωt=${Math.round(omegaDeg)}°`, '#0F172A', 0, 'lbl-title', 9)}
+
+              {/* Left circular phasor axes & orbit */}
+              {showAxes && (
+                <g>
+                  <line x1={cx - rOrb - 8} y1={cy} x2={cx + rOrb + 8} y2={cy} stroke="#94A3B8" strokeWidth={1} />
+                  <line x1={cx} y1={cy - rOrb - 10} x2={cx} y2={cy + rOrb + 10} stroke="#94A3B8" strokeWidth={1} />
+                  <circle cx={cx} cy={cy} r={rOrb} fill="none" stroke="#64748B" strokeWidth={1.1} strokeDasharray="3 3" />
+                </g>
+              )}
+
+              {/* Right vertical linear SHM track */}
+              <line x1={xLin} y1={yTop - 6} x2={xLin} y2={yBot + 6} stroke="#64748B" strokeWidth={1.8} />
+              <line x1={xLin - 7} y1={yTop} x2={xLin + 7} y2={yTop} stroke="#94A3B8" strokeWidth={1.2} />
+              <line x1={xLin - 9} y1={cy} x2={xLin + 9} y2={cy} stroke="#0F172A" strokeWidth={1.4} />
+              <line x1={xLin - 7} y1={yBot} x2={xLin + 7} y2={yBot} stroke="#94A3B8" strokeWidth={1.2} />
+              {labelAt(xLin + 17, yTop, lblPosAmp, '#475569', 0, 'b-pos', 8)}
+              {labelAt(xLin + 14, cy, lblOrigin, '#0F172A', 0, 'b-org', 8)}
+              {labelAt(xLin + 17, yBot, lblNegAmp, '#475569', 0, 'b-neg', 8)}
+
+              {/* Live horizontal projection connector linking Circular ↔ Linear! */}
+              <line x1={tx} y1={ty} x2={xLin} y2={ty} stroke="#7C3AED" strokeWidth={1.3} strokeDasharray="4 3" />
+
+              {/* Custom editable points on BOTH circle & linear track */}
+              {customPts.map((cp) => {
+                const cTh = (-cp.angleDeg * Math.PI) / 180;
+                const rr = rOrb * Math.min(1, cp.magnitude / Math.max(1, maxMag));
+                const cpx = cx + rr * Math.cos(cTh);
+                const cpy = cy + rr * Math.sin(cTh);
+                return (
+                  <g key={cp.id}>
+                    <line x1={cx} y1={cy} x2={cpx} y2={cpy} stroke={cp.color} strokeWidth={1.2} strokeDasharray="2 2" />
+                    <line x1={cpx} y1={cpy} x2={xLin} y2={cpy} stroke={cp.color} strokeWidth={0.9} strokeDasharray="2 3" opacity={0.5} />
+                    <circle cx={cpx} cy={cpy} r={3.8} fill={cp.color} stroke="#FFFFFF" strokeWidth={1.2} />
+                    <circle cx={xLin} cy={cpy} r={3.5} fill={cp.color} stroke="#FFFFFF" strokeWidth={1.1} />
+                    {labelAt(cpx, cpy - 9, cp.label, cp.color, 0, `bp-${cp.id}`, 8)}
+                  </g>
+                );
+              })}
+
+              {/* Main rotating vector + drag handle */}
+              {drawArrow(cx, cy, tx, ty, '#DC2626', 2.6, undefined, 'b-vec')}
+              <circle cx={tx} cy={ty} r={8.5} fill="#DC2626" fillOpacity={0.15} stroke="#DC2626" strokeWidth={1.1} strokeDasharray="2 2" />
+              <circle cx={cx} cy={cy} r={3} fill="#0F172A" />
+
+              {/* Linear projection dot P */}
+              <circle cx={xLin} cy={ty} r={8} fill="#7C3AED" fillOpacity={0.15} stroke="#7C3AED" strokeWidth={1.1} strokeDasharray="2 2" />
+              <circle cx={xLin} cy={ty} r={5} fill="#7C3AED" stroke="#FFFFFF" strokeWidth={1.5} />
+              {labelAt(xLin - 14, ty, lblProj, '#6D28D9', 0, 'b-p', 8.5)}
+
+              {/* Bottom caption */}
+              <text x={62} y={176} fontSize={8} fontWeight={700} fill="#475569" textAnchor="middle" fontFamily="IBM Plex Mono, monospace">
+                Circular
+              </text>
+              <text x={152} y={176} fontSize={8} fontWeight={700} fill="#475569" textAnchor="middle" fontFamily="IBM Plex Mono, monospace">
+                Linear SHM
+              </text>
+            </g>
+          );
+        }
+
+        // --- DEFAULT CIRCULAR LCR PHASOR MODE ---
+        const scale = 68 / maxMag;
+        const cx = 100;
+        const cy = 104;
+        const pt = (r: number, angleOffsetRad = 0) => ({
+          x: cx + r * scale * Math.cos(th - angleOffsetRad),
+          y: cy + r * scale * Math.sin(th - angleOffsetRad),
+        });
+
+        const pI = pt(Math.min(maxMag * 0.56, vr * 0.65), 0);
+        const pVR = pt(vr, 0);
+        const pVL = pt(vl, Math.PI / 2);
+        const pVC = pt(vc, -Math.PI / 2);
+        const pNet = pt(Math.abs(vNet), vNet >= 0 ? Math.PI / 2 : -Math.PI / 2);
+        const phiRad = Math.atan2(vNet, vr);
+        const pRes = pt(vRes, phiRad);
+        const phiDeg = Math.round((phiRad * 180) / Math.PI);
+        const resR = vRes * scale;
+        const pVRTipLabel = pt(vr + 14, 0);
+        const pVLTipLabel = pt(vl + 14, Math.PI / 2);
+        const pVCTipLabel = pt(vc + 14, -Math.PI / 2);
+        const pResLabel = pt(vRes + 16, phiRad);
+
+        return (
+          <g>
+            {mode === 'solid' && (
+              <rect
+                x={6}
+                y={6}
+                width={188}
+                height={188}
+                rx={10}
+                fill={fill}
+                fillOpacity={0.35}
+                stroke="#CBD5E1"
+                strokeWidth={1}
+              />
+            )}
+
+            {showAxes && (
+              <g>
+                <line x1={18} y1={cy} x2={182} y2={cy} stroke="#94A3B8" strokeWidth={1} />
+                <line x1={cx} y1={22} x2={cx} y2={184} stroke="#94A3B8" strokeWidth={1} />
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={Math.max(24, resR)}
+                  fill="none"
+                  stroke="#94A3B8"
+                  strokeWidth={0.9}
+                  strokeDasharray="3 3"
+                  opacity={0.7}
+                />
+                <text x={178} y={cy - 6} fontSize={7.5} fill="#64748B" textAnchor="end" fontFamily="IBM Plex Mono, monospace">
+                  {lblAxisX}
+                </text>
+                <text x={cx + 6} y={28} fontSize={7.5} fill="#64748B" fontFamily="IBM Plex Mono, monospace">
+                  {lblAxisY}
+                </text>
+              </g>
+            )}
+
+            {showProj && showRes && Math.abs(vNet) > 1 && (
+              <g stroke="#64748B" strokeWidth={1.1} strokeDasharray="3 3" fill="none">
+                <line x1={pVR.x} y1={pVR.y} x2={pRes.x} y2={pRes.y} />
+                <line x1={pNet.x} y1={pNet.y} x2={pRes.x} y2={pRes.y} />
+              </g>
+            )}
+
+            {drawArrow(cx, cy, pI.x, pI.y, '#0F172A', 1.6, '2 2', 'arr-I')}
+            {vl > 0 && drawArrow(cx, cy, pVL.x, pVL.y, '#0284C7', 2.3, undefined, 'arr-VL')}
+            {vc > 0 && drawArrow(cx, cy, pVC.x, pVC.y, '#EA580C', 2.3, undefined, 'arr-VC')}
+            {drawArrow(cx, cy, pVR.x, pVR.y, '#059669', 2.4, undefined, 'arr-VR')}
+            {Math.abs(vNet) > 2 && drawArrow(cx, cy, pNet.x, pNet.y, '#7C3AED', 2.0, undefined, 'arr-Vnet')}
+            {showRes && drawArrow(cx, cy, pRes.x, pRes.y, '#DC2626', 2.9, undefined, 'arr-Vres')}
+
+            {/* Custom editable plotted points on circular phasor */}
+            {customPts.map((cp) => {
+              const cTh = (-cp.angleDeg * Math.PI) / 180;
+              const cpx = cx + cp.magnitude * scale * Math.cos(cTh);
+              const cpy = cy + cp.magnitude * scale * Math.sin(cTh);
+              const lx = cx + (cp.magnitude * scale + 12) * Math.cos(cTh);
+              const ly = cy + (cp.magnitude * scale + 12) * Math.sin(cTh);
+              return (
+                <g key={cp.id}>
+                  <line x1={cx} y1={cy} x2={cpx} y2={cpy} stroke={cp.color} strokeWidth={1.3} strokeDasharray="3 2" />
+                  <circle cx={cpx} cy={cpy} r={4.5} fill={cp.color} stroke="#FFFFFF" strokeWidth={1.4} />
+                  {labelAt(lx, ly, `${cp.label}`, cp.color, 0, `cp-${cp.id}`, 8.5)}
+                </g>
+              );
+            })}
+
+            {showProj && showRes && Math.abs(phiDeg) >= 3 && (
+              <g>
+                <path d={arcPath(cx, cy, 26, th, th - phiRad)} fill="none" stroke="#DC2626" strokeWidth={1.5} />
+                {labelAt(cx + 36 * Math.cos(th - phiRad / 2), cy + 36 * Math.sin(th - phiRad / 2), `φ=${phiDeg}°`, '#DC2626', 0, 'lbl-phi')}
+              </g>
+            )}
+
+            {showProj && omegaDeg > 3 && omegaDeg < 357 && (
+              <g>
+                <path d={arcPath(cx, cy, 15, 0, th)} fill="none" stroke="#2563EB" strokeWidth={1.3} />
+                {labelAt(cx + 22 * Math.cos(th / 2), cy + 22 * Math.sin(th / 2), 'ωt', '#2563EB', 0, 'lbl-wt')}
+              </g>
+            )}
+
+            {/* Interactive drag handle halo on resultant tip */}
+            {showRes && (
+              <circle cx={pRes.x} cy={pRes.y} r={8.5} fill="#DC2626" fillOpacity={0.12} stroke="#DC2626" strokeWidth={1} strokeDasharray="2 2" />
+            )}
+
+            <circle cx={cx} cy={cy} r={3.2} fill="#0F172A" stroke="#FFFFFF" strokeWidth={1.2} />
+
+            {labelAt(pVRTipLabel.x, pVRTipLabel.y, `${lblVR} (${vr})`, '#047857', 0, 'lbl-VR')}
+            {vl > 0 && labelAt(pVLTipLabel.x, pVLTipLabel.y, `${lblVL} (${vl})`, '#0369A1', 0, 'lbl-VL')}
+            {vc > 0 && labelAt(pVCTipLabel.x, pVCTipLabel.y, `${lblVC} (${vc})`, '#C2410C', 0, 'lbl-VC')}
+            {showRes && labelAt(pResLabel.x, pResLabel.y, `${lblRes} (${Math.round(vRes)})`, '#B91C1C', 0, 'lbl-Vres')}
+            {labelAt(100, 18, `${lblTitle} · ωt=${Math.round(omegaDeg)}°`, '#0F172A', 0, 'lbl-title')}
+          </g>
+        );
+      }
       case 'solenoid': {
         const turns = Math.max(4, Math.round(p('coilTurns') || 6));
         return (
@@ -893,6 +1580,82 @@ export const DiagramSvgRenderer: React.FC<Props> = ({ element }) => {
             )}
           </g>
         );
+      case 'elec-node': {
+        const ring = p('dotStyle') === 1;
+        return (
+          <g>
+            <line x1={38} y1={100} x2={162} y2={100} stroke={stroke} strokeWidth={2.5} opacity={0.4} />
+            <line x1={100} y1={38} x2={100} y2={162} stroke={stroke} strokeWidth={2.5} opacity={0.4} />
+            <circle cx={100} cy={100} r={34} fill={ring ? '#FFFFFF' : fill} stroke={ring ? '#D97706' : '#FFFFFF'} strokeWidth={ring ? 10 : 6} />
+            {ring && <circle cx={100} cy={100} r={10} fill="#D97706" />}
+          </g>
+        );
+      }
+      case 'elec-ground': {
+        const bars = Math.max(2, Math.min(4, Math.round(p('bars') || 3)));
+        return (
+          <g>
+            <line x1={100} y1={16} x2={100} y2={104} stroke={stroke} strokeWidth={3.5} strokeLinecap="round" />
+            {Array.from({ length: bars }).map((_, i) => {
+              const halfW = Math.max(12, 62 - i * 16);
+              const y = 104 + i * 24;
+              return (
+                <line
+                  key={i}
+                  x1={100 - halfW}
+                  y1={y}
+                  x2={100 + halfW}
+                  y2={y}
+                  stroke={stroke}
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+          </g>
+        );
+      }
+      case 'elec-capacitor': {
+        const gap = Math.max(12, Math.min(48, p('plateGap') || 24));
+        const xL = 100 - gap / 2;
+        const xR = 100 + gap / 2;
+        return (
+          <g>
+            <line x1={10} y1={100} x2={xL} y2={100} stroke={stroke} strokeWidth={sw} />
+            <line x1={xR} y1={100} x2={190} y2={100} stroke={stroke} strokeWidth={sw} />
+            <line x1={xL} y1={52} x2={xL} y2={148} stroke={stroke} strokeWidth={4} strokeLinecap="round" />
+            <line x1={xR} y1={52} x2={xR} y2={148} stroke={stroke} strokeWidth={4} strokeLinecap="round" />
+          </g>
+        );
+      }
+      case 'elec-diode-sym': {
+        const rev = p('reversed') === 1;
+        return (
+          <g transform={rev ? 'rotate(180 100 100)' : undefined}>
+            <line x1={10} y1={100} x2={72} y2={100} stroke={stroke} strokeWidth={sw} />
+            <line x1={128} y1={100} x2={190} y2={100} stroke={stroke} strokeWidth={sw} />
+            <polygon points="72,62 72,138 128,100" fill={fill} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />
+            <line x1={128} y1={62} x2={128} y2={138} stroke={stroke} strokeWidth={3.8} strokeLinecap="round" />
+          </g>
+        );
+      }
+      case 'elec-ac-source': {
+        const phase = ((p('phaseDeg') || 0) * Math.PI) / 180;
+        const wavePts = Array.from({ length: 28 }, (_, i) => {
+          const u = i / 27;
+          const x = 66 + u * 68;
+          const y = 100 - Math.sin(u * Math.PI * 2 + phase) * 20;
+          return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+        }).join(' ');
+        return (
+          <g>
+            <line x1={10} y1={100} x2={52} y2={100} stroke={stroke} strokeWidth={sw} />
+            <line x1={148} y1={100} x2={190} y2={100} stroke={stroke} strokeWidth={sw} />
+            <circle cx={100} cy={100} r={48} fill={fill} stroke={stroke} strokeWidth={sw} />
+            <path d={wavePts} fill="none" stroke="#DC2626" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        );
+      }
 
       // --- CHEMISTRY & BIOLOGY ---
       case 'titration-burette': {

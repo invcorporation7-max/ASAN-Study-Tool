@@ -303,6 +303,30 @@ export interface ImageElement extends BaseElement {
   captionBgColor?: string;
 }
 
+export interface PhasorPoint {
+  id: string;
+  label: string;
+  angleDeg: number;
+  magnitude: number;
+  color: string;
+  visible?: boolean;
+}
+
+export interface PhasorCustomLabels {
+  title?: string;
+  vr?: string;
+  vl?: string;
+  vc?: string;
+  resultant?: string;
+  current?: string;
+  axisX?: string;
+  axisY?: string;
+  projection?: string;
+  negAmp?: string;
+  posAmp?: string;
+  origin?: string;
+}
+
 export interface ShapeElement extends BaseElement {
   type: 'shape';
   shapeId: string;
@@ -318,6 +342,23 @@ export interface ShapeElement extends BaseElement {
   labels: DiagramLabel[];
   dimensions: DiagramDimension[];
   params?: Record<string, number>;
+  /** Phasor display style: rotating circular vector diagram, linear SHM track, or side-by-side both */
+  phasorMode?: 'circular' | 'linear' | 'both';
+  /** Custom editable labels displayed on the phasor diagram */
+  phasorCustomLabels?: PhasorCustomLabels;
+  /** User-editable named points/markers plotted on the circular and/or linear phasor */
+  phasorPoints?: PhasorPoint[];
+  /** Optional ID of partner shape (e.g. phasor-diagram ↔ fbd-pendulum) for bidirectional sync */
+  syncTargetId?: string;
+  /** Optional list of multiple partner IDs so one phasor can drive multiple pendulums simultaneously */
+  syncTargetIds?: string[];
+  syncEnabled?: boolean;
+  /** Swing/oscillation amplitude used when driven by a linked phasor (e.g. degrees for pendulum, cm for spring) */
+  syncAmplitude?: number;
+  /** Phase offset in degrees (0 = sin, 90 = cos) */
+  syncPhaseOffsetDeg?: number;
+  /** Independent oscillation speed multiplier (e.g. 1 = 1x, 1.5 = faster pendulum) */
+  syncSpeed?: number;
 }
 
 export type CurvePathPresetKind = 'sine' | 'circle' | 'parabola' | 'figure8' | 'incline' | 'custom';
@@ -376,6 +417,25 @@ export interface ConnectorElement extends BaseElement {
   maxLengthRatio?: number;
 }
 
+export type DiagramFrameKind = 'circuit' | 'pulley-fbd' | 'mixed';
+
+export interface DiagramFrameElement extends BaseElement {
+  type: 'diagram-frame';
+  title: string;
+  frameKind: DiagramFrameKind;
+  canvasWidth: number;
+  canvasHeight: number;
+  backgroundColor: string;
+  borderColor: string;
+  borderWidth: number;
+  borderRadius: number;
+  showGrid: boolean;
+  showHeader: boolean;
+  showGravityBadge: boolean;
+  gravity: number;
+  children: BoardElement[];
+}
+
 export type BoardElement =
   | TextElement
   | TableElement
@@ -383,7 +443,8 @@ export type BoardElement =
   | ImageElement
   | ShapeElement
   | CurvePathElement
-  | ConnectorElement;
+  | ConnectorElement
+  | DiagramFrameElement;
 
 export interface PageData {
   id: string;
@@ -412,6 +473,7 @@ export interface PageData {
   pageNumberFormat?: PageNumberFormat;
   showFileTitle?: boolean;
   fileTitlePosition?: FileTitlePosition;
+  gravity?: number;
   strokes: Stroke[];
   elements: BoardElement[];
 }

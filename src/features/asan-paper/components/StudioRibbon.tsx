@@ -4,19 +4,23 @@ import {
   AlignHorizontalJustifyCenter,
   ChevronDown,
   ClipboardPaste,
+  Code2,
   Eraser,
   FilePlus2,
   FileText,
+  Film,
   Image as ImageIcon,
   Layers,
   Lock,
   Magnet,
   MousePointer2,
   Pen,
+  Play,
   Plus,
   Shapes,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Table2,
   Trash2,
   Type,
@@ -228,6 +232,19 @@ export interface StudioRibbonProps {
   onApplyHeaderFooterAll: () => void;
   onAddPage: (template: PaperTemplate, tint?: PaperTint) => void;
   onAddInterleafPair: () => void;
+  onInsertCustomRig?: (rig: 'circuit' | 'atwood' | 'compound' | 'inclined-plane' | 'pendulum-phasor') => void;
+  onCreateEnclosure?: (kind: 'circuit' | 'pulley-fbd') => void;
+  onOpenMotionStudio?: () => void;
+  canvasAnimPlaying?: boolean;
+  onToggleCanvasAnim?: () => void;
+  animChannels?: {
+    gravityPulley: boolean;
+    pendulumSpring: boolean;
+    phasorAC: boolean;
+    rotate3D: boolean;
+    codeblocks: boolean;
+  };
+  onToggleAnimChannel?: (key: 'gravityPulley' | 'pendulumSpring' | 'phasorAC' | 'rotate3D' | 'codeblocks') => void;
 }
 
 const RibbonGroup: React.FC<{ title: string; last?: boolean; children: React.ReactNode }> = ({
@@ -814,12 +831,206 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
             </button>
           </RibbonGroup>
 
-          <RibbonGroup title="Motion Paths" last>
+          <RibbonGroup title="Nodes & Custom Rigs">
+            {props.onCreateEnclosure && (
+              <button
+                type="button"
+                onClick={() => props.onCreateEnclosure?.('pulley-fbd')}
+                className="px-2.5 py-1 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800 text-[10.5px] font-bold flex flex-col items-center justify-center gap-1 min-w-[76px] h-[52px] shrink-0 transition-colors"
+                title="Open Node-Based FBD / Circuit / Pulley Builder Modal"
+              >
+                <Waypoints className="w-4 h-4 text-blue-600" />
+                <span className="leading-none">Build FBD</span>
+              </button>
+            )}
+            <RibbonDropdown
+              id="custom-nodes"
+              openId={openDropdown}
+              setOpenId={setOpenDropdown}
+              label="Nodes"
+              icon={<Plus className="w-4 h-4 text-amber-600" />}
+              width={290}
+            >
+              <div className="space-y-2.5 text-xs">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1">
+                    Circuit Nodes & Parts
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {[
+                      'elec-node',
+                      'elec-ground',
+                      'elec-battery',
+                      'elec-dc-source',
+                      'elec-ac-source',
+                      'elec-resistor',
+                      'elec-capacitor',
+                      'elec-coil',
+                      'elec-transformer',
+                      'elec-diode-sym',
+                      'elec-led',
+                      'elec-zener',
+                      'elec-npn',
+                      'elec-opamp',
+                      'elec-switch',
+                      'elec-pushbutton',
+                      'elec-relay',
+                      'elec-fuse',
+                      'elec-gate-and',
+                      'elec-gate-or',
+                      'elec-gate-not',
+                      'elec-antenna',
+                    ].map((id) => {
+                      const d = DIAGRAM_LIBRARY.find((item) => item.id === id);
+                      if (!d) return null;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            props.onInsertDiagram(d);
+                            setOpenDropdown(null);
+                          }}
+                          className="text-left px-2 py-1.5 rounded-lg border border-slate-200 hover:border-amber-400 hover:bg-amber-50/60 font-medium truncate"
+                        >
+                          {d.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1">
+                    Pulley &amp; Mechanics Nodes
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {[
+                      'mech-anchor',
+                      'mech-knot',
+                      'mech-fixed-support',
+                      'mech-pulley',
+                      'mech-weight',
+                      'mech-mass-multi',
+                      'mech-spring',
+                      'mech-wedge',
+                      'mech-inclined-plane',
+                      'mech-rod',
+                    ].map((id) => {
+                      const d = DIAGRAM_LIBRARY.find((item) => item.id === id);
+                      if (!d) return null;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            props.onInsertDiagram(d);
+                            setOpenDropdown(null);
+                          }}
+                          className="text-left px-2 py-1.5 rounded-lg border border-slate-200 hover:border-rose-400 hover:bg-rose-50/60 font-medium truncate"
+                        >
+                          {d.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                {(props.onInsertCustomRig || props.onCreateEnclosure) && (
+                  <div className="border-t border-slate-200 pt-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-1">
+                      Enclosed Drawings (Google Docs Style)
+                    </div>
+                    <div className="space-y-1">
+                      {props.onCreateEnclosure && (
+                        <div className="grid grid-cols-2 gap-1 pb-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onCreateEnclosure?.('pulley-fbd');
+                              setOpenDropdown(null);
+                            }}
+                            className="px-2 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10.5px] font-bold text-center"
+                          >
+                            + Pulley Box
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onCreateEnclosure?.('circuit');
+                              setOpenDropdown(null);
+                            }}
+                            className="px-2 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-bold text-center"
+                          >
+                            + Circuit Box
+                          </button>
+                        </div>
+                      )}
+                      {props.onInsertCustomRig && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onInsertCustomRig?.('circuit');
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold"
+                          >
+                            + Enclosed Circuit Node Loop
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onInsertCustomRig?.('atwood');
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 font-semibold"
+                          >
+                            + Enclosed Atwood Pulley System
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onInsertCustomRig?.('compound');
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-semibold"
+                          >
+                            + Enclosed Compound Pulley Rig
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onInsertCustomRig?.('inclined-plane');
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-semibold"
+                          >
+                            + Enclosed Inclined Plane &amp; Pulley
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              props.onInsertCustomRig?.('pendulum-phasor');
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-900 font-semibold"
+                          >
+                            + Enclosed Pendulum ↔ Phasor Sync Pair
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </RibbonDropdown>
+          </RibbonGroup>
+
+          <RibbonGroup title="Motion & GIF" last>
             <RibbonDropdown
               id="motion-paths"
               openId={openDropdown}
               setOpenId={setOpenDropdown}
-              label="Curve Presets"
+              label="Curve Paths"
               icon={<Waypoints className="w-4 h-4 text-violet-600" />}
               width={250}
             >
@@ -858,8 +1069,22 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
               className={tileCls(props.pickPathMode)}
             >
               <Waypoints className="w-4 h-4 text-blue-600" />
-              <span>Pick Ink Path</span>
+              <span>Pick Path</span>
             </button>
+            {props.onOpenMotionStudio && (
+              <button
+                type="button"
+                onClick={props.onOpenMotionStudio}
+                className="px-2.5 py-1 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10.5px] font-bold flex flex-col items-center justify-center gap-1 min-w-[66px] h-[52px] shrink-0 transition-colors"
+                title="Open Codeblocks Motion Studio (Animate diagrams, save PNG / Motion GIF & direct share)"
+              >
+                <span className="inline-flex items-center gap-0.5">
+                  <Code2 className="w-3.5 h-3.5" />
+                  <Film className="w-3.5 h-3.5" />
+                </span>
+                <span className="leading-none">Animate</span>
+              </button>
+            )}
           </RibbonGroup>
         </>
       )}
@@ -973,7 +1198,7 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
             </button>
           </RibbonGroup>
 
-          <RibbonGroup title="Quick Notebook Layouts" last>
+          <RibbonGroup title="Quick Notebook Layouts">
             <button
               type="button"
               onClick={() => props.onInsertTable('blank-4x4')}
@@ -998,6 +1223,74 @@ export const StudioRibbon: React.FC<StudioRibbonProps> = (props) => {
               <FilePlus2 className="w-4 h-4 text-emerald-600" />
               <span>+ Interleaf Pair</span>
             </button>
+          </RibbonGroup>
+
+          <RibbonGroup title="Animation & Motion" last>
+            {props.onToggleCanvasAnim && (
+              <button
+                type="button"
+                onClick={props.onToggleCanvasAnim}
+                className={`px-3 py-1 rounded-lg border text-[10.5px] font-bold flex flex-col items-center justify-center gap-1 min-w-[88px] h-[52px] shrink-0 transition-colors cursor-pointer ${
+                  props.canvasAnimPlaying
+                    ? 'border-rose-400 bg-rose-50 hover:bg-rose-100 text-rose-700'
+                    : 'border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                }`}
+                title="Play or stop live animation directly on the canvas"
+              >
+                {props.canvasAnimPlaying ? (
+                  <Square className="w-4 h-4 fill-current" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current" />
+                )}
+                <span className="leading-none">
+                  {props.canvasAnimPlaying ? 'Stop Anim' : 'Play Animation'}
+                </span>
+              </button>
+            )}
+            {props.animChannels && props.onToggleAnimChannel && (
+              <div className="grid grid-cols-3 gap-1 h-[52px] content-center px-1 border border-slate-200 rounded-lg bg-white">
+                {(
+                  [
+                    { key: 'gravityPulley', label: 'Pulley/g' },
+                    { key: 'pendulumSpring', label: 'Pend/Spr' },
+                    { key: 'phasorAC', label: 'Phasor/AC' },
+                    { key: 'rotate3D', label: '3D Orbit' },
+                    { key: 'codeblocks', label: 'Code' },
+                  ] as const
+                ).map((item) => {
+                  const on = props.animChannels![item.key];
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => props.onToggleAnimChannel!(item.key)}
+                      title={`Toggle ${item.label} animation individually`}
+                      className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border transition-colors cursor-pointer ${
+                        on
+                          ? 'border-indigo-500 bg-indigo-50 text-indigo-800'
+                          : 'border-slate-200 bg-slate-50 text-slate-400 hover:text-slate-600'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {props.onOpenMotionStudio && (
+              <button
+                type="button"
+                onClick={props.onOpenMotionStudio}
+                className="px-2.5 py-1 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10.5px] font-bold flex flex-col items-center justify-center gap-1 min-w-[78px] h-[52px] shrink-0 transition-colors cursor-pointer"
+                title="Open Codeblocks Motion Studio (Edit animation, export moving GIF / PNG & share)"
+              >
+                <span className="inline-flex items-center gap-0.5">
+                  <Code2 className="w-3.5 h-3.5" />
+                  <Film className="w-3.5 h-3.5" />
+                </span>
+                <span className="leading-none">Motion Studio</span>
+              </button>
+            )}
           </RibbonGroup>
         </>
       )}

@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Lock, RotateCw, Trash2, Unlock, Layers } from 'lucide-react';
+import { Lock, Move3d, RotateCcw, RotateCw, Trash2, Unlock, Layers } from 'lucide-react';
 import type {
   ActiveTool,
   BoardElement,
   CollaboratorPresence,
   ConnectorElement,
   ConnectorKind,
+  DiagramFrameElement,
   GeometryToolState,
+  GraphElement,
   ImageElement,
   LaserMode,
   LaserTrail,
@@ -31,13 +33,17 @@ import {
   splitStrokePointsAroundLockedTools,
 } from '../utils/inkRenderer';
 import { getAllPortsWorld, getPortWorldPos } from '../utils/connectorPorts';
+import { getConnectorWireGeometry } from '../utils/wireRouter';
 import {
   createMechanicsDragSession,
   solveMechanicsDrag,
   type MechanicsDragSession,
 } from '../utils/mechanicsPhysics';
 import { strokeToCurvePathPoints } from '../utils/curvePathEngine';
+import { DEFAULT_SOLID_ANGLES, isSolid3DShape } from '../utils/solid3DEngine';
+import { isGraph3DType } from '../utils/graph3DEngine';
 import { DiagramSvgRenderer } from './DiagramSvgRenderer';
+import { DiagramFrameView } from './DiagramFrameView';
 import { TableElementView } from './TableElementView';
 import { GraphElementView } from './GraphElementView';
 import { ImageElementView } from './ImageElementView';
@@ -90,6 +96,7 @@ interface PageSheetProps {
   onCloseWritingBox: () => void;
   onCursorMove: (cursor: { x: number; y: number } | null) => void;
   onLaserDraw: (trail: LaserTrail) => void;
+  onEditDiagramFrame?: (frame: DiagramFrameElement) => void;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -112,6 +119,8 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
   } | null>(null);
   const [connectHover, setConnectHover] = useState<{ x: number; y: number } | null>(null);
   const [mechBadge, setMechBadge] = useState<string | null>(null);
+  const [orbitActiveId, setOrbitActiveId] = useState<string | null>(null);
+  const [orbitBadge, setOrbitBadge] = useState<string | null>(null);
 
   const localLasersRef = useRef<LaserTrail[]>([]);
   const activeLaserRef = useRef<LaserTrail | null>(null);
@@ -431,9 +440,124 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
     }
   };
 
+  const isElement3DRotatable = (el: BoardElement): boolean => {
+    if (el.type === 'shape') return isSolid3DShape(el.shapeId);
+    if (el.type === 'graph') return isGraph3DType(el.graphType);
+    return false;
+  };
+
+  const wrapAngle180 = (deg: number) => {
+    let v = ((deg + 180) % 360 + 360) % 360 - 180;
+    if (v === -180 && deg > 0) v = 180;
+    return v;
+  };
+
+  const startOrbit3D = (el: BoardElement, e: React.PointerEvent) => {
+    if (el.locked || readOnly) return;
+    e.stopPropagation();
+    props.onActivatePage();
+    props.onSelectIds([el.id]);
+    props.onBeginManualHistory();
+
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    let moved = false;
+
+    if (el.type === 'shape' && isSolid3DShape(el.shapeId)) {
+      const defaults = DEFAULT_SOLID_ANGLES[el.shapeId] || { yaw: 32, pitch: 20, roll: 0 };
+      const origYaw = el.params?.yaw ?? defaults.yaw;
+      const origPitch = el.params?.pitch ?? defaults.pitch;
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startClientX;
+        const dy = ev.clientY - startClientY;
+        if (Math.hypot(dx, dy) > 3) moved = true;
+        let nextYaw = wrapAngle180(origYaw + dx * 0.7);
+        let nextPitch = Math.max(-85, Math.min(85, origPitch + dy * 0.6));
+        if (ev.shiftKey) {
+          nextYaw = Math.round(nextYaw / 15) * 15;
+          nextPitch = Math.round(nextPitch / 15) * 15;
+        }
+        nextYaw = Math.round(nextYaw);
+        nextPitch = Math.round(nextPitch);
+        setOrbitBadge(`Yaw ${nextYaw}° · Pitch ${nextPitch}°`);
+        props.onUpsertElement(
+          {
+            ...el,
+            params: { ...(el.params || {}), yaw: nextYaw, pitch: nextPitch },
+          },
+          'orbit3d'
+        );
+      };
+
+      const onUp = () => {
+        setOrbitBadge(null);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      void moved;
+      return;
+    }
+
+    if (el.type === 'graph' && isGraph3DType(el.graphType)) {
+      const g = el as GraphElement;
+      const origAz = g.azimuth ?? 40;
+      const origEl = g.elevation ?? 28;
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startClientX;
+        const dy = ev.clientY - startClientY;
+        if (Math.hypot(dx, dy) > 3) moved = true;
+        let nextAz = wrapAngle180(origAz - dx * 0.7);
+        let nextEl = Math.max(-85, Math.min(85, origEl + dy * 0.6));
+        if (ev.shiftKey) {
+          nextAz = Math.round(nextAz / 15) * 15;
+          nextEl = Math.round(nextEl / 15) * 15;
+        }
+        nextAz = Math.round(nextAz);
+        nextEl = Math.round(nextEl);
+        setOrbitBadge(`Az ${nextAz}° · El ${nextEl}°`);
+        props.onUpsertElement({ ...g, azimuth: nextAz, elevation: nextEl }, 'orbit3d');
+      };
+
+      const onUp = () => {
+        setOrbitBadge(null);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      void moved;
+    }
+  };
+
+  const resetElement3D = (el: BoardElement) => {
+    if (el.type === 'shape' && isSolid3DShape(el.shapeId)) {
+      const d = DEFAULT_SOLID_ANGLES[el.shapeId] || { yaw: 32, pitch: 20, roll: 0 };
+      props.onUpsertElement({
+        ...el,
+        params: { ...(el.params || {}), yaw: d.yaw, pitch: d.pitch, roll: d.roll },
+      });
+    } else if (el.type === 'graph' && isGraph3DType(el.graphType)) {
+      props.onUpsertElement({ ...el, azimuth: 40, elevation: 28 });
+    }
+  };
+
   // Drag Element + XPBD Mechanics + Resize/Rotate
   const startElementDrag = (el: BoardElement, e: React.PointerEvent) => {
     if (el.locked || readOnly || activeTool === 'pen' || activeTool === 'eraser-stroke' || activeTool === 'eraser-point') {
+      return;
+    }
+    if (orbitActiveId === el.id && isElement3DRotatable(el)) {
+      startOrbit3D(el, e);
       return;
     }
     e.stopPropagation();
@@ -554,6 +678,9 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
           if (el.type === 'text' && !readOnly) {
             e.stopPropagation();
             setEditingTextId(el.id);
+          } else if (el.type === 'diagram-frame' && !readOnly) {
+            e.stopPropagation();
+            props.onEditDiagramFrame?.(el);
           }
         }}
         className={`absolute select-none ${
@@ -563,6 +690,14 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
         } ${isSel ? 'ring-2 ring-blue-600 ring-offset-1' : ''}`}
       >
         {el.type === 'shape' && <DiagramSvgRenderer element={el} />}
+        {el.type === 'diagram-frame' && (
+          <DiagramFrameView
+            element={el}
+            selected={isSel}
+            readOnly={readOnly}
+            onEdit={() => props.onEditDiagramFrame?.(el)}
+          />
+        )}
         {el.type === 'table' && (
           <TableElementView
             element={el}
@@ -674,15 +809,67 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
             ))}
             <div
               onPointerDown={(e) => startRotate(el, e)}
-              title="Rotate Element"
+              title="Rotate 2D Element"
               className="absolute -top-7 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shadow cursor-grab"
             >
               <RotateCw className="w-3 h-3" />
             </div>
+            {isElement3DRotatable(el) && (
+              <>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    const startX = e.clientX;
+                    const startY = e.clientY;
+                    let dragged = false;
+                    const track = (ev: PointerEvent) => {
+                      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 4) dragged = true;
+                    };
+                    const done = () => {
+                      window.removeEventListener('pointermove', track);
+                      window.removeEventListener('pointerup', done);
+                      if (!dragged) {
+                        setOrbitActiveId((prev) => (prev === el.id ? null : el.id));
+                      }
+                    };
+                    window.addEventListener('pointermove', track);
+                    window.addEventListener('pointerup', done);
+                    startOrbit3D(el, e);
+                  }}
+                  title="Drag to orbit in 3D (Shift = 15° snap), click to toggle box Orbit Mode"
+                  className={`absolute -top-7 left-[calc(50%+20px)] h-5 px-2 rounded-full text-white text-[10px] font-bold flex items-center gap-1 shadow cursor-grab active:cursor-grabbing transition-colors ${
+                    orbitActiveId === el.id
+                      ? 'bg-fuchsia-600 ring-2 ring-fuchsia-300'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
+                  }`}
+                >
+                  <Move3d className="w-3 h-3" />
+                  <span>{orbitActiveId === el.id ? 'Orbit On' : '3D'}</span>
+                </button>
+                {(orbitBadge || orbitActiveId === el.id) && (
+                  <div className="absolute top-1.5 right-1.5 pointer-events-none px-1.5 py-0.5 rounded bg-indigo-950/85 text-white text-[9px] font-mono font-semibold shadow">
+                    {orbitBadge ||
+                      (el.type === 'shape'
+                        ? `Drag to orbit · ${Math.round(el.params?.yaw ?? (DEFAULT_SOLID_ANGLES[el.shapeId]?.yaw ?? 32))}°/${Math.round(el.params?.pitch ?? (DEFAULT_SOLID_ANGLES[el.shapeId]?.pitch ?? 20))}°`
+                        : `Drag to orbit · ${Math.round((el as GraphElement).azimuth ?? 40)}°/${Math.round((el as GraphElement).elevation ?? 28)}°`)}
+                  </div>
+                )}
+              </>
+            )}
             <div
               onPointerDown={(e) => e.stopPropagation()}
               className="absolute -bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-white border border-slate-200 rounded-md px-1.5 py-0.5 shadow-md text-[10px]"
             >
+              {isElement3DRotatable(el) && (
+                <button
+                  type="button"
+                  onClick={() => resetElement3D(el)}
+                  title="Reset 3D Angle"
+                  className="p-0.5 hover:bg-indigo-50 text-indigo-600 rounded"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => props.onUpsertElement({ ...el, lockAspectRatio: !el.lockAspectRatio })}
@@ -779,6 +966,8 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
             const p2 = tEl ? getPortWorldPos(tEl, c.toPortId) : { x: c.toX, y: c.toY };
 
             let d = `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`;
+            let labelX = (p1.x + p2.x) / 2;
+            let labelY = (p1.y + p2.y) / 2 - 6;
             if (c.connectorKind === 'spring') {
               const dx = p2.x - p1.x;
               const dy = p2.y - p1.y;
@@ -802,10 +991,13 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
               if (dist < c.naturalLength - 2) {
                 const droop = Math.min(48, (c.naturalLength - dist) * 0.55);
                 d = `M ${p1.x} ${p1.y} Q ${(p1.x + p2.x) / 2} ${(p1.y + p2.y) / 2 + droop} ${p2.x} ${p2.y}`;
+                labelY = (p1.y + p2.y) / 2 + droop * 0.5 - 6;
               }
             } else if (c.routeStyle === 'ortho' || c.orthogonal) {
-              const mx = (p1.x + p2.x) / 2;
-              d = `M ${p1.x} ${p1.y} L ${mx} ${p1.y} L ${mx} ${p2.y} L ${p2.x} ${p2.y}`;
+              const geom = getConnectorWireGeometry(c, page.elements);
+              d = geom.path;
+              labelX = geom.mid.x;
+              labelY = geom.mid.y - 6;
             }
 
             return (
@@ -820,18 +1012,23 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
                 <path
                   d={d}
                   fill="none"
-                  stroke={c.strokeColor || '#1D4ED8'}
-                  strokeWidth={c.strokeWidth || 2.2}
+                  stroke={c.strokeColor || '#0F172A'}
+                  strokeWidth={c.strokeWidth || 2.1}
                   strokeDasharray={c.dashed ? '6 4' : undefined}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                 />
                 {c.label && (
                   <text
-                    x={(p1.x + p2.x) / 2}
-                    y={(p1.y + p2.y) / 2 - 6}
+                    x={labelX}
+                    y={labelY}
                     fontSize={10}
                     fontWeight={700}
                     textAnchor="middle"
                     fill="#0F172A"
+                    stroke="#FFFFFF"
+                    strokeWidth={3}
+                    paintOrder="stroke"
                   >
                     {c.label}
                   </text>
@@ -865,57 +1062,77 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
         {/* Layer 5: Connect ports overlay */}
         {activeTool === 'connect' && (
           <div className="absolute inset-0 z-[270] pointer-events-none">
+            <div className="sticky top-3 mx-auto w-fit px-3 py-1 rounded-full bg-slate-900/90 text-white text-[11px] font-semibold shadow-lg pointer-events-none">
+              {connectStart
+                ? `Click a destination port to finish ${props.connectKind}`
+                : `Connect mode (${props.connectKind}) — click any port dot to start`}
+            </div>
             {page.elements
               .filter((e) => e.type !== 'connector' && e.visible !== false)
               .flatMap((el) =>
-                getAllPortsWorld(el).map((port) => (
-                  <button
-                    key={`${el.id}-${port.id}`}
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      if (!connectStart) {
-                        setConnectStart({ elId: el.id, portId: port.id, x: port.x, y: port.y });
-                      } else {
-                        const dist = Math.max(20, Math.hypot(port.x - connectStart.x, port.y - connectStart.y));
-                        const conn: ConnectorElement = {
-                          id: `conn-${Date.now().toString(36)}`,
-                          type: 'connector',
-                          x: Math.min(connectStart.x, port.x),
-                          y: Math.min(connectStart.y, port.y),
-                          width: Math.abs(port.x - connectStart.x),
-                          height: Math.abs(port.y - connectStart.y),
-                          rotation: 0,
-                          opacity: 1,
-                          locked: false,
-                          fromX: connectStart.x,
-                          fromY: connectStart.y,
-                          toX: port.x,
-                          toY: port.y,
-                          fromElementId: connectStart.elId,
-                          fromPortId: connectStart.portId,
-                          toElementId: el.id,
-                          toPortId: port.id,
-                          connectorKind: props.connectKind,
-                          routeStyle: props.connectKind === 'wire' ? 'ortho' : 'straight',
-                          arrowStart: false,
-                          arrowEnd: props.connectKind === 'wire',
-                          strokeColor: props.connectKind === 'spring' ? '#059669' : '#1D4ED8',
-                          strokeWidth: 2.2,
-                          dashed: false,
-                          naturalLength: dist,
-                          allowSlack: props.connectKind === 'string',
-                        };
-                        props.onUpsertElement(conn);
-                        setConnectStart(null);
-                        setConnectHover(null);
-                      }
-                    }}
-                    style={{ left: port.x - 6, top: port.y - 6 }}
-                    title={`${port.label}`}
-                    className="pointer-events-auto absolute w-3 h-3 rounded-full bg-blue-600 border-2 border-white shadow hover:scale-125 transition-transform"
-                  />
-                ))
+                getAllPortsWorld(el).map((port) => {
+                  const colorCls =
+                    port.kind === 'terminal'
+                      ? 'bg-amber-500'
+                      : port.kind === 'mount'
+                        ? 'bg-rose-600'
+                        : port.kind === 'axle'
+                          ? 'bg-violet-600'
+                          : port.kind === 'rim'
+                            ? 'bg-emerald-600'
+                            : 'bg-blue-600';
+                  const isStart = connectStart?.elId === el.id && connectStart?.portId === port.id;
+                  return (
+                    <button
+                      key={`${el.id}-${port.id}`}
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        if (!connectStart) {
+                          setConnectStart({ elId: el.id, portId: port.id, x: port.x, y: port.y });
+                        } else {
+                          const dist = Math.max(20, Math.hypot(port.x - connectStart.x, port.y - connectStart.y));
+                          const conn: ConnectorElement = {
+                            id: `conn-${Date.now().toString(36)}`,
+                            type: 'connector',
+                            x: Math.min(connectStart.x, port.x),
+                            y: Math.min(connectStart.y, port.y),
+                            width: Math.abs(port.x - connectStart.x),
+                            height: Math.abs(port.y - connectStart.y),
+                            rotation: 0,
+                            opacity: 1,
+                            locked: false,
+                            fromX: connectStart.x,
+                            fromY: connectStart.y,
+                            toX: port.x,
+                            toY: port.y,
+                            fromElementId: connectStart.elId,
+                            fromPortId: connectStart.portId,
+                            toElementId: el.id,
+                            toPortId: port.id,
+                            connectorKind: props.connectKind,
+                            routeStyle: props.connectKind === 'wire' ? 'ortho' : 'straight',
+                            arrowStart: false,
+                            arrowEnd: false,
+                            strokeColor: props.connectKind === 'spring' ? '#059669' : '#0F172A',
+                            strokeWidth: props.connectKind === 'string' ? 2.4 : 2.1,
+                            dashed: false,
+                            naturalLength: dist,
+                            allowSlack: props.connectKind === 'string',
+                          };
+                          props.onUpsertElement(conn);
+                          setConnectStart(null);
+                          setConnectHover(null);
+                        }
+                      }}
+                      style={{ left: port.x - 7, top: port.y - 7 }}
+                      title={`${port.label} (${el.type === 'shape' ? el.title : el.type})`}
+                      className={`pointer-events-auto absolute w-3.5 h-3.5 rounded-full border-2 border-white shadow-md hover:scale-125 transition-transform ${colorCls} ${
+                        isStart ? 'ring-2 ring-blue-400 scale-125' : ''
+                      }`}
+                    />
+                  );
+                })
               )}
           </div>
         )}
@@ -1064,6 +1281,7 @@ export interface PaperStageProps {
   onCloseWritingBox: () => void;
   onCursorMove: (pageId: string, cursor: { x: number; y: number } | null) => void;
   onLaserDraw: (pageId: string, trail: LaserTrail) => void;
+  onEditDiagramFrame?: (pageId: string, frame: DiagramFrameElement) => void;
   onDropFiles?: (files: FileList) => void;
 }
 
@@ -1150,6 +1368,7 @@ export const PaperStage: React.FC<PaperStageProps> = (props) => {
               onCloseWritingBox={props.onCloseWritingBox}
               onCursorMove={(c) => props.onCursorMove(pg.id, c)}
               onLaserDraw={(t) => props.onLaserDraw(pg.id, t)}
+              onEditDiagramFrame={(frm) => props.onEditDiagramFrame?.(pg.id, frm)}
               scrollContainerRef={scrollRef}
             />
           );

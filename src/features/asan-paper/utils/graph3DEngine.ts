@@ -1,5 +1,9 @@
-import type { Graph3DColorMap, GraphElement } from '../types/board';
+import type { Graph3DColorMap, GraphElement, GraphType } from '../types/board';
 import { evaluateMathExpr } from './mathParser';
+
+export function isGraph3DType(graphType?: GraphType | string): boolean {
+  return graphType === 'surface3d' || graphType === 'parametric3d' || graphType === 'scatter3d';
+}
 
 function mapColorValue(t01: number, colorMap: Graph3DColorMap = 'ocean', shade = 1): string {
   const t = Math.max(0, Math.min(1, t01));
@@ -44,7 +48,8 @@ export function drawGraph3DToCanvas(ctx: CanvasRenderingContext2D, el: GraphElem
   const zMax = el.zMax ?? 1.5;
 
   const azRad = ((el.azimuth ?? 40) * Math.PI) / 180;
-  const elRad = (Math.max(5, Math.min(85, el.elevation ?? 28)) * Math.PI) / 180;
+  const elDeg = Math.max(-85, Math.min(85, el.elevation ?? 28));
+  const elRad = (elDeg * Math.PI) / 180;
   const cosAz = Math.cos(azRad);
   const sinAz = Math.sin(azRad);
   const cosEl = Math.cos(elRad);
@@ -87,6 +92,7 @@ export function drawGraph3DToCanvas(ctx: CanvasRenderingContext2D, el: GraphElem
   // Camera-facing back walls
   const backX = sinAz >= 0 ? -1 : 1;
   const backY = cosAz >= 0 ? 1 : -1;
+  const floorZ = sinEl >= 0 ? -1 : 1;
 
   const drawQuad = (pts: { sx: number; sy: number }[], fill: string, stroke?: string) => {
     ctx.beginPath();
@@ -102,12 +108,12 @@ export function drawGraph3DToCanvas(ctx: CanvasRenderingContext2D, el: GraphElem
     }
   };
 
-  // Floor (z = -1) + 2 back walls
-  const f0 = projectNorm(-1, -1, -1);
-  const f1 = projectNorm(1, -1, -1);
-  const f2 = projectNorm(1, 1, -1);
-  const f3 = projectNorm(-1, 1, -1);
-  drawQuad([f0, f1, f2, f3], '#F8FAFC', '#CBD5E1');
+  // Horizontal back plane (floor when viewing from above, ceiling when viewing from below) + 2 back walls
+  const f0 = projectNorm(-1, -1, floorZ);
+  const f1 = projectNorm(1, -1, floorZ);
+  const f2 = projectNorm(1, 1, floorZ);
+  const f3 = projectNorm(-1, 1, floorZ);
+  drawQuad([f0, f1, f2, f3], floorZ < 0 ? '#F8FAFC' : '#EEF2FF', '#CBD5E1');
 
   const bx0 = projectNorm(backX, -1, -1);
   const bx1 = projectNorm(backX, 1, -1);
@@ -121,20 +127,20 @@ export function drawGraph3DToCanvas(ctx: CanvasRenderingContext2D, el: GraphElem
   const by3 = projectNorm(-1, backY, 1);
   drawQuad([by0, by1, by2, by3], '#F1F5F9', '#CBD5E1');
 
-  // Grid lines on floor
+  // Grid lines on horizontal plane
   if (el.showGrid) {
     ctx.strokeStyle = '#E2E8F0';
     ctx.lineWidth = 0.7;
     for (let k = -0.5; k <= 0.51; k += 0.5) {
-      const a = projectNorm(k, -1, -1);
-      const b = projectNorm(k, 1, -1);
+      const a = projectNorm(k, -1, floorZ);
+      const b = projectNorm(k, 1, floorZ);
       ctx.beginPath();
       ctx.moveTo(a.sx, a.sy);
       ctx.lineTo(b.sx, b.sy);
       ctx.stroke();
 
-      const c = projectNorm(-1, k, -1);
-      const d = projectNorm(1, k, -1);
+      const c = projectNorm(-1, k, floorZ);
+      const d = projectNorm(1, k, floorZ);
       ctx.beginPath();
       ctx.moveTo(c.sx, c.sy);
       ctx.lineTo(d.sx, d.sy);
@@ -146,8 +152,8 @@ export function drawGraph3DToCanvas(ctx: CanvasRenderingContext2D, el: GraphElem
   ctx.fillStyle = '#475569';
   ctx.font = '600 9.5px "IBM Plex Mono", monospace';
   ctx.textAlign = 'center';
-  const lx = projectNorm(0, -backY * 1.18, -1.08);
-  const ly = projectNorm(-backX * 1.18, 0, -1.08);
+  const lx = projectNorm(0, -backY * 1.18, floorZ * 1.08);
+  const ly = projectNorm(-backX * 1.18, 0, floorZ * 1.08);
   const lz = projectNorm(backX * 1.08, -backY * 1.08, 0.2);
   ctx.fillText(el.xLabel || 'X', lx.sx, lx.sy);
   ctx.fillText(el.yLabel || 'Y', ly.sx, ly.sy);

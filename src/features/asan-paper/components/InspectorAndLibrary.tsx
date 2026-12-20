@@ -7,7 +7,10 @@ import {
   EyeOff,
   FilePlus2,
   Layers,
+  Link2,
   Lock,
+  Pencil,
+  Scale,
   Search,
   Shapes,
   SlidersHorizontal,
@@ -20,6 +23,8 @@ import type {
   ConnectorElement,
   CurvePathElement,
   DiagramCategory,
+  DiagramFrameElement,
+  DiagramFrameKind,
   Graph3DColorMap,
   GraphElement,
   GraphType,
@@ -40,7 +45,24 @@ import {
 import { CURVE_PATH_PRESETS, GRAPH_PRESETS, TABLE_PRESETS } from '../data/tableGraphPresets';
 import { colIndexToLetters, evaluateTableCellDisplay } from '../utils/tableFormulaEngine';
 import { adjustElementForConnectorLength } from '../utils/mechanicsPhysics';
+import { DEFAULT_SOLID_ANGLES, isSolid3DShape } from '../utils/solid3DEngine';
+import {
+  clampGravity,
+  formatGravity,
+  GRAVITY_PRESETS,
+  isEnclosureRecommendedShape,
+  isGravityDependentShape,
+} from '../utils/gravity';
+import {
+  collectAllSyncShapes,
+  getDefaultSyncAmplitude,
+  getPhaseDegFromShape,
+  getSyncPartnerIds,
+  isPhasorSyncCompatible,
+} from '../utils/phasorSync';
 import { DiagramSvgRenderer } from './DiagramSvgRenderer';
+import { PhasorEditorPanel } from './PhasorEditorPanel';
+import { LinearNumberInput } from './LinearNumberInput';
 import { PaperTemplateThumbnail } from './RibbonThumbnails';
 
 interface RotaryDialProps {
@@ -143,6 +165,10 @@ interface Props {
   onDeleteElements: (ids: string[]) => void;
   onReorderElements: (orderedIds: string[]) => void;
   onPlotTableOnGraph: (table: TableElement) => void;
+  onEditDiagramFrame?: (frame: DiagramFrameElement) => void;
+  onEncloseShape?: (shape: ShapeElement) => void;
+  onLinkPhasorSync?: (shapeId: string, partnerId: string | null) => void;
+  onTogglePhasorSyncPartner?: (shapeId: string, partnerId: string) => void;
 }
 
 export const InspectorAndLibrary: React.FC<Props> = ({
@@ -172,6 +198,10 @@ export const InspectorAndLibrary: React.FC<Props> = ({
   onDeleteElements,
   onReorderElements,
   onPlotTableOnGraph,
+  onEditDiagramFrame,
+  onEncloseShape,
+  onLinkPhasorSync,
+  onTogglePhasorSyncPartner,
 }) => {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<DiagramCategory>('all');
@@ -478,23 +508,17 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                     </label>
                   </div>
 
-                  <div>
-                    <div className="flex justify-between text-[11px]">
-                      <span>Object Opacity</span>
-                      <span className="asan-font-mono font-semibold">{Math.round((selectedEl.opacity ?? 1) * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.1}
-                      max={1}
-                      step={0.05}
-                      value={selectedEl.opacity ?? 1}
-                      onChange={(e) =>
-                        onUpdateElement({ ...selectedEl, opacity: Number(e.target.value) }, 'opacity')
-                      }
-                      className="w-full"
-                    />
-                  </div>
+                  <LinearNumberInput
+                    label="Object Opacity"
+                    unit="%"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={Math.round((selectedEl.opacity ?? 1) * 100)}
+                    onChange={(v) =>
+                      onUpdateElement({ ...selectedEl, opacity: Number((v / 100).toFixed(2)) }, 'opacity')
+                    }
+                  />
 
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <label className="inline-flex items-center gap-1.5">
@@ -520,13 +544,185 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                   </div>
                 </div>
 
+                {/* DIAGRAM FRAME (GOOGLE DOCS DRAWING ENCLOSURE) INSPECTOR */}
+                {selectedEl.type === 'diagram-frame' && (() => {
+                  const frm = selectedEl as DiagramFrameElement;
+                  return (
+                    <div className="space-y-3">
+                      {onEditDiagramFrame && (
+                        <button
+                          type="button"
+                          onClick={() => onEditDiagramFrame(frm)}
+                          className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold inline-flex items-center justify-center gap-1.5 shadow-sm"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Open Drawing Editor
+                        </button>
+                      )}
+
+                      <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+                            <Scale className="w-3.5 h-3.5 text-indigo-600" />
+                            Gravity (g)
+                          </span>
+                          <span className="asan-font-mono font-bold text-indigo-700 text-[11px]">
+                            {formatGravity(frm.gravity ?? 9.81)}
+                          </span>
+                        </div>
+                        <LinearNumberInput
+                          min={0}
+                          max={30}
+                          step={0.01}
+                          value={frm.gravity ?? 9.81}
+                          accentClass="accent-indigo-600"
+                          onChange={(v) =>
+                            onUpdateElement({ ...frm, gravity: clampGravity(v) }, 'frm-gravity')
+                          }
+                        />
+                        <div className="flex flex-wrap gap-1">
+                          {GRAVITY_PRESETS.map((gp) => {
+                            const active = Math.abs((frm.gravity ?? 9.81) - gp.value) < 0.05;
+                            return (
+                              <button
+                                key={gp.id}
+                                type="button"
+                                onClick={() => onUpdateElement({ ...frm, gravity: gp.value })}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                  active
+                                    ? 'border-indigo-600 bg-indigo-600 text-white'
+                                    : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100'
+                                }`}
+                              >
+                                {gp.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 rounded-xl border border-slate-200 space-y-2">
+                        <input
+                          value={frm.title}
+                          onChange={(e) => onUpdateElement({ ...frm, title: e.target.value }, 'frm-title')}
+                          placeholder="Enclosure title..."
+                          className="w-full border border-slate-300 rounded px-2 py-1 font-semibold bg-white"
+                        />
+                        <div className="flex gap-1">
+                          {(['circuit', 'pulley-fbd', 'mixed'] as DiagramFrameKind[]).map((k) => (
+                            <button
+                              key={k}
+                              type="button"
+                              onClick={() =>
+                                onUpdateElement({
+                                  ...frm,
+                                  frameKind: k,
+                                  borderColor: k === 'circuit' ? '#F59E0B' : k === 'pulley-fbd' ? '#3B82F6' : '#64748B',
+                                  showGravityBadge: k !== 'circuit',
+                                })
+                              }
+                              className={`flex-1 py-1 rounded text-[10px] font-semibold border ${
+                                frm.frameKind === k
+                                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                                  : 'border-slate-200 bg-white'
+                              }`}
+                            >
+                              {k === 'circuit' ? 'Circuit' : k === 'pulley-fbd' ? 'Pulley/FBD' : 'Mixed'}
+                            </button>
+                          ))}
+                        </div>
+                        <LinearNumberInput
+                          compact
+                          label="Canvas Width"
+                          unit="px"
+                          min={320}
+                          max={1000}
+                          step={10}
+                          value={frm.canvasWidth}
+                          onChange={(v) => onUpdateElement({ ...frm, canvasWidth: v }, 'frm-cw')}
+                        />
+                        <LinearNumberInput
+                          compact
+                          label="Canvas Height"
+                          unit="px"
+                          min={240}
+                          max={800}
+                          step={10}
+                          value={frm.canvasHeight}
+                          onChange={(v) => onUpdateElement({ ...frm, canvasHeight: v }, 'frm-ch')}
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="flex items-center justify-between border border-slate-200 rounded px-2 py-1">
+                            <span>BG</span>
+                            <input
+                              type="color"
+                              value={frm.backgroundColor || '#FFFFFF'}
+                              onChange={(e) => onUpdateElement({ ...frm, backgroundColor: e.target.value }, 'frm-bg')}
+                            />
+                          </label>
+                          <label className="flex items-center justify-between border border-slate-200 rounded px-2 py-1">
+                            <span>Border</span>
+                            <input
+                              type="color"
+                              value={frm.borderColor || '#3B82F6'}
+                              onChange={(e) => onUpdateElement({ ...frm, borderColor: e.target.value }, 'frm-bd')}
+                            />
+                          </label>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] flex-wrap gap-2">
+                          <label className="inline-flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={frm.showHeader !== false}
+                              onChange={(e) => onUpdateElement({ ...frm, showHeader: e.target.checked })}
+                            />
+                            Header
+                          </label>
+                          <label className="inline-flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={frm.showGrid !== false}
+                              onChange={(e) => onUpdateElement({ ...frm, showGrid: e.target.checked })}
+                            />
+                            Grid
+                          </label>
+                          <label className="inline-flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={frm.showGravityBadge !== false}
+                              onChange={(e) => onUpdateElement({ ...frm, showGravityBadge: e.target.checked })}
+                            />
+                            g Badge
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* SHAPE INSPECTOR */}
                 {selectedEl.type === 'shape' && (() => {
                   const sh = selectedEl as ShapeElement;
                   const defs = getSetupParamDefs(sh.shapeId);
-                  const summary = getSetupComputedSummary(sh.shapeId, sh.params);
+                  const needsGravity = isGravityDependentShape(sh.shapeId);
+                  const effGravity =
+                    typeof sh.params?.gravity === 'number' && Number.isFinite(sh.params.gravity)
+                      ? sh.params.gravity
+                      : activePage.gravity ?? 9.81;
+                  const summary = getSetupComputedSummary(sh.shapeId, sh.params, effGravity);
                   return (
                     <div className="space-y-3">
+                      {onEncloseShape && isEnclosureRecommendedShape(sh.category, sh.shapeId) && (
+                        <button
+                          type="button"
+                          onClick={() => onEncloseShape(sh)}
+                          className="w-full py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-semibold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Enclose in Drawing Box
+                        </button>
+                      )}
+
                       <div className="flex items-center gap-1">
                         {(['solid', 'hollow', 'margin'] as const).map((m) => (
                           <button
@@ -561,9 +757,82 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                         </label>
                       </div>
 
+                      {needsGravity && (
+                        <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+                              <Scale className="w-3.5 h-3.5 text-indigo-600" />
+                              Gravity (g)
+                            </span>
+                            <span className="asan-font-mono font-bold text-indigo-700 text-[11px]">
+                              {formatGravity(effGravity)}
+                            </span>
+                          </div>
+                          <LinearNumberInput
+                            min={0}
+                            max={30}
+                            step={0.01}
+                            value={effGravity}
+                            accentClass="accent-indigo-600"
+                            onChange={(v) =>
+                              onUpdateElement(
+                                { ...sh, params: { ...(sh.params || {}), gravity: clampGravity(v) } },
+                                'param-gravity'
+                              )
+                            }
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {GRAVITY_PRESETS.slice(0, 6).map((gp) => (
+                              <button
+                                key={gp.id}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateElement({
+                                    ...sh,
+                                    params: { ...(sh.params || {}), gravity: gp.value },
+                                  })
+                                }
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                  Math.abs(effGravity - gp.value) < 0.05
+                                    ? 'border-indigo-600 bg-indigo-600 text-white'
+                                    : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100'
+                                }`}
+                              >
+                                {gp.shortLabel}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {defs.length > 0 && (
-                        <div className="p-2.5 rounded-xl border border-slate-200 space-y-2">
+                        <div className="p-2.5 rounded-xl border border-slate-200 space-y-2.5">
                           <div className="font-bold text-[11px] text-slate-700">Interactive Setup Parameters</div>
+                          {isSolid3DShape(sh.shapeId) && (
+                            <div className="flex gap-1 pb-1">
+                              {[
+                                { label: 'Iso', yaw: DEFAULT_SOLID_ANGLES[sh.shapeId]?.yaw ?? 32, pitch: DEFAULT_SOLID_ANGLES[sh.shapeId]?.pitch ?? 20, roll: 0 },
+                                { label: 'Front', yaw: 0, pitch: 0, roll: 0 },
+                                { label: 'Side', yaw: 90, pitch: 0, roll: 0 },
+                                { label: 'Top', yaw: 0, pitch: 82, roll: 0 },
+                                { label: 'Bot', yaw: 0, pitch: -82, roll: 0 },
+                              ].map((cam) => (
+                                <button
+                                  key={cam.label}
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateElement({
+                                      ...sh,
+                                      params: { ...(sh.params || {}), yaw: cam.yaw, pitch: cam.pitch, roll: cam.roll },
+                                    })
+                                  }
+                                  className="flex-1 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-semibold"
+                                >
+                                  {cam.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                           {defs.map((d) => {
                             const curVal = getSetupParam(sh.shapeId, sh.params, d.key);
                             const updateParam = (v: number) =>
@@ -574,16 +843,25 @@ export const InspectorAndLibrary: React.FC<Props> = ({
 
                             if (d.control === 'dial') {
                               return (
-                                <InfiniteRotaryDial
-                                  key={d.key}
-                                  label={d.label}
-                                  value={curVal}
-                                  unit={d.unit}
-                                  min={d.min}
-                                  max={d.max}
-                                  step={d.step}
-                                  onChange={updateParam}
-                                />
+                                <div key={d.key} className="space-y-1">
+                                  <InfiniteRotaryDial
+                                    label={d.label}
+                                    value={curVal}
+                                    unit={d.unit}
+                                    min={d.min}
+                                    max={d.max}
+                                    step={d.step}
+                                    onChange={updateParam}
+                                  />
+                                  <LinearNumberInput
+                                    compact
+                                    min={d.min}
+                                    max={d.max}
+                                    step={d.step}
+                                    value={curVal}
+                                    onChange={updateParam}
+                                  />
+                                </div>
                               );
                             }
                             if (d.control === 'toggle') {
@@ -622,23 +900,16 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                               );
                             }
                             return (
-                              <div key={d.key}>
-                                <div className="flex justify-between text-[11px]">
-                                  <span>{d.label}</span>
-                                  <span className="asan-font-mono font-semibold">
-                                    {curVal} {d.unit}
-                                  </span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min={d.min}
-                                  max={d.max}
-                                  step={d.step}
-                                  value={curVal}
-                                  onChange={(e) => updateParam(Number(e.target.value))}
-                                  className="w-full"
-                                />
-                              </div>
+                              <LinearNumberInput
+                                key={d.key}
+                                label={d.label}
+                                unit={d.unit}
+                                min={d.min}
+                                max={d.max}
+                                step={d.step}
+                                value={curVal}
+                                onChange={updateParam}
+                              />
                             );
                           })}
                         </div>
@@ -663,6 +934,127 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                           ))}
                         </div>
                       )}
+
+                      {sh.shapeId === 'phasor-diagram' && (
+                        <PhasorEditorPanel
+                          shape={sh}
+                          onUpdate={(next) => onUpdateElement(next, 'phasor-edit')}
+                        />
+                      )}
+
+                      {isPhasorSyncCompatible(sh.shapeId) && (() => {
+                        const allCompatible = collectAllSyncShapes(activePage.elements).filter(
+                          (item) => item.shape.id !== sh.id
+                        );
+                        const linkedIds = getSyncPartnerIds(sh);
+                        const linkedCount = allCompatible.filter(
+                          (item) => linkedIds.includes(item.shape.id) || getSyncPartnerIds(item.shape).includes(sh.id)
+                        ).length;
+                        return (
+                          <div className="p-2.5 rounded-xl bg-fuchsia-50/70 border border-fuchsia-200 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-fuchsia-900 text-[11px] flex items-center gap-1.5">
+                                <Link2 className="w-3.5 h-3.5 text-fuchsia-600" />
+                                Sync Phasor / Pendulums ({linkedCount})
+                              </span>
+                              {linkedIds.length > 0 && (
+                                <input
+                                  type="checkbox"
+                                  checked={sh.syncEnabled !== false}
+                                  onChange={(e) =>
+                                    onUpdateElement({ ...sh, syncEnabled: e.target.checked })
+                                  }
+                                />
+                              )}
+                            </div>
+                            {allCompatible.length === 0 ? (
+                              <div className="text-[10px] text-fuchsia-800/80">
+                                Insert a Phasor Diagram or one or more Pendulums to link bidirectionally.
+                              </div>
+                            ) : (
+                              <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
+                                {allCompatible.map((item) => {
+                                  const checked =
+                                    linkedIds.includes(item.shape.id) ||
+                                    getSyncPartnerIds(item.shape).includes(sh.id);
+                                  return (
+                                    <label
+                                      key={item.shape.id}
+                                      className={`flex items-center gap-2 px-2 py-1 rounded-md border text-[10.5px] cursor-pointer transition-colors ${
+                                        checked
+                                          ? 'border-fuchsia-400 bg-white text-fuchsia-950 font-semibold'
+                                          : 'border-fuchsia-100 bg-white/60 text-slate-600 hover:bg-white'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => {
+                                          if (onTogglePhasorSyncPartner) {
+                                            onTogglePhasorSyncPartner(sh.id, item.shape.id);
+                                          } else {
+                                            onLinkPhasorSync?.(sh.id, checked ? null : item.shape.id);
+                                          }
+                                        }}
+                                      />
+                                      <span className="truncate flex-1">
+                                        {item.frameTitle ? `[${item.frameTitle}] ` : ''}
+                                        {item.shape.title}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            <div className="space-y-2 pt-0.5">
+                              {linkedCount > 0 && (
+                                <div className="text-[10px] text-fuchsia-800">
+                                  Phase: <b>{Math.round(getPhaseDegFromShape(sh))}°</b> · {linkedCount} linked
+                                </div>
+                              )}
+                              <LinearNumberInput
+                                compact
+                                label="Swing Amplitude"
+                                unit={sh.shapeId === 'fbd-spring-mass' ? 'cm' : '°'}
+                                min={5}
+                                max={sh.shapeId === 'fbd-pendulum' ? 55 : 180}
+                                step={1}
+                                value={sh.syncAmplitude ?? getDefaultSyncAmplitude(sh.shapeId)}
+                                accentClass="accent-fuchsia-600"
+                                onChange={(v) =>
+                                  onUpdateElement({ ...sh, syncAmplitude: v }, 'sync-amp')
+                                }
+                              />
+                              <LinearNumberInput
+                                compact
+                                label="Phase Offset"
+                                unit="°"
+                                min={-180}
+                                max={180}
+                                step={1}
+                                value={sh.syncPhaseOffsetDeg ?? 0}
+                                accentClass="accent-fuchsia-600"
+                                onChange={(v) =>
+                                  onUpdateElement({ ...sh, syncPhaseOffsetDeg: v }, 'sync-off')
+                                }
+                              />
+                              <LinearNumberInput
+                                compact
+                                label="Speed (ω)"
+                                unit="×"
+                                min={0.2}
+                                max={3.5}
+                                step={0.1}
+                                value={sh.syncSpeed ?? 1}
+                                accentClass="accent-fuchsia-600"
+                                onChange={(v) =>
+                                  onUpdateElement({ ...sh, syncSpeed: v }, 'sync-speed')
+                                }
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {curvePaths.length > 0 && (
                         <div className="p-2.5 rounded-xl border border-slate-200 space-y-2">
@@ -693,34 +1085,26 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                           </select>
                           {sh.motionLink && (
                             <>
-                              <div>
-                                <div className="flex justify-between text-[11px]">
-                                  <span>Path Progress t</span>
-                                  <span className="asan-font-mono font-semibold">
-                                    {Math.round((sh.motionLink.progress ?? 0) * 100)}%
-                                  </span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min={0}
-                                  max={1}
-                                  step={0.01}
-                                  value={sh.motionLink.progress ?? 0}
-                                  onChange={(e) =>
-                                    onUpdateElement(
-                                      {
-                                        ...sh,
-                                        motionLink: {
-                                          ...sh.motionLink!,
-                                          progress: Number(e.target.value),
-                                        },
+                              <LinearNumberInput
+                                label="Path Progress t"
+                                unit="%"
+                                min={0}
+                                max={100}
+                                step={1}
+                                value={Math.round((sh.motionLink.progress ?? 0) * 100)}
+                                onChange={(v) =>
+                                  onUpdateElement(
+                                    {
+                                      ...sh,
+                                      motionLink: {
+                                        ...sh.motionLink!,
+                                        progress: Number((v / 100).toFixed(2)),
                                       },
-                                      'motion-t'
-                                    )
-                                  }
-                                  className="w-full"
-                                />
-                              </div>
+                                    },
+                                    'motion-t'
+                                  )
+                                }
+                              />
                             </>
                           )}
                         </div>
@@ -1062,6 +1446,7 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                               { label: 'Front', az: 0, el: 10 },
                               { label: 'Side', az: 90, el: 10 },
                               { label: 'Top', az: 0, el: 84 },
+                              { label: 'Bot', az: 0, el: -72 },
                             ].map((cam) => (
                               <button
                                 key={cam.label}
@@ -1069,43 +1454,32 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                                 onClick={() =>
                                   onUpdateElement({ ...g, azimuth: cam.az, elevation: cam.el })
                                 }
-                                className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-50 text-[10px] font-semibold"
+                                className="flex-1 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-semibold"
                               >
                                 {cam.label}
                               </button>
                             ))}
                           </div>
-                          <div>
-                            <div className="flex justify-between text-[10px]">
-                              <span>Azimuth</span>
-                              <span className="asan-font-mono">{g.azimuth ?? 40}°</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={-180}
-                              max={180}
-                              value={g.azimuth ?? 40}
-                              onChange={(e) =>
-                                onUpdateElement({ ...g, azimuth: Number(e.target.value) }, 'az')
-                              }
-                              className="w-full"
-                            />
-                          </div>
-                          <div>
-                            <div className="flex justify-between text-[10px]">
-                              <span>Elevation</span>
-                              <span className="asan-font-mono">{g.elevation ?? 28}°</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={5}
-                              max={85}
-                              value={g.elevation ?? 28}
-                              onChange={(e) =>
-                                onUpdateElement({ ...g, elevation: Number(e.target.value) }, 'el')
-                              }
-                              className="w-full"
-                            />
+                          <LinearNumberInput
+                            label="Azimuth"
+                            unit="°"
+                            min={-180}
+                            max={180}
+                            step={1}
+                            value={g.azimuth ?? 40}
+                            onChange={(v) => onUpdateElement({ ...g, azimuth: v }, 'az')}
+                          />
+                          <LinearNumberInput
+                            label="Elevation"
+                            unit="°"
+                            min={-85}
+                            max={85}
+                            step={1}
+                            value={g.elevation ?? 28}
+                            onChange={(v) => onUpdateElement({ ...g, elevation: v }, 'el')}
+                          />
+                          <div className="text-[10px] text-indigo-600/90 bg-indigo-50/70 border border-indigo-100 rounded px-2 py-1">
+                            Tip: Drag the indigo <b>3D</b> handle on canvas to orbit freely (Shift snaps 15°).
                           </div>
                           <select
                             value={g.colorMap || 'ocean'}
@@ -1231,22 +1605,26 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                           onChange={(e) => onUpdateElement({ ...cn, allowSlack: e.target.checked })}
                         />
                       </label>
-                      <div>
-                        <div className="flex justify-between text-[10px]">
-                          <span>Natural Rest Length</span>
-                          <span className="asan-font-mono">{Math.round(cn.naturalLength || 100)}px</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={24}
-                          max={460}
-                          value={cn.naturalLength || 100}
-                          onChange={(e) =>
-                            onUpdateElement({ ...cn, naturalLength: Number(e.target.value) }, 'cn-len')
-                          }
-                          className="w-full"
+                      <LinearNumberInput
+                        label="Natural Rest Length"
+                        unit="px"
+                        min={24}
+                        max={460}
+                        step={1}
+                        value={Math.round(cn.naturalLength || 100)}
+                        onChange={(v) => onUpdateElement({ ...cn, naturalLength: v }, 'cn-len')}
+                      />
+                      {cn.connectorKind === 'spring' && (
+                        <LinearNumberInput
+                          label="Spring Stiffness k"
+                          unit="N/m"
+                          min={10}
+                          max={400}
+                          step={5}
+                          value={cn.stiffness ?? 120}
+                          onChange={(v) => onUpdateElement({ ...cn, stiffness: v }, 'cn-k')}
                         />
-                      </div>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -1297,22 +1675,15 @@ export const InspectorAndLibrary: React.FC<Props> = ({
                           x^&#123;sup&#125;
                         </button>
                       </div>
-                      <div>
-                        <div className="flex justify-between text-[10px]">
-                          <span>Font Size</span>
-                          <span className="asan-font-mono">{tx.fontSize}px</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={10}
-                          max={48}
-                          value={tx.fontSize}
-                          onChange={(e) =>
-                            onUpdateElement({ ...tx, fontSize: Number(e.target.value) }, 'txt-sz')
-                          }
-                          className="w-full"
-                        />
-                      </div>
+                      <LinearNumberInput
+                        label="Font Size"
+                        unit="px"
+                        min={10}
+                        max={48}
+                        step={1}
+                        value={tx.fontSize}
+                        onChange={(v) => onUpdateElement({ ...tx, fontSize: v }, 'txt-sz')}
+                      />
                     </div>
                   );
                 })()}

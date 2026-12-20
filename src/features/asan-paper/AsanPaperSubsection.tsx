@@ -6,11 +6,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
+  Code2,
   Compass,
   Copy,
   Download,
   Eraser,
   FileText,
+  Film,
   FolderOpen,
   Hand,
   Image as ImageIcon,
@@ -27,6 +29,7 @@ import {
   Type,
   Undo2,
   Waypoints,
+  Workflow,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -40,6 +43,7 @@ import {
   type BoardElement,
   type ConnectorKind,
   type CurvePathElement,
+  type DiagramFrameElement,
   type DiagramStyleMode,
   type GeometryToolState,
   type GraphElement,
@@ -62,6 +66,30 @@ import { getDefaultParamsForShape } from './data/setupParams';
 import { CURVE_PATH_PRESETS, GRAPH_PRESETS, TABLE_PRESETS } from './data/tableGraphPresets';
 import { useCollaboration } from './hooks/useCollaboration';
 import { alignMechanicalStringsOrtho } from './utils/mechanicsPhysics';
+import {
+  buildAtwoodEnclosure,
+  buildCircuitEnclosure,
+  buildCompoundPulleyEnclosure,
+  buildDiagramFrame,
+  buildInclinedPlaneEnclosure,
+  buildPendulumPhasorEnclosure,
+  buildShapeEnclosure,
+} from './utils/customRigPresets';
+import { isEnclosureRecommendedShape } from './utils/gravity';
+import {
+  isPhasorSyncCompatible,
+  linkShapesBidirectionally,
+  propagatePhasorSync,
+  propagatePhasorSyncFromFrameDiff,
+  toggleSyncPartnerBidirectionally,
+} from './utils/phasorSync';
+import {
+  DEFAULT_ANIMATION_CHANNELS,
+  evaluatePageAnimationAtTime,
+  getAutoActiveChannels,
+  type AnimationChannelKey,
+  type AnimationChannels,
+} from './utils/pageAnimationEngine';
 import {
   buildImageElementForPage,
   importPdfAsPages,
@@ -88,6 +116,8 @@ import { StudioRibbon } from './components/StudioRibbon';
 import { PaperStage } from './components/PaperStage';
 import { InspectorAndLibrary } from './components/InspectorAndLibrary';
 import { CompanionPairModal } from './components/CompanionPairModal';
+import { DiagramMotionStudio } from './components/DiagramMotionStudio';
+import { DrawingEnclosureModal } from './components/DrawingEnclosureModal';
 import { SharePrintModal } from './components/SharePrintModal';
 import { MobileStylusPad } from './components/MobileStylusPad';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -271,6 +301,11 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
     null
   );
   const [companionModalOpen, setCompanionModalOpen] = useState(false);
+  const [motionStudioOpen, setMotionStudioOpen] = useState(false);
+  const [canvasAnimPlaying, setCanvasAnimPlaying] = useState(false);
+  const [animChannels, setAnimChannels] = useState<AnimationChannels>(DEFAULT_ANIMATION_CHANNELS);
+  const [animPageOverride, setAnimPageOverride] = useState<PageData | null>(null);
+  const [editingFrame, setEditingFrame] = useState<{ pageId: string; frame: DiagramFrameElement } | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [isSavingDrive, setIsSavingDrive] = useState(false);
@@ -296,6 +331,46 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
       pageViewMode,
     });
   }, [activePageId, activeTab, activeTool, drawerExpanded, drawerTab, pageViewMode, roomId, zoom]);
+
+  // Stop live canvas animation when switching pages
+  useEffect(() => {
+    setCanvasAnimPlaying(false);
+    setAnimPageOverride(null);
+  }, [activePageId]);
+
+  // Live non-destructive on-canvas animation loop (unified with Motion Studio GIF export)
+  useEffect(() => {
+    if (!canvasAnimPlaying) {
+      setAnimPageOverride(null);
+      return;
+    }
+    const basePage = activePage;
+    const baseElements = structuredClone(basePage.elements);
+    const gravity = basePage.gravity ?? 9.81;
+    const bounds = { width: basePage.width, height: basePage.height };
+    const focusId = selectedIds[0] ?? null;
+    const startTs = performance.now();
+    let raf = 0;
+
+    const tick = (now: number) => {
+      const elapsed = (now - startTs) / 1000;
+      const cycleT = elapsed % 3.0;
+      const { elements: nextElements } = evaluatePageAnimationAtTime(
+        baseElements,
+        gravity,
+        bounds,
+        cycleT,
+        3.0,
+        animChannels,
+        '',
+        focusId
+      );
+      setAnimPageOverride({ ...basePage, elements: nextElements });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [canvasAnimPlaying, animChannels]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // History helpers
   const beginManualHistoryBatch = useCallback(() => {
@@ -554,8 +629,19 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
       params: getDefaultParamsForShape(preset.id),
     };
     pushHistoryImmediate(board);
-    collab.upsertElement(activePage.id, el);
-    setSelectedIds([el.id]);
+    if (isEnclosureRecommendedShape(preset.category, preset.id)) {
+      const enclosed = buildShapeEnclosure(
+        el,
+        activePage.width,
+        activePage.height,
+        activePage.gravity ?? 9.81
+      );
+      collab.upsertElement(activePage.id, enclosed);
+      setSelectedIds([enclosed.id]);
+    } else {
+      collab.upsertElement(activePage.id, el);
+      setSelectedIds([el.id]);
+    }
     setDrawerTab('inspector');
     setDrawerExpanded(true);
     setActiveTool('select');
@@ -923,6 +1009,46 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
 
           <button
             type="button"
+            disabled={readOnly}
+            onClick={() => {
+              if (readOnly) return;
+              pushHistoryImmediate(board);
+              const blank = buildDiagramFrame({
+                title: 'FBD / Circuit Builder',
+                frameKind: 'mixed',
+                children: [],
+                x: 110,
+                y: 120,
+                canvasWidth: 640,
+                canvasHeight: 420,
+                width: 580,
+                height: 414,
+                gravity: activePage.gravity ?? 9.81,
+              });
+              collab.upsertElement(activePage.id, blank);
+              setSelectedIds([blank.id]);
+              setEditingFrame({ pageId: activePage.id, frame: blank });
+              setActiveTool('select');
+            }}
+            title="Open Node-Based Circuit / Pulley / FBD Builder Modal"
+            className="h-8 px-2.5 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 disabled:opacity-40 text-blue-700 text-xs font-semibold inline-flex items-center gap-1.5"
+          >
+            <Workflow className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Build FBD / Circuit</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMotionStudioOpen(true)}
+            title="Open Programmable Motion Codeblocks (Animate diagrams, export PNG / Motion GIF & direct share)"
+            className="h-8 px-2.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5"
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Animate / GIF</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setCompanionModalOpen(true)}
             className="h-8 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-medium inline-flex items-center gap-1.5"
           >
@@ -1023,6 +1149,16 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
                 className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 flex items-center gap-2"
               >
                 <ImageIcon className="w-3.5 h-3.5" /> Export Page (PNG)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  setMotionStudioOpen(true);
+                }}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-indigo-50 text-indigo-700 font-semibold flex items-center gap-2"
+              >
+                <Film className="w-3.5 h-3.5" /> Animate / Export Motion GIF
               </button>
               <hr className="border-slate-200 my-1" />
               <button
@@ -1128,6 +1264,62 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
           const aligned = alignMechanicalStringsOrtho(activePage.elements);
           collab.updatePage(activePage.id, { elements: aligned });
         }}
+        onInsertCustomRig={(rig) => {
+          if (readOnly) return;
+          pushHistoryImmediate(board);
+          const enclosed =
+            rig === 'circuit'
+              ? buildCircuitEnclosure(100, 120)
+              : rig === 'atwood'
+                ? buildAtwoodEnclosure(130, 110)
+                : rig === 'inclined-plane'
+                  ? buildInclinedPlaneEnclosure(95, 115)
+                  : rig === 'pendulum-phasor'
+                    ? buildPendulumPhasorEnclosure(90, 120)
+                    : buildCompoundPulleyEnclosure(115, 100);
+          collab.upsertElement(activePage.id, enclosed);
+          setSelectedIds([enclosed.id]);
+          setDrawerTab('inspector');
+          setDrawerExpanded(true);
+          setActiveTool('select');
+        }}
+        onCreateEnclosure={(kind) => {
+          if (readOnly) return;
+          pushHistoryImmediate(board);
+          const blank = buildDiagramFrame({
+            title: kind === 'circuit' ? 'Circuit Drawing' : 'Pulley & FBD Drawing',
+            frameKind: kind,
+            children: [],
+            x: 110,
+            y: 120,
+            canvasWidth: 620,
+            canvasHeight: 420,
+            width: 560,
+            height: 410,
+            gravity: activePage.gravity ?? 9.81,
+          });
+          collab.upsertElement(activePage.id, blank);
+          setSelectedIds([blank.id]);
+          setEditingFrame({ pageId: activePage.id, frame: blank });
+          setActiveTool('select');
+        }}
+        onOpenMotionStudio={() => setMotionStudioOpen(true)}
+        canvasAnimPlaying={canvasAnimPlaying}
+        onToggleCanvasAnim={() => {
+          setCanvasAnimPlaying((prev) => {
+            if (!prev) {
+              const anyOn = Object.values(animChannels).some(Boolean);
+              if (!anyOn) {
+                setAnimChannels(getAutoActiveChannels(activePage.elements));
+              }
+            }
+            return !prev;
+          });
+        }}
+        animChannels={animChannels}
+        onToggleAnimChannel={(key: AnimationChannelKey) =>
+          setAnimChannels((prev) => ({ ...prev, [key]: !prev[key] }))
+        }
         onInsertCurvePath={handleInsertCurvePath}
         pickPathMode={pickPathMode}
         onTogglePickPathMode={() => setPickPathMode((v) => !v)}
@@ -1254,6 +1446,35 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
               <Shapes className="w-4 h-4" />
             </button>
           </FeatureTooltip>
+          <FeatureTooltip label="Node-Based FBD / Circuit Builder" placement="right">
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => {
+                if (readOnly) return;
+                pushHistoryImmediate(board);
+                const blank = buildDiagramFrame({
+                  title: 'FBD / Circuit Builder',
+                  frameKind: 'mixed',
+                  children: [],
+                  x: 110,
+                  y: 120,
+                  canvasWidth: 640,
+                  canvasHeight: 420,
+                  width: 580,
+                  height: 414,
+                  gravity: activePage.gravity ?? 9.81,
+                });
+                collab.upsertElement(activePage.id, blank);
+                setSelectedIds([blank.id]);
+                setEditingFrame({ pageId: activePage.id, frame: blank });
+                setActiveTool('select');
+              }}
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-blue-600 hover:bg-blue-50 disabled:opacity-35"
+            >
+              <Workflow className="w-4 h-4" />
+            </button>
+          </FeatureTooltip>
           <FeatureTooltip label="Insert Image" placement="right">
             <button
               type="button"
@@ -1311,7 +1532,11 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
 
         {/* Center Paper Desk Stage */}
         <PaperStage
-          pages={board.pages}
+          pages={
+            animPageOverride
+              ? board.pages.map((p) => (p.id === animPageOverride.id ? animPageOverride : p))
+              : board.pages
+          }
           boardTitle={board.title}
           activePageId={activePage.id}
           pageViewMode={pageViewMode}
@@ -1352,6 +1577,18 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
           }}
           onUpsertElement={(pid, el, batchKey) => {
             if (batchKey) pushAutoHistory(batchKey);
+            if (el.type === 'shape' && isPhasorSyncCompatible(el.shapeId)) {
+              const targetPage = board.pages.find((p) => p.id === pid);
+              const old = targetPage?.elements.find((item) => item.id === el.id);
+              const paramsChanged =
+                old?.type === 'shape' && JSON.stringify(old.params) !== JSON.stringify(el.params);
+              if (targetPage && paramsChanged) {
+                collab.updatePage(pid, {
+                  elements: propagatePhasorSync(targetPage.elements, el),
+                });
+                return;
+              }
+            }
             collab.upsertElement(pid, el);
           }}
           onDeleteElement={(pid, id) => {
@@ -1405,6 +1642,7 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
           onCloseWritingBox={() => setShowWritingBox(false)}
           onCursorMove={collab.sendCursorMove}
           onLaserDraw={collab.sendLaserDraw}
+          onEditDiagramFrame={(pid, frame) => setEditingFrame({ pageId: pid, frame })}
           onDropFiles={(files) => void handleFilesProcess(files)}
         />
 
@@ -1470,7 +1708,32 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
             if (readOnly) return;
             if (batchKey) pushAutoHistory(batchKey);
             else pushHistoryImmediate(board);
+            if (el.type === 'shape' && isPhasorSyncCompatible(el.shapeId)) {
+              const old = activePage.elements.find((item) => item.id === el.id);
+              const paramsChanged =
+                old?.type === 'shape' && JSON.stringify(old.params) !== JSON.stringify(el.params);
+              if (paramsChanged) {
+                collab.updatePage(activePage.id, {
+                  elements: propagatePhasorSync(activePage.elements, el),
+                });
+                return;
+              }
+            }
             collab.upsertElement(activePage.id, el);
+          }}
+          onLinkPhasorSync={(shapeId, partnerId) => {
+            if (readOnly) return;
+            pushHistoryImmediate(board);
+            collab.updatePage(activePage.id, {
+              elements: linkShapesBidirectionally(activePage.elements, shapeId, partnerId),
+            });
+          }}
+          onTogglePhasorSyncPartner={(shapeId, partnerId) => {
+            if (readOnly) return;
+            pushHistoryImmediate(board);
+            collab.updatePage(activePage.id, {
+              elements: toggleSyncPartnerBidirectionally(activePage.elements, shapeId, partnerId),
+            });
           }}
           onDuplicateElement={(id) => {
             if (readOnly) return;
@@ -1498,6 +1761,21 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
             collab.reorderElements(activePage.id, ids);
           }}
           onPlotTableOnGraph={handlePlotTableOnGraph}
+          onEditDiagramFrame={(frame) => setEditingFrame({ pageId: activePage.id, frame })}
+          onEncloseShape={(shape) => {
+            if (readOnly) return;
+            pushHistoryImmediate(board);
+            const enclosed = buildShapeEnclosure(
+              shape,
+              activePage.width,
+              activePage.height,
+              typeof shape.params?.gravity === 'number' ? shape.params.gravity : activePage.gravity ?? 9.81
+            );
+            const nextEls = activePage.elements.map((item) => (item.id === shape.id ? enclosed : item));
+            collab.updatePage(activePage.id, { elements: nextEls });
+            setSelectedIds([enclosed.id]);
+            setEditingFrame({ pageId: activePage.id, frame: enclosed });
+          }}
         />
 
         {/* D. FLOATING BOTTOM NAVIGATION BAR */}
@@ -1666,6 +1944,46 @@ export const AsanPaperSubsection: React.FC<AsanPaperSubsectionProps> = ({
           saveAsanUserProfile(next);
         }}
         onForceSync={() => collab.flushOfflineSnapshotNow()}
+      />
+
+      <DiagramMotionStudio
+        open={motionStudioOpen}
+        page={activePage}
+        pageIndex={activePageIndex}
+        totalPages={board.pages.length}
+        boardTitle={board.title}
+        selectedId={selectedIds.length === 1 ? selectedIds[0] : null}
+        channels={animChannels}
+        onChangeChannels={setAnimChannels}
+        onClose={() => setMotionStudioOpen(false)}
+        onApplyFrameToPage={(nextElements) => {
+          if (readOnly) return;
+          pushHistoryImmediate(board);
+          collab.updatePage(activePage.id, { elements: nextElements });
+        }}
+      />
+
+      <DrawingEnclosureModal
+        open={Boolean(editingFrame)}
+        frame={editingFrame?.frame || null}
+        onClose={() => setEditingFrame(null)}
+        onSave={(updated) => {
+          if (readOnly || !editingFrame) return;
+          pushHistoryImmediate(board);
+          const targetPage = board.pages.find((p) => p.id === editingFrame.pageId);
+          if (targetPage) {
+            const nextEls = propagatePhasorSyncFromFrameDiff(
+              targetPage.elements,
+              editingFrame.frame,
+              updated
+            );
+            collab.updatePage(editingFrame.pageId, { elements: nextEls });
+          } else {
+            collab.upsertElement(editingFrame.pageId, updated);
+          }
+          setSelectedIds([updated.id]);
+          setEditingFrame(null);
+        }}
       />
     </div>
   );

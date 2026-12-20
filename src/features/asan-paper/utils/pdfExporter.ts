@@ -6,6 +6,7 @@ import type {
   BoardElement,
   ConnectorElement,
   CurvePathElement,
+  DiagramFrameElement,
   GraphElement,
   ImageElement,
   PageData,
@@ -14,11 +15,14 @@ import type {
   TextElement,
 } from '../types/board';
 import { renderPaperToCanvas } from './paperRenderer';
+import { formatGravity } from './gravity';
 import { drawStroke } from './inkRenderer';
 import { drawFormattedLineToCanvas } from './textFormatting';
 import { drawCurvePathToCanvas } from './curvePathEngine';
 import { drawGraph3DToCanvas } from './graph3DEngine';
 import { getPortWorldPos } from './connectorPorts';
+import { getConnectorWireGeometry } from './wireRouter';
+import { computeGravityVectors } from './mechanicsPhysics';
 import { DiagramSvgRenderer } from '../components/DiagramSvgRenderer';
 import { TableElementView, drawTableToCanvas } from '../components/TableElementView';
 import { drawGraph2DToCanvas } from '../components/GraphElementView';
@@ -43,20 +47,8 @@ async function renderShapeToCanvas(ctx: CanvasRenderingContext2D, el: ShapeEleme
     ctx.drawImage(img, 0, 0, el.width, el.height);
   }
 
-  // Labels & dimensions
-  if (el.showLabels !== false && Array.isArray(el.labels)) {
-    ctx.font = '600 11px "DM Sans", sans-serif';
-    ctx.fillStyle = '#0F172A';
-    for (const lbl of el.labels) {
-      const lx = (lbl.rx ?? 0.5) * el.width;
-      const ly = (lbl.ry ?? 0.5) * el.height;
-      ctx.textAlign = lbl.anchor === 'start' ? 'left' : lbl.anchor === 'end' ? 'right' : 'center';
-      ctx.strokeStyle = 'rgba(255,255,255,0.88)';
-      ctx.lineWidth = 3;
-      ctx.strokeText(lbl.text, lx, ly);
-      ctx.fillText(lbl.text, lx, ly);
-    }
-  }
+  // Labels & dimensions are already rendered crisply inside DiagramSvgRenderer SVG markup.
+  // Only avoid double-drawing text labels here so exported PNG/PDF/GIF match the live canvas.
   if (el.showDimensions && Array.isArray(el.dimensions)) {
     const visibleDims = el.dimensions.filter((d) => d.visible);
     if (visibleDims.length > 0) {
@@ -171,11 +163,14 @@ function drawConnectorToCanvas(ctx: CanvasRenderingContext2D, conn: ConnectorEle
 
   ctx.save();
   ctx.globalAlpha = conn.opacity ?? 1;
-  ctx.strokeStyle = conn.strokeColor || '#1D4ED8';
-  ctx.lineWidth = conn.strokeWidth || 2;
+  ctx.strokeStyle = conn.strokeColor || '#0F172A';
+  ctx.lineWidth = conn.strokeWidth || 2.1;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (conn.dashed) ctx.setLineDash([7, 5]);
+
+  let labelX = (p1.x + p2.x) / 2;
+  let labelY = (p1.y + p2.y) / 2 - 6;
 
   if (conn.connectorKind === 'spring') {
     const dx = p2.x - p1.x;
@@ -208,18 +203,21 @@ function drawConnectorToCanvas(ctx: CanvasRenderingContext2D, conn: ConnectorEle
     ctx.moveTo(p1.x, p1.y);
     if (slack > 1) {
       ctx.quadraticCurveTo((p1.x + p2.x) / 2, (p1.y + p2.y) / 2 + slack, p2.x, p2.y);
+      labelY = (p1.y + p2.y) / 2 + slack * 0.5 - 6;
     } else {
       ctx.lineTo(p2.x, p2.y);
     }
     ctx.stroke();
   } else if (conn.routeStyle === 'ortho' || conn.orthogonal) {
-    const midX = (p1.x + p2.x) / 2;
+    const geom = getConnectorWireGeometry(conn, elements);
     ctx.beginPath();
-    ctx.moveTo(p1.x, p1.y);
-    ctx.lineTo(midX, p1.y);
-    ctx.lineTo(midX, p2.y);
-    ctx.lineTo(p2.x, p2.y);
+    geom.points.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
     ctx.stroke();
+    labelX = geom.mid.x;
+    labelY = geom.mid.y - 6;
   } else {
     ctx.beginPath();
     ctx.moveTo(p1.x, p1.y);
@@ -229,7 +227,7 @@ function drawConnectorToCanvas(ctx: CanvasRenderingContext2D, conn: ConnectorEle
 
   if (conn.arrowEnd) {
     const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-    ctx.fillStyle = conn.strokeColor || '#1D4ED8';
+    ctx.fillStyle = conn.strokeColor || '#0F172A';
     ctx.beginPath();
     ctx.moveTo(p2.x, p2.y);
     ctx.lineTo(p2.x - 10 * Math.cos(angle - 0.4), p2.y - 10 * Math.sin(angle - 0.4));
@@ -239,11 +237,150 @@ function drawConnectorToCanvas(ctx: CanvasRenderingContext2D, conn: ConnectorEle
   }
 
   if (conn.label) {
-    ctx.font = '600 10px "DM Sans", sans-serif';
-    ctx.fillStyle = '#0F172A';
+    ctx.font = '700 10px "DM Sans", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(conn.label, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 6);
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 3;
+    ctx.strokeText(conn.label, labelX, labelY);
+    ctx.fillStyle = '#0F172A';
+    ctx.fillText(conn.label, labelX, labelY);
   }
+  ctx.restore();
+}
+
+async function renderDiagramFrameToCanvas(ctx: CanvasRenderingContext2D, frame: DiagramFrameElement) {
+  const W = frame.width;
+  const H = frame.height;
+  const radius = Math.min(20, Math.max(0, frame.borderRadius ?? 12));
+  const headerH = frame.showHeader !== false ? 30 : 0;
+
+  ctx.save();
+  // Rounded clip path
+  ctx.beginPath();
+  ctx.moveTo(radius, 0);
+  ctx.lineTo(W - radius, 0);
+  ctx.quadraticCurveTo(W, 0, W, radius);
+  ctx.lineTo(W, H - radius);
+  ctx.quadraticCurveTo(W, H, W - radius, H);
+  ctx.lineTo(radius, H);
+  ctx.quadraticCurveTo(0, H, 0, H - radius);
+  ctx.lineTo(0, radius);
+  ctx.quadraticCurveTo(0, 0, radius, 0);
+  ctx.closePath();
+  ctx.save();
+  ctx.clip();
+
+  // Fill background
+  ctx.fillStyle = frame.backgroundColor || '#FFFFFF';
+  ctx.fillRect(0, 0, W, H);
+
+  // Dot grid
+  if (frame.showGrid !== false) {
+    ctx.fillStyle = '#CBD5E1';
+    for (let gx = 10; gx < W; gx += 20) {
+      for (let gy = headerH + 10; gy < H; gy += 20) {
+        ctx.beginPath();
+        ctx.arc(gx, gy, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Header strip
+  if (headerH > 0) {
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(0, 0, W, headerH);
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, headerH);
+    ctx.lineTo(W, headerH);
+    ctx.stroke();
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '700 11px "DM Sans", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(frame.title || 'Drawing', 12, 19);
+
+    if (frame.showGravityBadge !== false) {
+      ctx.fillStyle = '#4338CA';
+      ctx.font = '700 10px "IBM Plex Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`g = ${formatGravity(frame.gravity ?? 9.81)}`, W - 12, 19);
+    }
+  }
+
+  // Scale children cleanly into viewport
+  const cw = Math.max(120, frame.canvasWidth || 600);
+  const ch = Math.max(100, frame.canvasHeight || 400);
+  const innerW = Math.max(40, W);
+  const innerH = Math.max(40, H - headerH);
+  const scale = Math.min(innerW / cw, innerH / ch);
+  const ox = (innerW - cw * scale) / 2;
+  const oy = headerH + (innerH - ch * scale) / 2;
+
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.scale(scale, scale);
+
+  const children = frame.children || [];
+  for (const child of children) {
+    if (child.type !== 'connector') {
+      await renderSingleElement(ctx, child);
+    }
+  }
+  for (const child of children) {
+    if (child.type === 'connector') {
+      drawConnectorToCanvas(ctx, child, children);
+    }
+  }
+  const gVecs = computeGravityVectors(children, frame.gravity ?? 9.81);
+  for (const gv of gVecs) {
+    if (gv.arrowLen <= 0) continue;
+    const yEnd = gv.bottomY + gv.arrowLen;
+    ctx.save();
+    ctx.strokeStyle = '#DC2626';
+    ctx.fillStyle = '#DC2626';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(gv.cx, gv.bottomY);
+    ctx.lineTo(gv.cx, yEnd);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(gv.cx, yEnd + 6);
+    ctx.lineTo(gv.cx - 4.5, yEnd - 2);
+    ctx.lineTo(gv.cx + 4.5, yEnd - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = '700 10px "IBM Plex Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.strokeText(`mg=${gv.weightN.toFixed(1)}N`, gv.cx + 8, yEnd - 2);
+    ctx.fillStyle = '#B91C1C';
+    ctx.fillText(`mg=${gv.weightN.toFixed(1)}N`, gv.cx + 8, yEnd - 2);
+    ctx.restore();
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // Outer enclosure border
+  ctx.strokeStyle = frame.borderColor || (frame.frameKind === 'circuit' ? '#F59E0B' : '#3B82F6');
+  ctx.lineWidth = frame.borderWidth ?? 1.5;
+  ctx.beginPath();
+  ctx.moveTo(radius, 0);
+  ctx.lineTo(W - radius, 0);
+  ctx.quadraticCurveTo(W, 0, W, radius);
+  ctx.lineTo(W, H - radius);
+  ctx.quadraticCurveTo(W, H, W - radius, H);
+  ctx.lineTo(radius, H);
+  ctx.quadraticCurveTo(0, H, 0, H - radius);
+  ctx.lineTo(0, radius);
+  ctx.quadraticCurveTo(0, 0, radius, 0);
+  ctx.closePath();
+  ctx.stroke();
+
   ctx.restore();
 }
 
@@ -259,6 +396,8 @@ async function renderSingleElement(ctx: CanvasRenderingContext2D, el: BoardEleme
 
   if (el.type === 'shape') {
     await renderShapeToCanvas(ctx, el);
+  } else if (el.type === 'diagram-frame') {
+    await renderDiagramFrameToCanvas(ctx, el);
   } else if (el.type === 'table') {
     void TableElementView;
     drawTableToCanvas(ctx, el as TableElement);

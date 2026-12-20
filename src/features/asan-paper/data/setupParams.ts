@@ -1,6 +1,40 @@
 import type { SetupParameterDef } from '../types/board';
+import { DEFAULT_SOLID_ANGLES, isSolid3DShape } from '../utils/solid3DEngine';
+
+function makeSolid3DParams(shapeId: string): SetupParameterDef[] {
+  const d = DEFAULT_SOLID_ANGLES[shapeId] || { yaw: 32, pitch: 20, roll: 0 };
+  return [
+    { key: 'yaw', label: 'Yaw (Y-Rot)', unit: '°', min: -180, max: 180, step: 1, defaultValue: d.yaw, control: 'dial' },
+    { key: 'pitch', label: 'Pitch (X-Rot)', unit: '°', min: -85, max: 85, step: 1, defaultValue: d.pitch, control: 'dial' },
+    { key: 'roll', label: 'Roll (Z-Rot)', unit: '°', min: -180, max: 180, step: 1, defaultValue: d.roll, control: 'dial' },
+    { key: 'perspective', label: 'Perspective', unit: '%', min: 0, max: 80, step: 2, defaultValue: 32, control: 'slider' },
+    { key: 'showHidden', label: 'Hidden Edges', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+  ];
+}
 
 export const SETUP_PARAMS_REGISTRY: Record<string, SetupParameterDef[]> = {
+  cube: makeSolid3DParams('cube'),
+  'crystal-bcc': makeSolid3DParams('crystal-bcc'),
+  'crystal-fcc': makeSolid3DParams('crystal-fcc'),
+  cuboid: makeSolid3DParams('cuboid'),
+  cylinder: makeSolid3DParams('cylinder'),
+  cone: makeSolid3DParams('cone'),
+  frustum: makeSolid3DParams('frustum'),
+  sphere: makeSolid3DParams('sphere'),
+  hemisphere: makeSolid3DParams('hemisphere'),
+  'triangular-prism': makeSolid3DParams('triangular-prism'),
+  'square-pyramid': makeSolid3DParams('square-pyramid'),
+  tetrahedron: makeSolid3DParams('tetrahedron'),
+  octahedron: makeSolid3DParams('octahedron'),
+  'phasor-diagram': [
+    { key: 'vr', label: 'V_R (Resistive)', unit: 'V', min: 10, max: 120, step: 2, defaultValue: 60, control: 'slider' },
+    { key: 'vl', label: 'V_L (Inductive)', unit: 'V', min: 0, max: 140, step: 2, defaultValue: 96, control: 'slider' },
+    { key: 'vc', label: 'V_C (Capacitive)', unit: 'V', min: 0, max: 140, step: 2, defaultValue: 48, control: 'slider' },
+    { key: 'omegaT', label: 'Phase Angle ωt', unit: '°', min: 0, max: 360, step: 1, defaultValue: 22, control: 'dial' },
+    { key: 'showProjections', label: 'Projections & Arc', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+    { key: 'showResultant', label: 'Resultant V', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+    { key: 'showAxes', label: 'Grid & Orbit Circle', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+  ],
   'convex-lens': [
     { key: 'lensPos', label: 'Lens Position', unit: '%', min: 25, max: 75, step: 1, defaultValue: 50, control: 'slider' },
     { key: 'focalLength', label: 'Focal Length', unit: 'px', min: 16, max: 54, step: 1, defaultValue: 28, control: 'slider' },
@@ -214,12 +248,25 @@ export const SETUP_PARAMS_REGISTRY: Record<string, SetupParameterDef[]> = {
     { key: 'thickness', label: 'Rope Thickness', unit: 'px', min: 1.5, max: 6, step: 0.5, defaultValue: 2.6, control: 'slider' },
   ],
   'mech-weight': [
-    { key: 'mass', label: 'Mass m', unit: 'kg', min: 1, max: 50, step: 1, defaultValue: 5, control: 'slider' },
+    { key: 'mass', label: 'Mass m', unit: 'kg', min: 1, max: 50, step: 0.5, defaultValue: 5, control: 'slider' },
     { key: 'hasHook', label: 'Top Hook Ring', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
     { key: 'widthRatio', label: 'Block Width', unit: '%', min: 50, max: 100, step: 5, defaultValue: 80, control: 'slider' },
   ],
+  'mech-mass-multi': [
+    { key: 'mass', label: 'Mass m', unit: 'kg', min: 0.5, max: 50, step: 0.5, defaultValue: 5, control: 'slider' },
+    { key: 'showHooks', label: 'Hook Lugs', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+    { key: 'showWeight', label: 'Show mg Label', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+  ],
   'mech-wedge': [
-    { key: 'inclineAngle', label: 'Slope θ', unit: '°', min: 15, max: 68, step: 1, defaultValue: 30, control: 'dial' },
+    { key: 'inclineAngle', label: 'Slope θ', unit: '°', min: 15, max: 65, step: 1, defaultValue: 30, control: 'dial' },
+    { key: 'mass', label: 'Wedge Mass M', unit: 'kg', min: 1, max: 80, step: 1, defaultValue: 10, control: 'slider' },
+    { key: 'frictionMu', label: 'Friction μ', unit: '', min: 0, max: 1, step: 0.05, defaultValue: 0, control: 'slider' },
+    { key: 'flipped', label: 'Flip Slope', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
+  ],
+  'mech-inclined-plane': [
+    { key: 'inclineAngle', label: 'Slope θ', unit: '°', min: 15, max: 65, step: 1, defaultValue: 30, control: 'dial' },
+    { key: 'frictionMu', label: 'Friction μ', unit: '', min: 0, max: 1, step: 0.05, defaultValue: 0.15, control: 'slider' },
+    { key: 'showFloor', label: 'Hatched Floor', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
     { key: 'flipped', label: 'Flip Slope', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
   ],
   'mech-rod': [
@@ -242,16 +289,16 @@ export const SETUP_PARAMS_REGISTRY: Record<string, SetupParameterDef[]> = {
     { key: 'needlePos', label: 'Reading %', unit: '%', min: 0, max: 100, step: 2, defaultValue: 45, control: 'slider' },
   ],
   'elec-resistor': [
-    { key: 'zigzags', label: 'Zigzag Peaks', unit: '', min: 3, max: 7, step: 1, defaultValue: 5, control: 'slider' },
+    { key: 'zigzags', label: 'Zigzag Peaks', unit: '', min: 4, max: 8, step: 1, defaultValue: 6, control: 'slider' },
   ],
   'elec-switch': [
-    { key: 'closed', label: 'Switch Closed', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
+    { key: 'closed', label: 'Switch Closed', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
   ],
   'elec-plug-key': [
     { key: 'closed', label: 'Plug Inserted', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
   ],
   'elec-battery': [
-    { key: 'cells', label: 'Cell Pairs', unit: '', min: 2, max: 5, step: 1, defaultValue: 3, control: 'slider' },
+    { key: 'cells', label: 'Cell Pairs', unit: '', min: 2, max: 4, step: 1, defaultValue: 2, control: 'slider' },
   ],
   'elec-bulb': [
     { key: 'lit', label: 'Glow On', unit: '', min: 0, max: 1, step: 1, defaultValue: 1, control: 'toggle' },
@@ -260,7 +307,7 @@ export const SETUP_PARAMS_REGISTRY: Record<string, SetupParameterDef[]> = {
     { key: 'wiperPos', label: 'Jockey Pos', unit: '%', min: 10, max: 90, step: 2, defaultValue: 50, control: 'slider' },
   ],
   'elec-coil': [
-    { key: 'turns', label: 'Turns', unit: '', min: 3, max: 8, step: 1, defaultValue: 5, control: 'slider' },
+    { key: 'turns', label: 'Turns', unit: '', min: 3, max: 7, step: 1, defaultValue: 4, control: 'slider' },
     { key: 'hasCore', label: 'Iron Core', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
   ],
   'elec-magnet': [
@@ -285,6 +332,64 @@ export const SETUP_PARAMS_REGISTRY: Record<string, SetupParameterDef[]> = {
   'galvanic-cell': [
     { key: 'electrolyteLevel', label: 'Electrolyte Level', unit: '%', min: 30, max: 90, step: 2, defaultValue: 68, control: 'slider' },
     { key: 'electrodeDepth', label: 'Electrode Depth', unit: '%', min: 30, max: 95, step: 2, defaultValue: 72, control: 'slider' },
+  ],
+  'mech-anchor': [
+    {
+      key: 'mountSide',
+      label: 'Anchor Orientation',
+      unit: '',
+      min: 0,
+      max: 2,
+      step: 1,
+      defaultValue: 0,
+      control: 'choice',
+      choices: [
+        { value: 0, label: 'Ceiling' },
+        { value: 1, label: 'Floor' },
+        { value: 2, label: 'Left Wall' },
+      ],
+    },
+  ],
+  'mech-knot': [
+    { key: 'ringRadius', label: 'Ring Radius', unit: 'px', min: 18, max: 62, step: 2, defaultValue: 34, control: 'slider' },
+  ],
+  'mech-fixed-support': [
+    { key: 'beamThickness', label: 'Beam Height', unit: 'px', min: 28, max: 70, step: 2, defaultValue: 44, control: 'slider' },
+  ],
+  'elec-node': [
+    {
+      key: 'dotStyle',
+      label: 'Node Style',
+      unit: '',
+      min: 0,
+      max: 1,
+      step: 1,
+      defaultValue: 0,
+      control: 'choice',
+      choices: [
+        { value: 0, label: 'Solid Dot' },
+        { value: 1, label: 'Terminal Ring' },
+      ],
+    },
+  ],
+  'elec-ground': [
+    { key: 'bars', label: 'Earth Bars', unit: '', min: 2, max: 4, step: 1, defaultValue: 3, control: 'slider' },
+  ],
+  'elec-capacitor': [
+    { key: 'polarized', label: 'Polarized (+ / Curved)', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
+    { key: 'plateGap', label: 'Plate Gap', unit: 'px', min: 16, max: 44, step: 2, defaultValue: 24, control: 'slider' },
+  ],
+  'elec-diode-sym': [
+    { key: 'reversed', label: 'Reverse Direction', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
+  ],
+  'elec-led': [
+    { key: 'reversed', label: 'Reverse Direction', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
+  ],
+  'elec-zener': [
+    { key: 'reversed', label: 'Reverse Direction', unit: '', min: 0, max: 1, step: 1, defaultValue: 0, control: 'toggle' },
+  ],
+  'elec-ac-source': [
+    { key: 'phaseDeg', label: 'Wave Phase', unit: '°', min: 0, max: 360, step: 5, defaultValue: 0, control: 'dial' },
   ],
 };
 
@@ -318,10 +423,16 @@ export interface ComputedFormulaReadout {
 
 export function getSetupComputedSummary(
   shapeId: string,
-  params?: Record<string, number>
+  params?: Record<string, number>,
+  gravityOverride?: number
 ): ComputedFormulaReadout | null {
   const p = (k: string) => getSetupParam(shapeId, params, k);
-  const g = 9.8;
+  const g =
+    typeof gravityOverride === 'number' && Number.isFinite(gravityOverride)
+      ? Math.max(0, gravityOverride)
+      : typeof params?.gravity === 'number' && Number.isFinite(params.gravity)
+        ? Math.max(0, params.gravity)
+        : 9.81;
 
   if (shapeId === 'convex-lens' || shapeId === 'concave-lens') {
     const fSigned = shapeId === 'convex-lens' ? p('focalLength') : -p('focalLength');
@@ -626,6 +737,87 @@ export function getSetupComputedSummary(
       lines: [
         { label: 'Ratio ρ/ρ_L', value: ratio.toFixed(2) },
         { label: 'State', value: ratio <= 1 ? `Floats (${(ratio * 100).toFixed(0)}% sub)` : 'Sinks (ρ > ρ_L)', highlight: true },
+      ],
+    };
+  }
+
+  if (shapeId === 'phasor-diagram') {
+    const vr = p('vr');
+    const vl = p('vl');
+    const vc = p('vc');
+    const vNet = vl - vc;
+    const vRes = Math.hypot(vr, vNet);
+    const phiDeg = (Math.atan2(vNet, vr) * 180) / Math.PI;
+    const pf = Math.cos((phiDeg * Math.PI) / 180);
+    const regime = Math.abs(vNet) < 1 ? 'Resonance (X_L = X_C)' : vNet > 0 ? 'Inductive (V leads I)' : 'Capacitive (V lags I)';
+    return {
+      formula: 'V = √(V_R² + (V_L − V_C)²)  |  tan φ = (V_L − V_C)/V_R',
+      lines: [
+        { label: 'Resultant V', value: `${vRes.toFixed(1)} V`, highlight: true },
+        { label: 'Net V_L − V_C', value: `${vNet >= 0 ? '+' : ''}${vNet.toFixed(1)} V` },
+        { label: 'Phase φ / cos φ', value: `${phiDeg.toFixed(1)}° · ${pf.toFixed(2)}` },
+        { label: 'Nature', value: regime },
+      ],
+    };
+  }
+
+  if (shapeId === 'mech-weight' || shapeId === 'mech-mass-multi') {
+    const m = p('mass');
+    const W = m * g;
+    return {
+      formula: 'W = m · g',
+      lines: [
+        { label: 'Gravity g', value: `${g.toFixed(2)} m/s²` },
+        { label: 'Weight mg', value: `${W.toFixed(2)} N`, highlight: true },
+        ...(shapeId === 'mech-mass-multi'
+          ? [{ label: 'Hook Ports', value: '12 active tie points' }]
+          : []),
+      ],
+    };
+  }
+
+  if (shapeId === 'mech-inclined-plane' || shapeId === 'mech-wedge') {
+    const deg = p('inclineAngle');
+    const th = (deg * Math.PI) / 180;
+    const mu = p('frictionMu');
+    const slideNet = Math.max(0, g * (Math.sin(th) - mu * Math.cos(th)));
+    const criticalMu = Math.tan(th);
+    return {
+      formula: 'a = g(sinθ − μcosθ)  |  tanθ_c = μ',
+      lines: [
+        { label: 'Slope g sinθ', value: `${(g * Math.sin(th)).toFixed(2)} m/s²` },
+        { label: 'Normal g cosθ', value: `${(g * Math.cos(th)).toFixed(2)} m/s²` },
+        { label: 'Net slide a', value: slideNet > 0.01 ? `${slideNet.toFixed(2)} m/s²` : '0 (Holds)', highlight: true },
+        { label: 'Critical μ_s', value: criticalMu.toFixed(2) },
+      ],
+    };
+  }
+
+  if (shapeId === 'fbd-ladder') {
+    const th = (p('angle') * Math.PI) / 180;
+    const mu = p('frictionMu');
+    const pos = p('climberPos') / 100;
+    const minMu = pos / Math.max(0.15, Math.tan(th));
+    const safe = mu >= minMu;
+    return {
+      formula: 'N₁ = mg  |  f = N₂ = (mg·x/L)/tanθ',
+      lines: [
+        { label: 'Min μ_s', value: minMu.toFixed(2), highlight: true },
+        { label: 'Status', value: safe ? 'Equilibrium (Safe)' : 'Will Slip!' },
+        { label: 'Gravity g', value: `${g.toFixed(2)} m/s²` },
+      ],
+    };
+  }
+
+  if (isSolid3DShape(shapeId)) {
+    const yaw = Math.round(p('yaw'));
+    const pitch = Math.round(p('pitch'));
+    const roll = Math.round(p('roll'));
+    return {
+      formula: 'Drag the purple 3D Orbit handle on canvas to rotate freely',
+      lines: [
+        { label: 'Yaw / Pitch', value: `${yaw}° / ${pitch}°`, highlight: true },
+        { label: 'Roll', value: `${roll}°` },
       ],
     };
   }

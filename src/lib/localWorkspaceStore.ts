@@ -3,6 +3,7 @@ import type {
   ExamBlueprintItem,
   ExamCountdownItem,
   ExamScheduleItem,
+  FlipCardContentMode,
   InAppMessageItem,
   NotificationItem,
   StudyLogItem,
@@ -76,7 +77,58 @@ export interface LocalBootVisualPrefs {
   loadingEffectColor?: string;
   loadingEffectSecondaryColor?: string;
   minLoadingMs?: number;
+  flipCardContentMode?: FlipCardContentMode | string;
 }
+
+export interface LocalUserStudyProfile {
+  customGreetingName: string;
+  aim: string;
+  subjects: string[];
+  updatedAt?: string;
+}
+
+export const AIM_PRESET_OPTIONS = [
+  'JEE Main & Advanced',
+  'NEET UG',
+  'ISC Class 11–12',
+  'CBSE Class 11–12',
+  'ISC / CBSE Class 9–10',
+  'CUET Undergraduate',
+  'Computer Science & Coding',
+  'General Excellence',
+] as const;
+
+export const SUBJECT_PRESETS_BY_AIM: Record<string, string[]> = {
+  'JEE Main & Advanced': ['Physics', 'Chemistry', 'Mathematics'],
+  'NEET UG': ['Physics', 'Chemistry', 'Biology'],
+  'ISC Class 11–12': ['Physics', 'Chemistry', 'Mathematics', 'Computer Science', 'English'],
+  'CBSE Class 11–12': ['Physics', 'Chemistry', 'Mathematics', 'Computer Science', 'English'],
+  'ISC / CBSE Class 9–10': ['Mathematics', 'Physics', 'Chemistry', 'Biology', 'History & Civics', 'Geography', 'Computer Applications'],
+  'CUET Undergraduate': ['Mathematics', 'Physics', 'Chemistry', 'General Test', 'English'],
+  'Computer Science & Coding': ['Computer Science', 'Data Structures', 'Algorithms', 'Mathematics', 'System Design'],
+  'General Excellence': ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'Computer Science', 'English'],
+};
+
+export const ALL_COMMON_SUBJECTS = [
+  'Physics',
+  'Chemistry',
+  'Mathematics',
+  'Biology',
+  'Computer Science',
+  'English',
+  'Organic Chemistry',
+  'Physical Chemistry',
+  'Inorganic Chemistry',
+  'Mechanics',
+  'Electromagnetism',
+  'Calculus',
+  'History & Civics',
+  'Geography',
+  'Economics',
+  'Accountancy',
+] as const;
+
+export const LOCAL_USER_PROFILE_UPDATED_EVENT = 'asan-local-user-profile-updated';
 
 const SESSION_STUDY_PREFIX = 'asan_session_study_v1_';
 const LOCAL_STUDY_PREFIX = 'asan_local_study_v1_';
@@ -255,3 +307,132 @@ export function loadBootVisualPrefs(): LocalBootVisualPrefs {
     ) || {}
   );
 }
+
+// --- Local Greeting Username, Academic Aim & Subject List (localStorage persistent, immune to OAuth overwrite) ---
+const LOCAL_GREETING_NAME_GLOBAL_KEY = 'asan_local_greeting_username_v1';
+const LOCAL_USER_PROFILE_PREFIX = 'asan_local_user_profile_v1_';
+const LOCAL_USER_PROFILE_GLOBAL_KEY = 'asan_local_user_profile_global_v1';
+
+const DEFAULT_USER_STUDY_PROFILE: LocalUserStudyProfile = {
+  customGreetingName: '',
+  aim: 'JEE Main & Advanced',
+  subjects: ['Physics', 'Chemistry', 'Mathematics'],
+};
+
+export function loadLocalUserProfile(userKey?: string): LocalUserStudyProfile {
+  if (typeof window === 'undefined') return { ...DEFAULT_USER_STUDY_PROFILE };
+  const k = safeKeyPart(userKey || 'guest');
+  const perUser = safeReadJson<Partial<LocalUserStudyProfile>>(
+    window.localStorage,
+    `${LOCAL_USER_PROFILE_PREFIX}${k}`
+  );
+  const globalProfile = safeReadJson<Partial<LocalUserStudyProfile>>(
+    window.localStorage,
+    LOCAL_USER_PROFILE_GLOBAL_KEY
+  );
+  const globalGreetingName = (() => {
+    try {
+      return window.localStorage.getItem(LOCAL_GREETING_NAME_GLOBAL_KEY) || '';
+    } catch {
+      return '';
+    }
+  })();
+
+  const source = perUser || globalProfile || {};
+  const aim =
+    typeof source.aim === 'string' && source.aim.trim()
+      ? source.aim.trim()
+      : DEFAULT_USER_STUDY_PROFILE.aim;
+  const fallbackSubjects =
+    SUBJECT_PRESETS_BY_AIM[aim] || DEFAULT_USER_STUDY_PROFILE.subjects;
+  const subjects =
+    Array.isArray(source.subjects) && source.subjects.length > 0
+      ? Array.from(
+          new Set(
+            source.subjects
+              .map((s) => String(s || '').trim())
+              .filter(Boolean)
+          )
+        )
+      : [...fallbackSubjects];
+
+  const customGreetingName =
+    (typeof source.customGreetingName === 'string' && source.customGreetingName.trim()) ||
+    globalGreetingName.trim() ||
+    '';
+
+  return {
+    customGreetingName,
+    aim,
+    subjects,
+    updatedAt: source.updatedAt,
+  };
+}
+
+export function saveLocalUserProfile(
+  userKey: string | undefined,
+  partial: Partial<LocalUserStudyProfile>
+): LocalUserStudyProfile {
+  const current = loadLocalUserProfile(userKey);
+  const nextAim =
+    typeof partial.aim === 'string' && partial.aim.trim()
+      ? partial.aim.trim()
+      : current.aim;
+  const nextSubjects = Array.isArray(partial.subjects)
+    ? Array.from(
+        new Set(partial.subjects.map((s) => String(s || '').trim()).filter(Boolean))
+      )
+    : current.subjects;
+  const nextGreetingName =
+    typeof partial.customGreetingName === 'string'
+      ? partial.customGreetingName.trim()
+      : current.customGreetingName;
+
+  const next: LocalUserStudyProfile = {
+    customGreetingName: nextGreetingName,
+    aim: nextAim,
+    subjects: nextSubjects.length > 0 ? nextSubjects : ['Physics', 'Chemistry', 'Mathematics'],
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (typeof window !== 'undefined') {
+    const k = safeKeyPart(userKey || 'guest');
+    safeWriteJson(window.localStorage, `${LOCAL_USER_PROFILE_PREFIX}${k}`, next);
+    safeWriteJson(window.localStorage, LOCAL_USER_PROFILE_GLOBAL_KEY, next);
+    try {
+      if (next.customGreetingName) {
+        window.localStorage.setItem(LOCAL_GREETING_NAME_GLOBAL_KEY, next.customGreetingName);
+      } else {
+        window.localStorage.removeItem(LOCAL_GREETING_NAME_GLOBAL_KEY);
+      }
+      window.dispatchEvent(
+        new CustomEvent(LOCAL_USER_PROFILE_UPDATED_EVENT, {
+          detail: { userKey: k, profile: next },
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return next;
+}
+
+export function resolveLocalGreetingUsername(
+  userKey: string | undefined,
+  fallbackDisplayName?: string
+): string {
+  const profile = loadLocalUserProfile(userKey);
+  if (profile.customGreetingName && profile.customGreetingName.trim()) {
+    return profile.customGreetingName.trim();
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const globalRaw = window.localStorage.getItem(LOCAL_GREETING_NAME_GLOBAL_KEY);
+      if (globalRaw && globalRaw.trim()) return globalRaw.trim();
+    } catch {
+      // ignore
+    }
+  }
+  return (fallbackDisplayName || 'Student').trim() || 'Student';
+}
+

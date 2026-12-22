@@ -36,11 +36,18 @@ import {
   calculateCustomizationQuote,
   calculatePlanQuote,
   CARD_ANIMATION_OPTIONS,
+  CARD_ENTRANCE_EFFECT_OPTIONS,
+  CARD_EXIT_EFFECT_OPTIONS,
+  CARD_EXTRA_SLOT_COST,
   CARD_FREE_ANIMATION_LIMIT,
   CARD_MAX_ANIMATION_LIMIT,
+  CARD_MAX_ONGOING_SLOTS,
   CARD_THIRD_ANIMATION_COST,
   ELITE_ANNUAL_TOTAL,
   ELITE_MONTHLY_TOTAL,
+  cardSlotEffectKey,
+  getOngoingCardAnimations,
+  getUnlockedCardSlotLimit,
   INFINITE_POINTS_SENTINEL,
   isCouponCurrentlyValid,
   isLoadingStyleUnlocked,
@@ -164,7 +171,11 @@ function normalizeHexColor(val: string): string {
   return clean;
 }
 
-const ALLOWED_CARD_ANIM_IDS = new Set<string>(CARD_ANIMATION_OPTIONS.map((o) => o.id));
+const ALLOWED_CARD_ANIM_IDS = new Set<string>([
+  ...CARD_ANIMATION_OPTIONS.map((o) => o.id),
+  ...CARD_ENTRANCE_EFFECT_OPTIONS.map((o) => o.id),
+  ...CARD_EXIT_EFFECT_OPTIONS.map((o) => o.id),
+]);
 const ALLOWED_LOADING_STYLE_IDS = new Set<string>(LOADING_SCREEN_OPTIONS.map((o) => o.id));
 const ALLOWED_TRANSITION_IDS = new Set<string>(TRANSITION_EFFECT_OPTIONS.map((o) => o.id));
 const ALLOWED_PROFILE_STATUSES = new Set<string>(PROFILE_STATUS_OPTIONS.map((o) => o.id));
@@ -203,6 +214,15 @@ function normalizeUnlockEffectKey(val: string): string {
       throw new Error('Invalid transition effect unlock key.');
     }
     return clean;
+  }
+  if (clean.startsWith('cardslot:')) {
+    const rawSlot = clean.slice('cardslot:'.length);
+    if (rawSlot === 'unlimited' || rawSlot === 'all') return 'cardslot:unlimited';
+    const n = Number(rawSlot);
+    if (!Number.isFinite(n) || n < 3 || n > CARD_MAX_ONGOING_SLOTS) {
+      throw new Error('Invalid card animation slot unlock key.');
+    }
+    return cardSlotEffectKey(n);
   }
   throw new Error('Invalid unlock effect key.');
 }
@@ -1580,6 +1600,7 @@ export async function updateUserProfile(
     visualEffectSecondaryColor?: string;
     cardAnimations?: string[];
     unlockThirdCardAnimation?: boolean;
+    unlockNextCardSlot?: boolean;
     bio?: string;
     studyGoal?: string;
     profileStatus?: string;
@@ -1869,46 +1890,63 @@ export async function updateUserProfile(
       0,
       (currentUserRow?.points ?? 0) - chargePointsForLoading - chargePointsForBasicTheme
     );
-    const wantsThirdUnlock =
-      ((cleanCardAnims !== undefined && cleanCardAnims.length > CARD_FREE_ANIMATION_LIMIT) ||
-        Boolean(updates.unlockThirdCardAnimation)) &&
-      Boolean(currentUserRow) &&
-      !currentUserRow?.cardThirdAnimUnlocked;
+    const currentUnlockedEffectsList = nextUnlockedEffectsJson
+      ? (JSON.parse(nextUnlockedEffectsJson) as string[])
+      : [...existingEffects];
+    const currentCardSlots = getUnlockedCardSlotLimit(
+      currentUserRow?.cardThirdAnimUnlocked,
+      currentUnlockedEffectsList
+    );
+    const ongoingAnimsCount = cleanCardAnims
+      ? getOngoingCardAnimations(cleanCardAnims).length
+      : 0;
+    const requestedSlotPurchase = Boolean(
+      updates.unlockThirdCardAnimation || updates.unlockNextCardSlot
+    );
+    const extraSlotsNeeded = Math.max(
+      ongoingAnimsCount > currentCardSlots ? ongoingAnimsCount - currentCardSlots : 0,
+      requestedSlotPurchase && currentCardSlots < CARD_MAX_ONGOING_SLOTS ? 1 : 0
+    );
 
-    if (wantsThirdUnlock && currentUserRow) {
-      if (!updates.unlockThirdCardAnimation) {
+    if (extraSlotsNeeded > 0 && currentUserRow) {
+      if (currentCardSlots + extraSlotsNeeded > CARD_MAX_ONGOING_SLOTS) {
         throw new Error(
-          `Up to ${CARD_FREE_ANIMATION_LIMIT} card animations can be applied for free. Pay ${CARD_THIRD_ANIMATION_COST} points to unlock and apply a 3rd card animation.`
+          `Maximum of ${CARD_MAX_ONGOING_SLOTS} simultaneous ongoing card animations can be active at once.`
         );
       }
+      if (!requestedSlotPurchase) {
+        throw new Error(
+          `You currently have ${currentCardSlots} card animation slots unlocked. Pay ${CARD_EXTRA_SLOT_COST} points to unlock slot #${currentCardSlots + 1}.`
+        );
+      }
+      const nextSlotLevel = Math.min(CARD_MAX_ONGOING_SLOTS, currentCardSlots + extraSlotsNeeded);
+      const baseSlotCost = extraSlotsNeeded * CARD_EXTRA_SLOT_COST;
       const cardCoupon = updates.couponCode
         ? await resolveValidCouponForScope(updates.couponCode, 'card_animations', {
-            subtotal: CARD_THIRD_ANIMATION_COST,
-            units: 1,
+            subtotal: baseSlotCost,
+            units: extraSlotsNeeded,
           })
         : null;
       const cardQuote = calculateCustomizationQuote({
         targetScope: 'card_animations',
-        baseCost: CARD_THIRD_ANIMATION_COST,
+        baseCost: baseSlotCost,
         coupon: cardCoupon,
       });
       if (!currentUserRow.infinitePoints && availablePointsAfterLoading < cardQuote.finalCost) {
         throw new Error(
-          `Insufficient points (${availablePointsAfterLoading} pts available). Unlocking a 3rd card animation costs ${cardQuote.finalCost} points.`
+          `Insufficient points (${availablePointsAfterLoading} pts available). Unlocking card animation slot #${nextSlotLevel} costs ${cardQuote.finalCost} points.`
         );
       }
       chargePointsForThirdSlot = currentUserRow.infinitePoints ? 0 : cardQuote.finalCost;
       appliedThirdCouponId = cardCoupon?.id;
-      nextThirdUnlocked = true;
-      if (cardQuote.bogoEligible && bonusUnlockKey) {
-        const baseList = nextUnlockedEffectsJson
-          ? (JSON.parse(nextUnlockedEffectsJson) as string[])
-          : [...existingEffects];
-        if (!baseList.includes(bonusUnlockKey)) {
-          baseList.push(bonusUnlockKey);
-          nextUnlockedEffectsJson = JSON.stringify(baseList);
-        }
+      nextThirdUnlocked = nextThirdUnlocked || nextSlotLevel >= 3;
+      const nextList = [...currentUnlockedEffectsList];
+      const slotKey = cardSlotEffectKey(nextSlotLevel);
+      if (!nextList.includes(slotKey)) nextList.push(slotKey);
+      if (cardQuote.bogoEligible && bonusUnlockKey && !nextList.includes(bonusUnlockKey)) {
+        nextList.push(bonusUnlockKey);
       }
+      nextUnlockedEffectsJson = JSON.stringify(nextList);
     }
 
     const totalPointsCharge =
@@ -2199,30 +2237,46 @@ export async function updateUserProfile(
       }
     }
     let appliedThirdCouponId: number | undefined;
-    if (
-      ((cleanCardAnims !== undefined && cleanCardAnims.length > CARD_FREE_ANIMATION_LIMIT) ||
-        updates.unlockThirdCardAnimation) &&
-      !user.cardThirdAnimUnlocked
-    ) {
-      if (!updates.unlockThirdCardAnimation) {
+    const localEffectsList = parseUnlockedLoadingEffects(user.unlockedLoadingEffects);
+    const localCardSlots = getUnlockedCardSlotLimit(user.cardThirdAnimUnlocked, localEffectsList);
+    const localOngoingCount = cleanCardAnims
+      ? getOngoingCardAnimations(cleanCardAnims).length
+      : 0;
+    const localWantsSlotPurchase = Boolean(
+      updates.unlockThirdCardAnimation || updates.unlockNextCardSlot
+    );
+    const localExtraSlots = Math.max(
+      localOngoingCount > localCardSlots ? localOngoingCount - localCardSlots : 0,
+      localWantsSlotPurchase && localCardSlots < CARD_MAX_ONGOING_SLOTS ? 1 : 0
+    );
+
+    if (localExtraSlots > 0) {
+      if (localCardSlots + localExtraSlots > CARD_MAX_ONGOING_SLOTS) {
         throw new Error(
-          `Up to ${CARD_FREE_ANIMATION_LIMIT} card animations can be applied for free. Pay ${CARD_THIRD_ANIMATION_COST} points to unlock and apply a 3rd card animation.`
+          `Maximum of ${CARD_MAX_ONGOING_SLOTS} simultaneous ongoing card animations can be active at once.`
         );
       }
+      if (!localWantsSlotPurchase) {
+        throw new Error(
+          `You currently have ${localCardSlots} card animation slots unlocked. Pay ${CARD_EXTRA_SLOT_COST} points to unlock slot #${localCardSlots + 1}.`
+        );
+      }
+      const nextSlotLevel = Math.min(CARD_MAX_ONGOING_SLOTS, localCardSlots + localExtraSlots);
+      const baseSlotCost = localExtraSlots * CARD_EXTRA_SLOT_COST;
       const cardCoupon = updates.couponCode
         ? await resolveValidCouponForScope(updates.couponCode, 'card_animations', {
-            subtotal: CARD_THIRD_ANIMATION_COST,
-            units: 1,
+            subtotal: baseSlotCost,
+            units: localExtraSlots,
           })
         : null;
       const cardQuote = calculateCustomizationQuote({
         targetScope: 'card_animations',
-        baseCost: CARD_THIRD_ANIMATION_COST,
+        baseCost: baseSlotCost,
         coupon: cardCoupon,
       });
       if (!user.infinitePoints && user.points < cardQuote.finalCost) {
         throw new Error(
-          `Insufficient points (${user.points} pts available). Unlocking a 3rd card animation costs ${cardQuote.finalCost} points.`
+          `Insufficient points (${user.points} pts available). Unlocking card animation slot #${nextSlotLevel} costs ${cardQuote.finalCost} points.`
         );
       }
       if (!user.infinitePoints && cardQuote.finalCost > 0) {
@@ -2231,20 +2285,20 @@ export async function updateUserProfile(
           id: nextSeq('pointTransactions'),
           userId: user.id,
           amount: -cardQuote.finalCost,
-          reason: `Unlocked 3rd Card Animation Slot (-${cardQuote.finalCost} pts)`,
+          reason: `Unlocked Card Animation Slot #${nextSlotLevel} (-${cardQuote.finalCost} pts)`,
           category: 'customization',
           createdAt: new Date(),
         });
       }
-      user.cardThirdAnimUnlocked = true;
+      if (nextSlotLevel >= 3) user.cardThirdAnimUnlocked = true;
+      const curList = parseUnlockedLoadingEffects(user.unlockedLoadingEffects);
+      const slotKey = cardSlotEffectKey(nextSlotLevel);
+      if (!curList.includes(slotKey)) curList.push(slotKey);
       appliedThirdCouponId = cardCoupon?.id;
-      if (cardQuote.bogoEligible && bonusUnlockKey) {
-        const curList = parseUnlockedLoadingEffects(user.unlockedLoadingEffects);
-        if (!curList.includes(bonusUnlockKey)) {
-          curList.push(bonusUnlockKey);
-          user.unlockedLoadingEffects = JSON.stringify(curList);
-        }
+      if (cardQuote.bogoEligible && bonusUnlockKey && !curList.includes(bonusUnlockKey)) {
+        curList.push(bonusUnlockKey);
       }
+      user.unlockedLoadingEffects = JSON.stringify(curList);
     }
     if (appliedLoadingCouponId) await incrementCouponUsage(appliedLoadingCouponId);
     if (appliedThirdCouponId && appliedThirdCouponId !== appliedLoadingCouponId) {

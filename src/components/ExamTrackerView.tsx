@@ -71,6 +71,7 @@ import { matchesScopedStudioShortcut } from '../lib/workspacePrefs';
 import { decodeExamCode } from './exam-tracker/examCode';
 import { ExamFormModal, FileViewerModal } from './exam-tracker/Modals';
 import { ExamCodeSearchModal } from './exam-tracker/ExamCodeSearchModal';
+import { CenteredMobileModal, MobileThumbCard } from './MobileThumbnailModal';
 import {
   ALL_CLASSES,
   BUILTIN_BOARDS,
@@ -417,6 +418,7 @@ export const ExamTrackerView: React.FC<{
   const [studySessions, setStudySessions] = useState<StudySession[]>([]);
   const [widgets, setWidgets] = useState<OverviewWidgetConfig[]>(DEFAULT_OVERVIEW_WIDGETS);
   const [customizeWidgetsOpen, setCustomizeWidgetsOpen] = useState(false);
+  const [mobileOverviewWidgetId, setMobileOverviewWidgetId] = useState<OverviewWidgetConfig['id'] | null>(null);
   const [storageMode, setStorageMode] = useState<'supabase' | 'local-json'>('local-json');
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [loaded, setLoaded] = useState(false);
@@ -989,13 +991,15 @@ export const ExamTrackerView: React.FC<{
   }, []);
 
   const effectiveSyllabusCatalog = useMemo(() => {
-    if (contribSyllabusPacks.length === 0) return options.syllabusCatalog;
+    const chapterPacks = contribSyllabusPacks.filter((p) => p.entryKind !== 'subject-list');
+    if (chapterPacks.length === 0) return options.syllabusCatalog;
     const merged: Record<string, string[]> = { ...options.syllabusCatalog };
     const replacedKeys = new Set<string>();
 
     // Pass 1: apply newest replace packs (including edits to pre-made Class 11/12/other syllabi)
-    for (const pack of contribSyllabusPacks) {
+    for (const pack of chapterPacks) {
       if (pack.mode === 'append') continue;
+      if (!pack.subject || !pack.chapters?.length) continue;
       const key = `${pack.subject}::${pack.classLevel}`;
       if (replacedKeys.has(key)) continue;
       const seen = new Set<string>();
@@ -1013,8 +1017,8 @@ export const ExamTrackerView: React.FC<{
     }
 
     // Pass 2: apply additive append packs on top
-    for (const pack of contribSyllabusPacks) {
-      if (pack.mode !== 'append') continue;
+    for (const pack of chapterPacks) {
+      if (pack.mode !== 'append' || !pack.subject) continue;
       const key = `${pack.subject}::${pack.classLevel}`;
       const existing = Array.isArray(merged[key]) ? merged[key] : [];
       const seen = new Set(existing.map((c) => c.trim().toLowerCase()));
@@ -1136,7 +1140,14 @@ export const ExamTrackerView: React.FC<{
         new Set([
           ...BUILTIN_SUBJECTS,
           ...(options.customSubjects || []),
-          ...contribSyllabusPacks.map((p) => p.subject).filter(Boolean),
+          ...contribSyllabusPacks
+            .filter((p) => p.entryKind !== 'subject-list')
+            .map((p) => p.subject)
+            .filter(Boolean),
+          ...contribSyllabusPacks
+            .filter((p) => p.entryKind === 'subject-list')
+            .flatMap((p) => p.subjectsList || [])
+            .filter(Boolean),
         ])
       ),
     [options.customSubjects, contribSyllabusPacks]
@@ -1457,12 +1468,11 @@ export const ExamTrackerView: React.FC<{
               </div>
             )}
 
-            {/* 3. 2-Column Customizable Widget Grid */}
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              {widgets
-                .filter((w) => w.visible)
-                .map((w) => {
-                  if (w.id === 'priority') {
+            {/* 3. Mobile (<md) 2-Column Thumbnail Cards + Desktop (md+) 2-Column Customizable Widget Grid */}
+            {(() => {
+              const visibleWidgets = widgets.filter((w) => w.visible);
+              const renderOverviewWidget = (w: OverviewWidgetConfig) => {
+                if (w.id === 'priority') {
                     const top5 = priorityList.filter((c) => !c.isCompleted).slice(0, 5);
                     const doneCount = priorityList.filter((c) => c.isCompleted).length;
                     const pct = priorityList.length
@@ -1867,8 +1877,82 @@ export const ExamTrackerView: React.FC<{
                       </div>
                     </div>
                   );
-                })}
-            </div>
+              };
+
+              const activeMobileWidget = visibleWidgets.find((w) => w.id === mobileOverviewWidgetId) || null;
+              const widgetThumbInfo: Record<
+                OverviewWidgetConfig['id'],
+                { icon: React.ReactNode; metric: string; sub: string }
+              > = {
+                priority: {
+                  icon: <Target className="w-4 h-4" />,
+                  metric: `${priorityList.filter((c) => !c.isCompleted).length} pending chapters`,
+                  sub: activeTarget?.label || 'Priority queue',
+                },
+                upcoming: {
+                  icon: <Timer className="w-4 h-4" />,
+                  metric: `${upcomingExams.length} scheduled`,
+                  sub: upcomingExams[0] ? `Next: ${upcomingExams[0].date}` : 'Calendar',
+                },
+                performance: {
+                  icon: <BarChart3 className="w-4 h-4" />,
+                  metric: `${avgScorePct.toFixed(1)}% avg`,
+                  sub: `${gradedExams.length} graded papers`,
+                },
+                'weak-topics': {
+                  icon: <SlidersHorizontal className="w-4 h-4" />,
+                  metric: `${weakChapters.length} below 70%`,
+                  sub: 'Schedule quick drills',
+                },
+                streaks: {
+                  icon: <Flame className="w-4 h-4" />,
+                  metric: `${streakStats.current}d streak`,
+                  sub: `${streakStats.mins30}m (30d)`,
+                },
+                'pending-papers': {
+                  icon: <FileStack className="w-4 h-4" />,
+                  metric: `${exams.filter((e) => (e.statusPhase === 'DONE' && e.marksScored === null) || !e.qp).length} incomplete`,
+                  sub: 'Missing QP/AS/Marks',
+                },
+                'vault-recent': {
+                  icon: <FolderOpen className="w-4 h-4" />,
+                  metric: `${allAttachments.length} cached files`,
+                  sub: formatBytes(vaultTotalBytes),
+                },
+              };
+
+              return (
+                <>
+                  <div className="grid grid-cols-2 gap-2.5 md:hidden">
+                    {visibleWidgets.map((w) => {
+                      const info = widgetThumbInfo[w.id];
+                      return (
+                        <MobileThumbCard
+                          key={w.id}
+                          title={w.label}
+                          metric={info?.metric}
+                          subtitle={info?.sub}
+                          icon={info?.icon}
+                          onClick={() => setMobileOverviewWidgetId(w.id)}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <CenteredMobileModal
+                    open={Boolean(activeMobileWidget)}
+                    title={activeMobileWidget?.label || 'Overview Detail'}
+                    onClose={() => setMobileOverviewWidgetId(null)}
+                  >
+                    {activeMobileWidget ? renderOverviewWidget(activeMobileWidget) : null}
+                  </CenteredMobileModal>
+
+                  <div className="hidden md:grid md:grid-cols-1 xl:grid-cols-2 gap-4">
+                    {visibleWidgets.map((w) => renderOverviewWidget(w))}
+                  </div>
+                </>
+              );
+            })()}
           </>
         )}
 
@@ -3273,7 +3357,9 @@ export const ExamTrackerView: React.FC<{
           const filteredClockChapters = getFilteredChapters(
             [clock.subject],
             [clock.classLevel],
-            effectiveSyllabusCatalog
+            effectiveSyllabusCatalog,
+            activeTarget?.typeBoard,
+            contribSyllabusPacks
           );
           return (
             <div className="space-y-4">
@@ -3626,6 +3712,7 @@ export const ExamTrackerView: React.FC<{
         prefillChapter={prefillChapter}
         existingCodes={exams.map((e) => e.code)}
         options={effectiveOptions}
+        contribSyllabusPacks={contribSyllabusPacks}
         onUpdateOptions={(next) => void persistOptions(next)}
         onSave={(rec) => void handleSaveExam(rec)}
         onClose={() => {

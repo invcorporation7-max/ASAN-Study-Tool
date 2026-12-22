@@ -19,6 +19,7 @@ export const DASHBOARD_PREFS_UPDATED_EVENT = 'asan-dashboard-prefs-updated';
 
 export const DEFAULT_DASHBOARD_WIDGET_ORDER: DashboardWidgetId[] = [
   'metrics',
+  'study-advisor',
   'weather-focus',
   'weather-mini',
   'exam-tracker',
@@ -63,6 +64,7 @@ const AUTO_HIDDEN_OPTIONAL_SET = new Set<DashboardWidgetId>(DEFAULT_HIDDEN_WIDGE
 
 export const DEFAULT_WIDGET_SIZES: Record<DashboardWidgetId, DashboardTileSize> = {
   metrics: { colSpan: 2, rowSpan: 1 },
+  'study-advisor': { colSpan: 2, rowSpan: 1 },
   'weather-focus': { colSpan: 2, rowSpan: 1 },
   'weather-mini': { colSpan: 1, rowSpan: 1 },
   'exam-tracker': { colSpan: 2, rowSpan: 1 },
@@ -95,6 +97,10 @@ export const DASHBOARD_WIDGET_META: Record<
   metrics: {
     label: 'Study Overview Metrics',
     description: 'Pending tasks, completed tasks, calendar events, and study time cards.',
+  },
+  'study-advisor': {
+    label: 'Smart Chapter & Subject Advisor (v1.17)',
+    description: 'Analyzes done/upcoming tests, preparation, StudyPulse metrics, aim, and subject list to recommend exact chapters to touch next.',
   },
   'weather-focus': {
     label: 'Weather Focus & Study Strategy',
@@ -1758,5 +1764,36 @@ export function saveSidenavViewMode(userKey: string, mode: SidenavViewMode): Sid
   saveWorkspaceStateToDb(userKey, 'sidenav_view_mode', mode);
   return mode;
 }
+
+// --- HIDE EXIT FULLSCREEN PILL PREFERENCE ---
+export const HIDE_FULLSCREEN_EXIT_UPDATED_EVENT = 'asan-hide-fullscreen-exit-updated';
+
+function hideFullscreenExitKey(userKey: string): string {
+  return `asan_hide_fullscreen_exit_v1_${userKey || 'guest'}`;
+}
+
+export function loadHideFullscreenExit(userKey: string): boolean {
+  try {
+    return localStorage.getItem(hideFullscreenExitKey(userKey)) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveHideFullscreenExit(userKey: string, hidden: boolean): boolean {
+  try {
+    localStorage.setItem(hideFullscreenExitKey(userKey), hidden ? 'true' : 'false');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(HIDE_FULLSCREEN_EXIT_UPDATED_EVENT, { detail: { userKey, hidden } })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+  saveWorkspaceStateToDb(userKey, 'hide_fullscreen_exit', hidden);
+  return hidden;
+}
+
 
 

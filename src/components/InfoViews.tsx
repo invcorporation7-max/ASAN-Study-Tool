@@ -44,17 +44,26 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useSuperNav } from '../context/SuperNavContext';
+import { MobileThumbnailModal } from './MobileThumbnailModal';
 import {
   BASIC_THEME_COLOR_COST,
   CARD_ANIMATION_OPTIONS,
+  CARD_ENTRANCE_EFFECT_OPTIONS,
+  CARD_EXIT_EFFECT_OPTIONS,
+  CARD_EXTRA_SLOT_COST,
   CARD_FREE_ANIMATION_LIMIT,
   CARD_MAX_ANIMATION_LIMIT,
+  CARD_MAX_ONGOING_SLOTS,
   CARD_THIRD_ANIMATION_COST,
   type CouponLike,
   ELITE_ANNUAL_TOTAL,
   ELITE_MONTHLY_TOTAL,
   FX_COLOR_PRESETS,
   calculateCustomizationQuote,
+  getOngoingCardAnimations,
+  getUnlockedCardSlotLimit,
+  isCardEntranceId,
+  isCardExitId,
   isLoadingStyleUnlocked,
   isTransitionEffectUnlocked,
   LOADING_CUSTOMIZATION_COST,
@@ -73,7 +82,21 @@ import {
   fetchPublicCredits,
   uploadWorkspaceVaultFile,
 } from '../lib/api';
-import { buildAllLocalBackupBundle, loadBootVisualPrefs, saveBootVisualPrefs } from '../lib/localWorkspaceStore';
+import {
+  buildAllLocalBackupBundle,
+  loadBootVisualPrefs,
+  saveBootVisualPrefs,
+  AIM_PRESET_OPTIONS,
+  ALL_COMMON_SUBJECTS,
+  LOCAL_USER_PROFILE_UPDATED_EVENT,
+  SUBJECT_PRESETS_BY_AIM,
+  loadLocalUserProfile,
+  saveLocalUserProfile,
+} from '../lib/localWorkspaceStore';
+import {
+  FLIP_CARD_MODE_META,
+  normalizeFlipCardContentMode,
+} from '../lib/flipCardsEngine';
 import {
   APP_SHORTCUT_CATALOG,
   CALENDAR_NAV_MODE_UPDATED_EVENT,
@@ -88,6 +111,7 @@ import {
   DEFAULT_STUDIO_SHORTCUTS,
   DEFAULT_WIDGET_SIZES,
   GENERAL_ACTION_SHORTCUT_CATALOG,
+  HIDE_FULLSCREEN_EXIT_UPDATED_EVENT,
   SIDENAV_ANIMATION_OPTIONS,
   SIDENAV_PREFS_UPDATED_EVENT,
   SIDENAV_VIEW_MODE_UPDATED_EVENT,
@@ -113,6 +137,7 @@ import {
   loadComputerLabLayoutPrefs,
   loadDashboardPrefs,
   loadGeneralActionShortcuts,
+  loadHideFullscreenExit,
   loadMeasurementLeastCounts,
   loadSidenavPrefs,
   loadSidenavViewMode,
@@ -131,6 +156,7 @@ import {
   saveComputerLabLayoutPrefs,
   saveDashboardPrefs,
   saveGeneralActionShortcuts,
+  saveHideFullscreenExit,
   saveManualStopwatchLeastCount,
   saveMeasurementLeastCounts,
   saveSidenavPrefs,
@@ -151,6 +177,7 @@ import type {
   CreditContributorItem,
   DashboardPreferences,
   DashboardWidgetId,
+  FlipCardContentMode,
   FontStyleOption,
   LoadingScreenStyle,
   NavSection,
@@ -216,7 +243,7 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }
             More Features &amp; Official App Documentation
           </h1>
           <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700 dark:text-cyan-400">
-            ASAN v1.16
+            ASAN v1.17
           </span>
         </div>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -393,9 +420,11 @@ interface PlansViewProps {
   onPreviewGateway?: (override?: {
     style?: LoadingScreenStyle;
     effect?: TransitionEffectStyle;
+    flipCardMode?: FlipCardContentMode;
     primaryColor?: string;
     secondaryColor?: string;
     previewLabel?: string;
+    minDurationMs?: number;
   }) => void;
 }
 
@@ -521,6 +550,8 @@ export const PlansView: React.FC<PlansViewProps> = ({
   const [cardCouponInput, setCardCouponInput] = useState('');
   const [cardCouponObj, setCardCouponObj] = useState<CouponLike | null>(null);
   const [cardBogoBonusKey, setCardBogoBonusKey] = useState('');
+  const [entrancePreviewNonce, setEntrancePreviewNonce] = useState(0);
+  const [exitPreviewActive, setExitPreviewActive] = useState(false);
 
   // Loading Screen & Transition Customization Studio (30 Pts per single effect)
   const [loadingStudioSaving, setLoadingStudioSaving] = useState(false);
@@ -593,6 +624,33 @@ export const PlansView: React.FC<PlansViewProps> = ({
   const [sidenavViewMode, setSidenavViewMode] = useState<SidenavViewMode>(() =>
     loadSidenavViewMode(userKey)
   );
+  const [hideFullscreenExit, setHideFullscreenExit] = useState<boolean>(() =>
+    loadHideFullscreenExit(userKey)
+  );
+  const [flipCardMode, setFlipCardMode] = useState<FlipCardContentMode>(() =>
+    normalizeFlipCardContentMode(loadBootVisualPrefs().flipCardContentMode)
+  );
+  const [localGreetingNameInput, setLocalGreetingNameInput] = useState<string>(() =>
+    loadLocalUserProfile(userKey).customGreetingName
+  );
+  const [userAimInput, setUserAimInput] = useState<string>(() =>
+    loadLocalUserProfile(userKey).aim
+  );
+  const [userSubjectsList, setUserSubjectsList] = useState<string[]>(() =>
+    loadLocalUserProfile(userKey).subjects
+  );
+  const [newCustomSubjectInput, setNewCustomSubjectInput] = useState('');
+  const [localProfileSavedMsg, setLocalProfileSavedMsg] = useState<string | null>(null);
+  const [inspectedCardAnimId, setInspectedCardAnimId] = useState<string>(() => {
+    const first = parseCardAnimations(dbUser?.cardAnimations)[0];
+    return first || CARD_ANIMATION_OPTIONS[0]?.id || 'lift';
+  });
+  const [inspectedLoadingStyleId, setInspectedLoadingStyleId] = useState<LoadingScreenStyle>(
+    () => ((dbUser?.loadingScreenStyle || 'tech-circles') as LoadingScreenStyle)
+  );
+  const [inspectedTransitionId, setInspectedTransitionId] = useState<TransitionEffectStyle>(
+    () => ((dbUser?.transitionEffect || 'gateway-zoom') as TransitionEffectStyle)
+  );
 
   useEffect(() => {
     setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
@@ -603,6 +661,11 @@ export const PlansView: React.FC<PlansViewProps> = ({
     setWeatherPrefs(loadWeatherPrefs(userKey));
     setCalendarNavMode(loadCalendarNavMode(userKey));
     setSidenavViewMode(loadSidenavViewMode(userKey));
+    setHideFullscreenExit(loadHideFullscreenExit(userKey));
+    const lp = loadLocalUserProfile(userKey);
+    setLocalGreetingNameInput(lp.customGreetingName);
+    setUserAimInput(lp.aim);
+    setUserSubjectsList(lp.subjects);
   }, [userKey]);
 
   useEffect(() => {
@@ -613,6 +676,13 @@ export const PlansView: React.FC<PlansViewProps> = ({
     const syncWeather = () => setWeatherPrefs(loadWeatherPrefs(userKey));
     const syncCalNav = () => setCalendarNavMode(loadCalendarNavMode(userKey));
     const syncSideMode = () => setSidenavViewMode(loadSidenavViewMode(userKey));
+    const syncHideFsExit = () => setHideFullscreenExit(loadHideFullscreenExit(userKey));
+    const syncLocalProf = () => {
+      const lp = loadLocalUserProfile(userKey);
+      setLocalGreetingNameInput(lp.customGreetingName);
+      setUserAimInput(lp.aim);
+      setUserSubjectsList(lp.subjects);
+    };
     window.addEventListener(DASHBOARD_PREFS_UPDATED_EVENT, syncDash);
     window.addEventListener(SIDENAV_PREFS_UPDATED_EVENT, syncSide);
     window.addEventListener(COMPUTER_LAB_LAYOUT_UPDATED_EVENT, syncComp);
@@ -620,6 +690,8 @@ export const PlansView: React.FC<PlansViewProps> = ({
     window.addEventListener(WEATHER_PREFS_UPDATED_EVENT, syncWeather);
     window.addEventListener(CALENDAR_NAV_MODE_UPDATED_EVENT, syncCalNav);
     window.addEventListener(SIDENAV_VIEW_MODE_UPDATED_EVENT, syncSideMode);
+    window.addEventListener(HIDE_FULLSCREEN_EXIT_UPDATED_EVENT, syncHideFsExit);
+    window.addEventListener(LOCAL_USER_PROFILE_UPDATED_EVENT, syncLocalProf);
     return () => {
       window.removeEventListener(DASHBOARD_PREFS_UPDATED_EVENT, syncDash);
       window.removeEventListener(SIDENAV_PREFS_UPDATED_EVENT, syncSide);
@@ -628,6 +700,8 @@ export const PlansView: React.FC<PlansViewProps> = ({
       window.removeEventListener(WEATHER_PREFS_UPDATED_EVENT, syncWeather);
       window.removeEventListener(CALENDAR_NAV_MODE_UPDATED_EVENT, syncCalNav);
       window.removeEventListener(SIDENAV_VIEW_MODE_UPDATED_EVENT, syncSideMode);
+      window.removeEventListener(HIDE_FULLSCREEN_EXIT_UPDATED_EVENT, syncHideFsExit);
+      window.removeEventListener(LOCAL_USER_PROFILE_UPDATED_EVENT, syncLocalProf);
     };
   }, [userKey]);
 
@@ -1009,7 +1083,19 @@ export const PlansView: React.FC<PlansViewProps> = ({
     !isGuest && dbUser
       ? parseCardAnimations(dbUser.cardAnimations, currentPlan, dbUser.role)
       : [];
-  const thirdCardSlotUnlocked = Boolean(dbUser?.cardThirdAnimUnlocked);
+  const activeOngoingCardAnimations = getOngoingCardAnimations(activeCardAnimations);
+  const activeCardEntranceId =
+    activeCardAnimations.find((id) => isCardEntranceId(id)) || '';
+  const activeCardExitId =
+    activeCardAnimations.find((id) => isCardExitId(id)) || '';
+  const unlockedCardSlotLimit = getUnlockedCardSlotLimit(
+    dbUser?.cardThirdAnimUnlocked,
+    unlockedLoadingEffects
+  );
+  const nextUnlockableSlotNumber = Math.min(
+    CARD_MAX_ONGOING_SLOTS,
+    unlockedCardSlotLimit + 1
+  );
 
   const handleToggleCardAnimation = async (animId: string) => {
     if (isGuest || !dbUser) return;
@@ -1020,14 +1106,15 @@ export const PlansView: React.FC<PlansViewProps> = ({
       ? activeCardAnimations.filter((id) => id !== animId)
       : [...activeCardAnimations, animId];
 
-    if (next.length > CARD_MAX_ANIMATION_LIMIT) {
+    const nextOngoing = getOngoingCardAnimations(next);
+    if (nextOngoing.length > CARD_MAX_ONGOING_SLOTS || next.length > CARD_MAX_ANIMATION_LIMIT) {
       setCardAnimError(
-        `Maximum of ${CARD_MAX_ANIMATION_LIMIT} card animations can be active at once. Turn off one first to swap.`
+        `Maximum of ${CARD_MAX_ONGOING_SLOTS} ongoing card animations can be active at once. Turn off one first to swap.`
       );
       return;
     }
 
-    if (next.length > CARD_FREE_ANIMATION_LIMIT && !thirdCardSlotUnlocked) {
+    if (!isSelected && nextOngoing.length > unlockedCardSlotLimit) {
       setPendingThirdAnimId(animId);
       return;
     }
@@ -1039,9 +1126,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
       setCardAnimNotice(
         isSelected
           ? `Disabled ${CARD_ANIMATION_OPTIONS.find((o) => o.id === animId)?.name || animId} on cards.`
-          : `Applied ${CARD_ANIMATION_OPTIONS.find((o) => o.id === animId)?.name || animId} (${next.length}/${
-              thirdCardSlotUnlocked ? CARD_MAX_ANIMATION_LIMIT : CARD_FREE_ANIMATION_LIMIT
-            } active).`
+          : `Applied ${CARD_ANIMATION_OPTIONS.find((o) => o.id === animId)?.name || animId} (${nextOngoing.length}/${unlockedCardSlotLimit} ongoing active).`
       );
     } catch (err) {
       setCardAnimError(err instanceof Error ? err.message : 'Failed to update card animations.');
@@ -1054,18 +1139,25 @@ export const PlansView: React.FC<PlansViewProps> = ({
     if (isGuest || !dbUser || !pendingThirdAnimId) return;
     setCardAnimError(null);
     setCardAnimNotice(null);
-    const next = activeCardAnimations.includes(
-      pendingThirdAnimId as (typeof activeCardAnimations)[number]
-    )
-      ? activeCardAnimations
-      : [...activeCardAnimations, pendingThirdAnimId].slice(0, CARD_MAX_ANIMATION_LIMIT);
+    const targetOngoingSlot =
+      pendingThirdAnimId === '__NEXT_SLOT__'
+        ? nextUnlockableSlotNumber
+        : Math.max(nextUnlockableSlotNumber, activeOngoingCardAnimations.length + 1);
+
+    const next =
+      pendingThirdAnimId === '__NEXT_SLOT__' ||
+      activeCardAnimations.includes(pendingThirdAnimId as (typeof activeCardAnimations)[number])
+        ? activeCardAnimations
+        : [...activeCardAnimations, pendingThirdAnimId].slice(0, CARD_MAX_ANIMATION_LIMIT);
 
     setCardAnimSaving(true);
     try {
       const couponClean = cardCouponInput.trim().toUpperCase();
       await updateProfile({
         cardAnimations: next,
-        unlockThirdCardAnimation: true,
+        ...(targetOngoingSlot <= 3
+          ? { unlockThirdCardAnimation: true }
+          : { unlockNextCardSlot: true }),
         ...(couponClean ? { couponCode: couponClean } : {}),
         ...(cardBogoBonusKey ? { bonusEffectKey: cardBogoBonusKey } : {}),
       });
@@ -1073,11 +1165,48 @@ export const PlansView: React.FC<PlansViewProps> = ({
       setCardCouponInput('');
       setCardCouponObj(null);
       setCardBogoBonusKey('');
+      const updatedCount = getOngoingCardAnimations(next).length;
       setCardAnimNotice(
-        `Unlocked 3rd card animation slot and applied ${next.length}/3 card animations!`
+        `Unlocked Slot #${targetOngoingSlot} (${updatedCount}/${targetOngoingSlot} card animations active)!`
       );
     } catch (err) {
-      setCardAnimError(err instanceof Error ? err.message : 'Failed to unlock 3rd card animation.');
+      setCardAnimError(err instanceof Error ? err.message : 'Failed to unlock card animation slot.');
+    } finally {
+      setCardAnimSaving(false);
+    }
+  };
+
+  const handleSetCardLifecycleEffect = async (
+    kind: 'entrance' | 'exit',
+    effectId: string
+  ) => {
+    if (isGuest || !dbUser) return;
+    setCardAnimNotice(null);
+    setCardAnimError(null);
+    const base = activeCardAnimations.filter((id) =>
+      kind === 'entrance' ? !isCardEntranceId(id) : !isCardExitId(id)
+    );
+    const next = effectId ? [...base, effectId] : base;
+    setCardAnimSaving(true);
+    try {
+      await updateProfile({ cardAnimations: next });
+      if (kind === 'entrance') {
+        setEntrancePreviewNonce((n) => n + 1);
+      } else if (effectId) {
+        setExitPreviewActive(true);
+        window.setTimeout(() => setExitPreviewActive(false), 650);
+      }
+      const list = kind === 'entrance' ? CARD_ENTRANCE_EFFECT_OPTIONS : CARD_EXIT_EFFECT_OPTIONS;
+      const optName = list.find((o) => o.id === effectId)?.name;
+      setCardAnimNotice(
+        effectId
+          ? `Applied card ${kind} effect: ${optName || effectId}.`
+          : `Turned off card ${kind} effect.`
+      );
+    } catch (err) {
+      setCardAnimError(
+        err instanceof Error ? err.message : `Failed to update card ${kind} effect.`
+      );
     } finally {
       setCardAnimSaving(false);
     }
@@ -1259,6 +1388,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
   const handlePreviewLoadingOption = (opts: {
     style?: LoadingScreenStyle;
     transition?: TransitionEffectStyle;
+    flipCardMode?: FlipCardContentMode;
     label: string;
   }) => {
     setPreviewEffectState({
@@ -1267,16 +1397,21 @@ export const PlansView: React.FC<PlansViewProps> = ({
       label: opts.label,
     });
     onPreviewGateway?.({
-      style: opts.style || previewEffectState?.style || ((dbUser?.loadingScreenStyle || 'tech-circles') as LoadingScreenStyle),
+      style:
+        opts.style ||
+        previewEffectState?.style ||
+        ((dbUser?.loadingScreenStyle || 'tech-circles') as LoadingScreenStyle),
       effect:
         opts.transition && opts.transition !== 'none'
           ? opts.transition
           : ((dbUser?.transitionEffect && dbUser.transitionEffect !== 'none'
               ? dbUser.transitionEffect
               : 'gateway-zoom') as TransitionEffectStyle),
+      flipCardMode: opts.flipCardMode || flipCardMode,
       primaryColor: effectiveLoadingPrimaryPreview,
       secondaryColor: effectiveLoadingSecondaryPreview,
       previewLabel: `Preview · ${opts.label}`,
+      minDurationMs: 5000,
     });
   };
 
@@ -1678,105 +1813,152 @@ export const PlansView: React.FC<PlansViewProps> = ({
           </div>
         </div>
 
-        {/* Sidemenu View Modes, Open Animations, Theme Edge Glow & Background Dimming */}
+        {/* Sidemenu View Modes, Open Animations, Fullscreen Exit Control, Theme Edge Glow & Background Dimming */}
         <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-4">
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-2.5">
-            <div>
-              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                Desktop Sidemenu View Mode
+          {(() => {
+            const viewModes: Array<{ id: SidenavViewMode; title: string; desc: string }> = [
+              {
+                id: 'fixed',
+                title: 'Fix Menu on Page',
+                desc: 'Pinned full menu on desktop; workspace never dims on hover.',
+              },
+              {
+                id: 'thumbnail',
+                title: 'Shrink to Thumbnails',
+                desc: 'Compact icon rail; hover any thumbnail to smoothly expand & dim.',
+              },
+              {
+                id: 'collapsed',
+                title: 'Collapse Sidemenu',
+                desc: 'Maximizes canvas; open or hover edge drawer when needed.',
+              },
+            ];
+            const activeViewMode = viewModes.find((m) => m.id === sidenavViewMode) || viewModes[0];
+            const otherViewModes = viewModes.filter((m) => m.id !== activeViewMode.id);
+            const activeAnimOpt =
+              SIDENAV_ANIMATION_OPTIONS.find((o) => o.id === sidenavPrefs.animation) ||
+              SIDENAV_ANIMATION_OPTIONS[0];
+            const otherAnimOpts = SIDENAV_ANIMATION_OPTIONS.filter((o) => o.id !== activeAnimOpt.id);
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* Compact Desktop Sidemenu View Mode */}
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      Desktop Sidemenu View Mode
+                    </span>
+                    <select
+                      aria-label="Switch Desktop Sidemenu View Mode"
+                      value={activeViewMode.id}
+                      onChange={(e) => {
+                        const updated = saveSidenavViewMode(userKey, e.target.value as SidenavViewMode);
+                        setSidenavViewMode(updated);
+                      }}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
+                    >
+                      <option value={activeViewMode.id}>Selected: {activeViewMode.title}</option>
+                      {otherViewModes.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          Switch to: {m.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="rounded-lg border border-blue-600/80 dark:border-cyan-400/80 bg-blue-50/80 dark:bg-cyan-950/40 p-2.5">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {activeViewMode.title}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                      {activeViewMode.desc}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Compact Sidenav Open & Close Animations */}
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      Sidenav Animation
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        aria-label="Choose Sidenav Animation"
+                        value={activeAnimOpt.id}
+                        onChange={(e) =>
+                          setSidenavPrefs(saveSidenavPrefs(userKey, { animation: e.target.value as any }))
+                        }
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
+                      >
+                        <option value={activeAnimOpt.id}>Selected: {activeAnimOpt.label}</option>
+                        {otherAnimOpts.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            Switch to: {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setSidenavPrefs(resetSidenavPrefs(userKey))}
+                        title="Reset Sidenav Preferences"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-blue-600/80 dark:border-cyan-400/80 bg-blue-50/80 dark:bg-cyan-950/40 p-2.5">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {activeAnimOpt.label}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                      {activeAnimOpt.description}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Fullscreen Exit Control Visibility Toggle */}
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Hide floating &ldquo;Exit Fullscreen&rdquo; button
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Switch between fixing the full navigation menu on the page (no background dimming), shrinking to hoverable icon thumbnails, or collapsing the drawer completely.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(
-                [
-                  {
-                    id: 'fixed' as SidenavViewMode,
-                    title: 'Fix Menu on Page',
-                    desc: 'Pinned full menu on desktop; workspace never dims on hover.',
-                  },
-                  {
-                    id: 'thumbnail' as SidenavViewMode,
-                    title: 'Shrink to Thumbnails',
-                    desc: 'Compact icon rail; hover any thumbnail to smoothly expand & dim.',
-                  },
-                  {
-                    id: 'collapsed' as SidenavViewMode,
-                    title: 'Collapse Sidemenu',
-                    desc: 'Maximizes canvas; open or hover edge drawer when needed.',
-                  },
-                ]
-              ).map((m) => {
-                const active = sidenavViewMode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      const updated = saveSidenavViewMode(userKey, m.id);
-                      setSidenavViewMode(updated);
-                    }}
-                    className={`rounded-lg border p-2.5 text-left transition ${
-                      active
-                        ? 'border-blue-600 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 ring-1 ring-blue-500/40'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-400'
-                    }`}
-                  >
-                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {m.title}
-                    </div>
-                    <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
-                      {m.desc}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                Sidenav Open &amp; Close Animations, Theme Glow &amp; Backdrop Dimming
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Customize how the navigation drawer reveals and highlights edges. Background dim applies only when hovering or expanding Thumbnail or Collapsed menus (never for Fixed mode).
+                Keep browser fullscreen completely clean by hiding the draggable Exit pill. Use keyboard shortcuts{' '}
+                <kbd className="rounded bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">
+                  {generalActionMap.toggleFullscreen || 'Alt+Shift+F'}
+                </kbd>{' '}
+                or{' '}
+                <kbd className="rounded bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">
+                  Esc
+                </kbd>{' '}
+                to exit fullscreen anytime.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setSidenavPrefs(resetSidenavPrefs(userKey))}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+              role="switch"
+              aria-label="Hide floating Exit Fullscreen button"
+              aria-checked={hideFullscreenExit}
+              onClick={() => {
+                const updated = saveHideFullscreenExit(userKey, !hideFullscreenExit);
+                setHideFullscreenExit(updated);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                hideFullscreenExit
+                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 dark:bg-cyan-500'
+                  : 'border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700'
+              }`}
             >
-              <RotateCcw className="h-3 w-3" /> Reset Sidenav
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  hideFullscreenExit ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
             </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-            {SIDENAV_ANIMATION_OPTIONS.map((opt) => {
-              const selected = sidenavPrefs.animation === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setSidenavPrefs(saveSidenavPrefs(userKey, { animation: opt.id }))}
-                  className={`rounded-lg border p-2.5 text-left transition ${
-                    selected
-                      ? 'border-blue-600 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 ring-1 ring-blue-500/40'
-                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-blue-400'
-                  }`}
-                >
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    {opt.label}
-                  </div>
-                  <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
-                    {opt.description}
-                  </div>
-                </button>
-              );
-            })}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -2123,54 +2305,68 @@ export const PlansView: React.FC<PlansViewProps> = ({
 
         {/* Infinite Calendar Alternative Option */}
         <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
-            <Calendar className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
-            <span>Infinite Calendar Display Mode</span>
-          </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Choose between continuous infinite vertical scrolling or paged single-month browsing with previous/next arrow buttons and Month/Year selectors.
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {(
-              [
-                {
-                  id: 'infinite-scroll' as CalendarNavMode,
-                  title: 'Infinite Scroll Stream',
-                  desc: 'Scroll continuously through consecutive months seamlessly.',
-                },
-                {
-                  id: 'paged-arrows' as CalendarNavMode,
-                  title: 'Paged Arrow & Dropdown View',
-                  desc: 'Navigate one month at a time using Prev/Next arrows and Month/Year dropdowns.',
-                },
-              ]
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setCalendarNavMode(saveCalendarNavMode(userKey, opt.id))}
-                className={`rounded-lg border p-3 text-left transition ${
-                  calendarNavMode === opt.id
-                    ? 'border-blue-600 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 ring-1 ring-blue-500/40'
-                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 hover:border-blue-400'
-                }`}
-              >
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  {opt.title}
+          {(() => {
+            const calModes: Array<{ id: CalendarNavMode; title: string; desc: string }> = [
+              {
+                id: 'infinite-scroll',
+                title: 'Infinite Scroll Stream',
+                desc: 'Scroll continuously through consecutive months seamlessly.',
+              },
+              {
+                id: 'paged-arrows',
+                title: 'Paged Arrow & Dropdown View',
+                desc: 'Navigate one month at a time using Prev/Next arrows and Month/Year dropdowns.',
+              },
+            ];
+            const activeCal = calModes.find((m) => m.id === calendarNavMode) || calModes[0];
+            const otherCals = calModes.filter((m) => m.id !== activeCal.id);
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+                    <Calendar className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+                    <span>Infinite Calendar Display Mode</span>
+                  </div>
+                  <select
+                    aria-label="Choose Infinite Calendar Display Mode"
+                    value={activeCal.id}
+                    onChange={(e) =>
+                      setCalendarNavMode(saveCalendarNavMode(userKey, e.target.value as CalendarNavMode))
+                    }
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    <option value={activeCal.id}>Selected: {activeCal.title}</option>
+                    {otherCals.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        Switch to: {c.title}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  {opt.desc}
+                <div className="rounded-lg border border-blue-600/80 dark:border-cyan-400/80 bg-blue-50/80 dark:bg-cyan-950/40 p-3">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {activeCal.title}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                    {activeCal.desc}
+                  </div>
                 </div>
-              </button>
-            ))}
-          </div>
+              </>
+            );
+          })()}
         </div>
       </div>
 
       {/* Dashboard Layout Customization inside Settings */}
-      <div
+      <MobileThumbnailModal
         id="supernav-plans-dashboard"
-        className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 asan-card-hover"
+        title="Dashboard Customization"
+        subtitle="Show/hide tiles, reorder cards, half/full width & 1x/2x height"
+        summaryText={`${dashboardPrefs.order.length - dashboardPrefs.hidden.length} widgets visible`}
+        icon={<LayoutDashboard className="h-4 w-4" />}
+      >
+      <div
+        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 asan-card-hover"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div className="space-y-0.5 min-w-0">
@@ -2312,11 +2508,18 @@ export const PlansView: React.FC<PlansViewProps> = ({
           })}
         </div>
       </div>
+      </MobileThumbnailModal>
 
       {/* Computer Lab Component Customization & Chemistry Lab Apparatus Specifications */}
-      <div
+      <MobileThumbnailModal
         id="supernav-plans-labs"
-        className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-6 asan-card-hover"
+        title="Computer & Chemistry Lab Customization"
+        subtitle="Workbench panels, layout spans, and titration apparatus capacities"
+        summaryText={`Burette ${chemSpecs.buretteCapacityMl}mL · Pipette ${chemSpecs.pipetteCapacityMl}mL`}
+        icon={<Code2 className="h-4 w-4" />}
+      >
+      <div
+        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-6 asan-card-hover"
       >
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -2603,9 +2806,17 @@ export const PlansView: React.FC<PlansViewProps> = ({
           </div>
         </div>
       </div>
+      </MobileThumbnailModal>
 
       {/* Personalize Account Section (Identity, Password, Pro/Elite Visual FX Colors, Optional Elite Profile Ring) */}
-      <div id="supernav-plans-account" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-6 asan-card-hover">
+      <MobileThumbnailModal
+        id="supernav-plans-account"
+        title="Personalize Account, Card FX & Loader Studio"
+        subtitle="Greeting username, aim, subjects, card animations, entrance/exit FX & flip-card loader"
+        summaryText={`${activeOngoingCardAnimations.length}/${unlockedCardSlotLimit} card anims`}
+        icon={<Palette className="h-4 w-4" />}
+      >
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-6 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
           <div className="flex items-center gap-3.5 min-w-0">
             {dbUser && !isGuest ? (
@@ -2666,6 +2877,243 @@ export const PlansView: React.FC<PlansViewProps> = ({
             </button>
           )}
         </div>
+
+        {/* Study Profile, Local Greeting Username, Aim & Subject List (Works for All Users & Guest Mode) */}
+        <div
+          id="supernav-plans-profile"
+          className="scroll-mt-6 rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/40 dark:bg-slate-950/60 p-4 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+                <UserCog className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                <span>User Study Profile, Local Greeting Name &amp; Aim</span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Your greeting name is stored locally in <code className="font-mono">localStorage</code> so it never reverts to your Google account name. Aim &amp; subjects personalize Dashboard &amp; StudyPulse chapter recommendations.
+              </p>
+            </div>
+            {localProfileSavedMsg && (
+              <span className="rounded bg-emerald-100 dark:bg-emerald-950/70 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                {localProfileSavedMsg}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                Greeting Username (Saved in localStorage)
+              </span>
+              <input
+                type="text"
+                value={localGreetingNameInput}
+                onChange={(e) => setLocalGreetingNameInput(e.target.value)}
+                maxLength={50}
+                placeholder={dbUser?.displayName || 'Enter preferred greeting name'}
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
+                Academic Aim / Target Exam
+              </span>
+              <div className="flex gap-2">
+                <select
+                  aria-label="Academic Aim Preset"
+                  value={AIM_PRESET_OPTIONS.includes(userAimInput as any) ? userAimInput : '__custom__'}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val !== '__custom__') {
+                      setUserAimInput(val);
+                      if (SUBJECT_PRESETS_BY_AIM[val]) {
+                        setUserSubjectsList([...SUBJECT_PRESETS_BY_AIM[val]]);
+                      }
+                    }
+                  }}
+                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  {AIM_PRESET_OPTIONS.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom Aim...</option>
+                </select>
+                {!AIM_PRESET_OPTIONS.includes(userAimInput as any) && (
+                  <input
+                    type="text"
+                    value={userAimInput}
+                    onChange={(e) => setUserAimInput(e.target.value)}
+                    placeholder="Custom Aim"
+                    className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                Active Subject List ({userSubjectsList.length})
+              </span>
+              {SUBJECT_PRESETS_BY_AIM[userAimInput] && (
+                <button
+                  type="button"
+                  onClick={() => setUserSubjectsList([...SUBJECT_PRESETS_BY_AIM[userAimInput]])}
+                  className="text-[11px] font-semibold text-blue-600 dark:text-cyan-400 hover:underline"
+                >
+                  Reset to {userAimInput} Subjects
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {Array.from(new Set([...ALL_COMMON_SUBJECTS, ...userSubjectsList])).map((sub) => {
+                const active = userSubjectsList.includes(sub);
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    onClick={() =>
+                      setUserSubjectsList((prev) =>
+                        prev.includes(sub)
+                          ? prev.length > 1
+                            ? prev.filter((item) => item !== sub)
+                            : prev
+                          : [...prev, sub]
+                      )
+                    }
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 text-white dark:bg-cyan-500 dark:text-slate-950 font-semibold'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <input
+                type="text"
+                value={newCustomSubjectInput}
+                onChange={(e) => setNewCustomSubjectInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const clean = newCustomSubjectInput.trim();
+                    if (clean && !userSubjectsList.includes(clean)) {
+                      setUserSubjectsList((prev) => [...prev, clean]);
+                      setNewCustomSubjectInput('');
+                    }
+                  }
+                }}
+                placeholder="Add custom subject (e.g. Organic Chemistry)"
+                className="flex-1 min-w-[180px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = newCustomSubjectInput.trim();
+                  if (clean && !userSubjectsList.includes(clean)) {
+                    setUserSubjectsList((prev) => [...prev, clean]);
+                    setNewCustomSubjectInput('');
+                  }
+                }}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                + Add Subject
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const saved = saveLocalUserProfile(userKey, {
+                    customGreetingName: localGreetingNameInput,
+                    aim: userAimInput,
+                    subjects: userSubjectsList,
+                  });
+                  setLocalGreetingNameInput(saved.customGreetingName);
+                  setUserAimInput(saved.aim);
+                  setUserSubjectsList(saved.subjects);
+                  setLocalProfileSavedMsg('Saved locally & synced to Study Advisor');
+                  window.setTimeout(() => setLocalProfileSavedMsg(null), 3200);
+                }}
+                className="rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white"
+              >
+                Save Study Profile
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Loading Screen Square Flip Cards Customization (Available for All Users) */}
+        {(() => {
+          const activeFlipOpt =
+            FLIP_CARD_MODE_META.find((m) => m.id === flipCardMode) || FLIP_CARD_MODE_META[0];
+          const otherFlipOpts = FLIP_CARD_MODE_META.filter((m) => m.id !== activeFlipOpt.id);
+          return (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Interactive Loading Square Flip Cards
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Choose what the hoverable &amp; clickable side squares reveal behind colored cards during loading.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Choose Flip Card Content Mode"
+                    value={activeFlipOpt.id}
+                    onChange={(e) => {
+                      const nextMode = normalizeFlipCardContentMode(e.target.value);
+                      setFlipCardMode(nextMode);
+                      const prev = loadBootVisualPrefs();
+                      saveBootVisualPrefs({ ...prev, flipCardContentMode: nextMode });
+                    }}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    <option value={activeFlipOpt.id}>Selected: {activeFlipOpt.label}</option>
+                    {otherFlipOpts.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        Switch to: {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {onPreviewGateway && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handlePreviewLoadingOption({
+                          flipCardMode: activeFlipOpt.id,
+                          label: `Flip Cards: ${activeFlipOpt.label}`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-cyan-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 hover:bg-blue-50 dark:hover:bg-slate-800"
+                    >
+                      <Play className="h-3 w-3" />
+                      Preview 5s
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-lg border border-blue-600/80 dark:border-cyan-400/80 bg-blue-50/80 dark:bg-cyan-950/40 p-2.5">
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  {activeFlipOpt.label}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                  {activeFlipOpt.description}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {!isGuest && dbUser && (
           <>
@@ -2919,107 +3367,237 @@ export const PlansView: React.FC<PlansViewProps> = ({
               </div>
             </div>
 
-            {/* Card Animation Options (Glow & Shine Separate · Max 2 Free · 3rd for 20 pts) */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+            {/* Card Animation Options (2 Free · Unlock Slots #3..#11 at 20 pts each · + Entrance & Exit Effects) */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
                     <Layers className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
                     <span>Card Animation Options</span>
-                    <span className="rounded bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-1.5 py-0.5 text-[9px] font-bold text-blue-700 dark:text-blue-300">
-                      {activeCardAnimations.length}/{thirdCardSlotUnlocked ? CARD_MAX_ANIMATION_LIMIT : CARD_FREE_ANIMATION_LIMIT} ACTIVE
+                    <span className="text-[11px] font-mono text-blue-700 dark:text-blue-300 tabular-nums">
+                      {activeOngoingCardAnimations.length}/{unlockedCardSlotLimit} ONGOING ACTIVE
                     </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold border ${
-                        thirdCardSlotUnlocked
-                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
-                      }`}
-                    >
-                      {thirdCardSlotUnlocked ? '3rd Slot Unlocked' : `2 Free · 3rd = ${CARD_THIRD_ANIMATION_COST} Pts`}
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      · {unlockedCardSlotLimit >= CARD_MAX_ONGOING_SLOTS ? 'All 11 Slots Unlocked' : `Next Slot #${nextUnlockableSlotNumber} = ${CARD_EXTRA_SLOT_COST} Pts`}
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Glow and Shine are separate card animations. Apply up to <strong>2 animations freely</strong>, or pay <strong>{CARD_THIRD_ANIMATION_COST} points</strong> to unlock a <strong>3rd simultaneous animation</strong>.
+                    Stack Glow, Shine, Neon Edge, Frosted Sheen, and more. Pick <strong>2 ongoing animations freely</strong>, purchase extra slots (#3 up to #{CARD_MAX_ONGOING_SLOTS} at <strong>{CARD_EXTRA_SLOT_COST} pts/slot</strong>), and set <strong>Entrance</strong> &amp; <strong>Exit</strong> card effects.
                   </p>
                 </div>
-                {activeCardAnimations.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={cardAnimSaving}
-                    onClick={async () => {
-                      setCardAnimError(null);
-                      setPendingThirdAnimId(null);
-                      setCardAnimSaving(true);
-                      try {
-                        await updateProfile({ cardAnimations: [] });
-                        setCardAnimNotice('Turned off all card animations.');
-                      } finally {
-                        setCardAnimSaving(false);
-                      }
-                    }}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    Clear All
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {unlockedCardSlotLimit < CARD_MAX_ONGOING_SLOTS && (
+                    <button
+                      type="button"
+                      disabled={cardAnimSaving}
+                      onClick={() => setPendingThirdAnimId('__NEXT_SLOT__')}
+                      className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-55 whitespace-nowrap"
+                    >
+                      + Unlock Slot #{nextUnlockableSlotNumber} ({CARD_EXTRA_SLOT_COST} Pts)
+                    </button>
+                  )}
+                  {activeCardAnimations.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={cardAnimSaving}
+                      onClick={async () => {
+                        setCardAnimError(null);
+                        setPendingThirdAnimId(null);
+                        setCardAnimSaving(true);
+                        try {
+                          await updateProfile({ cardAnimations: [] });
+                          setCardAnimNotice('Turned off all card animations & lifecycle effects.');
+                        } finally {
+                          setCardAnimSaving(false);
+                        }
+                      }}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+                    >
+                      Clear All
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {CARD_ANIMATION_OPTIONS.map((opt) => {
-                  const selected = activeCardAnimations.includes(opt.id);
-                  const willRequirePayment =
-                    !selected &&
-                    !thirdCardSlotUnlocked &&
-                    activeCardAnimations.length >= CARD_FREE_ANIMATION_LIMIT;
-                  const atMaxCap =
-                    !selected && activeCardAnimations.length >= CARD_MAX_ANIMATION_LIMIT;
+              {(() => {
+                const activeOpt =
+                  CARD_ANIMATION_OPTIONS.find((o) => o.id === inspectedCardAnimId) ||
+                  CARD_ANIMATION_OPTIONS[0];
+                const otherOpts = CARD_ANIMATION_OPTIONS.filter((o) => o.id !== activeOpt.id);
+                const selected = activeOngoingCardAnimations.includes(activeOpt.id);
+                const willRequirePayment =
+                  !selected &&
+                  activeOngoingCardAnimations.length >= unlockedCardSlotLimit &&
+                  unlockedCardSlotLimit < CARD_MAX_ONGOING_SLOTS;
+                const atMaxCap =
+                  !selected && activeOngoingCardAnimations.length >= CARD_MAX_ONGOING_SLOTS;
 
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={cardAnimSaving || atMaxCap}
-                      onClick={() => void handleToggleCardAnimation(opt.id)}
-                      className={`asan-card-fx-${opt.id} rounded-xl border p-3 text-left transition-all disabled:opacity-55 ${
+                return (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                        Active ongoing:{' '}
+                        <strong>
+                          {activeOngoingCardAnimations.length > 0
+                            ? activeOngoingCardAnimations
+                                .map((id) => CARD_ANIMATION_OPTIONS.find((o) => o.id === id)?.name || id)
+                                .join(', ')
+                            : 'None'}
+                        </strong>
+                      </span>
+                      <select
+                        aria-label="Inspect Card Animation Option"
+                        value={activeOpt.id}
+                        onChange={(e) => setInspectedCardAnimId(e.target.value)}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
+                      >
+                        <option value={activeOpt.id}>
+                          Selected: {activeOpt.name} ({selected ? 'ON' : 'OFF'})
+                        </option>
+                        {otherOpts.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {activeOngoingCardAnimations.includes(o.id) ? '✓ ' : ''}
+                            {o.name} — {o.tagline}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div
+                      className={`asan-card-fx-${activeOpt.id} rounded-xl border p-3 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                         selected
                           ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-400 dark:hover:border-cyan-500/60'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          {opt.name}
-                        </span>
-                        {selected ? (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
-                            <Check className="h-2.5 w-2.5" /> ON
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {activeOpt.name}
                           </span>
-                        ) : willRequirePayment ? (
-                          <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
-                            +{CARD_THIRD_ANIMATION_COST} Pts
+                          <span aria-hidden="true" className="text-slate-400">·</span>
+                          <span className="text-[11px] font-medium text-blue-700 dark:text-cyan-400">
+                            {activeOpt.tagline}
                           </span>
-                        ) : (
-                          <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 dark:text-slate-400">
-                            Free
+                          <span aria-hidden="true" className="text-slate-400">·</span>
+                          <span className="text-[11px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                            {selected
+                              ? 'ON'
+                              : willRequirePayment
+                                ? `Slot #${unlockedCardSlotLimit + 1} (${CARD_EXTRA_SLOT_COST} Pts)`
+                                : activeOngoingCardAnimations.length < unlockedCardSlotLimit
+                                  ? 'Slot Available'
+                                  : 'Max 11 Reached'}
                           </span>
-                        )}
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          {activeOpt.description}
+                        </p>
                       </div>
-                      <div className="mt-0.5 text-[10px] font-medium text-blue-700 dark:text-cyan-400">
-                        {opt.tagline}
-                      </div>
-                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                        {opt.description}
-                      </p>
+                      <button
+                        type="button"
+                        disabled={cardAnimSaving || atMaxCap}
+                        onClick={() => void handleToggleCardAnimation(activeOpt.id)}
+                        className="rounded-lg bg-slate-900 dark:bg-blue-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-500 disabled:opacity-55 shrink-0 whitespace-nowrap"
+                      >
+                        {selected
+                          ? 'Turn Off'
+                          : willRequirePayment
+                            ? `Unlock Slot #${unlockedCardSlotLimit + 1} (+${CARD_EXTRA_SLOT_COST} Pts)`
+                            : 'Turn On'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Entrance & Exit Card Effects */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200 dark:border-slate-700/80">
+                <div
+                  key={`ent-${activeCardEntranceId}-${entrancePreviewNonce}`}
+                  className={`${
+                    activeCardEntranceId ? `asan-card-fx-${activeCardEntranceId}` : ''
+                  } rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      Card Entrance Effect
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!activeCardEntranceId}
+                      onClick={() => setEntrancePreviewNonce((n) => n + 1)}
+                      className="text-[11px] font-medium text-blue-600 dark:text-cyan-400 hover:underline disabled:opacity-40 whitespace-nowrap"
+                    >
+                      Replay Preview
                     </button>
-                  );
-                })}
+                  </div>
+                  <select
+                    aria-label="Select Card Entrance Effect"
+                    value={activeCardEntranceId}
+                    disabled={cardAnimSaving}
+                    onChange={(e) => void handleSetCardLifecycleEffect('entrance', e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">None (Instant Reveal)</option>
+                    {CARD_ENTRANCE_EFFECT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.name} — {opt.tagline}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {CARD_ENTRANCE_EFFECT_OPTIONS.find((o) => o.id === activeCardEntranceId)?.description ||
+                      'Cards appear immediately when switching views.'}
+                  </p>
+                </div>
+
+                <div
+                  className={`${
+                    exitPreviewActive && activeCardExitId ? `asan-card-fx-${activeCardExitId}` : ''
+                  } rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      Card Exit Effect
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!activeCardExitId || exitPreviewActive}
+                      onClick={() => {
+                        setExitPreviewActive(true);
+                        window.setTimeout(() => setExitPreviewActive(false), 650);
+                      }}
+                      className="text-[11px] font-medium text-blue-600 dark:text-cyan-400 hover:underline disabled:opacity-40 whitespace-nowrap"
+                    >
+                      Replay Preview
+                    </button>
+                  </div>
+                  <select
+                    aria-label="Select Card Exit Effect"
+                    value={activeCardExitId}
+                    disabled={cardAnimSaving}
+                    onChange={(e) => void handleSetCardLifecycleEffect('exit', e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">None (Direct Switch)</option>
+                    {CARD_EXIT_EFFECT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.name} — {opt.tagline}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {CARD_EXIT_EFFECT_OPTIONS.find((o) => o.id === activeCardExitId)?.description ||
+                      'Cards switch cleanly without exit animation.'}
+                  </p>
+                </div>
               </div>
 
-              {pendingThirdAnimId && !thirdCardSlotUnlocked && (() => {
+              {pendingThirdAnimId && unlockedCardSlotLimit < CARD_MAX_ONGOING_SLOTS && (() => {
                 const quote = calculateCustomizationQuote({
                   targetScope: 'card_animations',
-                  baseCost: CARD_THIRD_ANIMATION_COST,
+                  baseCost: CARD_EXTRA_SLOT_COST,
                   coupon: cardCouponObj,
                 });
                 const bonusOptions = [
@@ -3030,19 +3608,23 @@ export const PlansView: React.FC<PlansViewProps> = ({
                     (t) => !isTransitionEffectUnlocked(t.id, loadingStudioUnlocked, unlockedLoadingEffects)
                   ).map((t) => ({ key: transitionEffectKey(t.id), label: `Transition: ${t.name}` })),
                 ];
+                const pendingOptName =
+                  pendingThirdAnimId === '__NEXT_SLOT__'
+                    ? `Slot #${nextUnlockableSlotNumber}`
+                    : CARD_ANIMATION_OPTIONS.find((o) => o.id === pendingThirdAnimId)?.name || pendingThirdAnimId;
                 return (
                   <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/50 p-3.5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="space-y-0.5 min-w-0">
                         <div className="text-xs font-bold text-amber-950 dark:text-amber-200">
-                          Unlock 3rd Simultaneous Card Animation ({quote.finalCost} Pts
+                          Unlock Card Animation Slot #{nextUnlockableSlotNumber} ({quote.finalCost} Pts
                           {quote.couponDiscount > 0 ? ` · Saved ${quote.couponDiscount} pts` : ''})
                         </div>
                         <p className="text-[11px] text-amber-800 dark:text-amber-300">
-                          You already have 2 free animations active. Unlock the 3rd animation slot and add{' '}
-                          <strong>
-                            {CARD_ANIMATION_OPTIONS.find((o) => o.id === pendingThirdAnimId)?.name}
-                          </strong>
+                          Currently unlocked: <strong>{unlockedCardSlotLimit}</strong> ongoing slots. Expand to <strong>{nextUnlockableSlotNumber} simultaneous slots</strong>
+                          {pendingThirdAnimId !== '__NEXT_SLOT__' ? (
+                            <> and apply <strong>{pendingOptName}</strong></>
+                          ) : null}
                           . Balance: <strong>{dbUser.infinitePoints ? '∞' : dbUser.points} pts</strong>.
                         </p>
                       </div>
@@ -3072,11 +3654,11 @@ export const PlansView: React.FC<PlansViewProps> = ({
                             (!dbUser.infinitePoints && dbUser.points < quote.finalCost)
                           }
                           onClick={() => void handleUnlockAndApplyThirdAnim()}
-                          className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                          className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50 whitespace-nowrap"
                         >
                           {cardAnimSaving
                             ? 'Unlocking...'
-                            : `Pay ${quote.finalCost} Pts & Apply 3rd`}
+                            : `Pay ${quote.finalCost} Pts & Unlock #${nextUnlockableSlotNumber}`}
                         </button>
                       </div>
                     </div>
@@ -3103,7 +3685,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
 
                     <CouponSuggestionsBar
                       targetScope="card_animations"
-                      subtotal={CARD_THIRD_ANIMATION_COST}
+                      subtotal={CARD_EXTRA_SLOT_COST}
                       units={1}
                       selectedCode={cardCouponInput}
                       onSelectCoupon={(code, coupon) => {
@@ -3150,25 +3732,41 @@ export const PlansView: React.FC<PlansViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {ELITE_RING_STYLE_OPTIONS.map((opt) => {
-                  const selected = (dbUser.eliteRingStyle || 'default') === opt.id;
-                  const previewRole =
-                    dbUser.role === 'super' || dbUser.role === 'admin' ? dbUser.role : 'user';
-                  const previewPlan =
-                    previewRole === 'admin' || previewRole === 'super' ? dbUser.plan : 'elite';
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={!canCustomizeEliteRing || ringSaving}
-                      onClick={() => void handleSelectRingStyle(opt.id)}
-                      className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all disabled:opacity-55 ${
-                        selected
-                          ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-400 dark:hover:border-cyan-500/60'
-                      }`}
-                    >
+              {(() => {
+                const currentRingId = dbUser.eliteRingStyle || 'default';
+                const activeRingOpt =
+                  ELITE_RING_STYLE_OPTIONS.find((o) => o.id === currentRingId) ||
+                  ELITE_RING_STYLE_OPTIONS[0];
+                const otherRingOpts = ELITE_RING_STYLE_OPTIONS.filter(
+                  (o) => o.id !== activeRingOpt.id
+                );
+                const previewRole =
+                  dbUser.role === 'super' || dbUser.role === 'admin' ? dbUser.role : 'user';
+                const previewPlan =
+                  previewRole === 'admin' || previewRole === 'super' ? dbUser.plan : 'elite';
+
+                return (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                        Active Ring: <strong>{activeRingOpt.name}</strong>
+                      </span>
+                      <select
+                        aria-label="Choose Profile Ring Style"
+                        disabled={!canCustomizeEliteRing || ringSaving}
+                        value={activeRingOpt.id}
+                        onChange={(e) => void handleSelectRingStyle(e.target.value)}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-55"
+                      >
+                        <option value={activeRingOpt.id}>Selected: {activeRingOpt.name}</option>
+                        {otherRingOpts.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            Switch to: {opt.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-3 rounded-xl border border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 p-3 shadow-xs">
                       <UserAvatarBadge
                         name={dbUser.displayName}
                         photoUrl={dbUser.photoUrl}
@@ -3176,26 +3774,26 @@ export const PlansView: React.FC<PlansViewProps> = ({
                         role={previewRole}
                         contributorApproved={dbUser.contributorApproved}
                         visualEffects
-                        ringStyle={opt.id}
+                        ringStyle={activeRingOpt.id}
                         effectColor={fxPrimaryColor || dbUser.visualEffectColor}
                         effectSecondaryColor={fxSecondaryColor || dbUser.visualEffectSecondaryColor}
                         size="lg"
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            {opt.name}
+                            {activeRingOpt.name}
                           </span>
-                          {selected && <Check className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400 shrink-0" />}
+                          <Check className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400 shrink-0" />
                         </div>
-                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                          {opt.description}
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {activeRingOpt.description}
                         </p>
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Bio, Study Goal, Status & Interface Layout Personalization */}
@@ -3475,170 +4073,276 @@ export const PlansView: React.FC<PlansViewProps> = ({
                 </div>
 
                 <div className="lg:col-span-2 space-y-4">
-                  <div className="space-y-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                      Loading Screen Style
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {LOADING_SCREEN_OPTIONS.map((opt) => {
-                        const active = (dbUser.loadingScreenStyle || 'tech-circles') === opt.id;
-                        const unlocked = isLoadingStyleUnlocked(
-                          opt.id,
-                          loadingStudioUnlocked,
-                          unlockedLoadingEffects
-                        );
-                        const previewingThis = previewEffectState?.style === opt.id;
-                        return (
-                          <div
-                            key={opt.id}
-                            className={`rounded-xl border p-2.5 transition-all flex flex-col justify-between gap-2 ${
-                              active
-                                ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
-                                : previewingThis
-                                  ? 'border-indigo-500 dark:border-cyan-500 bg-indigo-50/60 dark:bg-slate-800/80'
-                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
-                            }`}
+                  {/* Compact Loading Screen Style Selector (Selected Card + Dropdown) */}
+                  {(() => {
+                    const activeOpt =
+                      LOADING_SCREEN_OPTIONS.find((o) => o.id === inspectedLoadingStyleId) ||
+                      LOADING_SCREEN_OPTIONS[0];
+                    const otherOpts = LOADING_SCREEN_OPTIONS.filter((o) => o.id !== activeOpt.id);
+                    const active = (dbUser.loadingScreenStyle || 'tech-circles') === activeOpt.id;
+                    const unlocked = isLoadingStyleUnlocked(
+                      activeOpt.id,
+                      loadingStudioUnlocked,
+                      unlockedLoadingEffects
+                    );
+                    const previewingThis = previewEffectState?.style === activeOpt.id;
+
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                            Loading Screen Style
+                          </div>
+                          <select
+                            aria-label="Choose Loading Screen Style"
+                            value={activeOpt.id}
+                            onChange={(e) => {
+                              const nextId = e.target.value as LoadingScreenStyle;
+                              setInspectedLoadingStyleId(nextId);
+                              const meta = LOADING_SCREEN_OPTIONS.find((o) => o.id === nextId);
+                              if (meta) {
+                                setPreviewEffectState((prev) => ({
+                                  style: nextId,
+                                  transition: prev?.transition,
+                                  label: meta.name,
+                                }));
+                              }
+                            }}
+                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
                           >
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                  {opt.name}
+                            <option value={activeOpt.id}>
+                              {active ? '✓ Active: ' : 'Viewing: '}
+                              {activeOpt.name}
+                            </option>
+                            {otherOpts.map((opt) => {
+                              const optUnlocked = isLoadingStyleUnlocked(
+                                opt.id,
+                                loadingStudioUnlocked,
+                                unlockedLoadingEffects
+                              );
+                              const isAct =
+                                (dbUser.loadingScreenStyle || 'tech-circles') === opt.id;
+                              return (
+                                <option key={opt.id} value={opt.id}>
+                                  {isAct ? '✓ ' : ''}
+                                  {opt.name} (
+                                  {isAct
+                                    ? 'Active'
+                                    : optUnlocked
+                                      ? 'Unlocked'
+                                      : `${LOADING_CUSTOMIZATION_COST} Pts`}
+                                  )
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+
+                        <div
+                          className={`rounded-xl border p-3 transition-all flex flex-col justify-between gap-2.5 ${
+                            active
+                              ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
+                              : previewingThis
+                                ? 'border-indigo-500 dark:border-cyan-500 bg-indigo-50/60 dark:bg-slate-800/80'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {activeOpt.name}
+                              </span>
+                              {active ? (
+                                <span className="rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
+                                  ACTIVE
                                 </span>
-                                {active ? (
-                                  <span className="rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
-                                    ACTIVE
-                                  </span>
-                                ) : unlocked ? (
-                                  <span className="rounded bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                    {opt.isDefault ? 'Default' : 'Unlocked'}
-                                  </span>
-                                ) : (
-                                  <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
-                                    {LOADING_CUSTOMIZATION_COST} Pts
-                                  </span>
-                                )}
-                              </div>
-                              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                                {opt.description}
-                              </p>
+                              ) : unlocked ? (
+                                <span className="rounded bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                  {activeOpt.isDefault ? 'Default' : 'Unlocked'}
+                                </span>
+                              ) : (
+                                <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                                  {LOADING_CUSTOMIZATION_COST} Pts
+                                </span>
+                              )}
                             </div>
-                            <div className="flex items-center justify-end gap-1.5 pt-1">
+                            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              {activeOpt.description}
+                            </p>
+                          </div>
+                          <div className="flex items-center justify-end gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handlePreviewLoadingOption({
+                                  style: activeOpt.id,
+                                  label: activeOpt.name,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                            >
+                              <Eye className="h-3 w-3" />
+                              Preview 5s
+                            </button>
+                            <button
+                              type="button"
+                              disabled={loadingStudioSaving || active}
+                              onClick={() => void handleSelectLoadingStyle(activeOpt.id)}
+                              className={`rounded-md px-2.5 py-1 text-[10px] font-semibold disabled:opacity-50 ${
+                                unlocked
+                                  ? 'bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
+                                  : 'bg-amber-600 text-white hover:bg-amber-700'
+                              }`}
+                            >
+                              {active
+                                ? 'Applied'
+                                : unlocked
+                                  ? 'Apply'
+                                  : `Buy (${LOADING_CUSTOMIZATION_COST} Pts)`}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Compact Page Transition Effect Selector (Selected Card + Dropdown) */}
+                  {(() => {
+                    const activeTr =
+                      TRANSITION_EFFECT_OPTIONS.find((t) => t.id === inspectedTransitionId) ||
+                      TRANSITION_EFFECT_OPTIONS[0];
+                    const otherTrs = TRANSITION_EFFECT_OPTIONS.filter((t) => t.id !== activeTr.id);
+                    const active = (dbUser.transitionEffect || 'gateway-zoom') === activeTr.id;
+                    const isFree = activeTr.isDefault || activeTr.id === 'none';
+                    const unlocked = isTransitionEffectUnlocked(
+                      activeTr.id,
+                      loadingStudioUnlocked,
+                      unlockedLoadingEffects
+                    );
+                    const previewingThis = previewEffectState?.transition === activeTr.id;
+
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                            Page Transition Effect
+                          </div>
+                          <select
+                            aria-label="Choose Page Transition Effect"
+                            value={activeTr.id}
+                            onChange={(e) => {
+                              const nextTr = e.target.value as TransitionEffectStyle;
+                              setInspectedTransitionId(nextTr);
+                              const meta = TRANSITION_EFFECT_OPTIONS.find((t) => t.id === nextTr);
+                              if (meta) {
+                                setPreviewEffectState((prev) => ({
+                                  style: prev?.style,
+                                  transition: nextTr,
+                                  label: meta.name,
+                                }));
+                              }
+                            }}
+                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
+                          >
+                            <option value={activeTr.id}>
+                              {active ? '✓ Active: ' : 'Viewing: '}
+                              {activeTr.name}
+                            </option>
+                            {otherTrs.map((tr) => {
+                              const trUnlocked = isTransitionEffectUnlocked(
+                                tr.id,
+                                loadingStudioUnlocked,
+                                unlockedLoadingEffects
+                              );
+                              const isAct =
+                                (dbUser.transitionEffect || 'gateway-zoom') === tr.id;
+                              return (
+                                <option key={tr.id} value={tr.id}>
+                                  {isAct ? '✓ ' : ''}
+                                  {tr.name} (
+                                  {isAct
+                                    ? 'Active'
+                                    : trUnlocked
+                                      ? tr.isDefault || tr.id === 'none'
+                                        ? 'Free'
+                                        : 'Unlocked'
+                                      : `${LOADING_CUSTOMIZATION_COST} Pts`}
+                                  )
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+
+                        <div
+                          className={`rounded-xl border p-3 transition-all flex flex-col justify-between gap-2.5 ${
+                            active
+                              ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
+                              : previewingThis
+                                ? 'border-indigo-500 dark:border-cyan-500 bg-indigo-50/60 dark:bg-slate-800/80'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {activeTr.name}
+                              </span>
+                              {active ? (
+                                <span className="rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
+                                  ACTIVE
+                                </span>
+                              ) : unlocked ? (
+                                <span className="rounded bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                  {isFree ? 'Free' : 'Unlocked'}
+                                </span>
+                              ) : (
+                                <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                                  {LOADING_CUSTOMIZATION_COST} Pts
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              {activeTr.description}
+                            </p>
+                          </div>
+                          <div className="flex items-center justify-end gap-1.5 pt-1">
+                            {activeTr.id !== 'none' && (
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handlePreviewLoadingOption({ style: opt.id, label: opt.name })
+                                  handlePreviewLoadingOption({
+                                    transition: activeTr.id,
+                                    label: activeTr.name,
+                                  })
                                 }
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                               >
-                                <Eye className="h-3 w-3" />
-                                Preview
+                                <Play className="h-3 w-3" />
+                                Preview 5s
                               </button>
-                              <button
-                                type="button"
-                                disabled={loadingStudioSaving || active}
-                                onClick={() => void handleSelectLoadingStyle(opt.id)}
-                                className={`rounded-md px-2.5 py-1 text-[10px] font-semibold disabled:opacity-50 ${
-                                  unlocked
-                                    ? 'bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
-                                    : 'bg-amber-600 text-white hover:bg-amber-700'
-                                }`}
-                              >
-                                {active
-                                  ? 'Applied'
-                                  : unlocked
-                                    ? 'Apply'
-                                    : `Buy (${LOADING_CUSTOMIZATION_COST} Pts)`}
-                              </button>
-                            </div>
+                            )}
+                            <button
+                              type="button"
+                              disabled={loadingStudioSaving || active}
+                              onClick={() => void handleSelectTransitionEffect(activeTr.id)}
+                              className={`rounded-md px-2.5 py-1 text-[10px] font-semibold disabled:opacity-50 ${
+                                unlocked
+                                  ? 'bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
+                                  : 'bg-amber-600 text-white hover:bg-amber-700'
+                              }`}
+                            >
+                              {active
+                                ? 'Applied'
+                                : unlocked
+                                  ? 'Apply'
+                                  : `Buy (${LOADING_CUSTOMIZATION_COST} Pts)`}
+                            </button>
                           </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                      Page Transition Effect
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {TRANSITION_EFFECT_OPTIONS.map((tr) => {
-                        const active = (dbUser.transitionEffect || 'gateway-zoom') === tr.id;
-                        const isFree = tr.isDefault || tr.id === 'none';
-                        const unlocked = isTransitionEffectUnlocked(
-                          tr.id,
-                          loadingStudioUnlocked,
-                          unlockedLoadingEffects
-                        );
-                        const previewingThis = previewEffectState?.transition === tr.id;
-                        return (
-                          <div
-                            key={tr.id}
-                            className={`rounded-xl border p-2.5 transition-all flex flex-col justify-between gap-2 ${
-                              active
-                                ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
-                                : previewingThis
-                                  ? 'border-indigo-500 dark:border-cyan-500 bg-indigo-50/60 dark:bg-slate-800/80'
-                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
-                            }`}
-                          >
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                  {tr.name}
-                                </span>
-                                {active ? (
-                                  <span className="rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
-                                    ACTIVE
-                                  </span>
-                                ) : unlocked ? (
-                                  <span className="rounded bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                    {isFree ? 'Free' : 'Unlocked'}
-                                  </span>
-                                ) : (
-                                  <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
-                                    {LOADING_CUSTOMIZATION_COST} Pts
-                                  </span>
-                                )}
-                              </div>
-                              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                                {tr.description}
-                              </p>
-                            </div>
-                            <div className="flex items-center justify-end gap-1.5 pt-1">
-                              {tr.id !== 'none' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handlePreviewLoadingOption({ transition: tr.id, label: tr.name })
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
-                                >
-                                  <Play className="h-3 w-3" />
-                                  Preview
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={loadingStudioSaving || active}
-                                onClick={() => void handleSelectTransitionEffect(tr.id)}
-                                className={`rounded-md px-2.5 py-1 text-[10px] font-semibold disabled:opacity-50 ${
-                                  unlocked
-                                    ? 'bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
-                                    : 'bg-amber-600 text-white hover:bg-amber-700'
-                                }`}
-                              >
-                                {active
-                                  ? 'Applied'
-                                  : unlocked
-                                    ? 'Apply'
-                                    : `Buy (${LOADING_CUSTOMIZATION_COST} Pts)`}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -3906,6 +4610,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
           </>
         )}
       </div>
+      </MobileThumbnailModal>
 
       {/* Membership Plan Comparison (Basic, Pro, Elite — Free Tier Excluded) */}
       <div id="supernav-plans-tiers" className="scroll-mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3 asan-shine-zone">
@@ -4076,7 +4781,13 @@ export const PlansView: React.FC<PlansViewProps> = ({
       )}
 
       {/* Encrypted Master Workspace Function Permissions (Zero OAuth Popups) */}
-      <div id="supernav-plans-permissions" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 asan-card-hover">
+      <MobileThumbnailModal
+        id="supernav-plans-permissions"
+        title="Encrypted Workspace Permissions"
+        subtitle="Toggle AES-256-GCM Master Vault folder, docs export, Sheets & study rooms"
+        icon={<ShieldCheck className="h-4 w-4" />}
+      >
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
@@ -4179,9 +4890,16 @@ export const PlansView: React.FC<PlansViewProps> = ({
           })}
         </div>
       </div>
+      </MobileThumbnailModal>
 
       {/* Stopwatch & Measurement Device Least Count Settings */}
-      <div id="supernav-plans-devices" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
+      <MobileThumbnailModal
+        id="supernav-plans-devices"
+        title="Stopwatch & Measurement Least Counts"
+        subtitle="Vernier Callipers, Screw Gauge, Spherometer & microsecond stopwatch"
+        icon={<Gauge className="h-4 w-4" />}
+      >
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-5 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-3.5">
           <div>
             <div className="flex items-center gap-2">
@@ -4444,9 +5162,16 @@ export const PlansView: React.FC<PlansViewProps> = ({
           </div>
         </div>
       </div>
+      </MobileThumbnailModal>
 
       {/* Keyboard Shortcuts Section (Divided into General & App-Specific Shortcuts) */}
-      <div id="supernav-plans-shortcuts" className="scroll-mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 asan-card-hover">
+      <MobileThumbnailModal
+        id="supernav-plans-shortcuts"
+        title="Keyboard Shortcuts"
+        subtitle="Configure global app launch & 3D Studio / Virtual Lab hotkeys"
+        icon={<Keyboard className="h-4 w-4" />}
+      >
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-5 asan-card-hover">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
           <div>
             <div className="flex items-center gap-2">
@@ -4842,6 +5567,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
           </div>
         )}
       </div>
+      </MobileThumbnailModal>
 
       {/* Extra Responsibilities: Contributor & Hand-Selected Admin */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -4895,7 +5621,7 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
     <div className="max-w-4xl space-y-6 asan-shine-zone">
       <div>
         <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-          About the Creators &amp; ASAN v1.16 Release
+          About the Creators &amp; ASAN v1.17 Release
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
           Built for students preparing for competitive and board examinations. All official application documentation is now available under More Features &amp; Documentation.
@@ -4924,10 +5650,10 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         <div className="grid grid-cols-1 gap-4 border-t border-slate-100 dark:border-slate-800 pt-5 sm:grid-cols-2 text-xs text-slate-600 dark:text-slate-300">
           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-4 space-y-1 asan-card-hover">
             <div className="font-semibold text-slate-900 dark:text-slate-100">
-              ASAN v1.16 Update Suite
+              ASAN v1.17 Update Suite
             </div>
             <p className="leading-relaxed">
-              Whiteboard collaboration &amp; sharing, 3-mode virtual labs (Learning, Practice, Exam), global exam notification muting, and consolidated documentation.
+              Surrounding interactive flip-card boot mosaic, Smart Chapter &amp; Tuition Cadence Planner with Punch In/Out logging, Marks Conditional Rules &amp; Exam Ledger linking, Dual-Device Lab Splitting, and Fullscreen Studio mode.
             </p>
           </div>
           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-4 space-y-1 asan-card-hover">
@@ -4998,45 +5724,45 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
 
 
 
-      {/* About Site & Release Tag v1.16 */}
+      {/* About Site & Release Tag v1.17 */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 asan-card-hover asan-elite-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.16</span>
+              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.17</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Current production release highlights for ASAN-Study_tool v1.16.
+              Current production release highlights for ASAN-Study_tool v1.17.
             </p>
           </div>
           <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800">
-            ASAN v1.16
+            ASAN v1.17
           </span>
         </div>
 
         <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-5">
           <li>
-            <strong>Universal Equation Solver (UES) &amp; Multi-Step Question Generator:</strong> Advanced equation solver (replacing Formula Calculator) with symbolic math, calculus integration, chemistry IUPAC and reaction balancing, and step-by-step substitution derivation.
+            <strong>Interactive Surrounding Loading Mosaic &amp; Typewriter Greeting:</strong> Full-viewport square flip cards surrounding the loading HUD (supporting pure color tiles, emojis, numbers, symbols, binary, letters, alphanumeric, and playing cards), single-line server wake banner, minimum 5-second live customization preview, and localStorage username greeting with post-typing glow transition.
           </li>
           <li>
-            <strong>3D Motion Visualizer Extended (PRO Tier):</strong> FormaBlock CAD + 2D/3D rotatable, movable, sliceable, and zoomable plots with WebSocket project synchronization.
+            <strong>Smart Subject-Chapter &amp; Tuition Cadence Planner:</strong> Analyzes completed/upcoming tests, backlog, and StudyPulse metrics alongside aim &amp; subject cadence preferences (One-Subject Deep Focus, Touch All Partly, Daily, Every N Days, Weekly, Fortnightly), Regular / Doubt / Extra tuition schedules with reminders, break-scheduled self-study blocks, and optional Study Time Log Punch In/Out recording.
           </li>
           <li>
-            <strong>My Schedules &amp; Calendar Attendance Percentage Calculator:</strong> Multi-table schedule database for pre-board practicals, sports day events, and advanced attendance percentage tracker with holiday mapping and Supabase cloud sync.
+            <strong>Marks / % Hybrid Calculator Table Designs &amp; Exam Linking:</strong> Grouped-row column expansion without altering standalone % rows, custom table color themes, conditional formatting rules (color scales, specific mark ranges, and cross-cell dependencies), plus optional Exam Records ledger linking &amp; sync.
           </li>
           <li>
-            <strong>Specialized Equation Solver (Experimental PRO):</strong> Solve any parameterized STEM question with user-defined input parameters and requested output parameters.
+            <strong>Dual-Device WebSocket Split Mode &amp; Compact Mobile Studio:</strong> Pair two devices across Elite Physics, Chemistry, Biology, and Computer Labs so each screen displays one workspace half, paired with touch-friendly compact settings dropdowns.
           </li>
           <li>
-            <strong>ASAN Labs Classes 9–12 Expansion &amp; Biology Lab:</strong> Added Biology Lab (microscope, mitosis slides, osmosis, transpiration, photosynthesis, food tests) with Mobile–Laptop Lab Linking.
+            <strong>Browser &amp; App Fullscreen Workspace Mode:</strong> Collapsible navigation with Chromium fullscreen integration, movable Exit Fullscreen control, optional button hiding, and custom keyboard shortcut exit.
           </li>
           <li>
-            <strong>ASAN Paper Whiteboard Studio v1.16:</strong> 6 super-nav studio modes, A4 9-layer multi-page canvas, 5 pen styles + laser pointer, Virtual Geometry Box with Locked Geometry Tool Ink Barrier, companion mobile stylus pad, and Master Drive A4 PDF export.
+            <strong>Interactive Phasors, FBD Selection Pane &amp; GIF Animation Capture:</strong> Linear and circular multi-pendulum phasors with editable labels and bidirectional dragging, modular FBD/Circuit selection pane, Chemistry apparatus setups, and multi-animation GIF recording.
           </li>
         </ul>
       </div>
 
-      {/* Previous Releases Accordion (v1.15 down to v1.6) */}
+      {/* Previous Releases Accordion (v1.16 down to v1.6) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 asan-card-hover">
         <button
           type="button"
@@ -5046,10 +5772,10 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         >
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.15 to v1.6</span>
+              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.16 to v1.6</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click to {olderVersionsOpen ? 'collapse' : 'expand'} release highlights from v1.15 and earlier updates.
+              Click to {olderVersionsOpen ? 'collapse' : 'expand'} release highlights from v1.16 and earlier updates.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -5067,7 +5793,10 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         {olderVersionsOpen && (
           <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
             <div className="p-2.5 rounded-lg bg-blue-50/70 dark:bg-cyan-950/30 border border-blue-200/80 dark:border-cyan-800/50">
-              <span className="font-mono font-bold text-blue-800 dark:text-cyan-300">Release v1.15:</span> Quantitative Chemistry Lab Renovation (5-shelf reagent/acid/solvent rack, volumetric burette &amp; pipette titration presets, upside-down dry test tube rack), Physics Instrument Overhaul (Vernier Caliper, Screw Gauge &amp; Spherometer jaws + zero-error calibration), Computer Lab Unified Workbench Drawer, and Exam Tracker EXAMLEDGER Question Vault
+              <span className="font-mono font-bold text-blue-800 dark:text-cyan-300">Release v1.16:</span> Universal Equation Solver (UES) &amp; Multi-Step Question Generator, 3D Motion Visualizer Extended (PRO Tier), My Schedules &amp; Calendar Attendance Percentage Calculator, Specialized Equation Solver (Experimental PRO), ASAN Labs Classes 9–12 Expansion &amp; Biology Lab, ASAN Paper Whiteboard Studio v1.16
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.15:</span> Quantitative Chemistry Lab Renovation (5-shelf reagent/acid/solvent rack, volumetric burette &amp; pipette titration presets, upside-down dry test tube rack), Physics Instrument Overhaul (Vernier Caliper, Screw Gauge &amp; Spherometer jaws + zero-error calibration), Computer Lab Unified Workbench Drawer, and Exam Tracker EXAMLEDGER Question Vault
             </div>
             <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
               <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.14:</span> Token Highlighting, IPO Dry-Run Debugger, Divided Chemistry Shelves, Volumetric Titration &amp; Popups, ASAN Paper Precision Fixes, SuperNav Drawer Animations

@@ -108,6 +108,7 @@ import { initGoogleAnalytics, trackGa4PageView } from './lib/analytics';
 import { apiFetch, apiOptionalAuthFetch, getPasswordSessionToken } from './lib/api';
 import { EXAM_LOCK_EVENT, isGlobalExamLockActive } from './lib/examLock';
 import { useForumSocket } from './lib/forumSocket';
+import { savePendingPairSession, type PairAppKey } from './lib/devicePairSync';
 import { loadGuestWorkspace } from './lib/guestStore';
 import {
   getTimeOfDayGreeting,
@@ -116,9 +117,11 @@ import {
   shouldShowReturnGreeting,
 } from './lib/loadingInsights';
 import {
+  LOCAL_USER_PROFILE_UPDATED_EVENT,
   loadBootVisualPrefs,
   loadLocalStudySnapshot,
   loadSessionStudySnapshot,
+  resolveLocalGreetingUsername,
   saveBootVisualPrefs,
   saveLocalStudySnapshot,
   saveSessionStudySnapshot,
@@ -126,6 +129,7 @@ import {
 import {
   GENERAL_ACTION_SHORTCUT_EVENT,
   type GeneralActionShortcutMap,
+  HIDE_FULLSCREEN_EXIT_UPDATED_EVENT,
   SHORTCUT_UPDATED_EVENT,
   SIDENAV_PREFS_UPDATED_EVENT,
   SIDENAV_VIEW_MODE_UPDATED_EVENT,
@@ -136,6 +140,7 @@ import {
   isEditableTarget,
   loadAppShortcuts,
   loadGeneralActionShortcuts,
+  loadHideFullscreenExit,
   loadSidenavPrefs,
   loadSidenavViewMode,
   loadSuperNavHoverPrefs,
@@ -153,6 +158,7 @@ import type {
   ExamBlueprintItem,
   ExamCountdownItem,
   ExamScheduleItem,
+  FlipCardContentMode,
   InAppMessageItem,
   LoadingScreenStyle,
   MaterialPurchaseItem,
@@ -538,6 +544,19 @@ const MainShell: React.FC = () => {
   const [section, setSection] = useState<NavSection>(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
+      const pairRoom = (sp.get('pairRoom') || '').trim().toUpperCase();
+      const pairApp = (sp.get('app') || '').trim() as PairAppKey;
+      const pairHalf: 'left' | 'right' = sp.get('half') === 'left' ? 'left' : 'right';
+      const validPairApps: PairAppKey[] = ['chemistry-lab', 'physics-lab', 'computer-lab', 'biology-lab'];
+      if (/^[A-Z0-9]{6}$/.test(pairRoom) && validPairApps.includes(pairApp)) {
+        savePendingPairSession({
+          roomCode: pairRoom,
+          half: pairHalf,
+          appKey: pairApp,
+          savedAt: Date.now(),
+        });
+        return pairApp;
+      }
       if (sp.get('room')?.trim()) {
         return 'whiteboards';
       }
@@ -667,19 +686,34 @@ const MainShell: React.FC = () => {
   const readyForWorkspace =
     !loading && bootMinElapsed && !isHoldingToRead && (isGuest || (hasSessionToken && Boolean(dbUser)));
 
+  const [localProfileTick, setLocalProfileTick] = useState(0);
+  useEffect(() => {
+    const syncLocal = () => setLocalProfileTick((n) => n + 1);
+    window.addEventListener(LOCAL_USER_PROFILE_UPDATED_EVENT, syncLocal);
+    return () => window.removeEventListener(LOCAL_USER_PROFILE_UPDATED_EVENT, syncLocal);
+  }, []);
+
   const resolvedGreetingName = useMemo(() => {
-    if (isGuest) return 'Guest';
-    const displayName = dbUser?.displayName?.trim();
-    if (displayName && displayName !== 'Student') {
-      return displayName;
+    if (isGuest) {
+      return resolveLocalGreetingUsername('guest', 'Guest');
     }
-    return (
+    const displayName = dbUser?.displayName?.trim();
+    const accountFallback =
+      (displayName && displayName !== 'Student' ? displayName : '') ||
       dbUser?.username?.trim() ||
       firebaseUser?.displayName?.trim() ||
       dbUser?.email?.split('@')[0]?.trim() ||
-      'Scholar'
-    );
-  }, [isGuest, dbUser?.displayName, dbUser?.username, dbUser?.email, firebaseUser?.displayName]);
+      'Scholar';
+    return resolveLocalGreetingUsername(userKey, accountFallback);
+  }, [
+    isGuest,
+    userKey,
+    localProfileTick,
+    dbUser?.displayName,
+    dbUser?.username,
+    dbUser?.email,
+    firebaseUser?.displayName,
+  ]);
 
   useLayoutEffect(() => {
     if (!readyForWorkspace) {
@@ -853,26 +887,112 @@ const MainShell: React.FC = () => {
     [userKey, isGuest]
   );
 
-  const toggleAppFullscreen = useCallback(() => {
-    setAppFullscreen((prev) => {
-      const next = !prev;
-      if (next) {
-        setMobileMenuOpen(false);
-        setBellOpen(false);
-        setSearchOpen(false);
-        setDesktopSidenavDimActive(false);
-        setThumbnailHoverExpanded(false);
-        setCollapsedHoverReveal(false);
+  const [hideFullscreenExit, setHideFullscreenExit] = useState<boolean>(() =>
+    loadHideFullscreenExit(userKey)
+  );
+  const [fullscreenShortcutToast, setFullscreenShortcutToast] = useState(false);
+
+  const requestChromeBrowserFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    try {
+      const rootEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+        msRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (!document.fullscreenElement) {
+        if (typeof rootEl.requestFullscreen === 'function') {
+          void Promise.resolve(rootEl.requestFullscreen()).catch(() => {});
+        } else if (typeof rootEl.webkitRequestFullscreen === 'function') {
+          rootEl.webkitRequestFullscreen();
+        } else if (typeof rootEl.msRequestFullscreen === 'function') {
+          rootEl.msRequestFullscreen();
+        }
       }
-      return next;
-    });
+    } catch {
+      // ignore sandbox/iFrame restrictions gracefully
+    }
   }, []);
+
+  const exitChromeBrowserFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    try {
+      const docWithVendor = document as Document & {
+        webkitExitFullscreen?: () => Promise<void> | void;
+        webkitFullscreenElement?: Element | null;
+      };
+      if (document.fullscreenElement || docWithVendor.webkitFullscreenElement) {
+        if (typeof document.exitFullscreen === 'function') {
+          void Promise.resolve(document.exitFullscreen()).catch(() => {});
+        } else if (typeof docWithVendor.webkitExitFullscreen === 'function') {
+          docWithVendor.webkitExitFullscreen();
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const enterAppFullscreen = useCallback(() => {
+    requestChromeBrowserFullscreen();
+    setMobileMenuOpen(false);
+    setBellOpen(false);
+    setSearchOpen(false);
+    setDesktopSidenavDimActive(false);
+    setThumbnailHoverExpanded(false);
+    setCollapsedHoverReveal(false);
+    setAppFullscreen(true);
+    if (loadHideFullscreenExit(userKey)) {
+      setFullscreenShortcutToast(true);
+    }
+  }, [requestChromeBrowserFullscreen, userKey]);
+
+  const exitAppFullscreen = useCallback(() => {
+    exitChromeBrowserFullscreen();
+    setFullscreenShortcutToast(false);
+    setAppFullscreen(false);
+  }, [exitChromeBrowserFullscreen]);
+
+  const toggleAppFullscreen = useCallback(() => {
+    if (appFullscreen) {
+      exitAppFullscreen();
+    } else {
+      enterAppFullscreen();
+    }
+  }, [appFullscreen, enterAppFullscreen, exitAppFullscreen]);
+
+  useEffect(() => {
+    if (!fullscreenShortcutToast) return;
+    const tid = window.setTimeout(() => setFullscreenShortcutToast(false), 3800);
+    return () => window.clearTimeout(tid);
+  }, [fullscreenShortcutToast]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const docWithVendor = document as Document & {
+        webkitFullscreenElement?: Element | null;
+      };
+      const isNativeFs = Boolean(
+        document.fullscreenElement || docWithVendor.webkitFullscreenElement
+      );
+      if (!isNativeFs && appFullscreen) {
+        setAppFullscreen(false);
+        setFullscreenShortcutToast(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+    };
+  }, [appFullscreen]);
 
   useEffect(() => {
     setAppShortcuts(loadAppShortcuts(userKey));
     setGeneralActionShortcuts(loadGeneralActionShortcuts(userKey));
     setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
     setSidenavPrefs(loadSidenavPrefs(userKey));
+    setHideFullscreenExit(loadHideFullscreenExit(userKey));
     const nextMode = loadSidenavViewMode(userKey);
     setSidenavViewMode(nextMode);
     setThumbnailHoverExpanded(false);
@@ -896,6 +1016,9 @@ const MainShell: React.FC = () => {
       setSuperNavHoverPrefs(loadSuperNavHoverPrefs(userKey));
       setSidenavPrefs(loadSidenavPrefs(userKey));
     };
+    const onHideFsUpdate = () => {
+      setHideFullscreenExit(loadHideFullscreenExit(userKey));
+    };
     const onSidenavViewModeUpdate = () => {
       const nextMode = loadSidenavViewMode(userKey);
       setSidenavViewMode(nextMode);
@@ -910,6 +1033,7 @@ const MainShell: React.FC = () => {
     const onWorkspaceStatesHydrated = () => {
       onShortcutUpdate();
       onSidenavViewModeUpdate();
+      onHideFsUpdate();
       setPinnedAppIds(loadPinnedApps());
       if (!isGuest && dbUser?.uid) {
         const dbAck = getHydratedWorkspaceState<string>(userKey, 'enc_notice_ack');
@@ -921,6 +1045,7 @@ const MainShell: React.FC = () => {
     window.addEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
     window.addEventListener(SIDENAV_PREFS_UPDATED_EVENT, onShortcutUpdate);
     window.addEventListener(SIDENAV_VIEW_MODE_UPDATED_EVENT, onSidenavViewModeUpdate);
+    window.addEventListener(HIDE_FULLSCREEN_EXIT_UPDATED_EVENT, onHideFsUpdate);
     window.addEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onWorkspaceStatesHydrated);
     window.addEventListener('storage', onShortcutUpdate);
     return () => {
@@ -929,6 +1054,7 @@ const MainShell: React.FC = () => {
       window.removeEventListener(SUPERNAV_HOVER_PREFS_UPDATED_EVENT, onShortcutUpdate);
       window.removeEventListener(SIDENAV_PREFS_UPDATED_EVENT, onShortcutUpdate);
       window.removeEventListener(SIDENAV_VIEW_MODE_UPDATED_EVENT, onSidenavViewModeUpdate);
+      window.removeEventListener(HIDE_FULLSCREEN_EXIT_UPDATED_EVENT, onHideFsUpdate);
       window.removeEventListener(WORKSPACE_STATES_HYDRATED_EVENT, onWorkspaceStatesHydrated);
       window.removeEventListener('storage', onShortcutUpdate);
     };
@@ -993,6 +1119,24 @@ const MainShell: React.FC = () => {
 
   useEffect(() => () => clearTransitionTimers(), [clearTransitionTimers]);
 
+  const [cardsEntering, setCardsEntering] = useState(false);
+  const cardsEnterTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (cardsEnterTimerRef.current) {
+      window.clearTimeout(cardsEnterTimerRef.current);
+    }
+    setCardsEntering(true);
+    cardsEnterTimerRef.current = window.setTimeout(() => {
+      setCardsEntering(false);
+      cardsEnterTimerRef.current = null;
+    }, 450);
+    return () => {
+      if (cardsEnterTimerRef.current) {
+        window.clearTimeout(cardsEnterTimerRef.current);
+      }
+    };
+  }, [section]);
+
   const activeLoadingStyle = ((dbUser?.loadingScreenStyle || 'tech-circles') as LoadingScreenStyle);
   const activeTransitionEffect = (
     dbUser?.gatewayTransitions === false
@@ -1004,9 +1148,34 @@ const MainShell: React.FC = () => {
   const activeLoadingSecondaryColor =
     dbUser?.loadingEffectSecondaryColor || dbUser?.visualEffectSecondaryColor || '';
 
+  const [customizationPreview, setCustomizationPreview] = useState<{
+    style: LoadingScreenStyle;
+    effect: TransitionEffectStyle;
+    flipCardMode?: FlipCardContentMode;
+    primaryColor?: string;
+    secondaryColor?: string;
+    targetLabel: string;
+    remainingSec: number;
+  } | null>(null);
+  const customizationPreviewTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!customizationPreview) return;
+    const intervalId = window.setInterval(() => {
+      setCustomizationPreview((prev) => {
+        if (!prev) return null;
+        if (prev.remainingSec <= 1) return null;
+        return { ...prev, remainingSec: prev.remainingSec - 1 };
+      });
+    }, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [Boolean(customizationPreview)]);
+
   useEffect(() => {
     if (!isGuest && dbUser) {
+      const currentBoot = loadBootVisualPrefs();
       saveBootVisualPrefs({
+        ...currentBoot,
         loadingScreenStyle: dbUser.loadingScreenStyle || 'tech-circles',
         transitionEffect: dbUser.transitionEffect || 'gateway-zoom',
         gatewayTransitions: dbUser.gatewayTransitions !== false,
@@ -1035,9 +1204,11 @@ const MainShell: React.FC = () => {
         | {
             style?: LoadingScreenStyle;
             effect?: TransitionEffectStyle;
+            flipCardMode?: FlipCardContentMode;
             primaryColor?: string;
             secondaryColor?: string;
             previewLabel?: string;
+            minDurationMs?: number;
           } = false
     ) => {
       setMobileMenuOpen(false);
@@ -1065,13 +1236,44 @@ const MainShell: React.FC = () => {
           ? override.secondaryColor
           : activeLoadingSecondaryColor;
 
+      // Enforce at least 5 seconds full preview for any Settings customization preview,
+      // regardless of user's loading duration preferences or reduced-motion setting.
+      if (forcePreview) {
+        clearTransitionTimers();
+        setNavTransition(null);
+        if (customizationPreviewTimerRef.current) {
+          window.clearTimeout(customizationPreviewTimerRef.current);
+        }
+        const previewMs = Math.max(5000, override?.minDurationMs ?? 5000);
+        const seconds = Math.ceil(previewMs / 1000);
+        setCustomizationPreview({
+          style: resolvedStyle,
+          effect: effectToRun,
+          flipCardMode: override?.flipCardMode,
+          primaryColor: resolvedPrimary,
+          secondaryColor: resolvedSecondary,
+          targetLabel: override?.previewLabel || SECTION_LABELS[id] || 'Screen Customization',
+          remainingSec: seconds,
+        });
+        customizationPreviewTimerRef.current = window.setTimeout(() => {
+          setCustomizationPreview(null);
+          customizationPreviewTimerRef.current = null;
+        }, previewMs);
+        return;
+      }
+
       const prefersReducedMotion =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+      const hasCardExitFx =
+        !isGuest &&
+        Array.isArray(dbUser?.cardAnimations) &&
+        dbUser.cardAnimations.some((s) => s.startsWith('exit-'));
+
       if (
-        (!forcePreview && id === section) ||
-        effectToRun === 'none' ||
+        id === section ||
+        (effectToRun === 'none' && !hasCardExitFx) ||
         prefersReducedMotion
       ) {
         clearTransitionTimers();
@@ -1091,6 +1293,7 @@ const MainShell: React.FC = () => {
         secondaryColor: resolvedSecondary,
       });
 
+      const exitDelayMs = hasCardExitFx ? 220 : 115;
       const t1 = window.setTimeout(() => {
         ensureDefaultSubView(id);
         setSection(id);
@@ -1102,11 +1305,11 @@ const MainShell: React.FC = () => {
           primaryColor: resolvedPrimary,
           secondaryColor: resolvedSecondary,
         });
-      }, 115);
+      }, exitDelayMs);
 
       const t2 = window.setTimeout(() => {
         setNavTransition(null);
-      }, 270);
+      }, exitDelayMs + 155);
 
       transitionTimersRef.current = [t1, t2];
     },
@@ -1116,7 +1319,9 @@ const MainShell: React.FC = () => {
       activeLoadingStyle,
       activeTransitionEffect,
       clearTransitionTimers,
+      dbUser?.cardAnimations,
       ensureDefaultSubView,
+      isGuest,
       section,
     ]
   );
@@ -1236,6 +1441,11 @@ const MainShell: React.FC = () => {
           }
           return next;
         });
+        return;
+      }
+      if (e.key === 'Escape' && appFullscreen) {
+        e.preventDefault();
+        exitAppFullscreen();
         return;
       }
       if (generalActionShortcuts.toggleFullscreen && combo === generalActionShortcuts.toggleFullscreen) {
@@ -1727,16 +1937,17 @@ const MainShell: React.FC = () => {
         onHoldChange={setIsHoldingToRead}
       >
         {bootMinElapsed && loading ? (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-center space-y-3">
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-              Please wait while we load your account data.
-            </p>
+          <div className="mx-auto flex max-w-xl items-center justify-between gap-2.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 px-3.5 py-1.5 text-xs shadow-sm whitespace-nowrap overflow-x-auto no-scrollbar">
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500 shrink-0" />
+              Restoring session…
+            </span>
             <button
               type="button"
               onClick={continueFreeGuest}
-              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+              className="rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
             >
-              Continue Without Sign In
+              Guest Mode
             </button>
           </div>
         ) : undefined}
@@ -1762,99 +1973,51 @@ const MainShell: React.FC = () => {
         isHoldingToRead={isHoldingToRead}
         onHoldChange={setIsHoldingToRead}
       >
-        {isDelayedWake ? (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4 text-slate-900 dark:text-slate-100">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 border border-sky-100 dark:border-sky-800">
-                {dbStatus === 'offline' ? (
-                  <WifiOff className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-                ) : (
-                  <UserCheck className="h-5 w-5" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-                  Account Sync
-                </div>
-                <h1 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                  {dbStatus === 'offline'
-                    ? 'You Appear to Be Offline'
-                    : 'Please Wait While We Load Your Account Data'}
-                </h1>
-              </div>
-            </div>
-
-            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 px-3.5 py-1.5 text-xs shadow-sm whitespace-nowrap overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-2 min-w-0">
+            {dbStatus === 'offline' ? (
+              <WifiOff className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+            ) : (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500 shrink-0" />
+            )}
+            <span className="truncate font-medium text-slate-800 dark:text-slate-100">
               {dbStatus === 'offline'
-                ? 'An active connection is needed to restore your Pro plan, points, and roles, or you can continue offline without sign in.'
-                : 'Please wait while we load your account data so your Pro plan, points balance, and workspace access appear accurately.'}
-            </p>
-
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-600 dark:text-slate-300">1. Sign-In Session</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Verified{firebaseUser?.email ? ` (${firebaseUser.email})` : ''}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-600 dark:text-slate-300">2. Account Profile &amp; Plan</span>
-                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {dbStatus === 'offline'
-                    ? 'Offline'
-                    : `Loading${dbWaitSeconds > 0 ? ` (${dbWaitSeconds}s)` : '...'}`}
-                </span>
-              </div>
-              {authError && !authError.toLowerCase().includes('database') && !authError.toLowerCase().includes('postgres') && (
-                <div className="border-t border-slate-200 dark:border-slate-700 pt-2 text-[11px] text-slate-500 dark:text-slate-400">
-                  {authError}
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
+                ? 'Offline'
+                : isDelayedWake
+                  ? `Server waking up${dbWaitSeconds > 0 ? ` (${dbWaitSeconds}s)` : ''}`
+                  : 'Syncing account'}
+              {firebaseUser?.email ? ` · ${firebaseUser.email}` : ''}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isDelayedWake && (
               <button
                 type="button"
                 onClick={() => void retryDbConnection()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+                className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-sky-700"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Retry Sync
+                <RefreshCw className="h-3 w-3" />
+                Retry
               </button>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={continueFreeGuest}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
-                >
-                  Continue Without Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void signOutUser()}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
-                >
-                  Sign Out
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-center space-y-3">
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-              Please wait while we load your account data.
-            </p>
+            )}
             <button
               type="button"
               onClick={continueFreeGuest}
-              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+              className="rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
             >
-              Continue Without Sign In
+              Guest
             </button>
+            {isDelayedWake && (
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                className="rounded-full border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+              >
+                Sign Out
+              </button>
+            )}
           </div>
-        )}
+        </div>
       </TechnicalLoadingScreen>
     );
   }
@@ -2881,6 +3044,12 @@ const MainShell: React.FC = () => {
   const cardAnimClasses = activeCardAnims
     .map((id) => `asan-anim-${id}`)
     .join(' ');
+  const cardLifecycleClass =
+    navTransition?.phase === 'exiting'
+      ? 'asan-cards-exiting'
+      : cardsEntering
+        ? 'asan-cards-entering'
+        : '';
 
   const densityClass =
     !isGuest && dbUser?.uiDensity === 'compact' ? 'asan-density-compact' : '';
@@ -2906,7 +3075,7 @@ const MainShell: React.FC = () => {
           : effectivePlan === 'pro'
           ? 'asan-plan-pro'
           : ''
-      } ${cardAnimClasses} ${densityClass} ${fontStyleClass} ${radiusClass}`}
+      } ${cardAnimClasses} ${cardLifecycleClass} ${densityClass} ${fontStyleClass} ${radiusClass}`}
     >
       {/* Desktop Dimming Backdrop strictly for Thumbnail Hover or Collapsed Reveal/Open */}
       {!appFullscreen && showDesktopDimOverlay && (
@@ -3062,7 +3231,7 @@ const MainShell: React.FC = () => {
       <div className="flex flex-1 flex-col min-w-0 min-h-0 h-full overflow-hidden">
         {/* Top Navbar: Breadcrumb | Advanced Search | Theme Toggle + Notifications + Switch/Plan */}
         {!appFullscreen && (
-        <header className="no-print shrink-0 z-30 flex flex-wrap items-center justify-between gap-2 sm:gap-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-6 py-2.5 sm:py-3">
+        <header className="no-print shrink-0 z-30 flex flex-wrap items-center justify-between gap-2 sm:gap-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 sm:px-6 py-2 sm:py-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 sm:flex-initial">
             <button
               type="button"
@@ -3073,7 +3242,7 @@ const MainShell: React.FC = () => {
                   return next;
                 });
               }}
-              className="lg:hidden rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               aria-label="Toggle navigation menu"
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -4032,8 +4201,47 @@ const MainShell: React.FC = () => {
         </main>
       </div>
 
-      {appFullscreen && (
-        <FloatingFullscreenExit onExit={() => setAppFullscreen(false)} />
+      {appFullscreen && !hideFullscreenExit && (
+        <FloatingFullscreenExit onExit={exitAppFullscreen} />
+      )}
+
+      {appFullscreen && hideFullscreenExit && fullscreenShortcutToast && (
+        <div
+          role="status"
+          className="no-print fixed top-3 left-1/2 -translate-x-1/2 z-[75] rounded-full border border-slate-700/80 bg-slate-900/95 px-4 py-1.5 text-xs font-semibold text-white shadow-xl backdrop-blur-md whitespace-nowrap"
+        >
+          Fullscreen active · Press{' '}
+          <kbd className="rounded bg-slate-700 px-1.5 py-0.5 font-mono text-[10px]">
+            {generalActionShortcuts.toggleFullscreen || 'Alt+Shift+F'}
+          </kbd>{' '}
+          or{' '}
+          <kbd className="rounded bg-slate-700 px-1.5 py-0.5 font-mono text-[10px]">Esc</kbd>{' '}
+          to exit
+        </div>
+      )}
+
+      {/* Fullscreen >= 5-Second Live Customization Preview Overlay */}
+      {customizationPreview && (
+        <div className="fixed inset-0 z-[95] overflow-y-auto bg-black/50 backdrop-blur-xs">
+          <TechnicalLoadingScreen
+            styleVariant={customizationPreview.style}
+            transitionEffect={customizationPreview.effect}
+            flipCardModeOverride={customizationPreview.flipCardMode}
+            primaryColor={customizationPreview.primaryColor}
+            secondaryColor={customizationPreview.secondaryColor}
+            statusLabel={customizationPreview.targetLabel}
+            skipInsightTypewriter
+            progressPercent={Math.round(((6 - customizationPreview.remainingSec) / 5) * 100)}
+            previewRemainingSeconds={customizationPreview.remainingSec}
+            onClosePreview={() => {
+              if (customizationPreviewTimerRef.current) {
+                window.clearTimeout(customizationPreviewTimerRef.current);
+                customizationPreviewTimerRef.current = null;
+              }
+              setCustomizationPreview(null);
+            }}
+          />
+        </div>
       )}
 
       {/* Tech-Circles / Custom Loading Screen Gateway Portal Overlay */}

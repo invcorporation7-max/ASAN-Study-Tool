@@ -74,18 +74,79 @@ export type MarksDivisionMode = 'paired' | 'compact';
 export type MarksCalcMethod = 'raw' | 'weighted' | 'bestOfN';
 export type MarksCellKind = 'score' | 'percent' | 'absent' | 'na';
 
+export type MarksTableThemeId =
+  | 'midnight-violet'
+  | 'ocean-slate'
+  | 'emerald-ledger'
+  | 'crimson-velvet'
+  | 'amber-graphite'
+  | 'custom';
+
+export interface MarksTableColorDesign {
+  themeId: MarksTableThemeId;
+  cornerBg: string;
+  headerBg: string;
+  subHeaderBg: string;
+  subjectColBg: string;
+  totalObtBg: string;
+  totalMaxBg: string;
+  pctColBg: string;
+  footerBg: string;
+  footerAccentBg: string;
+  scoreCellBg: string;
+  maxCellBg: string;
+}
+
+export type MarksCondMetric = 'pct' | 'obt';
+export type MarksCondOp = '>' | '>=' | '<' | '<=' | '==' | '!=' | 'between';
+
+export interface MarksConditionalRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  targetColId: string; // 'all' | col.id | '__total__' | '__percentage__'
+  ruleMode: 'scale' | 'discrete' | 'cross-cell';
+  metric: MarksCondMetric;
+  // Color Scale
+  scaleMin?: number;
+  scaleMid?: number | null;
+  scaleMax?: number;
+  scaleMinColor?: string;
+  scaleMidColor?: string | null;
+  scaleMaxColor?: string;
+  // Specific / Range Marks
+  operator?: MarksCondOp;
+  value1?: number;
+  value2?: number | null;
+  // Cross-cell Dependency (same row)
+  referenceTarget?: string; // col.id | '__row_avg__' | '__target_pct__'
+  crossOperator?: Exclude<MarksCondOp, 'between'>;
+  crossOffset?: number;
+  // Visual output
+  bgHex?: string;
+  textHex?: string;
+  borderHex?: string;
+}
+
 export interface MarksAssessmentColumn {
   id: string;
   name: string;
   defaultMax: number;
   weightPct: number; // used in weighted mode (scaled relative to sum of weights)
   includeInTotal: boolean;
+  linkedExamId?: string;
+  linkedExamName?: string;
+  linkedExamCode?: string;
 }
 
 export interface MarksCellValue {
   kind: MarksCellKind;
   obtained: number | null; // score obtained (or percentage if kind === 'percent')
   max: number | null; // optional per-subject override; null uses column.defaultMax
+  linkedExamId?: string;
+  linkedExamName?: string;
+  linkedExamCode?: string;
+  linkedExamDate?: string;
 }
 
 export interface MarksSubjectRow {
@@ -107,6 +168,8 @@ export interface MarksSheet {
   bestOfN: number;
   columns: MarksAssessmentColumn[];
   rows: MarksSubjectRow[];
+  tableDesign?: MarksTableColorDesign;
+  conditionalRules?: MarksConditionalRule[];
 }
 
 // Legacy v1 flat marks entry (kept for smooth migration)

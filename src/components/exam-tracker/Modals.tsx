@@ -21,6 +21,10 @@ import {
   X,
 } from 'lucide-react';
 import { ddMmYyyyToIso, isoToDdMmYyyy } from '../../lib/examLedgerSync';
+import {
+  resolveEffectiveSubjectsForBoardAndClass,
+  type ContributorSyllabusPack,
+} from '../../lib/contributorModules';
 import { decodeExamCode, generateExamCode } from './examCode';
 import { PdfCropEditorModal } from './PdfCropEditorModal';
 import {
@@ -575,6 +579,7 @@ export const ExamFormModal: React.FC<{
   prefillChapter?: string | null;
   existingCodes: string[];
   options: CustomOptionsState;
+  contribSyllabusPacks?: ContributorSyllabusPack[];
   onUpdateOptions: (next: CustomOptionsState) => void;
   onSave: (exam: ExamRecord) => void;
   onClose: () => void;
@@ -587,6 +592,7 @@ export const ExamFormModal: React.FC<{
   prefillChapter,
   existingCodes,
   options,
+  contribSyllabusPacks = [],
   onUpdateOptions,
   onSave,
   onClose,
@@ -627,6 +633,7 @@ export const ExamFormModal: React.FC<{
   const [scannerSlot, setScannerSlot] = useState<AttachmentSlot | null>(null);
   const [cropSlot, setCropSlot] = useState<{ slot: AttachmentSlot; file: Blob } | null>(null);
   const [uploadingSlot, setUploadingSlot] = useState<AttachmentSlot | null>(null);
+  const [showAllSubjects, setShowAllSubjects] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -706,8 +713,32 @@ export const ExamFormModal: React.FC<{
     [options.customBoards]
   );
   const allSubjects = useMemo(
-    () => Array.from(new Set([...BUILTIN_SUBJECTS, ...(options.customSubjects || [])])),
-    [options.customSubjects]
+    () =>
+      Array.from(
+        new Set([
+          ...BUILTIN_SUBJECTS,
+          ...(options.customSubjects || []),
+          ...contribSyllabusPacks.flatMap((p) => (Array.isArray(p.subjectsList) ? p.subjectsList : [])),
+        ])
+      ),
+    [options.customSubjects, contribSyllabusPacks]
+  );
+  const boardClassSubjects = useMemo(
+    () =>
+      resolveEffectiveSubjectsForBoardAndClass(
+        typeBoard,
+        classes,
+        contribSyllabusPacks,
+        options.customSubjects
+      ),
+    [typeBoard, classes, contribSyllabusPacks, options.customSubjects]
+  );
+  const displayedSubjects = useMemo(
+    () =>
+      showAllSubjects
+        ? Array.from(new Set([...boardClassSubjects, ...allSubjects, ...subjects]))
+        : Array.from(new Set([...boardClassSubjects, ...subjects])),
+    [showAllSubjects, boardClassSubjects, allSubjects, subjects]
   );
   const allCentres = useMemo(
     () => Array.from(new Set([...BUILTIN_CENTRES, ...(options.customCentres || [])])),
@@ -715,8 +746,8 @@ export const ExamFormModal: React.FC<{
   );
 
   const filteredChapters = useMemo(
-    () => getFilteredChapters(subjects, classes, options.syllabusCatalog),
-    [subjects, classes, options.syllabusCatalog]
+    () => getFilteredChapters(subjects, classes, options.syllabusCatalog, typeBoard, contribSyllabusPacks),
+    [subjects, classes, options.syllabusCatalog, typeBoard, contribSyllabusPacks]
   );
 
   if (!open) return null;
@@ -948,7 +979,24 @@ export const ExamFormModal: React.FC<{
                 <div className="flex gap-2">
                   <select
                     value={typeBoard}
-                    onChange={(e) => setTypeBoard(e.target.value)}
+                    onChange={(e) => {
+                      const nextBoard = e.target.value;
+                      setTypeBoard(nextBoard);
+                      if (!initialExam) {
+                        const allowed = resolveEffectiveSubjectsForBoardAndClass(
+                          nextBoard,
+                          classes,
+                          contribSyllabusPacks,
+                          options.customSubjects
+                        );
+                        if (allowed.length > 0) {
+                          setSubjects((prev) => {
+                            const kept = prev.filter((s) => allowed.includes(s));
+                            return kept.length > 0 ? kept : [allowed[0]];
+                          });
+                        }
+                      }
+                    }}
                     className="flex-1 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
                   >
                     {allBoards.map((b) => (
@@ -1052,7 +1100,19 @@ export const ExamFormModal: React.FC<{
           {/* 4. Subjects */}
           <section className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between flex-wrap gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">4. Subjects</h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">4. Subjects</h3>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {typeBoard} · Cl {classes.join(', ') || '11'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAllSubjects((v) => !v)}
+                  className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+                >
+                  {showAllSubjects ? 'Filter to Board Syllabus' : 'Show All Subjects'}
+                </button>
+              </div>
               <div className="flex flex-wrap gap-1">
                 {(
                   [
@@ -1076,7 +1136,7 @@ export const ExamFormModal: React.FC<{
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {allSubjects.map((s) => {
+              {displayedSubjects.map((s) => {
                 const active = subjects.includes(s);
                 return (
                   <button

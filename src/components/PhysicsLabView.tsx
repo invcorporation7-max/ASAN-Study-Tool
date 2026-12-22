@@ -69,6 +69,8 @@ import {
   type LabExamQuestion,
   type LabMode,
 } from './LabExamFramework';
+import { useDevicePairSync } from '../lib/devicePairSync';
+import { DualDeviceSplitShell } from './DualDeviceSplitShell';
 
 type PhysicsExpId =
   | 'pendulum'
@@ -1008,6 +1010,74 @@ export const PhysicsLabView: React.FC = () => {
   const quantizedWaterCm = quantizeStep(waterLevelCm, scaleLcMm / 10);
   const isResonating = Math.abs(quantizedWaterCm - firstResonanceLengthCm) < 1.5;
 
+  const physicsPairController = useDevicePairSync({
+    appKey: 'physics-lab',
+    getSnapshot: () => ({
+      physicsSection,
+      viewMode,
+      activeExp,
+      isSimRunning,
+      pendulumLength,
+      pendulumGravity,
+      pendulumAmplitudeDeg,
+      vernierObjectPlaced,
+      vernierJawGapMm,
+      screwObjectPlaced,
+      screwGapMm,
+      spheroLensPlaced,
+      spheroScrewTipMm,
+      springConstant,
+      appliedLoadKg,
+      ballRadiusMm,
+      tuningFrequencyHz,
+      waterLevelCm,
+      obsStore,
+    }),
+    applySnapshot: (snap) => {
+      if (!snap || typeof snap !== 'object') return;
+      if (snap.physicsSection) setPhysicsSection(snap.physicsSection);
+      if (snap.viewMode) setViewMode(snap.viewMode);
+      if (snap.activeExp) setActiveExp(snap.activeExp);
+      if (typeof snap.isSimRunning === 'boolean') setIsSimRunning(snap.isSimRunning);
+      if (typeof snap.pendulumLength === 'number') setPendulumLength(snap.pendulumLength);
+      if (typeof snap.pendulumGravity === 'number') setPendulumGravity(snap.pendulumGravity);
+      if (typeof snap.pendulumAmplitudeDeg === 'number') setPendulumAmplitudeDeg(snap.pendulumAmplitudeDeg);
+      if (typeof snap.vernierObjectPlaced === 'boolean') setVernierObjectPlaced(snap.vernierObjectPlaced);
+      if (typeof snap.vernierJawGapMm === 'number') setVernierJawGapMm(snap.vernierJawGapMm);
+      if (typeof snap.screwObjectPlaced === 'boolean') setScrewObjectPlaced(snap.screwObjectPlaced);
+      if (typeof snap.screwGapMm === 'number') setScrewGapMm(snap.screwGapMm);
+      if (typeof snap.spheroLensPlaced === 'boolean') setSpheroLensPlaced(snap.spheroLensPlaced);
+      if (typeof snap.spheroScrewTipMm === 'number') setSpheroScrewTipMm(snap.spheroScrewTipMm);
+      if (typeof snap.springConstant === 'number') setSpringConstant(snap.springConstant);
+      if (typeof snap.appliedLoadKg === 'number') setAppliedLoadKg(snap.appliedLoadKg);
+      if (typeof snap.ballRadiusMm === 'number') setBallRadiusMm(snap.ballRadiusMm);
+      if (typeof snap.tuningFrequencyHz === 'number') setTuningFrequencyHz(snap.tuningFrequencyHz);
+      if (typeof snap.waterLevelCm === 'number') setWaterLevelCm(snap.waterLevelCm);
+      if (snap.obsStore && typeof snap.obsStore === 'object') setObsStore(snap.obsStore);
+    },
+    stateDeps: [
+      physicsSection,
+      viewMode,
+      activeExp,
+      isSimRunning,
+      pendulumLength,
+      pendulumGravity,
+      pendulumAmplitudeDeg,
+      vernierObjectPlaced,
+      vernierJawGapMm,
+      screwObjectPlaced,
+      screwGapMm,
+      spheroLensPlaced,
+      spheroScrewTipMm,
+      springConstant,
+      appliedLoadKg,
+      ballRadiusMm,
+      tuningFrequencyHz,
+      waterLevelCm,
+      obsStore,
+    ],
+  });
+
   // Enforce specimen collision when placing objects & provide partial-close near-0 reset
   const handleToggleVernierObject = (place: boolean) => {
     setVernierObjectPlaced(place);
@@ -1640,6 +1710,13 @@ export const PhysicsLabView: React.FC = () => {
         </div>
       </div>
 
+      <DualDeviceSplitShell
+        controller={physicsPairController}
+        labTitle="Physics Virtual Lab"
+        leftHalfLabel="Apparatus Selector & Dials"
+        rightHalfLabel="Simulation Stage & Readings"
+      />
+
       {codeStatus && physicsSection !== 'bench' && (
         <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200">
           {codeStatus}
@@ -2000,7 +2077,8 @@ export const PhysicsLabView: React.FC = () => {
       {(labMode !== 'exam' || (Boolean(selectedSetNumber) && examSubTab === 'bench')) && physicsSection === 'bench' && viewMode === 'apparatus' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Navigation: Experiment Selector */}
-          <div className="lg:col-span-4 space-y-2">
+          {physicsPairController.half !== 'right' && (
+          <div className={`${physicsPairController.half === 'left' ? 'lg:col-span-12' : 'lg:col-span-4'} space-y-2`}>
             <div className="text-xs font-bold text-slate-700 dark:text-slate-300 px-1 mb-2">
               Select Physical Apparatus
             </div>
@@ -2085,10 +2163,92 @@ export const PhysicsLabView: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {physicsPairController.half === 'left' && (
+              <div className="mt-4 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 p-4 space-y-3">
+                <div className="text-xs font-bold text-indigo-800 dark:text-indigo-200">
+                  Remote Control Bench ({activeExp.replace('_', ' ')})
+                </div>
+                {activeExp === 'pendulum' && (
+                  <div className="space-y-2 text-xs">
+                    <label className="flex justify-between">
+                      <span>String Length</span>
+                      <span className="font-mono font-bold">{pendulumLength.toFixed(2)} m</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0.4"
+                      max="2.5"
+                      step="0.05"
+                      value={pendulumLength}
+                      onChange={(e) => setPendulumLength(Number(e.target.value))}
+                      className="w-full accent-indigo-600"
+                    />
+                  </div>
+                )}
+                {activeExp === 'vernier' && (
+                  <div className="space-y-2 text-xs">
+                    <label className="flex justify-between">
+                      <span>Jaw Separation</span>
+                      <span className="font-mono font-bold">{vernierJawGapMm.toFixed(2)} mm</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="22"
+                      step={vernierLc}
+                      value={vernierJawGapMm}
+                      onChange={(e) => setVernierJawGapMm(Number(e.target.value))}
+                      className="w-full accent-indigo-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleToggleVernierObject(!vernierObjectPlaced)}
+                      className="w-full rounded-lg bg-indigo-600 text-white py-2 font-semibold"
+                    >
+                      {vernierObjectPlaced ? 'Remove Specimen' : 'Place Specimen Between Jaws'}
+                    </button>
+                  </div>
+                )}
+                {activeExp === 'screw_gauge' && (
+                  <div className="space-y-2 text-xs">
+                    <label className="flex justify-between">
+                      <span>Spindle Gap</span>
+                      <span className="font-mono font-bold">{screwGapMm.toFixed(2)} mm</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="20"
+                      step={screwLc}
+                      value={screwGapMm}
+                      onChange={(e) => setScrewGapMm(Number(e.target.value))}
+                      className="w-full accent-indigo-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleToggleScrewObject(!screwObjectPlaced)}
+                      className="w-full rounded-lg bg-indigo-600 text-white py-2 font-semibold"
+                    >
+                      {screwObjectPlaced ? 'Remove Bob Specimen' : 'Place Bob Between Studs'}
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsSimRunning((r) => !r)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-2 text-xs font-semibold"
+                >
+                  {isSimRunning ? 'Pause Simulation' : 'Resume Simulation'}
+                </button>
+              </div>
+            )}
           </div>
+          )}
 
           {/* Right Workspace: Visual Instrument Stage & Controls */}
-          <div className="lg:col-span-8 space-y-4">
+          {physicsPairController.half !== 'left' && (
+          <div className={`${physicsPairController.half === 'right' ? 'lg:col-span-12' : 'lg:col-span-8'} space-y-4`}>
             {/* 1. VERNIER CALLIPERS */}
             {activeExp === 'vernier' && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
@@ -3937,6 +4097,7 @@ export const PhysicsLabView: React.FC = () => {
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 

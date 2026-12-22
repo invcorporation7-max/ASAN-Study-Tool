@@ -1,14 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../context/ThemeContext';
+import {
+  generateFlipCardPool,
+  normalizeFlipCardContentMode,
+  type FlipCardItem,
+} from '../lib/flipCardsEngine';
 import { pickLoadingInsight, type LoadingInsight } from '../lib/loadingInsights';
 import { loadBootVisualPrefs } from '../lib/localWorkspaceStore';
-import type { LoadingScreenStyle, TransitionEffectStyle } from '../types';
+import type { FlipCardContentMode, LoadingScreenStyle, TransitionEffectStyle } from '../types';
 
 export interface TechnicalLoadingScreenProps {
   children?: React.ReactNode;
   styleVariant?: LoadingScreenStyle | string;
   primaryColor?: string;
   secondaryColor?: string;
+  flipCardModeOverride?: FlipCardContentMode | string;
   gatewayMode?: boolean;
   transitionEffect?: TransitionEffectStyle | string;
   phase?: 'entering' | 'opening' | 'exiting';
@@ -21,6 +27,8 @@ export interface TechnicalLoadingScreenProps {
   onInsightComplete?: () => void;
   isHoldingToRead?: boolean;
   onHoldChange?: (holding: boolean) => void;
+  previewRemainingSeconds?: number;
+  onClosePreview?: () => void;
 }
 
 const CX = 220;
@@ -61,6 +69,7 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
   styleVariant,
   primaryColor,
   secondaryColor,
+  flipCardModeOverride,
   gatewayMode = false,
   transitionEffect = 'gateway-zoom',
   phase = 'entering',
@@ -73,6 +82,8 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
   onInsightComplete,
   isHoldingToRead = false,
   onHoldChange,
+  previewRemainingSeconds,
+  onClosePreview,
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -186,10 +197,227 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
   }, [compactPreview, gatewayMode, onHoldChange]);
 
   const dots = '.'.repeat(dotCount);
-  const bootPrefs = !compactPreview && !styleVariant ? loadBootVisualPrefs() : {};
+  const bootPrefs = !compactPreview && (!styleVariant || !flipCardModeOverride) ? loadBootVisualPrefs() : {};
   const resolvedStyle = (
     (styleVariant || bootPrefs.loadingScreenStyle || 'tech-circles').toLowerCase()
   ) as LoadingScreenStyle;
+  const resolvedFlipMode = normalizeFlipCardContentMode(
+    flipCardModeOverride || bootPrefs.flipCardContentMode
+  );
+
+  const [flipPool, setFlipPool] = useState<FlipCardItem[]>(() =>
+    generateFlipCardPool(resolvedFlipMode, 320)
+  );
+  const [flippedMap, setFlippedMap] = useState<Record<string, boolean>>({});
+  const flipResetTimersRef = useRef<Record<string, number>>({});
+
+  const clearFlipTimer = useCallback((id: string) => {
+    const t = flipResetTimersRef.current[id];
+    if (t) {
+      window.clearTimeout(t);
+      delete flipResetTimersRef.current[id];
+    }
+  }, []);
+
+  const clearAllFlipTimers = useCallback(() => {
+    for (const id of Object.keys(flipResetTimersRef.current)) {
+      window.clearTimeout(flipResetTimersRef.current[id]);
+    }
+    flipResetTimersRef.current = {};
+  }, []);
+
+  useEffect(() => {
+    clearAllFlipTimers();
+    setFlipPool(generateFlipCardPool(resolvedFlipMode, 320));
+    setFlippedMap({});
+  }, [resolvedFlipMode, clearAllFlipTimers]);
+
+  useEffect(() => clearAllFlipTimers, [clearAllFlipTimers]);
+
+  const scheduleAutoFlipBack = useCallback(
+    (id: string) => {
+      clearFlipTimer(id);
+      flipResetTimersRef.current[id] = window.setTimeout(() => {
+        setFlippedMap((prev) => (prev[id] ? { ...prev, [id]: false } : prev));
+        delete flipResetTimersRef.current[id];
+      }, 3000);
+    },
+    [clearFlipTimer]
+  );
+
+  const flipCardOpen = useCallback(
+    (id: string) => {
+      setFlippedMap((prev) => {
+        if (prev[id]) return prev;
+        return { ...prev, [id]: true };
+      });
+      scheduleAutoFlipBack(id);
+    },
+    [scheduleAutoFlipBack]
+  );
+
+  const toggleFlipCard = useCallback(
+    (id: string) => {
+      setFlippedMap((prev) => {
+        const nextVal = !prev[id];
+        if (nextVal) {
+          scheduleAutoFlipBack(id);
+        } else {
+          clearFlipTimer(id);
+        }
+        return { ...prev, [id]: nextVal };
+      });
+    },
+    [scheduleAutoFlipBack, clearFlipTimer]
+  );
+
+  const reshuffleFlipDeck = () => {
+    clearAllFlipTimers();
+    setFlipPool(generateFlipCardPool(resolvedFlipMode, 320));
+    setFlippedMap({});
+  };
+
+  // Surrounding mosaic viewport & cutout geometry
+  const hudCircleRef = useRef<HTMLDivElement>(null);
+  const textStackRef = useRef<HTMLDivElement>(null);
+  const previewBannerRef = useRef<HTMLDivElement>(null);
+  const extraChildrenRef = useRef<HTMLDivElement>(null);
+
+  const [mosaicLayout, setMosaicLayout] = useState<{
+    vw: number;
+    vh: number;
+    hudCircle: { cx: number; cy: number; r: number } | null;
+    excludeRects: Array<{ left: number; top: number; right: number; bottom: number }>;
+  }>(() => ({
+    vw: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    vh: typeof window !== 'undefined' ? window.innerHeight : 720,
+    hudCircle: null,
+    excludeRects: [],
+  }));
+
+  const measureMosaicCutouts = useCallback(() => {
+    if (compactPreview || gatewayMode || typeof window === 'undefined') return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let hudCircle: { cx: number; cy: number; r: number } | null = null;
+    if (hudCircleRef.current) {
+      const r = hudCircleRef.current.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        hudCircle = {
+          cx: (r.left + r.right) / 2,
+          cy: (r.top + r.bottom) / 2,
+          r: Math.max(r.width, r.height) / 2 + 22,
+        };
+      }
+    }
+    const excludeRects: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+    const pushRect = (el: HTMLElement | null, padX: number, padY: number) => {
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        excludeRects.push({
+          left: r.left - padX,
+          top: r.top - padY,
+          right: r.right + padX,
+          bottom: r.bottom + padY,
+        });
+      }
+    };
+    pushRect(textStackRef.current, 22, 16);
+    pushRect(previewBannerRef.current, 16, 10);
+    pushRect(extraChildrenRef.current, 18, 12);
+    setMosaicLayout({ vw, vh, hudCircle, excludeRects });
+  }, [compactPreview, gatewayMode]);
+
+  useLayoutEffect(() => {
+    measureMosaicCutouts();
+  }, [measureMosaicCutouts, previewRemainingSeconds, children, typedHeadlineLen, typedInsightLen]);
+
+  useEffect(() => {
+    if (compactPreview || gatewayMode || typeof window === 'undefined') return;
+    const onResize = () => measureMosaicCutouts();
+    window.addEventListener('resize', onResize);
+    const rafId = window.requestAnimationFrame(onResize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(onResize);
+      if (hudCircleRef.current) ro.observe(hudCircleRef.current);
+      if (textStackRef.current) ro.observe(textStackRef.current);
+      if (previewBannerRef.current) ro.observe(previewBannerRef.current);
+      if (extraChildrenRef.current) ro.observe(extraChildrenRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
+  }, [compactPreview, gatewayMode, measureMosaicCutouts]);
+
+  const surroundGrid = useMemo(() => {
+    if (compactPreview || gatewayMode) return null;
+    const { vw, vh, hudCircle, excludeRects } = mosaicLayout;
+    const tileSize = vw >= 1024 ? 68 : vw >= 640 ? 54 : 42;
+    const gap = vw >= 1024 ? 14 : vw >= 640 ? 11 : 8;
+    const pitch = tileSize + gap;
+    const padX = vw >= 640 ? 36 : 20;
+    const padY = vh >= 640 ? 32 : 18;
+    const cols = Math.max(4, Math.floor((vw - padX) / pitch));
+    const rows = Math.max(5, Math.floor((vh - padY) / pitch));
+    const totalW = cols * tileSize + (cols - 1) * gap;
+    const totalH = rows * tileSize + (rows - 1) * gap;
+    const originX = (vw - totalW) / 2;
+    const originY = (vh - totalH) / 2;
+
+    // Fallback safe center region before refs measure
+    const effectiveHud = hudCircle || { cx: vw / 2, cy: vh * 0.36, r: vw >= 640 ? 162 : 120 };
+    const effectiveRects =
+      excludeRects.length > 0
+        ? excludeRects
+        : [
+            {
+              left: vw / 2 - (vw >= 640 ? 235 : 155),
+              top: vh * 0.44,
+              right: vw / 2 + (vw >= 640 ? 235 : 155),
+              bottom: vh * 0.84,
+            },
+          ];
+
+    const cells: Array<{ key: string; visible: boolean; card: FlipCardItem | null }> = [];
+    let cardCursor = 0;
+
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const left = originX + c * pitch;
+        const top = originY + r * pitch;
+        const right = left + tileSize;
+        const bottom = top + tileSize;
+
+        // Distance from square to HUD circle center
+        const nearestX = Math.max(left, Math.min(effectiveHud.cx, right));
+        const nearestY = Math.max(top, Math.min(effectiveHud.cy, bottom));
+        const distSq = (nearestX - effectiveHud.cx) ** 2 + (nearestY - effectiveHud.cy) ** 2;
+        const hitsHud = distSq < effectiveHud.r ** 2;
+
+        const hitsRect = effectiveRects.some(
+          (er) => !(right < er.left || left > er.right || bottom < er.top || top > er.bottom)
+        );
+
+        const visible = !hitsHud && !hitsRect;
+        let card: FlipCardItem | null = null;
+        if (visible) {
+          const base = flipPool[cardCursor % Math.max(1, flipPool.length)];
+          card =
+            base && cardCursor >= flipPool.length
+              ? { ...base, id: `${base.id}-r${r}c${c}` }
+              : base || null;
+          cardCursor += 1;
+        }
+        cells.push({ key: `cell-${r}-${c}`, visible, card });
+      }
+    }
+
+    return { cols, rows, tileSize, gap, cells };
+  }, [compactPreview, gatewayMode, mosaicLayout, flipPool]);
 
   const customPrimary =
     validHex(primaryColor) ||
@@ -589,10 +817,80 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
   const handleRootPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (compactPreview || gatewayMode || !onHoldChange) return;
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('button, a, input, select, textarea, [role="button"]')) {
+    if (
+      target &&
+      target.closest('button, a, input, select, textarea, [role="button"], [data-flip-card="true"]')
+    ) {
       return;
     }
     onHoldChange(true);
+  };
+
+  const renderFlipTile = (card: FlipCardItem, tileSize: number) => {
+    const isFlipped = Boolean(flippedMap[card.id]);
+    const isPureColor = resolvedFlipMode === 'colors';
+    return (
+      <button
+        key={card.id}
+        type="button"
+        data-flip-card="true"
+        data-flipped={isFlipped ? 'true' : 'false'}
+        onMouseEnter={() => {
+          if (!isFlipped) flipCardOpen(card.id);
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleFlipCard(card.id);
+        }}
+        title={isPureColor ? 'Click or hover to flip color square (resets in 3s)' : `Click or hover to flip (${resolvedFlipMode} · resets in 3s)`}
+        aria-label={isPureColor ? 'Interactive color flip square' : `Flip card ${card.label}`}
+        aria-pressed={isFlipped}
+        style={{ width: `${tileSize}px`, height: `${tileSize}px` }}
+        className="asan-flip-card group relative rounded-xl pointer-events-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+      >
+        <div className="asan-flip-card-inner rounded-lg">
+          {/* Crisp Outlined Front Square matching user reference */}
+          <div
+            className={`asan-flip-card-face rounded-lg border-[1.5px] transition-colors ${
+              isDark
+                ? 'bg-[#030712]/90 border-white/80 group-hover:border-sky-300'
+                : 'bg-slate-50/95 border-slate-400/90 group-hover:border-blue-600'
+            }`}
+            style={{
+              boxShadow: customPrimary
+                ? `inset 0 0 8px ${hexToAlpha(customPrimary, isDark ? 0.14 : 0.08)}`
+                : undefined,
+            }}
+          />
+
+          {/* Flipped Back Square */}
+          <div
+            className="asan-flip-card-face asan-flip-card-back rounded-lg border border-white/30 flex flex-col items-center justify-center p-0.5 shadow-md overflow-hidden"
+            style={{
+              backgroundColor: card.backBg,
+              color: card.backFg,
+            }}
+          >
+            {!isPureColor && card.subLabel && (
+              <span className="text-[8px] sm:text-[9px] font-bold leading-none opacity-95 mb-0.5">
+                {card.subLabel}
+              </span>
+            )}
+            {!isPureColor && card.label && (
+              <span
+                className={`font-mono font-extrabold leading-none text-center break-all ${
+                  resolvedFlipMode === 'emojis'
+                    ? 'text-base sm:text-lg'
+                    : 'text-xs sm:text-sm'
+                }`}
+              >
+                {card.label}
+              </span>
+            )}
+          </div>
+        </div>
+      </button>
+    );
   };
 
   return (
@@ -600,7 +898,7 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
       onPointerDown={handleRootPointerDown}
       onPointerUp={() => onHoldChange?.(false)}
       onPointerCancel={() => onHoldChange?.(false)}
-      className={`flex ${gatewayMode ? 'fixed inset-0 z-[70] pointer-events-none' : 'min-h-screen w-full cursor-pointer'} flex-col items-center justify-center px-6 py-8 select-none transition-colors ${
+      className={`relative flex ${gatewayMode ? 'fixed inset-0 z-[70] pointer-events-none' : 'min-h-screen w-full cursor-pointer'} flex-col items-center justify-center px-3 sm:px-6 py-4 select-none transition-colors overflow-hidden ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'
       } ${gatewayStageClass}`}
       style={{
@@ -611,8 +909,63 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
       }}
       aria-live="polite"
     >
-      <div className="flex flex-col items-center asan-gateway-reticle w-full max-w-2xl">
-        <div className="relative flex items-center justify-center w-[260px] h-[260px] sm:w-[330px] sm:h-[330px]">
+      {/* Surrounding Full-Viewport Interactive Flip-Card Mosaic */}
+      {!gatewayMode && !compactPreview && surroundGrid && (
+        <div
+          aria-label="Interactive surrounding flip card matrix"
+          className="fixed inset-0 z-[1] flex items-center justify-center pointer-events-none"
+        >
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${surroundGrid.cols}, ${surroundGrid.tileSize}px)`,
+              gap: `${surroundGrid.gap}px`,
+            }}
+          >
+            {surroundGrid.cells.map((cell) =>
+              cell.visible && cell.card ? (
+                renderFlipTile(cell.card, surroundGrid.tileSize)
+              ) : (
+                <div
+                  key={cell.key}
+                  aria-hidden="true"
+                  style={{ width: `${surroundGrid.tileSize}px`, height: `${surroundGrid.tileSize}px` }}
+                  className="pointer-events-none"
+                />
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {typeof previewRemainingSeconds === 'number' && (
+        <div
+          ref={previewBannerRef}
+          className="relative z-10 mb-3 flex flex-wrap items-center justify-center gap-2 rounded-full border border-sky-400/40 bg-sky-500/15 backdrop-blur-sm px-3.5 py-1.5 text-xs font-semibold text-sky-600 dark:text-sky-300 pointer-events-auto"
+        >
+          <span>
+            Live Customization Preview · {Math.max(1, Math.ceil(previewRemainingSeconds))}s remaining
+          </span>
+          {onClosePreview && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClosePreview();
+              }}
+              className="rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-2.5 py-0.5 text-[11px] font-bold hover:opacity-90 cursor-pointer"
+            >
+              Close Preview
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="relative z-10 flex flex-col items-center asan-gateway-reticle w-full max-w-lg pointer-events-none">
+        <div
+          ref={hudCircleRef}
+          className="relative flex items-center justify-center w-[210px] h-[210px] sm:w-[270px] sm:h-[270px]"
+        >
           {renderSvgCore()}
 
           {/* Static Center Brand Name */}
@@ -626,99 +979,116 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
           </div>
         </div>
 
-        {/* Typewriter Headline beneath Tech Circles */}
-        <div
-          className="mt-3 flex items-center justify-center font-mono text-sm sm:text-base font-semibold tracking-wider text-center min-h-[24px]"
-          style={{ color: customPrimary || (isDark ? '#BAE6FD' : '#172554') }}
-        >
-          <span>{visibleHeadline}</span>
-          {!statusLabel && headlineDone && (
-            <span
-              className="inline-block w-[3ch] text-left"
-              style={{ color: customSecondary || (isDark ? '#7DD3FC' : '#1E40AF') }}
-            >
-              {dots}
-            </span>
-          )}
-          {!prefersReducedMotion && (!headlineDone || Boolean(statusLabel)) && !gatewayMode && (
-            <span
-              aria-hidden="true"
-              className="ml-0.5 inline-block h-[1em] w-[2px] align-middle animate-pulse"
-              style={{ backgroundColor: customSecondary || (isDark ? '#7DD3FC' : '#1E40AF') }}
-            />
-          )}
-        </div>
-
-        {/* Loaded Percentage + Constant Study Strategy / Words of Wisdom / Hold-to-Read */}
-        {!gatewayMode && (
-          <div className="mt-4 max-w-xl w-full text-center space-y-2 min-h-[94px] px-2">
-            {/* Real Loaded Percentage & Progress Bar directly above kicker */}
-            <div className="mx-auto max-w-xs space-y-1">
-              <div
-                className="flex items-center justify-between font-mono text-[11px] font-bold tracking-wider tabular-nums"
-                style={{ color: customPrimary || (isDark ? '#BAE6FD' : '#1E3A8A') }}
+        {/* Center Text Stack (Headline + Progress + Study Strategy + Hints) */}
+        <div ref={textStackRef} className="mt-2 w-full max-w-md flex flex-col items-center text-center px-2">
+          <div
+            className="flex items-center justify-center font-mono text-sm sm:text-base font-semibold tracking-wider text-center min-h-[24px]"
+            style={{ color: customPrimary || (isDark ? '#BAE6FD' : '#172554') }}
+          >
+            <span>{visibleHeadline}</span>
+            {!statusLabel && headlineDone && (
+              <span
+                className="inline-block w-[3ch] text-left"
+                style={{ color: customSecondary || (isDark ? '#7DD3FC' : '#1E40AF') }}
               >
-                <span>{isHoldingToRead ? 'HOLDING VIEW' : 'LOADING WORKSPACE'}</span>
-                <span>{clampedPct}%</span>
+                {dots}
+              </span>
+            )}
+            {!prefersReducedMotion && (!headlineDone || Boolean(statusLabel)) && !gatewayMode && (
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-[1em] w-[2px] align-middle animate-pulse"
+                style={{ backgroundColor: customSecondary || (isDark ? '#7DD3FC' : '#1E40AF') }}
+              />
+            )}
+          </div>
+
+          {!gatewayMode && (
+            <div className="mt-3 w-full text-center space-y-1.5 min-h-[88px]">
+              {/* Real Loaded Percentage & Progress Bar directly above kicker */}
+              <div className="mx-auto max-w-xs space-y-1">
+                <div
+                  className="flex items-center justify-between font-mono text-[11px] font-bold tracking-wider tabular-nums"
+                  style={{ color: customPrimary || (isDark ? '#BAE6FD' : '#1E3A8A') }}
+                >
+                  <span>{isHoldingToRead ? 'HOLDING VIEW' : 'LOADING WORKSPACE'}</span>
+                  <span>{clampedPct}%</span>
+                </div>
+                <div
+                  className={`h-1.5 w-full overflow-hidden rounded-full ${
+                    isDark ? 'bg-slate-800/90' : 'bg-slate-200/90'
+                  }`}
+                >
+                  <div
+                    className="h-full rounded-full transition-[width] duration-150 ease-out"
+                    style={{
+                      width: `${clampedPct}%`,
+                      backgroundColor: customPrimary || (isDark ? '#38BDF8' : '#2563EB'),
+                    }}
+                  />
+                </div>
               </div>
+
               <div
-                className={`h-1.5 w-full overflow-hidden rounded-full ${
-                  isDark ? 'bg-slate-800/90' : 'bg-slate-200/90'
+                className="pt-1 font-sans text-[11px] font-semibold tracking-wider uppercase opacity-80"
+                style={{ color: customSecondary || (isDark ? '#7DD3FC' : '#2563EB') }}
+              >
+                {insight.kicker}
+              </div>
+              <p
+                className={`font-sans text-sm sm:text-[15px] leading-relaxed text-balance ${
+                  isDark ? 'text-slate-200' : 'text-slate-700'
                 }`}
               >
-                <div
-                  className="h-full rounded-full transition-[width] duration-150 ease-out"
-                  style={{
-                    width: `${clampedPct}%`,
-                    backgroundColor: customPrimary || (isDark ? '#38BDF8' : '#2563EB'),
+                <span>{visibleInsight}</span>
+                {!prefersReducedMotion && (
+                  <span
+                    aria-hidden="true"
+                    className="ml-0.5 inline-block h-[0.95em] w-[2px] translate-y-[0.12em] animate-pulse"
+                    style={{
+                      backgroundColor: customPrimary || (isDark ? '#7DD3FC' : '#1E3A8A'),
+                      opacity: insightDone ? 0.55 : 0.95,
+                    }}
+                  />
+                )}
+              </p>
+              <div
+                className={`font-mono text-[10px] tracking-wide transition-colors flex flex-wrap items-center justify-center gap-2 pointer-events-auto ${
+                  isHoldingToRead
+                    ? isDark
+                      ? 'text-amber-300 font-semibold'
+                      : 'text-amber-700 font-semibold'
+                    : isDark
+                      ? 'text-slate-400'
+                      : 'text-slate-500'
+                }`}
+              >
+                <span>
+                  {isHoldingToRead
+                    ? 'Holding — release mouse / finger when ready to continue'
+                    : 'Hover or click squares to flip · Hold screen to pause reading'}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    reshuffleFlipDeck();
                   }}
-                />
+                  className="underline hover:text-sky-400 cursor-pointer"
+                >
+                  Shuffle ({resolvedFlipMode})
+                </button>
               </div>
             </div>
-
-            <div
-              className="pt-1 font-sans text-[11px] font-semibold tracking-wider uppercase opacity-80"
-              style={{ color: customSecondary || (isDark ? '#7DD3FC' : '#2563EB') }}
-            >
-              {insight.kicker}
-            </div>
-            <p
-              className={`font-sans text-sm sm:text-[15px] leading-relaxed text-balance ${
-                isDark ? 'text-slate-200' : 'text-slate-700'
-              }`}
-            >
-              <span>{visibleInsight}</span>
-              {!prefersReducedMotion && (
-                <span
-                  aria-hidden="true"
-                  className="ml-0.5 inline-block h-[0.95em] w-[2px] translate-y-[0.12em] animate-pulse"
-                  style={{
-                    backgroundColor: customPrimary || (isDark ? '#7DD3FC' : '#1E3A8A'),
-                    opacity: insightDone ? 0.55 : 0.95,
-                  }}
-                />
-              )}
-            </p>
-            <div
-              className={`font-mono text-[10px] tracking-wide transition-colors ${
-                isHoldingToRead
-                  ? isDark
-                    ? 'text-amber-300 font-semibold'
-                    : 'text-amber-700 font-semibold'
-                  : isDark
-                    ? 'text-slate-400'
-                    : 'text-slate-500'
-              }`}
-            >
-              {isHoldingToRead
-                ? 'Holding — release mouse / finger when ready to continue'
-                : 'Press and hold anywhere on screen to pause and finish reading'}
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {children && <div className="mt-6 w-full max-w-md">{children}</div>}
+      {children && (
+        <div ref={extraChildrenRef} className="relative z-10 mt-4 w-full max-w-2xl pointer-events-auto">
+          {children}
+        </div>
+      )}
     </div>
   );
 };

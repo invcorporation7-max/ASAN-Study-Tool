@@ -40,6 +40,7 @@ import type {
 } from '../types';
 
 import { StudyPulseTrendsSection } from './StudyPulseTrendsSection';
+import { StudyAdvisorPanel } from './StudyAdvisorPanel';
 
 export type StudyPulseTabId =
   | 'profile'
@@ -3590,6 +3591,20 @@ export const StudyPulseView: React.FC<StudyPulseViewProps> = ({
                     Open Exam Tracker
                   </button>
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-slate-900">
+                <StudyAdvisorPanel
+                  userKey={userKey}
+                  tasks={tasks}
+                  notebooks={[]}
+                  notePages={[]}
+                  exams={workspaceExams}
+                  countdowns={countdowns}
+                  studyLogs={studyLogs}
+                  onNavigate={onNavigate}
+                  compact
+                />
               </div>
 
               <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40 sm:grid-cols-12">

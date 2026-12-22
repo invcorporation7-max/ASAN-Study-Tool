@@ -3,6 +3,8 @@ import { Activity, BookOpen, Camera, CheckCircle2, ChevronRight, Download, Dropl
 import { InlineAppDocsPanel } from './AppGuideModal';
 import { useAuth } from '../context/AuthContext';
 import { matchesScopedStudioShortcut } from '../lib/workspacePrefs';
+import { useDevicePairSync } from '../lib/devicePairSync';
+import { DualDeviceSplitShell } from './DualDeviceSplitShell';
 
 export type BioLabMode = 'learning' | 'practice' | 'exam';
 export type BioExperimentId = 'microscope' | 'mitosis' | 'osmosis' | 'transpiration' | 'photosynthesis' | 'biomolecules';
@@ -21,6 +23,28 @@ export const BiologyLabView: React.FC = () => {
   ]);
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizScore, setQuizScore] = useState<number | null>(null);
+
+  const pairController = useDevicePairSync({
+    appKey: 'biology-lab',
+    getSnapshot: () => ({
+      activeExp,
+      mode,
+      sample,
+      magnification,
+      focusDial,
+      tableRows,
+    }),
+    applySnapshot: (snap) => {
+      if (!snap || typeof snap !== 'object') return;
+      if (snap.activeExp) setActiveExp(snap.activeExp);
+      if (snap.mode) setMode(snap.mode);
+      if (snap.sample) setSample(snap.sample);
+      if (typeof snap.magnification === 'number') setMagnification(snap.magnification);
+      if (typeof snap.focusDial === 'number') setFocusDial(snap.focusDial);
+      if (Array.isArray(snap.tableRows)) setTableRows(snap.tableRows);
+    },
+    stateDeps: [activeExp, mode, sample, magnification, focusDial, tableRows],
+  });
 
   const addTableRow = () => {
     setTableRows((prev) => [
@@ -55,35 +79,38 @@ export const BiologyLabView: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [userKey]);
 
+  const showLeftHalf = pairController.half !== 'right';
+  const showRightHalf = pairController.half !== 'left';
+
   return (
-    <div className="h-[calc(100vh-5.5rem)] min-h-[640px] flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
+    <div className="min-h-[640px] lg:h-[calc(100vh-5.5rem)] flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-x-hidden lg:overflow-hidden">
       {/* Top Header Bar */}
-      <header className="h-14 px-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+      <header className="px-3 sm:px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 shrink-0 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
             <Microscope className="w-4 h-4" />
           </div>
-          <div>
-            <h1 className="font-display text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <div className="min-w-0">
+            <h1 className="font-display text-sm font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
               ASAN Biology Virtual Lab
               <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 text-[10px] font-semibold">
                 Classes 9–12 ISC &amp; CBSE
               </span>
             </h1>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
               Compound microscope slides, root tip mitosis, osmosis, transpiration &amp; biochemistry tests.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-900 text-xs font-medium">
             {(['learning', 'practice', 'exam'] as BioLabMode[]).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
-                className={`px-3 py-1 rounded-md capitalize transition-colors ${
+                className={`asan-mobile-touch-target px-3 py-1 rounded-md capitalize transition-colors ${
                   mode === m ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
@@ -94,17 +121,27 @@ export const BiologyLabView: React.FC = () => {
           <button
             type="button"
             onClick={() => window.print()}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
+            className="asan-mobile-touch-target px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" /> Export Report
           </button>
         </div>
       </header>
 
+      <div className="px-3 sm:px-4 py-2 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <DualDeviceSplitShell
+          controller={pairController}
+          labTitle="Biology Virtual Lab"
+          leftHalfLabel="Experiments Syllabus & Slides"
+          rightHalfLabel="Microscope & Data Workbench"
+        />
+      </div>
+
       {/* Main Workspace Layout */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-visible lg:overflow-hidden">
         {/* Left Sidebar: Experiment Navigation */}
-        <div className="w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-3 space-y-1 overflow-y-auto shrink-0">
+        {showLeftHalf && (
+        <div className={`${pairController.half === 'left' ? 'w-full flex-1' : 'w-full lg:w-64 shrink-0'} bg-white dark:bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 p-3 space-y-1 overflow-y-auto`}>
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 mb-2">
             Experiments Syllabus
           </div>
@@ -122,7 +159,7 @@ export const BiologyLabView: React.FC = () => {
                 key={id}
                 type="button"
                 onClick={() => setActiveExp(id as BioExperimentId)}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 transition-colors ${
+                className={`asan-mobile-touch-target w-full text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 transition-colors ${
                   active
                     ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold'
                     : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -133,15 +170,77 @@ export const BiologyLabView: React.FC = () => {
               </button>
             );
           })}
+
+          {pairController.half === 'left' && activeExp === 'microscope' && (
+            <div className="pt-4 mt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                Slide Selection &amp; Optics
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[
+                  ['onion', 'Onion Peel Cells (Plant Epidermis)'],
+                  ['cheek', 'Human Cheek Epithelial Cells'],
+                  ['stomata', 'Dicot Leaf Stomata & Guard Cells'],
+                  ['anaphase', 'Root Tip Mitosis (Anaphase Stage)'],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setSample(id as any)}
+                    className={`asan-mobile-touch-target w-full text-left px-3 py-2 rounded-xl text-xs font-medium border transition-colors ${
+                      sample === id
+                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 font-semibold'
+                        : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span>Magnification</span>
+                  <div className="flex gap-1">
+                    {[100, 450, 1000].map((mag) => (
+                      <button
+                        key={mag}
+                        type="button"
+                        onClick={() => setMagnification(mag)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold ${
+                          magnification === mag ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {mag}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Focus:</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={focusDial}
+                    onChange={(e) => setFocusDial(Number(e.target.value))}
+                    className="flex-1 accent-emerald-600 cursor-pointer"
+                  />
+                  <span className="font-mono text-xs text-slate-500">{focusDial}%</span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
+        )}
 
         {/* Center Canvas & Controls */}
-        <div className="flex-1 flex flex-col overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#F1F4F8] dark:bg-slate-950">
+        {showRightHalf && (
+        <div className="flex-1 flex flex-col overflow-y-auto p-3 sm:p-6 space-y-5 bg-[#F1F4F8] dark:bg-slate-950">
           {activeExp === 'microscope' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className={`grid grid-cols-1 ${pairController.half === 'right' ? '' : 'lg:grid-cols-3'} gap-5`}>
               {/* Microscope Viewport */}
-              <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col items-center justify-center space-y-4">
-                <div className="flex items-center justify-between w-full">
+              <div className={`${pairController.half === 'right' ? '' : 'lg:col-span-2'} rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col items-center justify-center space-y-4`}>
+                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                   <div className="font-semibold text-xs text-slate-700 dark:text-slate-200">
                     Eyepiece View · {magnification}x Magnification
                   </div>
@@ -162,7 +261,7 @@ export const BiologyLabView: React.FC = () => {
                 </div>
 
                 {/* Circular Microscope Lens Viewport */}
-                <div className="relative w-72 h-72 sm:w-80 sm:h-80 rounded-full border-8 border-slate-900 bg-slate-950 shadow-2xl flex items-center justify-center overflow-hidden">
+                <div className="relative w-64 h-64 sm:w-80 sm:h-80 rounded-full border-8 border-slate-900 bg-slate-950 shadow-2xl flex items-center justify-center overflow-hidden">
                   <div
                     className="absolute inset-0 transition-all duration-300 flex items-center justify-center"
                     style={{
@@ -225,6 +324,7 @@ export const BiologyLabView: React.FC = () => {
               </div>
 
               {/* Sample Selector & Details */}
+              {pairController.half !== 'right' && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
                 <div className="font-semibold text-sm text-slate-900 dark:text-white">
                   Stained Slide Selection
@@ -240,7 +340,7 @@ export const BiologyLabView: React.FC = () => {
                       key={id}
                       type="button"
                       onClick={() => setSample(id as any)}
-                      className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium border transition-colors ${
+                      className={`asan-mobile-touch-target w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium border transition-colors ${
                         sample === id
                           ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 font-semibold'
                           : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -257,19 +357,20 @@ export const BiologyLabView: React.FC = () => {
                   </p>
                 </div>
               </div>
+              )}
             </div>
           )}
 
           {activeExp !== 'microscope' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-              <div className="flex items-center justify-between">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-display text-base font-bold text-slate-900 dark:text-white capitalize">
                   {activeExp.replace('-', ' ')} Lab Workbench
                 </h3>
                 <button
                   type="button"
                   onClick={addTableRow}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500"
+                  className="asan-mobile-touch-target px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500"
                 >
                   + Add Trial Row
                 </button>
@@ -278,8 +379,8 @@ export const BiologyLabView: React.FC = () => {
                 Record observation data points in the table below according to ISC/CBSE practical manual guidelines.
               </p>
 
-              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <table className="w-full text-left text-xs">
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+                <table className="w-full min-w-[460px] text-left text-xs">
                   <thead className="bg-slate-100 dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-200">
                     <tr>
                       <th className="p-3">Trial / No.</th>
@@ -294,20 +395,35 @@ export const BiologyLabView: React.FC = () => {
                         <td className="p-3 font-mono font-semibold">{row.trial}</td>
                         <td className="p-3">
                           <input
-                            defaultValue={row.param1}
-                            className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-700 rounded px-2 py-1"
+                            value={row.param1}
+                            onChange={(e) =>
+                              setTableRows((prev) =>
+                                prev.map((r, rIdx) => (rIdx === idx ? { ...r, param1: e.target.value } : r))
+                              )
+                            }
+                            className="w-full bg-transparent border border-slate-200/70 dark:border-slate-700/70 rounded px-2 py-1"
                           />
                         </td>
                         <td className="p-3">
                           <input
-                            defaultValue={row.param2}
-                            className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-700 rounded px-2 py-1"
+                            value={row.param2}
+                            onChange={(e) =>
+                              setTableRows((prev) =>
+                                prev.map((r, rIdx) => (rIdx === idx ? { ...r, param2: e.target.value } : r))
+                              )
+                            }
+                            className="w-full bg-transparent border border-slate-200/70 dark:border-slate-700/70 rounded px-2 py-1"
                           />
                         </td>
                         <td className="p-3 font-medium text-emerald-600 dark:text-emerald-400">
                           <input
-                            defaultValue={row.result}
-                            className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-700 rounded px-2 py-1"
+                            value={row.result}
+                            onChange={(e) =>
+                              setTableRows((prev) =>
+                                prev.map((r, rIdx) => (rIdx === idx ? { ...r, result: e.target.value } : r))
+                              )
+                            }
+                            className="w-full bg-transparent border border-slate-200/70 dark:border-slate-700/70 rounded px-2 py-1"
                           />
                         </td>
                       </tr>
@@ -318,6 +434,7 @@ export const BiologyLabView: React.FC = () => {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

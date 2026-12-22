@@ -430,14 +430,79 @@ export const INITIAL_SYLLABUS_CATALOG: Record<string, string[]> = {
 export function getFilteredChapters(
   subjects: string[],
   classes: string[],
-  catalog: Record<string, string[]>
+  catalog: Record<string, string[]>,
+  boardOrExam?: string,
+  contribSyllabusPacks?: Array<{
+    boardOrExam: string;
+    subject: string;
+    classLevel: string;
+    chapters: string[];
+    entryKind?: 'chapters' | 'subject-list';
+    mode?: 'replace' | 'append';
+  }>
 ): { chapter: string; subject: string; classLevel: string }[] {
   const out: { chapter: string; subject: string; classLevel: string }[] = [];
   const seen = new Set<string>();
+  const normBoard = (raw: string) => {
+    const s = (raw || '').trim().toLowerCase();
+    if (!s) return 'general';
+    if (s.includes('jee') && s.includes('adv')) return 'jee_advanced';
+    if (s.includes('jee')) return 'jee_main';
+    if (s.includes('neet')) return 'neet_ug';
+    if (s.includes('isc') && s.includes('pract')) return 'isc_practical';
+    if (s.includes('cbse') && s.includes('pract')) return 'cbse_practical';
+    if (s.includes('isc')) return 'isc';
+    if (s.includes('icse')) return 'icse';
+    if (s.includes('cbse')) return 'cbse';
+    return s.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  };
+  const targetBoardKey = boardOrExam ? normBoard(boardOrExam) : '';
+
   for (const subj of subjects) {
     for (const cls of classes) {
-      const list = catalog[`${subj}::${cls}`] || [];
-      for (const ch of list) {
+      let baseList = [...(catalog[`${subj}::${cls}`] || [])];
+      if (targetBoardKey && Array.isArray(contribSyllabusPacks) && contribSyllabusPacks.length > 0) {
+        const chapterPacks = contribSyllabusPacks.filter(
+          (p) =>
+            p.entryKind !== 'subject-list' &&
+            p.subject.trim().toLowerCase() === subj.trim().toLowerCase() &&
+            (p.classLevel.trim() === cls.trim() || p.classLevel.trim().toLowerCase() === 'all')
+        );
+        const exactBoardReplace = chapterPacks.find(
+          (p) => p.mode !== 'append' && normBoard(p.boardOrExam) === targetBoardKey
+        );
+        if (exactBoardReplace) {
+          baseList = [...exactBoardReplace.chapters];
+        } else {
+          const genericReplace = chapterPacks.find(
+            (p) =>
+              p.mode !== 'append' &&
+              (normBoard(p.boardOrExam) === 'general' ||
+                normBoard(p.boardOrExam).includes(targetBoardKey) ||
+                targetBoardKey.includes(normBoard(p.boardOrExam)))
+          );
+          if (genericReplace) {
+            baseList = [...genericReplace.chapters];
+          }
+        }
+        const appendMatches = chapterPacks.filter(
+          (p) =>
+            p.mode === 'append' &&
+            (normBoard(p.boardOrExam) === targetBoardKey || normBoard(p.boardOrExam) === 'general')
+        );
+        const existingSet = new Set(baseList.map((c) => c.trim().toLowerCase()));
+        for (const ap of appendMatches) {
+          for (const ch of ap.chapters) {
+            const clean = ch.trim();
+            if (clean && !existingSet.has(clean.toLowerCase())) {
+              existingSet.add(clean.toLowerCase());
+              baseList.push(clean);
+            }
+          }
+        }
+      }
+
+      for (const ch of baseList) {
         const key = `${subj}::${cls}::${ch}`;
         if (!seen.has(key)) {
           seen.add(key);

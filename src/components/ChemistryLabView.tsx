@@ -118,6 +118,8 @@ import {
   LabExecutionResult,
   nextLabBlockId,
 } from './studio/LabBlockWorkspace';
+import { useDevicePairSync } from '../lib/devicePairSync';
+import { DualDeviceSplitShell } from './DualDeviceSplitShell';
 
 // Core chemistry data & reaction engine imported and re-exported from ../lib/chemistryManualData
 
@@ -867,6 +869,65 @@ export const ChemistryLabView: React.FC = () => {
     'Clean Bench Ready — Take DRY upside-down tubes from the drying rack, collect samples from Samples Area, and equip apparatus from Apparatus Area.'
   );
   const [sourceChoiceForPour, setSourceChoiceForPour] = useState<string>('water');
+
+  const chemPairController = useDevicePairSync({
+    appKey: 'chemistry-lab',
+    getSnapshot: () => ({
+      chemSection,
+      station,
+      uprightSlots,
+      invertedPegs,
+      lhsTube,
+      rhsTube,
+      activeHand,
+      tableContainerSlots,
+      buretteVolumeMl,
+      buretteFilledMl,
+      buretteReagentId,
+      flaskAcidVolumeMl,
+      titrationIndicator,
+      selectedShelfItem,
+      burnerFlameType,
+      notebookText,
+    }),
+    applySnapshot: (snap) => {
+      if (!snap || typeof snap !== 'object') return;
+      if (snap.chemSection) setChemSection(snap.chemSection);
+      if (snap.station) setStation(snap.station);
+      if (Array.isArray(snap.uprightSlots)) setUprightSlots(snap.uprightSlots);
+      if (Array.isArray(snap.invertedPegs)) setInvertedPegs(snap.invertedPegs);
+      if ('lhsTube' in snap) setLhsTube(snap.lhsTube);
+      if ('rhsTube' in snap) setRhsTube(snap.rhsTube);
+      if (snap.activeHand) setActiveHand(snap.activeHand);
+      if (Array.isArray(snap.tableContainerSlots)) setTableContainerSlots(snap.tableContainerSlots);
+      if (typeof snap.buretteVolumeMl === 'number') setBuretteVolumeMl(snap.buretteVolumeMl);
+      if (typeof snap.buretteFilledMl === 'number') setBuretteFilledMl(snap.buretteFilledMl);
+      if (snap.buretteReagentId) setBuretteReagentId(snap.buretteReagentId);
+      if (typeof snap.flaskAcidVolumeMl === 'number') setFlaskAcidVolumeMl(snap.flaskAcidVolumeMl);
+      if (typeof snap.titrationIndicator === 'string') setTitrationIndicator(snap.titrationIndicator);
+      if (snap.selectedShelfItem) setSelectedShelfItem(snap.selectedShelfItem);
+      if (snap.burnerFlameType) setBurnerFlameType(snap.burnerFlameType);
+      if (typeof snap.notebookText === 'string') setNotebookText(snap.notebookText);
+    },
+    stateDeps: [
+      chemSection,
+      station,
+      uprightSlots,
+      invertedPegs,
+      lhsTube,
+      rhsTube,
+      activeHand,
+      tableContainerSlots,
+      buretteVolumeMl,
+      buretteFilledMl,
+      buretteReagentId,
+      flaskAcidVolumeMl,
+      titrationIndicator,
+      selectedShelfItem,
+      burnerFlameType,
+      notebookText,
+    ],
+  });
   const [pourAnim, setPourAnim] = useState<{
     active: boolean;
     color: string;
@@ -2964,6 +3025,13 @@ export const ChemistryLabView: React.FC = () => {
         </div>
       </div>
 
+      <DualDeviceSplitShell
+        controller={chemPairController}
+        labTitle="Chemistry Virtual Lab"
+        leftHalfLabel="Work Bench & Stations"
+        rightHalfLabel="Action Matrix & Apparatus"
+      />
+
       {/* EXAM MODE: COMPULSORY QUESTION PAPER (TITRATION + SALT ANALYSIS) */}
       {labMode === 'exam' && examConfig && examSubTab === 'paper' && (
         <div className="space-y-4">
@@ -3240,9 +3308,10 @@ export const ChemistryLabView: React.FC = () => {
       <>
       {/* Main Workbench Grid Container (Station Navigation merged into single left SuperNav) */}
       <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
-        <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[680px]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[540px] lg:min-h-[680px]">
           {/* ================= CENTER COLUMN: HEADER + STATION VIEW + RACK ================= */}
-          <div className="lg:col-span-8 xl:col-span-8 border-b lg:border-b-0 lg:border-r border-slate-300 dark:border-slate-700 flex flex-col min-w-0">
+          {chemPairController.half !== 'right' && (
+          <div className={`${chemPairController.half === 'left' ? 'lg:col-span-12' : 'lg:col-span-8 xl:col-span-8 lg:border-r'} border-b lg:border-b-0 border-slate-300 dark:border-slate-700 flex flex-col min-w-0`}>
             {/* Top Ribbon: ASAN / WORKSPACE* + Coordinates & Auxiliary Switchers */}
             <div className="border-b border-slate-300 dark:border-slate-700 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-slate-50/40 dark:bg-slate-900">
               <div className="flex items-center gap-3 min-w-0">
@@ -5821,9 +5890,11 @@ export const ChemistryLabView: React.FC = () => {
               </div>
             </div>
           </div>
+          )}
 
           {/* ================= RIGHT COLUMN: 10-BUTTON ACTION MATRIX + AP VISUAL INVENTORY ================= */}
-          <div className="lg:col-span-4 xl:col-span-4 flex flex-col bg-slate-50/40 dark:bg-slate-950/40">
+          {chemPairController.half !== 'left' && (
+          <div className={`${chemPairController.half === 'right' ? 'lg:col-span-12' : 'lg:col-span-4 xl:col-span-4'} flex flex-col bg-slate-50/40 dark:bg-slate-950/40`}>
             {/* Top Action Matrix matching exact 10 commands in sketch */}
             <div className="border-b border-slate-300 dark:border-slate-700 p-3.5 space-y-2.5">
               <div className="grid grid-cols-4 gap-1.5 font-mono">
@@ -6048,6 +6119,7 @@ export const ChemistryLabView: React.FC = () => {
               </div>
             </div>
           </div>
+          )}
         </div>
       </div>
       </>

@@ -73,6 +73,8 @@ import {
   type WeatherStudyPrefs,
 } from '../lib/weatherFocusEngine';
 import { WeatherBriefingModal, WeatherFocusWidgetCard, WeatherMiniWidgetCard } from './WeatherFocusWidget';
+import { StudyAdvisorPanel } from './StudyAdvisorPanel';
+import { CenteredMobileModal, MobileThumbCard } from './MobileThumbnailModal';
 import type {
   AdminPointTransactionsResponse,
   CalendarEventItem,
@@ -167,6 +169,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [draggedWidgetId, setDraggedWidgetId] = useState<DashboardWidgetId | null>(null);
   const [dragOverWidgetId, setDragOverWidgetId] = useState<DashboardWidgetId | null>(null);
+  const [mobileWidgetId, setMobileWidgetId] = useState<DashboardWidgetId | null>(null);
 
   // Forum Highlights + Role Console Widget Summaries
   const [forumHighlights, setForumHighlights] = useState<ForumHighlightsResponse>({
@@ -703,6 +706,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>,
         false
+      );
+    }
+
+    if (widgetId === 'study-advisor') {
+      return wrapWidgetTile(
+        'study-advisor',
+        <StudyAdvisorPanel
+          userKey={userKey}
+          tasks={tasks}
+          notebooks={notebooks}
+          notePages={notePages}
+          exams={exams}
+          countdowns={countdowns}
+          studyLogs={studyLogs}
+          ledgerExams={ledgerExams}
+          onNavigate={onNavigate}
+        />
       );
     }
 
@@ -2066,8 +2086,125 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* Render Dashboard Tiles in Custom Order & 2-Column Dense Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 grid-flow-row-dense items-stretch">
+      {/* Mobile (<md): KPI summary + compact 2-column widget thumbnails opening centered modals */}
+      <div className="md:hidden space-y-4">
+        {!prefs.hidden.includes('metrics') && renderWidget('metrics')}
+        <div className="grid grid-cols-2 gap-2.5">
+          {prefs.order
+            .filter((wId) => wId !== 'metrics' && isWidgetEligibleForUser(wId) && !prefs.hidden.includes(wId))
+            .map((wId) => {
+              const meta = DASHBOARD_WIDGET_META[wId];
+              const thumbMeta: Record<string, { icon: React.ReactNode; metric: string; sub: string }> = {
+                'study-advisor': {
+                  icon: <TrendingUp className="h-4 w-4" />,
+                  metric: `${exams.length + ledgerExams.length} tests analyzed`,
+                  sub: 'Chapters & daily plan',
+                },
+                'weather-focus': {
+                  icon: <Clock className="h-4 w-4" />,
+                  metric: liveWeather ? `${Math.round(liveWeather.tempC)}°C` : 'Weather briefing',
+                  sub: weatherPrefs.cityName || 'Focus cues',
+                },
+                'weather-mini': {
+                  icon: <Clock className="h-4 w-4" />,
+                  metric: liveWeather ? `${Math.round(liveWeather.tempC)}°C` : 'Forecast',
+                  sub: weatherPrefs.cityName || 'Weather',
+                },
+                'exam-tracker': {
+                  icon: <FileStack className="h-4 w-4" />,
+                  metric: `${upcomingLedgerExams.length} upcoming`,
+                  sub: `${ledgerExams.length} total papers`,
+                },
+                'exam-countdowns': {
+                  icon: <Timer className="h-4 w-4" />,
+                  metric: `${pinnedCountdowns.length} pinned`,
+                  sub: 'Live countdowns',
+                },
+                'tasks': {
+                  icon: <CheckSquare className="h-4 w-4" />,
+                  metric: `${openTasks.length} open`,
+                  sub: `${completedTasks.length} done`,
+                },
+                'calendar-agenda': {
+                  icon: <Calendar className="h-4 w-4" />,
+                  metric: `${upcomingEvents.length} upcoming`,
+                  sub: 'Events & tests',
+                },
+                'monthly-calendar': {
+                  icon: <CalendarDays className="h-4 w-4" />,
+                  metric: `${MONTH_NAMES[calMonth.month].slice(0, 3)} ${calMonth.year}`,
+                  sub: 'Month view',
+                },
+                'notebooks': {
+                  icon: <BookOpen className="h-4 w-4" />,
+                  metric: `${notePages.length} pages`,
+                  sub: `${notebooks.length} notebooks`,
+                },
+                'materials': {
+                  icon: <FolderOpen className="h-4 w-4" />,
+                  metric: `${studyMaterials.length} packs`,
+                  sub: `${materialPurchases.length} unlocked`,
+                },
+                'elite-tools': {
+                  icon: <Atom className="h-4 w-4" />,
+                  metric: 'Labs & Paper',
+                  sub: 'Physics · Chem · 3D',
+                },
+                'calculator': {
+                  icon: <Sigma className="h-4 w-4" />,
+                  metric: 'fx-82MS · uCalc',
+                  sub: 'Scientific solvers',
+                },
+                'forum-highlights': {
+                  icon: <MessageSquare className="h-4 w-4" />,
+                  metric: `${forumHighlights.popular.length} popular`,
+                  sub: 'Community Q&A',
+                },
+                'contributor-console': {
+                  icon: <FolderUp className="h-4 w-4" />,
+                  metric: contribSummary ? `${contribSummary.files} uploads` : 'Console',
+                  sub: 'Notes & syllabi',
+                },
+                'admin-console': {
+                  icon: <ShieldCheck className="h-4 w-4" />,
+                  metric: adminSummary ? `${adminSummary.totalUsers} users` : 'Admin',
+                  sub: 'Moderation & keys',
+                },
+                'super-console': {
+                  icon: <Crown className="h-4 w-4" />,
+                  metric: superSummary ? `${superSummary.totalUsers} total` : 'Super',
+                  sub: 'System points',
+                },
+              };
+              const info = thumbMeta[wId] || {
+                icon: <Layers className="h-4 w-4" />,
+                metric: 'Tap to open',
+                sub: meta?.description || '',
+              };
+              return (
+                <MobileThumbCard
+                  key={wId}
+                  title={meta?.label || wId}
+                  metric={info.metric}
+                  subtitle={info.sub}
+                  icon={info.icon}
+                  onClick={() => setMobileWidgetId(wId)}
+                />
+              );
+            })}
+        </div>
+      </div>
+
+      <CenteredMobileModal
+        open={Boolean(mobileWidgetId)}
+        title={mobileWidgetId ? DASHBOARD_WIDGET_META[mobileWidgetId]?.label || mobileWidgetId : ''}
+        onClose={() => setMobileWidgetId(null)}
+      >
+        {mobileWidgetId ? renderWidget(mobileWidgetId) : null}
+      </CenteredMobileModal>
+
+      {/* Desktop (md+): Render Dashboard Tiles in Custom Order & 2-Column Dense Grid */}
+      <div className="hidden md:grid md:grid-cols-1 lg:grid-cols-2 gap-6 grid-flow-row-dense items-stretch">
         {prefs.order.map((wId) => renderWidget(wId))}
       </div>
 

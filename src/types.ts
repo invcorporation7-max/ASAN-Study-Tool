@@ -65,6 +65,16 @@ export type TransitionEffectStyle =
   | 'optical-focus'
   | 'none';
 
+export type FlipCardContentMode =
+  | 'colors'
+  | 'emojis'
+  | 'numbers'
+  | 'chars'
+  | 'binary'
+  | 'letters'
+  | 'alphanumeric'
+  | 'playing-cards';
+
 export type ProfileStatusOption = 'studying' | 'focus' | 'exam' | 'available' | 'break';
 export type UiDensityOption = 'comfortable' | 'compact';
 export type FontStyleOption = 'sans' | 'serif' | 'mono';
@@ -801,6 +811,7 @@ export interface ExamCountdownItem {
 
 export type DashboardWidgetId =
   | 'metrics'
+  | 'study-advisor'
   | 'weather-focus'
   | 'weather-mini'
   | 'exam-tracker'

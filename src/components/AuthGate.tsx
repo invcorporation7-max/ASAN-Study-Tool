@@ -1,12 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Atom,
   BookOpen,
+  Calculator,
   Clock,
   Coins,
   KeyRound,
+  Layers,
   Loader2,
   Lock,
   Mail,
+  MessageSquare,
+  PenTool,
   RefreshCw,
   Shield,
   UserPlus,
@@ -459,6 +464,100 @@ export const AuthGate: React.FC = () => {
             </div>
           </div>
         </div>
+        {/* Complete App Suite Gist */}
+        <section className="lg:col-span-12 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-cyan-400">
+                Complete Workspace Gist
+              </div>
+              <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
+                Every app included in ASAN-Study_tool
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
+              Built for Free, Basic, Pro, and Elite study workflows — synced across devices and works offline-first as a PWA.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                <BookOpen className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+                <span>01. Study Core &amp; Planning</span>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <li><strong>Dashboard &amp; Study Advisor</strong> — Customizable widgets, live weather study cues, and chapter suggestions matched to your aim &amp; subjects.</li>
+                <li><strong>A4 Notebooks</strong> — Multi-page lined/grid sheets, equations, and PDF print export.</li>
+                <li><strong>My Tasks &amp; Infinite Calendar</strong> — Priority queues, infinite or paged calendar views, plus regular/doubt/extra tuition reminders with study punch-in logging.</li>
+                <li><strong>Exam Timers &amp; Stopwatch</strong> — JEE/NEET/ISC/CBSE timers with reading/writing phases &amp; microsecond stopwatch calibration.</li>
+                <li><strong>My Schedules &amp; Exam Marks</strong> — Custom grouped marks columns, color scales, and Exam Tracker marks linking.</li>
+              </ul>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                <Calculator className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+                <span>02. Exam Tracker &amp; Math Suite</span>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <li><strong>Exam Tracker (ExamLedger)</strong> — Class &amp; exam-specific syllabi (JEE, NEET, ISC, CBSE, ICSE), 16-char exam codes, PDF QP/AS/CF/AK vault, and persistent Study Clock.</li>
+                <li><strong>StudyPulse</strong> — Subject momentum, streak tracking, and consistency analytics.</li>
+                <li><strong>fx-82MS Scientific Calculator</strong> — Hardware-authentic keypad for trig, logs, stats, and memory registers.</li>
+                <li><strong>uCalc Formula Solver &amp; Specialized Calculators</strong> — Equation solvers alongside matrix, vector, base-N, and unit converters.</li>
+              </ul>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                <PenTool className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+                <span>03. Whiteboards, PDF &amp; Vault</span>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <li><strong>ASAN Paper Whiteboard</strong> — Precision drawing board featuring FBD &amp; Pulley Builder, Circuit Builder, Chemistry Apparatus setup, ruler/protractor tools, and tables.</li>
+                <li><strong>PDF Booklet Studio</strong> — Merge, reorder, split, crop, rotate, and print 2-up/4-up study booklets offline.</li>
+                <li><strong>Encrypted Vault &amp; Workspace</strong> — AES-256-GCM Master Folder backups with optional Google Docs, Sheets, Drive, and study Meet integrations.</li>
+              </ul>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                <Atom className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+                <span>04. Virtual Science Labs &amp; 3D</span>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <li><strong>Physics Lab</strong> — Multi-pendulum motion linked live with editable linear &amp; circular phasors, Vernier Callipers, Screw Gauge, and optics benches.</li>
+                <li><strong>Chemistry Lab</strong> — Custom burette/pipette volumetric titration and salt-analysis observation lab.</li>
+                <li><strong>Biology Lab</strong> — Interactive microscopy specimens and practical observation guides.</li>
+                <li><strong>Computer Lab &amp; 3D Motion Visualizer</strong> — Run Java, Python, or QBasic code in a customizable workbench, plus Three.js 3D mechanics visualizers.</li>
+              </ul>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                <MessageSquare className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+                <span>05. Community &amp; Contributor Hub</span>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <li><strong>Study Forum &amp; Study Material</strong> — Peer doubt resolution, curated encrypted note packs, and weekly contributor point rewards.</li>
+                <li><strong>Tool Mail &amp; Notifications</strong> — Direct, multi-recipient, self-archive, and public messages via @username or 5-char UID.</li>
+                <li><strong>Contributor Console</strong> — Publish exam-board &amp; class-specific subject lists, chapter syllabi, lab reactions, and equation packs straight to Exam Tracker.</li>
+              </ul>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                <Layers className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+                <span>06. Customization &amp; Device Modes</span>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <li><strong>Interactive Flip-Card Loader</strong> — Mosaic loading border customizable with random colors, digits, letters, playing cards, or emojis.</li>
+                <li><strong>Card Animations &amp; Lifecycle FX</strong> — Stack multiple ongoing card effects alongside card entrance &amp; exit transitions and custom glow palettes.</li>
+                <li><strong>Mobile Modals, Dual-Device Pairing &amp; Fullscreen</strong> — Pair two phones side-by-side for wide labs, use centered mobile modals, browser fullscreen, and custom hotkeys.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
       </main>
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-4 text-xs text-slate-500 dark:text-slate-400">

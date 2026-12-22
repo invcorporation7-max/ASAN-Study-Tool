@@ -96,9 +96,16 @@ import {
   calculatePlanQuote,
   calculateRepoOrAppQuote,
   CARD_ANIMATION_OPTIONS,
+  CARD_ENTRANCE_EFFECT_OPTIONS,
+  CARD_EXIT_EFFECT_OPTIONS,
+  CARD_EXTRA_SLOT_COST,
   CARD_FREE_ANIMATION_LIMIT,
   CARD_MAX_ANIMATION_LIMIT,
+  CARD_MAX_ONGOING_SLOTS,
   CARD_THIRD_ANIMATION_COST,
+  cardSlotEffectKey,
+  getOngoingCardAnimations,
+  getUnlockedCardSlotLimit,
   INFINITE_POINTS_SENTINEL,
   isCouponCurrentlyValid,
   isLoadingStyleUnlocked,
@@ -1718,8 +1725,16 @@ export async function handleInbuiltApiRequest<T>(
         }
       }
 
-      if (Array.isArray(body.cardAnimations) || body.unlockThirdCardAnimation) {
-        const allowedSet = new Set<string>(CARD_ANIMATION_OPTIONS.map((o) => o.id));
+      if (
+        Array.isArray(body.cardAnimations) ||
+        body.unlockThirdCardAnimation ||
+        body.unlockNextCardSlot
+      ) {
+        const allowedSet = new Set<string>([
+          ...CARD_ANIMATION_OPTIONS.map((o) => o.id),
+          ...CARD_ENTRANCE_EFFECT_OPTIONS.map((o) => o.id),
+          ...CARD_EXIT_EFFECT_OPTIONS.map((o) => o.id),
+        ]);
         const cleanAnims: string[] = [];
         if (Array.isArray(body.cardAnimations)) {
           for (const rawItem of body.cardAnimations) {
@@ -1734,32 +1749,47 @@ export async function handleInbuiltApiRequest<T>(
             throw new Error(`Maximum of ${CARD_MAX_ANIMATION_LIMIT} card animations can be active at once.`);
           }
         }
-        const wantsThird =
-          cleanAnims.length > CARD_FREE_ANIMATION_LIMIT || Boolean(body.unlockThirdCardAnimation);
-        if (wantsThird && !user.cardThirdAnimUnlocked) {
-          if (!body.unlockThirdCardAnimation) {
+        const currentEffects = parseUnlockedLoadingEffects(user.unlockedLoadingEffects);
+        const currentSlots = getUnlockedCardSlotLimit(user.cardThirdAnimUnlocked, currentEffects);
+        const ongoingCount = Array.isArray(body.cardAnimations)
+          ? getOngoingCardAnimations(cleanAnims).length
+          : 0;
+        const requestedPurchase = Boolean(body.unlockThirdCardAnimation || body.unlockNextCardSlot);
+        const extraSlotsNeeded = Math.max(
+          ongoingCount > currentSlots ? ongoingCount - currentSlots : 0,
+          requestedPurchase && currentSlots < CARD_MAX_ONGOING_SLOTS ? 1 : 0
+        );
+        if (extraSlotsNeeded > 0) {
+          if (currentSlots + extraSlotsNeeded > CARD_MAX_ONGOING_SLOTS) {
             throw new Error(
-              `Up to ${CARD_FREE_ANIMATION_LIMIT} card animations can be applied for free. Pay ${CARD_THIRD_ANIMATION_COST} points to unlock and apply a 3rd card animation.`
+              `Maximum of ${CARD_MAX_ONGOING_SLOTS} simultaneous ongoing card animations can be active at once.`
             );
           }
+          if (!requestedPurchase) {
+            throw new Error(
+              `You currently have ${currentSlots} card animation slots unlocked. Pay ${CARD_EXTRA_SLOT_COST} points to unlock slot #${currentSlots + 1}.`
+            );
+          }
+          const nextSlotLevel = Math.min(CARD_MAX_ONGOING_SLOTS, currentSlots + extraSlotsNeeded);
+          const baseSlotCost = extraSlotsNeeded * CARD_EXTRA_SLOT_COST;
           const cleanCode = String(body.couponCode || '').trim().toUpperCase();
           let cardCoupon: any = null;
           if (cleanCode) {
             cardCoupon = (store.coupons || []).find((c) => c.code.toUpperCase() === cleanCode);
             const chk = isCouponCurrentlyValid(cardCoupon, 'card_animations', {
-              subtotal: CARD_THIRD_ANIMATION_COST,
-              units: 1,
+              subtotal: baseSlotCost,
+              units: extraSlotsNeeded,
             });
             if (!chk.valid) throw new Error(chk.reason || 'Invalid coupon code.');
           }
           const cardQuote = calculateCustomizationQuote({
             targetScope: 'card_animations',
-            baseCost: CARD_THIRD_ANIMATION_COST,
+            baseCost: baseSlotCost,
             coupon: cardCoupon,
           });
           if (!user.infinitePoints && user.points < cardQuote.finalCost) {
             throw new Error(
-              `Insufficient points (${user.points} pts available). Unlocking a 3rd card animation costs ${cardQuote.finalCost} points.`
+              `Insufficient points (${user.points} pts available). Unlocking card animation slot #${nextSlotLevel} costs ${cardQuote.finalCost} points.`
             );
           }
           if (!user.infinitePoints && cardQuote.finalCost > 0) {
@@ -1767,25 +1797,25 @@ export async function handleInbuiltApiRequest<T>(
               store,
               user,
               -cardQuote.finalCost,
-              `Unlocked 3rd Card Animation Slot (-${cardQuote.finalCost} pts)`,
+              `Unlocked Card Animation Slot #${nextSlotLevel} (-${cardQuote.finalCost} pts)`,
               'customization'
             );
           }
           if (cardCoupon) cardCoupon.usedCount = (cardCoupon.usedCount || 0) + 1;
-          user.cardThirdAnimUnlocked = true;
+          if (nextSlotLevel >= 3) user.cardThirdAnimUnlocked = true;
+          const slotKey = cardSlotEffectKey(nextSlotLevel);
+          if (!currentEffects.includes(slotKey)) currentEffects.push(slotKey);
           const bonusKey =
             typeof body.bonusEffectKey === 'string' ? body.bonusEffectKey.trim().toLowerCase() : '';
           if (
             cardQuote.bogoEligible &&
             bonusKey &&
-            (bonusKey.startsWith('style:') || bonusKey.startsWith('fx:'))
+            (bonusKey.startsWith('style:') || bonusKey.startsWith('fx:')) &&
+            !currentEffects.includes(bonusKey)
           ) {
-            const list = parseUnlockedLoadingEffects(user.unlockedLoadingEffects);
-            if (!list.includes(bonusKey)) {
-              list.push(bonusKey);
-              user.unlockedLoadingEffects = JSON.stringify(list);
-            }
+            currentEffects.push(bonusKey);
           }
+          user.unlockedLoadingEffects = JSON.stringify(currentEffects);
         }
         if (Array.isArray(body.cardAnimations)) {
           user.cardAnimations = JSON.stringify(cleanAnims);

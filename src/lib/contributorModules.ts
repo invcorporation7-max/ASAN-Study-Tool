@@ -67,11 +67,227 @@ export interface ContributorSyllabusPack {
   subject: string;
   classLevel: string;
   chapters: string[];
+  entryKind?: 'chapters' | 'subject-list';
+  subjectsList?: string[];
   mode?: 'replace' | 'append';
   baseCatalogKey?: string;
   authorId?: number;
   authorUsername: string;
   createdAt: string;
+}
+
+export const BOARD_EXAM_PRESETS = [
+  'JEE Main(OBJECTIVE)',
+  'JEE Advanced(OBJECTIVE)',
+  'NEET UG(OBJECTIVE)',
+  'ISC(SUBJECTIVE)',
+  'CBSE(SUBJECTIVE)',
+  'ICSE(SUBJECTIVE)',
+  'ISC(PRACTICAL)',
+  'CBSE(PRACTICAL)',
+] as const;
+
+export function normalizeBoardExamKey(raw: string): string {
+  const s = (raw || '').trim().toLowerCase();
+  if (!s) return 'general';
+  if (s.includes('jee') && s.includes('adv')) return 'jee_advanced';
+  if (s.includes('jee')) return 'jee_main';
+  if (s.includes('neet')) return 'neet_ug';
+  if (s.includes('isc') && s.includes('pract')) return 'isc_practical';
+  if (s.includes('cbse') && s.includes('pract')) return 'cbse_practical';
+  if (s.includes('isc')) return 'isc';
+  if (s.includes('icse')) return 'icse';
+  if (s.includes('cbse')) return 'cbse';
+  return s.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+
+export const BUILTIN_BOARD_SUBJECT_TEMPLATES: Array<{
+  id: string;
+  boardOrExam: string;
+  classLevels: string[];
+  subjects: string[];
+}> = [
+  {
+    id: 'tpl-jee-main-pcm',
+    boardOrExam: 'JEE Main(OBJECTIVE)',
+    classLevels: ['11', '12'],
+    subjects: ['Physics', 'Chemistry', 'Mathematics'],
+  },
+  {
+    id: 'tpl-jee-adv-pcm',
+    boardOrExam: 'JEE Advanced(OBJECTIVE)',
+    classLevels: ['11', '12'],
+    subjects: ['Physics', 'Chemistry', 'Mathematics'],
+  },
+  {
+    id: 'tpl-neet-pcmb',
+    boardOrExam: 'NEET UG(OBJECTIVE)',
+    classLevels: ['11', '12'],
+    subjects: ['Physics', 'Chemistry', 'Biology', 'Mathematics'],
+  },
+  {
+    id: 'tpl-isc-11-12',
+    boardOrExam: 'ISC(SUBJECTIVE)',
+    classLevels: ['11', '12'],
+    subjects: [
+      'English',
+      'Physics',
+      'Chemistry',
+      'Mathematics',
+      'Biology',
+      'Computer Science',
+      'Economics',
+      'History',
+      'Geography',
+    ],
+  },
+  {
+    id: 'tpl-cbse-11-12',
+    boardOrExam: 'CBSE(SUBJECTIVE)',
+    classLevels: ['11', '12'],
+    subjects: [
+      'English',
+      'Physics',
+      'Chemistry',
+      'Mathematics',
+      'Biology',
+      'Computer Science',
+      'Economics',
+      'History',
+      'Geography',
+    ],
+  },
+  {
+    id: 'tpl-cbse-junior',
+    boardOrExam: 'CBSE(SUBJECTIVE)',
+    classLevels: ['3', '4', '5', '6', '7', '8', '9', '10'],
+    subjects: ['English', 'Mathematics', 'Science', 'Social Studies', 'Computer Science'],
+  },
+  {
+    id: 'tpl-icse-middle',
+    boardOrExam: 'ICSE(SUBJECTIVE)',
+    classLevels: ['3', '4', '5', '6', '7', '8', '9', '10'],
+    subjects: [
+      'English',
+      'Mathematics',
+      'Physics',
+      'Chemistry',
+      'Biology',
+      'History',
+      'Geography',
+      'Computer Science',
+      'Economics',
+      'Science',
+    ],
+  },
+  {
+    id: 'tpl-isc-practical',
+    boardOrExam: 'ISC(PRACTICAL)',
+    classLevels: ['11', '12'],
+    subjects: ['Physics', 'Chemistry', 'Biology', 'Computer Science'],
+  },
+  {
+    id: 'tpl-cbse-practical',
+    boardOrExam: 'CBSE(PRACTICAL)',
+    classLevels: ['11', '12'],
+    subjects: ['Physics', 'Chemistry', 'Biology', 'Computer Science'],
+  },
+];
+
+export function resolveEffectiveSubjectsForBoardAndClass(
+  boardOrExam: string,
+  classLevels: string[],
+  contribPacks: ContributorSyllabusPack[] = [],
+  customSubjects: string[] = []
+): string[] {
+  const targetBoardKey = normalizeBoardExamKey(boardOrExam);
+  const targetClasses = classLevels.length ? classLevels.map((c) => c.trim()) : ['11'];
+
+  // 1) Check contributed subject-list packs matching board & class (or 'All')
+  const matchedPacks = contribPacks.filter((p) => {
+    if (p.entryKind !== 'subject-list' || !Array.isArray(p.subjectsList) || p.subjectsList.length === 0) {
+      return false;
+    }
+    const pBoardKey = normalizeBoardExamKey(p.boardOrExam);
+    const boardMatches =
+      pBoardKey === targetBoardKey ||
+      (targetBoardKey !== 'general' &&
+        (pBoardKey.includes(targetBoardKey) || targetBoardKey.includes(pBoardKey)));
+    if (!boardMatches) return false;
+    const pCls = (p.classLevel || '').trim().toLowerCase();
+    return (
+      pCls === 'all' ||
+      targetClasses.some((c) => c.toLowerCase() === pCls) ||
+      pCls.split(/[,\s/]+/).some((part) => targetClasses.includes(part))
+    );
+  });
+
+  if (matchedPacks.length > 0) {
+    const replacePack = matchedPacks.find((p) => p.mode !== 'append');
+    const appendPacks = matchedPacks.filter((p) => p.mode === 'append');
+    const base = replacePack ? [...(replacePack.subjectsList || [])] : [];
+    const seen = new Set(base.map((s) => s.trim().toLowerCase()));
+    if (replacePack) {
+      for (const ap of appendPacks) {
+        for (const s of ap.subjectsList || []) {
+          const clean = s.trim();
+          if (clean && !seen.has(clean.toLowerCase())) {
+            seen.add(clean.toLowerCase());
+            base.push(clean);
+          }
+        }
+      }
+      return Array.from(new Set([...base, ...customSubjects]));
+    }
+  }
+
+  // 2) Fall back to built-in exam-board / class subject template
+  const tplMatches = BUILTIN_BOARD_SUBJECT_TEMPLATES.filter((tpl) => {
+    const tplKey = normalizeBoardExamKey(tpl.boardOrExam);
+    const boardMatch =
+      tplKey === targetBoardKey ||
+      (targetBoardKey !== 'general' &&
+        (tplKey.includes(targetBoardKey) || targetBoardKey.includes(tplKey)));
+    if (!boardMatch) return false;
+    return targetClasses.some((c) => tpl.classLevels.includes(c));
+  });
+
+  if (tplMatches.length > 0) {
+    const merged: string[] = [];
+    const seen = new Set<string>();
+    for (const m of tplMatches) {
+      for (const s of m.subjects) {
+        if (!seen.has(s.toLowerCase())) {
+          seen.add(s.toLowerCase());
+          merged.push(s);
+        }
+      }
+    }
+    // Also add any contributed chapter packs specifically targeting this board + class
+    for (const cp of contribPacks) {
+      if (cp.entryKind === 'subject-list') continue;
+      if (normalizeBoardExamKey(cp.boardOrExam) === targetBoardKey && targetClasses.includes(cp.classLevel)) {
+        if (cp.subject && !seen.has(cp.subject.toLowerCase())) {
+          seen.add(cp.subject.toLowerCase());
+          merged.push(cp.subject);
+        }
+      }
+    }
+    for (const cs of customSubjects) {
+      if (cs && !seen.has(cs.toLowerCase())) {
+        seen.add(cs.toLowerCase());
+        merged.push(cs);
+      }
+    }
+    return merged;
+  }
+
+  // 3) Fallback standard subjects + contributed/custom subjects
+  const defaults =
+    targetClasses.every((c) => Number(c) >= 11)
+      ? ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'English', 'Computer Science', 'Economics']
+      : ['English', 'Mathematics', 'Science', 'Social Studies', 'Physics', 'Chemistry', 'Biology', 'Computer Science'];
+  return Array.from(new Set([...defaults, ...customSubjects]));
 }
 
 export type PhysicsApparatusTarget =

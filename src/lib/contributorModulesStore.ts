@@ -168,23 +168,53 @@ export function sanitizeContributorModuleItem<K extends ContributorModuleKind>(
 
   if (kind === 'syllabusPacks') {
     const title = clampStr(raw.title, 160);
-    const subject = clampStr(raw.subject, 80);
+    const entryKind: 'chapters' | 'subject-list' =
+      raw.entryKind === 'subject-list' ? 'subject-list' : 'chapters';
+    const boardOrExam = clampStr(raw.boardOrExam, 80, 'CBSE(SUBJECTIVE)');
     const classLevel = clampStr(raw.classLevel, 40, '11');
+    const packMode: 'replace' | 'append' = raw.mode === 'append' ? 'append' : 'replace';
+    const baseCatalogKey = clampStr(raw.baseCatalogKey, 120);
+
+    if (entryKind === 'subject-list') {
+      const subjectsList = Array.isArray(raw.subjectsList)
+        ? raw.subjectsList.map((s) => clampStr(s, 80)).filter(Boolean).slice(0, 60)
+        : [];
+      if (!title || subjectsList.length === 0) {
+        throw new Error('Subject list pack requires a title and at least one subject.');
+      }
+      const pack: ContributorSyllabusPack = {
+        id,
+        title,
+        boardOrExam,
+        subject: clampStr(raw.subject, 80, subjectsList[0] || 'All Subjects'),
+        classLevel,
+        chapters: [],
+        entryKind: 'subject-list',
+        subjectsList,
+        mode: packMode,
+        ...(baseCatalogKey ? { baseCatalogKey } : {}),
+        authorId: actor.id,
+        authorUsername: actor.username,
+        createdAt: now,
+      };
+      return pack as ContributorModulesBundle[K][number];
+    }
+
+    const subject = clampStr(raw.subject, 80);
     const chapters = Array.isArray(raw.chapters)
       ? raw.chapters.map((c) => clampStr(c, 160)).filter(Boolean).slice(0, 120)
       : [];
     if (!title || !subject || chapters.length === 0) {
       throw new Error('Syllabus pack requires a title, subject, and at least one chapter.');
     }
-    const packMode: 'replace' | 'append' = raw.mode === 'append' ? 'append' : 'replace';
-    const baseCatalogKey = clampStr(raw.baseCatalogKey, 120);
     const pack: ContributorSyllabusPack = {
       id,
       title,
-      boardOrExam: clampStr(raw.boardOrExam, 80, 'CBSE / ISC'),
+      boardOrExam,
       subject,
       classLevel,
       chapters,
+      entryKind: 'chapters',
       mode: packMode,
       ...(baseCatalogKey ? { baseCatalogKey } : {}),
       authorId: actor.id,

@@ -221,6 +221,11 @@ import {
   getProjectionRoomInfo,
 } from './src/realtime/projectionWs.ts';
 import {
+  attachDevicePairWebSocketServer,
+  createPairRoom,
+  getPairRoomInfo,
+} from './src/realtime/pairWs.ts';
+import {
   createLedgerStudySession,
   deleteLedgerExam,
   deleteLedgerStudySession,
@@ -368,6 +373,26 @@ async function startServer() {
 
   app.get('/api/projection/:code', (req, res) => {
     const info = getProjectionRoomInfo(String(req.params.code || '').toUpperCase());
+    if (!info.exists) {
+      return res.status(404).json({ exists: false });
+    }
+    return res.json(info);
+  });
+
+  // --- DUAL-DEVICE SPLIT PAIRING FOR ELITE LABS ---
+  app.post('/api/pair/create', (_req, res) => {
+    try {
+      const room = createPairRoom();
+      return res.status(201).json(room);
+    } catch (error) {
+      return res.status(503).json({
+        error: error instanceof Error ? error.message : 'Unable to create pairing room.',
+      });
+    }
+  });
+
+  app.get('/api/pair/:code', (req, res) => {
+    const info = getPairRoomInfo(String(req.params.code || '').toUpperCase());
     if (!info.exists) {
       return res.status(404).json({ exists: false });
     }
@@ -1064,6 +1089,7 @@ async function startServer() {
         visualEffectSecondaryColor,
         cardAnimations,
         unlockThirdCardAnimation,
+        unlockNextCardSlot,
         bio,
         studyGoal,
         profileStatus,
@@ -1124,6 +1150,7 @@ async function startServer() {
           : {}),
         ...(Array.isArray(cardAnimations) ? { cardAnimations } : {}),
         ...(typeof unlockThirdCardAnimation === 'boolean' ? { unlockThirdCardAnimation } : {}),
+        ...(typeof unlockNextCardSlot === 'boolean' ? { unlockNextCardSlot } : {}),
         ...(typeof bio === 'string' ? { bio } : {}),
         ...(typeof studyGoal === 'string' ? { studyGoal } : {}),
         ...(typeof profileStatus === 'string' ? { profileStatus } : {}),
@@ -4974,6 +5001,7 @@ except Exception:
   attachForumWebSocketServer(httpServer);
   attachWhiteboardWebSocketServer(httpServer);
   attachProjectionWebSocketServer(httpServer);
+  attachDevicePairWebSocketServer(httpServer);
   attachAsanPaperWebSocketServer(httpServer, { wsPath: '/ws/asan-paper' });
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`ASAN-Study_tool server running on http://0.0.0.0:${PORT}`);

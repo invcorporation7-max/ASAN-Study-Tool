@@ -33,7 +33,6 @@ export const FloatingFullscreenExit: React.FC<FloatingFullscreenExitProps> = ({ 
     origY: number;
     moved: boolean;
   } | null>(null);
-  const suppressClickRef = useRef(false);
 
   const [isDragging, setIsDragging] = useState(false);
   const [pos, setPos] = useState<Pos>(() => {
@@ -71,18 +70,16 @@ export const FloatingFullscreenExit: React.FC<FloatingFullscreenExitProps> = ({ 
     return () => window.removeEventListener('resize', syncClampedPosition);
   }, [syncClampedPosition]);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handleDragHandlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    // Never capture pointer presses originating from the Exit button itself
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('button')) return;
+
     const el = pillRef.current;
     if (!el) return;
 
     e.preventDefault();
-    try {
-      el.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore if capture is unavailable
-    }
-
     dragStateRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -91,7 +88,6 @@ export const FloatingFullscreenExit: React.FC<FloatingFullscreenExitProps> = ({ 
       origY: pos.y,
       moved: false,
     };
-    setIsDragging(true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -100,12 +96,19 @@ export const FloatingFullscreenExit: React.FC<FloatingFullscreenExitProps> = ({ 
 
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
+    const el = pillRef.current;
+
     if (!drag.moved && Math.hypot(dx, dy) > 4) {
       drag.moved = true;
+      setIsDragging(true);
+      try {
+        el?.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if capture is unavailable
+      }
     }
     if (!drag.moved) return;
 
-    const el = pillRef.current;
     const width = el?.offsetWidth || 168;
     const height = el?.offsetHeight || 40;
     setPos(
@@ -135,10 +138,6 @@ export const FloatingFullscreenExit: React.FC<FloatingFullscreenExitProps> = ({ 
     }
 
     if (drag.moved) {
-      suppressClickRef.current = true;
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 40);
       const width = el?.offsetWidth || 168;
       const height = el?.offsetHeight || 40;
       const dx = e.clientX - drag.startX;
@@ -163,7 +162,7 @@ export const FloatingFullscreenExit: React.FC<FloatingFullscreenExitProps> = ({ 
   return (
     <div
       ref={pillRef}
-      onPointerDown={handlePointerDown}
+      onPointerDown={handleDragHandlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
@@ -171,8 +170,8 @@ export const FloatingFullscreenExit: React.FC<FloatingFullscreenExitProps> = ({ 
         left: `${pos.x}px`,
         top: `${pos.y}px`,
       }}
-      title="Drag to move · Click Exit Fullscreen to restore navigation"
-      className={`no-print fixed z-[65] inline-flex items-center gap-1 rounded-xl border border-slate-300/90 dark:border-slate-700/90 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-1.5 py-1 shadow-xl select-none touch-none ${
+      title="Drag grip to move · Click Exit Fullscreen to restore navigation"
+      className={`no-print fixed z-[80] inline-flex items-center gap-1 rounded-xl border border-slate-300/90 dark:border-slate-700/90 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-1.5 py-1 shadow-xl select-none touch-none ${
         isDragging ? 'cursor-grabbing ring-2 ring-blue-500/40 shadow-2xl' : 'cursor-grab'
       }`}
     >
@@ -184,12 +183,11 @@ export const FloatingFullscreenExit: React.FC<FloatingFullscreenExitProps> = ({ 
       </span>
       <button
         type="button"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+        }}
         onClick={(e) => {
-          if (suppressClickRef.current) {
-            e.preventDefault();
-            e.stopPropagation();
-            return;
-          }
+          e.stopPropagation();
           onExit();
         }}
         aria-label="Exit App Fullscreen"

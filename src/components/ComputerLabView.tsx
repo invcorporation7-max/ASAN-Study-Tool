@@ -112,6 +112,8 @@ import {
   matchesScopedStudioShortcut,
 } from '../lib/workspacePrefs';
 import type { ComputerLabComponentId, ComputerLabLayoutPrefs } from '../types';
+import { useDevicePairSync } from '../lib/devicePairSync';
+import { DualDeviceSplitShell } from './DualDeviceSplitShell';
 
 type SectionId = '01' | '02' | 'debug' | '03' | '04' | '05' | '06';
 type LabSubView = 'home' | 'workbench' | 'progress' | SectionId | 'docs' | 'save' | 'share';
@@ -304,6 +306,75 @@ export const ComputerLabView: React.FC = () => {
       activeWorkspace?.items[0],
     [activeWorkspace]
   );
+
+  const compPairController = useDevicePairSync({
+    appKey: 'computer-lab',
+    getSnapshot: () => ({
+      activeView,
+      activeWsId,
+      activeClassId,
+      item: activeItem
+        ? {
+            id: activeItem.id,
+            language: activeItem.language,
+            questionText: activeItem.questionText,
+            sampleInputText: activeItem.sampleInputText,
+            programsByClass: activeItem.programsByClass,
+            executedOutput: activeItem.executedOutput,
+            outputText: activeItem.outputText,
+          }
+        : null,
+    }),
+    applySnapshot: (snap) => {
+      if (!snap || typeof snap !== 'object') return;
+      if (snap.activeView && VALID_SUBVIEWS.includes(snap.activeView)) {
+        setActiveView(snap.activeView);
+      }
+      if (snap.activeClassId) {
+        setActiveClassId(snap.activeClassId);
+      }
+      if (snap.item && snap.item.id) {
+        setWorkspaces((prev) =>
+          prev.map((ws) => {
+            if (ws.id !== activeWsId && !ws.items.some((it) => it.id === snap.item!.id)) {
+              return ws;
+            }
+            return {
+              ...ws,
+              items: ws.items.map((it) =>
+                it.id === snap.item!.id
+                  ? {
+                      ...it,
+                      language: snap.item!.language ?? it.language,
+                      questionText: snap.item!.questionText ?? it.questionText,
+                      sampleInputText: snap.item!.sampleInputText ?? it.sampleInputText,
+                      programsByClass: snap.item!.programsByClass ?? it.programsByClass,
+                      executedOutput:
+                        snap.item!.executedOutput !== undefined
+                          ? snap.item!.executedOutput
+                          : it.executedOutput,
+                      outputText: snap.item!.outputText ?? it.outputText,
+                    }
+                  : it
+              ),
+            };
+          })
+        );
+      }
+    },
+    stateDeps: [
+      activeView,
+      activeWsId,
+      activeClassId,
+      activeItem?.id,
+      activeItem?.language,
+      activeItem?.questionText,
+      activeItem?.sampleInputText,
+      activeItem?.programsByClass,
+      activeItem?.executedOutput,
+      activeItem?.outputText,
+    ],
+  });
 
   useEffect(() => {
     if (activeItem) {
@@ -1271,6 +1342,13 @@ public class ${clsName} {
           )}
         </div>
       </div>
+
+      <DualDeviceSplitShell
+        controller={compPairController}
+        labTitle="Computer Practical Lab"
+        leftHalfLabel="Program Editor & Input"
+        rightHalfLabel="Output Console & IPO"
+      />
 
       {/* Inline New Workspace Creator */}
       {creatingWs && (
@@ -2826,6 +2904,7 @@ public class ${clsName} {
                 )}
 
                 {/* Code Editor Card with Legend-Matched Token Highlighting */}
+                {compPairController.half !== 'right' && (
                 <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3.5 py-2 text-xs">
                     <span className="font-mono font-bold text-slate-100">
@@ -2902,6 +2981,7 @@ public class ${clsName} {
                     }
                   />
                 </div>
+                )}
 
                 {labMode === 'learning' && showInlineIpo && (compLayout.items['dry-run']?.visible ?? true) && (
                   <IpoDebuggerPanel
@@ -2918,7 +2998,7 @@ public class ${clsName} {
               </div>
 
               {/* Stacked Execute Program Console Card directly below Editor (Hidden during Exam Phase 1 & auto-generators locked in Exam) */}
-              {labMode !== 'exam' && (compLayout.items['console-io']?.visible ?? true) && (
+              {compPairController.half !== 'left' && labMode !== 'exam' && (compLayout.items['console-io']?.visible ?? true) && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -3088,7 +3168,8 @@ public class ${clsName} {
           {labMode === 'learning' && activeSecIndex === 'debug' && currentClass && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <div className="lg:col-span-5 space-y-2">
+                {compPairController.half !== 'right' && (
+                <div className={`${compPairController.half === 'left' ? 'lg:col-span-12' : 'lg:col-span-5'} space-y-2`}>
                   <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 shadow-sm">
                     <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3.5 py-2 text-xs">
                       <span className="font-mono font-bold text-slate-100">
@@ -3241,8 +3322,10 @@ public class ${clsName} {
                     </div>
                   </div>
                 </div>
+                )}
 
-                <div className="lg:col-span-7">
+                {compPairController.half !== 'left' && (
+                <div className={`${compPairController.half === 'right' ? 'lg:col-span-12' : 'lg:col-span-7'}`}>
                   <IpoDebuggerPanel
                     report={ipoReport}
                     activeStepIdx={debugStepIdx}
@@ -3254,6 +3337,7 @@ public class ${clsName} {
                     onFocusLine={(ln) => setFocusEditorLine(ln)}
                   />
                 </div>
+                )}
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">

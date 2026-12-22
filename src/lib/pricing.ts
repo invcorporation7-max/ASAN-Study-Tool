@@ -12,10 +12,12 @@ export const ELITE_ANNUAL_TOTAL = ELITE_MONTHLY_BASE * 11 + PLAN_PLATFORM_FEE; /
 export const INFINITE_POINTS_SENTINEL = 999999999;
 
 export const CARD_FREE_ANIMATION_LIMIT = 2;
-export const CARD_MAX_ANIMATION_LIMIT = 3;
 export const CARD_THIRD_ANIMATION_COST = 20;
+export const CARD_EXTRA_SLOT_COST = 20;
+export const CARD_MAX_ONGOING_SLOTS = 11;
+export const CARD_MAX_ANIMATION_LIMIT = 15;
 
-export type CardAnimationId =
+export type CardOngoingAnimationId =
   | 'glow'
   | 'shine'
   | 'float'
@@ -24,10 +26,30 @@ export type CardAnimationId =
   | 'shimmer'
   | 'tilt'
   | 'breathe'
-  | 'corner-spark';
+  | 'corner-spark'
+  | 'neon-trace'
+  | 'glass-sheen';
+
+export type CardEntranceEffectId =
+  | 'enter-fade-rise'
+  | 'enter-scale-pop'
+  | 'enter-slide-left'
+  | 'enter-flip-in'
+  | 'enter-blur-focus';
+
+export type CardExitEffectId =
+  | 'exit-fade-drop'
+  | 'exit-scale-shrink'
+  | 'exit-slide-right'
+  | 'exit-flip-out';
+
+export type CardAnimationId =
+  | CardOngoingAnimationId
+  | CardEntranceEffectId
+  | CardExitEffectId;
 
 export const CARD_ANIMATION_OPTIONS: {
-  id: CardAnimationId;
+  id: CardOngoingAnimationId;
   name: string;
   tagline: string;
   description: string;
@@ -86,9 +108,131 @@ export const CARD_ANIMATION_OPTIONS: {
     tagline: 'Architectural Brackets',
     description: 'Crisp illuminated corner highlights framing your active study cards.',
   },
+  {
+    id: 'neon-trace',
+    name: 'Dual Edge Tracer',
+    tagline: 'Crisp Perimeter Orbit',
+    description: 'Clean hairline accent highlight gliding along top and bottom card borders.',
+  },
+  {
+    id: 'glass-sheen',
+    name: 'Frosted Ribbon Sheen',
+    tagline: 'Translucent Gloss Edge',
+    description: 'Subtle glassmorphism highlight band framing interactive cards.',
+  },
 ];
 
-const VALID_CARD_ANIMATION_SET = new Set<string>(CARD_ANIMATION_OPTIONS.map((o) => o.id));
+export const CARD_ENTRANCE_EFFECT_OPTIONS: {
+  id: CardEntranceEffectId;
+  name: string;
+  tagline: string;
+  description: string;
+}[] = [
+  {
+    id: 'enter-fade-rise',
+    name: 'Fade & Rise',
+    tagline: 'Smooth Vertical Entrance',
+    description: 'Cards fade in gracefully and settle upward whenever opening a section or panel.',
+  },
+  {
+    id: 'enter-scale-pop',
+    name: 'Elastic Scale Pop',
+    tagline: 'Crisp Focal Pop',
+    description: 'Snappy micro-zoom entrance with controlled spring settle across cards.',
+  },
+  {
+    id: 'enter-slide-left',
+    name: 'Cascade Slide In',
+    tagline: 'Leading Edge Glide',
+    description: 'Cards sweep cleanly in from the side when navigating between views.',
+  },
+  {
+    id: 'enter-flip-in',
+    name: '3D Perspective Unfold',
+    tagline: 'Tactile Card Reveal',
+    description: 'Gentle 3D card unfold along the horizontal axis on mount.',
+  },
+  {
+    id: 'enter-blur-focus',
+    name: 'Optical Crisp Focus',
+    tagline: 'Focal Lens Snap',
+    description: 'Cards transition smoothly from soft defocus into sharp high-contrast clarity.',
+  },
+];
+
+export const CARD_EXIT_EFFECT_OPTIONS: {
+  id: CardExitEffectId;
+  name: string;
+  tagline: string;
+  description: string;
+}[] = [
+  {
+    id: 'exit-fade-drop',
+    name: 'Fade & Drop',
+    tagline: 'Gentle Dismiss Motion',
+    description: 'Cards softly fade downward when transitioning away to another page.',
+  },
+  {
+    id: 'exit-scale-shrink',
+    name: 'Compact Shrink Out',
+    tagline: 'Focal Recess Exit',
+    description: 'Cards tuck cleanly inward before the view gateway switches.',
+  },
+  {
+    id: 'exit-slide-right',
+    name: 'Trailing Glide Out',
+    tagline: 'Horizontal Dismiss',
+    description: 'Cards glide smoothly toward the trailing edge on view exit.',
+  },
+  {
+    id: 'exit-flip-out',
+    name: '3D Fold Away',
+    tagline: 'Perspective Close',
+    description: 'Quick 3D perspective fold out as cards clear the viewport.',
+  },
+];
+
+const VALID_CARD_ANIMATION_SET = new Set<string>([
+  ...CARD_ANIMATION_OPTIONS.map((o) => o.id),
+  ...CARD_ENTRANCE_EFFECT_OPTIONS.map((o) => o.id),
+  ...CARD_EXIT_EFFECT_OPTIONS.map((o) => o.id),
+]);
+
+export function isCardEntranceId(id: string): boolean {
+  return id.startsWith('enter-');
+}
+
+export function isCardExitId(id: string): boolean {
+  return id.startsWith('exit-');
+}
+
+export function getOngoingCardAnimations(anims: string[]): CardOngoingAnimationId[] {
+  return anims.filter(
+    (id) => !isCardEntranceId(id) && !isCardExitId(id)
+  ) as CardOngoingAnimationId[];
+}
+
+export function getUnlockedCardSlotLimit(
+  cardThirdAnimUnlocked?: boolean | null,
+  unlockedEffects?: string[] | null
+): number {
+  let limit = cardThirdAnimUnlocked ? 3 : CARD_FREE_ANIMATION_LIMIT;
+  if (Array.isArray(unlockedEffects)) {
+    for (const rawKey of unlockedEffects) {
+      const k = String(rawKey || '').trim().toLowerCase();
+      if (k === 'cardslot:unlimited' || k === 'cardslot:all') {
+        return CARD_MAX_ONGOING_SLOTS;
+      }
+      if (k.startsWith('cardslot:')) {
+        const n = Number(k.slice('cardslot:'.length));
+        if (Number.isFinite(n) && n >= 3) {
+          limit = Math.max(limit, Math.min(CARD_MAX_ONGOING_SLOTS, Math.round(n)));
+        }
+      }
+    }
+  }
+  return limit;
+}
 
 export function getDefaultCardAnimations(plan?: string | null, role?: string | null): CardAnimationId[] {
   if (plan === 'elite') return ['glow', 'shine'];
@@ -143,6 +287,10 @@ export function transitionEffectKey(effectId: string): string {
   return `fx:${effectId.trim().toLowerCase()}`;
 }
 
+export function cardSlotEffectKey(slotCount: number): string {
+  return `cardslot:${Math.max(3, Math.min(CARD_MAX_ONGOING_SLOTS, Math.round(slotCount)))}`;
+}
+
 export function parseUnlockedLoadingEffects(raw: unknown): string[] {
   let list: unknown[] | null = null;
   if (Array.isArray(raw)) {
@@ -161,7 +309,10 @@ export function parseUnlockedLoadingEffects(raw: unknown): string[] {
   const out: string[] = [];
   for (const item of list) {
     const key = String(item || '').trim().toLowerCase();
-    if ((key.startsWith('style:') || key.startsWith('fx:')) && !out.includes(key)) {
+    if (
+      (key.startsWith('style:') || key.startsWith('fx:') || key.startsWith('cardslot:')) &&
+      !out.includes(key)
+    ) {
       out.push(key);
     }
   }

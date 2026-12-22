@@ -596,6 +596,171 @@ html.dark .asan-card-fx-shine::after {
   animation: asan-corner-spark-drift 3.6s ease-in-out infinite;
 }
 
+@keyframes asan-neon-trace-orbit {
+  0%, 100% {
+    box-shadow: inset 0 2px 0 0 var(--asan-fx-primary, rgba(37, 99, 235, 0.5)),
+      inset 0 -1px 0 0 transparent;
+  }
+  50% {
+    box-shadow: inset 0 1px 0 0 transparent,
+      inset 0 -2px 0 0 var(--asan-fx-secondary, rgba(56, 189, 248, 0.65));
+  }
+}
+
+/* Dual Edge Tracer */
+.asan-anim-neon-trace .asan-shine-zone .asan-card-hover,
+.asan-anim-neon-trace .asan-shine-zone .asan-app-card,
+.asan-anim-neon-trace .asan-shine-zone .asan-card-tile,
+.asan-anim-neon-trace .asan-shine-zone [data-app-card="true"],
+.asan-anim-neon-trace .asan-stat-card,
+.asan-anim-neon-trace .asan-tool-top-card,
+.asan-card-fx-neon-trace {
+  animation: asan-neon-trace-orbit 3.2s ease-in-out infinite;
+}
+
+/* Frosted Ribbon Sheen */
+.asan-anim-glass-sheen .asan-shine-zone .asan-card-hover,
+.asan-anim-glass-sheen .asan-shine-zone .asan-app-card,
+.asan-anim-glass-sheen .asan-shine-zone .asan-card-tile,
+.asan-anim-glass-sheen .asan-shine-zone [data-app-card="true"],
+.asan-anim-glass-sheen .asan-stat-card,
+.asan-anim-glass-sheen .asan-tool-top-card,
+.asan-card-fx-glass-sheen {
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.45),
+    0 8px 22px -12px var(--asan-fx-glow-soft, rgba(59, 130, 246, 0.28));
+  backdrop-filter: blur(6px);
+}
+
+/* Card Entrance & Exit Animations */
+@keyframes asan-card-enter-fade-rise {
+  0% { opacity: 0; transform: translateY(14px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes asan-card-enter-scale-pop {
+  0% { opacity: 0; transform: scale(0.93); }
+  70% { opacity: 1; transform: scale(1.015); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes asan-card-enter-slide-left {
+  0% { opacity: 0; transform: translateX(-18px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes asan-card-enter-flip-in {
+  0% { opacity: 0; transform: perspective(700px) rotateX(-12deg) translateY(8px); }
+  100% { opacity: 1; transform: perspective(700px) rotateX(0deg) translateY(0); }
+}
+@keyframes asan-card-enter-blur-focus {
+  0% { opacity: 0; filter: blur(6px); transform: scale(0.98); }
+  100% { opacity: 1; filter: blur(0); transform: scale(1); }
+}
+
+@keyframes asan-card-exit-fade-drop {
+  0% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(12px); }
+}
+@keyframes asan-card-exit-scale-shrink {
+  0% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.93); }
+}
+@keyframes asan-card-exit-slide-right {
+  0% { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(18px); }
+}
+@keyframes asan-card-exit-flip-out {
+  0% { opacity: 1; transform: perspective(700px) rotateX(0deg); }
+  100% { opacity: 0; transform: perspective(700px) rotateX(12deg) translateY(6px); }
+}
+
+.asan-anim-enter-fade-rise.asan-cards-entering .asan-shine-zone .asan-card-hover,
+.asan-anim-enter-fade-rise.asan-cards-entering .asan-shine-zone .asan-app-card,
+.asan-anim-enter-fade-rise.asan-cards-entering .asan-shine-zone .asan-card-tile,
+.asan-anim-enter-fade-rise.asan-cards-entering .asan-shine-zone [data-app-card="true"],
+.asan-anim-enter-fade-rise.asan-cards-entering .asan-stat-card,
+.asan-anim-enter-fade-rise.asan-cards-entering .asan-tool-top-card,
+.asan-card-fx-enter-fade-rise {
+  animation: asan-card-enter-fade-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+
+.asan-anim-enter-scale-pop.asan-cards-entering .asan-shine-zone .asan-card-hover,
+.asan-anim-enter-scale-pop.asan-cards-entering .asan-shine-zone .asan-app-card,
+.asan-anim-enter-scale-pop.asan-cards-entering .asan-shine-zone .asan-card-tile,
+.asan-anim-enter-scale-pop.asan-cards-entering .asan-shine-zone [data-app-card="true"],
+.asan-anim-enter-scale-pop.asan-cards-entering .asan-stat-card,
+.asan-anim-enter-scale-pop.asan-cards-entering .asan-tool-top-card,
+.asan-card-fx-enter-scale-pop {
+  animation: asan-card-enter-scale-pop 0.38s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+
+.asan-anim-enter-slide-left.asan-cards-entering .asan-shine-zone .asan-card-hover,
+.asan-anim-enter-slide-left.asan-cards-entering .asan-shine-zone .asan-app-card,
+.asan-anim-enter-slide-left.asan-cards-entering .asan-shine-zone .asan-card-tile,
+.asan-anim-enter-slide-left.asan-cards-entering .asan-shine-zone [data-app-card="true"],
+.asan-anim-enter-slide-left.asan-cards-entering .asan-stat-card,
+.asan-anim-enter-slide-left.asan-cards-entering .asan-tool-top-card,
+.asan-card-fx-enter-slide-left {
+  animation: asan-card-enter-slide-left 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+
+.asan-anim-enter-flip-in.asan-cards-entering .asan-shine-zone .asan-card-hover,
+.asan-anim-enter-flip-in.asan-cards-entering .asan-shine-zone .asan-app-card,
+.asan-anim-enter-flip-in.asan-cards-entering .asan-shine-zone .asan-card-tile,
+.asan-anim-enter-flip-in.asan-cards-entering .asan-shine-zone [data-app-card="true"],
+.asan-anim-enter-flip-in.asan-cards-entering .asan-stat-card,
+.asan-anim-enter-flip-in.asan-cards-entering .asan-tool-top-card,
+.asan-card-fx-enter-flip-in {
+  animation: asan-card-enter-flip-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+
+.asan-anim-enter-blur-focus.asan-cards-entering .asan-shine-zone .asan-card-hover,
+.asan-anim-enter-blur-focus.asan-cards-entering .asan-shine-zone .asan-app-card,
+.asan-anim-enter-blur-focus.asan-cards-entering .asan-shine-zone .asan-card-tile,
+.asan-anim-enter-blur-focus.asan-cards-entering .asan-shine-zone [data-app-card="true"],
+.asan-anim-enter-blur-focus.asan-cards-entering .asan-stat-card,
+.asan-anim-enter-blur-focus.asan-cards-entering .asan-tool-top-card,
+.asan-card-fx-enter-blur-focus {
+  animation: asan-card-enter-blur-focus 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+
+.asan-anim-exit-fade-drop.asan-cards-exiting .asan-shine-zone .asan-card-hover,
+.asan-anim-exit-fade-drop.asan-cards-exiting .asan-shine-zone .asan-app-card,
+.asan-anim-exit-fade-drop.asan-cards-exiting .asan-shine-zone .asan-card-tile,
+.asan-anim-exit-fade-drop.asan-cards-exiting .asan-shine-zone [data-app-card="true"],
+.asan-anim-exit-fade-drop.asan-cards-exiting .asan-stat-card,
+.asan-anim-exit-fade-drop.asan-cards-exiting .asan-tool-top-card,
+.asan-card-fx-exit-fade-drop {
+  animation: asan-card-exit-fade-drop 0.26s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+}
+
+.asan-anim-exit-scale-shrink.asan-cards-exiting .asan-shine-zone .asan-card-hover,
+.asan-anim-exit-scale-shrink.asan-cards-exiting .asan-shine-zone .asan-app-card,
+.asan-anim-exit-scale-shrink.asan-cards-exiting .asan-shine-zone .asan-card-tile,
+.asan-anim-exit-scale-shrink.asan-cards-exiting .asan-shine-zone [data-app-card="true"],
+.asan-anim-exit-scale-shrink.asan-cards-exiting .asan-stat-card,
+.asan-anim-exit-scale-shrink.asan-cards-exiting .asan-tool-top-card,
+.asan-card-fx-exit-scale-shrink {
+  animation: asan-card-exit-scale-shrink 0.24s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+}
+
+.asan-anim-exit-slide-right.asan-cards-exiting .asan-shine-zone .asan-card-hover,
+.asan-anim-exit-slide-right.asan-cards-exiting .asan-shine-zone .asan-app-card,
+.asan-anim-exit-slide-right.asan-cards-exiting .asan-shine-zone .asan-card-tile,
+.asan-anim-exit-slide-right.asan-cards-exiting .asan-shine-zone [data-app-card="true"],
+.asan-anim-exit-slide-right.asan-cards-exiting .asan-stat-card,
+.asan-anim-exit-slide-right.asan-cards-exiting .asan-tool-top-card,
+.asan-card-fx-exit-slide-right {
+  animation: asan-card-exit-slide-right 0.26s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+}
+
+.asan-anim-exit-flip-out.asan-cards-exiting .asan-shine-zone .asan-card-hover,
+.asan-anim-exit-flip-out.asan-cards-exiting .asan-shine-zone .asan-app-card,
+.asan-anim-exit-flip-out.asan-cards-exiting .asan-shine-zone .asan-card-tile,
+.asan-anim-exit-flip-out.asan-cards-exiting .asan-shine-zone [data-app-card="true"],
+.asan-anim-exit-flip-out.asan-cards-exiting .asan-stat-card,
+.asan-anim-exit-flip-out.asan-cards-exiting .asan-tool-top-card,
+.asan-card-fx-exit-flip-out {
+  animation: asan-card-exit-flip-out 0.26s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+}
+
 /* Scoped Pro Active: Hover glow on .asan-shine-zone cards + Stat number views + Tool top cards + User Info cards */
 .asan-plan-pro .asan-shine-zone .asan-card-hover:hover,
 .asan-plan-pro .asan-shine-zone .asan-app-card:hover,
@@ -1564,5 +1729,82 @@ html.dark .cad-slider {
 .ues-subsection-root ::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
+
+/* ============================================================================
+   ASAN v1.17: Completed Greeting Glow, 3D Loading Flip Cards & Mobile Touch UX
+   ============================================================================ */
+@keyframes asan-greeting-glow-pulse {
+  0% {
+    text-shadow:
+      0 0 10px rgba(255, 255, 255, 0.55),
+      0 0 24px rgba(56, 189, 248, 0.5);
+    filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.45));
+  }
+  50% {
+    text-shadow:
+      0 0 18px rgba(255, 255, 255, 0.92),
+      0 0 42px rgba(56, 189, 248, 0.85),
+      0 0 72px rgba(99, 102, 241, 0.65);
+    filter: drop-shadow(0 0 28px rgba(125, 211, 252, 0.85));
+  }
+  100% {
+    text-shadow:
+      0 0 12px rgba(255, 255, 255, 0.72),
+      0 0 28px rgba(56, 189, 248, 0.65);
+    filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.55));
+  }
+}
+
+.asan-greeting-glow {
+  animation: asan-greeting-glow-pulse 1.5s ease-in-out infinite;
+  transition: text-shadow 300ms ease, filter 300ms ease, transform 300ms ease;
+  transform: scale(1.02);
+}
+
+.asan-flip-card {
+  perspective: 800px;
+}
+
+.asan-flip-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.asan-flip-card[data-flipped='true'] .asan-flip-card-inner {
+  transform: rotateY(180deg);
+}
+
+.asan-flip-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.asan-flip-card-back {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asan-greeting-glow {
+    animation: none;
+    text-shadow: 0 0 18px rgba(125, 211, 252, 0.75);
+    transform: none;
+  }
+  .asan-flip-card-inner {
+    transition-duration: 120ms;
+  }
+}
+
+@media (max-width: 767px) {
+  .asan-mobile-touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 
 

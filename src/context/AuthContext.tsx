@@ -197,6 +197,7 @@ interface AuthContextValue {
     visualEffectSecondaryColor?: string;
     cardAnimations?: string[];
     unlockThirdCardAnimation?: boolean;
+    unlockNextCardSlot?: boolean;
     bio?: string;
     studyGoal?: string;
     profileStatus?: string;
@@ -831,6 +832,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       visualEffectSecondaryColor?: string;
       cardAnimations?: string[];
       unlockThirdCardAnimation?: boolean;
+      unlockNextCardSlot?: boolean;
       bio?: string;
       studyGoal?: string;
       profileStatus?: string;

@@ -39,7 +39,9 @@ export type WorkspaceStateKey =
   | 'weather_prefs'
   | 'calendar_nav_mode'
   | 'sidenav_view_mode'
-  | 'study_pulse_state';
+  | 'hide_fullscreen_exit'
+  | 'study_pulse_state'
+  | 'tuition_planner_state';
 
 export const WORKSPACE_STATES_HYDRATED_EVENT = 'asan:workspace-states-hydrated';
 
@@ -124,6 +126,7 @@ function getLocalMirrorsForBootstrap(userKey: string): {
     { stateKey: 'calendar_nav_mode', storageKey: `asan_calendar_nav_mode_v1_${userKey}`, rawIsJson: false },
     { stateKey: 'sidenav_view_mode', storageKey: `asan_sidenav_view_mode_v1_${userKey}`, rawIsJson: false },
     { stateKey: 'study_pulse_state', storageKey: `asan_study_pulse_v1_${userKey}`, rawIsJson: true },
+    { stateKey: 'tuition_planner_state', storageKey: `asan_tuition_planner_v1_${userKey}`, rawIsJson: true },
   ];
 }
 

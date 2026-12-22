@@ -34,12 +34,16 @@ import {
   uploadContributorFileBinary,
 } from '../lib/api';
 import {
+  BOARD_EXAM_PRESETS,
+  BUILTIN_BOARD_SUBJECT_TEMPLATES,
   CHEM_INPUT_OPTIONS,
   EMPTY_CONTRIBUTOR_MODULES_BUNDLE,
   deleteContributorModuleItem,
   evaluateChemObservationRules,
   fetchPublicContributorModules,
   formatChemInputLabel,
+  normalizeBoardExamKey,
+  resolveEffectiveSubjectsForBoardAndClass,
   saveContributorModuleItem,
   type ChemMediumRequirement,
   type ChemObservationRule,
@@ -676,48 +680,87 @@ export const ContributorConsoleView: React.FC = () => {
     }
   };
 
-  // --- Module 2: Exam Tracker Syllabus Packs State ---
+  // --- Module 2: Exam Tracker Syllabus & Subject-List Packs State ---
   const [editingSylId, setEditingSylId] = useState<string | null>(null);
+  const [sylEntryKind, setSylEntryKind] = useState<'chapters' | 'subject-list'>('chapters');
   const [sylBaseCatalogKey, setSylBaseCatalogKey] = useState<string | null>(null);
   const [sylMode, setSylMode] = useState<'replace' | 'append'>('replace');
   const [sylClassFilter, setSylClassFilter] = useState<'All' | '11' | '12' | 'other'>('All');
   const [sylTitle, setSylTitle] = useState('');
-  const [sylBoard, setSylBoard] = useState('CBSE / ISC');
+  const [sylBoard, setSylBoard] = useState<string>('CBSE(SUBJECTIVE)');
   const [sylSubject, setSylSubject] = useState('Physics');
   const [sylClass, setSylClass] = useState('11');
   const [sylChaptersRaw, setSylChaptersRaw] = useState('');
+  const [sylSubjectsRaw, setSylSubjectsRaw] = useState('Physics\nChemistry\nMathematics');
   const [savingSyl, setSavingSyl] = useState(false);
 
   const startEditSyllabusPack = (pack: ContributorSyllabusPack) => {
+    const kind = pack.entryKind === 'subject-list' ? 'subject-list' : 'chapters';
     setEditingSylId(pack.id);
+    setSylEntryKind(kind);
     setSylBaseCatalogKey(pack.baseCatalogKey || null);
     setSylMode(pack.mode === 'append' ? 'append' : 'replace');
     setSylTitle(pack.title);
-    setSylBoard(pack.boardOrExam || 'CBSE / ISC');
+    setSylBoard(pack.boardOrExam || 'CBSE(SUBJECTIVE)');
     setSylSubject(pack.subject);
     setSylClass(pack.classLevel);
-    setSylChaptersRaw(pack.chapters.join('\n'));
+    if (kind === 'subject-list') {
+      setSylSubjectsRaw((pack.subjectsList || []).join('\n'));
+    } else {
+      setSylChaptersRaw(pack.chapters.join('\n'));
+    }
     setError(null);
-    setNotice(`Editing "${pack.title}". Modify chapters below and save changes.`);
+    setNotice(
+      kind === 'subject-list'
+        ? `Editing subject list "${pack.title}". Modify subjects below and save changes.`
+        : `Editing "${pack.title}". Modify chapters below and save changes.`
+    );
+  };
+
+  const startEditBoardSubjectsTemplate = (tpl: {
+    id: string;
+    boardOrExam: string;
+    classLevels: string[];
+    subjects: string[];
+    overridePack?: ContributorSyllabusPack | null;
+  }) => {
+    if (tpl.overridePack) {
+      startEditSyllabusPack(tpl.overridePack);
+      return;
+    }
+    const clsLabel = tpl.classLevels.join(', ');
+    setEditingSylId(`subjlist-${tpl.id}`);
+    setSylEntryKind('subject-list');
+    setSylBaseCatalogKey(tpl.id);
+    setSylMode('replace');
+    setSylTitle(`${tpl.boardOrExam} · Class ${clsLabel} Subjects`);
+    setSylBoard(tpl.boardOrExam);
+    setSylSubject('All Subjects');
+    setSylClass(clsLabel);
+    setSylSubjectsRaw(tpl.subjects.join('\n'));
+    setError(null);
+    setNotice(`Loaded ${tpl.boardOrExam} (Class ${clsLabel}) subjects list for editing.`);
   };
 
   const startEditBuiltinSyllabus = (catalogKey: string, currentChapters: string[]) => {
     const [subject = 'Physics', classLevel = '11'] = catalogKey.split('::');
     const existing = modulesBundle.syllabusPacks.find(
       (p) =>
-        p.baseCatalogKey === catalogKey ||
-        p.id === `builtin-${catalogKey}` ||
-        (p.subject === subject && p.classLevel === classLevel && p.mode !== 'append')
+        p.entryKind !== 'subject-list' &&
+        (p.baseCatalogKey === catalogKey ||
+          p.id === `builtin-${catalogKey}` ||
+          (p.subject === subject && p.classLevel === classLevel && p.mode !== 'append'))
     );
     if (existing) {
       startEditSyllabusPack(existing);
       return;
     }
     setEditingSylId(`builtin-${catalogKey}`);
+    setSylEntryKind('chapters');
     setSylBaseCatalogKey(catalogKey);
     setSylMode('replace');
     setSylTitle(`${subject} Class ${classLevel} Syllabus`);
-    setSylBoard('CBSE / ISC (App Built-in)');
+    setSylBoard('CBSE(SUBJECTIVE)');
     setSylSubject(subject);
     setSylClass(classLevel);
     setSylChaptersRaw(currentChapters.join('\n'));
@@ -727,22 +770,53 @@ export const ContributorConsoleView: React.FC = () => {
 
   const cancelEditSyllabus = () => {
     setEditingSylId(null);
+    setSylEntryKind('chapters');
     setSylBaseCatalogKey(null);
     setSylMode('replace');
     setSylTitle('');
-    setSylBoard('CBSE / ISC');
+    setSylBoard('CBSE(SUBJECTIVE)');
     setSylSubject('Physics');
     setSylClass('11');
     setSylChaptersRaw('');
+    setSylSubjectsRaw('Physics\nChemistry\nMathematics');
     setError(null);
     setNotice(null);
   };
+
+  const boardSubjectTemplatesPreview = useMemo(() => {
+    return BUILTIN_BOARD_SUBJECT_TEMPLATES.map((tpl) => {
+      const targetKey = normalizeBoardExamKey(tpl.boardOrExam);
+      const overridePack = modulesBundle.syllabusPacks.find(
+        (p) =>
+          p.entryKind === 'subject-list' &&
+          p.mode !== 'append' &&
+          (p.baseCatalogKey === tpl.id ||
+            p.id === `subjlist-${tpl.id}` ||
+            (normalizeBoardExamKey(p.boardOrExam) === targetKey &&
+              tpl.classLevels.some((c) => p.classLevel.split(/[,\s/]+/).includes(c))))
+      );
+      const effectiveSubjects = overridePack?.subjectsList?.length
+        ? overridePack.subjectsList
+        : resolveEffectiveSubjectsForBoardAndClass(
+            tpl.boardOrExam,
+            tpl.classLevels,
+            modulesBundle.syllabusPacks
+          );
+      return {
+        ...tpl,
+        subjects: effectiveSubjects,
+        isCustomized: Boolean(overridePack),
+        overridePack: overridePack || null,
+      };
+    });
+  }, [modulesBundle.syllabusPacks]);
 
   const builtinSyllabiPreview = useMemo(() => {
     const entries = Object.entries(INITIAL_SYLLABUS_CATALOG).map(([catalogKey, baseChapters]) => {
       const [subject = '', classLevel = ''] = catalogKey.split('::');
       const replacePack = modulesBundle.syllabusPacks.find(
         (p) =>
+          p.entryKind !== 'subject-list' &&
           p.mode !== 'append' &&
           (p.baseCatalogKey === catalogKey ||
             p.id === `builtin-${catalogKey}` ||
@@ -751,7 +825,11 @@ export const ContributorConsoleView: React.FC = () => {
       let effective = replacePack ? [...replacePack.chapters] : [...baseChapters];
       const seen = new Set(effective.map((c) => c.trim().toLowerCase()));
       const appendPacks = modulesBundle.syllabusPacks.filter(
-        (p) => p.mode === 'append' && p.subject === subject && p.classLevel === classLevel
+        (p) =>
+          p.entryKind !== 'subject-list' &&
+          p.mode === 'append' &&
+          p.subject === subject &&
+          p.classLevel === classLevel
       );
       for (const ap of appendPacks) {
         for (const ch of ap.chapters) {
@@ -791,6 +869,54 @@ export const ContributorConsoleView: React.FC = () => {
 
   const handleSaveSyllabusPack = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sylEntryKind === 'subject-list') {
+      const subjectsList = sylSubjectsRaw
+        .split(/[\r\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!sylTitle.trim() || !sylBoard.trim() || subjectsList.length === 0) {
+        setError('Subject list requires a title, exam board/type, and at least one subject.');
+        return;
+      }
+      setSavingSyl(true);
+      setError(null);
+      setNotice(null);
+      const wasEditing = Boolean(editingSylId);
+      try {
+        const pack: ContributorSyllabusPack = {
+          id: editingSylId || `subjlist-${Date.now()}`,
+          title: sylTitle.trim(),
+          boardOrExam: sylBoard.trim(),
+          subject: subjectsList[0] || 'All Subjects',
+          classLevel: sylClass.trim() || '11',
+          chapters: [],
+          entryKind: 'subject-list',
+          subjectsList,
+          mode: sylMode,
+          ...(sylBaseCatalogKey ? { baseCatalogKey: sylBaseCatalogKey } : {}),
+          authorId: dbUser?.id,
+          authorUsername: dbUser?.username || 'contributor',
+          createdAt: new Date().toISOString(),
+        };
+        const updated = await saveContributorModuleItem('syllabusPacks', pack);
+        setModulesBundle(updated);
+        setEditingSylId(null);
+        setSylBaseCatalogKey(null);
+        setSylMode('replace');
+        setSylTitle('');
+        setNotice(
+          wasEditing
+            ? `Updated subject list "${pack.title}" (${subjectsList.length} subjects).`
+            : `Published subject list "${pack.title}" (${subjectsList.length} subjects) to ExamTracker.`
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to save subject list pack');
+      } finally {
+        setSavingSyl(false);
+      }
+      return;
+    }
+
     const chapters = sylChaptersRaw
       .split(/\r?\n/)
       .map((c) => c.trim())
@@ -807,10 +933,11 @@ export const ContributorConsoleView: React.FC = () => {
       const pack: ContributorSyllabusPack = {
         id: editingSylId || `syl-${Date.now()}`,
         title: sylTitle.trim(),
-        boardOrExam: sylBoard.trim() || 'General',
+        boardOrExam: sylBoard.trim() || 'CBSE(SUBJECTIVE)',
         subject: sylSubject.trim(),
         classLevel: sylClass.trim() || '11',
         chapters,
+        entryKind: 'chapters',
         mode: sylMode,
         ...(sylBaseCatalogKey ? { baseCatalogKey: sylBaseCatalogKey } : {}),
         authorId: dbUser?.id,
@@ -1750,7 +1877,7 @@ export const ContributorConsoleView: React.FC = () => {
         </div>
       )}
 
-      {/* SECTION 2: EXAM TRACKER SYLLABUS PACKS */}
+      {/* SECTION 2: EXAM TRACKER SYLLABUS & SUBJECT LIST PACKS */}
       {activeSection === 'exam-syllabus' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
@@ -1759,7 +1886,13 @@ export const ContributorConsoleView: React.FC = () => {
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                {editingSylId ? 'Edit ExamLedger Syllabus Pack' : 'Publish ExamLedger Syllabus Pack'}
+                {editingSylId
+                  ? sylEntryKind === 'subject-list'
+                    ? 'Edit Exam Subject List'
+                    : 'Edit ExamLedger Syllabus Pack'
+                  : sylEntryKind === 'subject-list'
+                    ? 'Publish Board & Class Subjects List'
+                    : 'Publish ExamLedger Syllabus Pack'}
               </h3>
               {editingSylId && (
                 <button
@@ -1771,53 +1904,98 @@ export const ContributorConsoleView: React.FC = () => {
                 </button>
               )}
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setSylEntryKind('chapters')}
+                className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                  sylEntryKind === 'chapters'
+                    ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                Chapters Pack
+              </button>
+              <button
+                type="button"
+                onClick={() => setSylEntryKind('subject-list')}
+                className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                  sylEntryKind === 'subject-list'
+                    ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                Subjects List (Exam &amp; Class)
+              </button>
+            </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Publish new syllabus packs or click <strong>Edit Chapters</strong> on any published pack or pre-made app syllabus (Class 11, Class 12, etc.) to customize ExamLedger&apos;s chapter dropdowns, checklist, and priority engine.
+              {sylEntryKind === 'subject-list'
+                ? 'Configure class- and exam-specific subjects (e.g., JEE -> PCM, NEET -> PCMB, ISC / CBSE / ICSE). ExamTracker auto-filters subject pickers by your rules.'
+                : 'Publish board-specific chapter lists or click Edit Chapters on pre-made syllabi to update ExamTracker dropdowns.'}
             </p>
             {sylBaseCatalogKey && (
               <div className="rounded-lg border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/70 dark:bg-indigo-950/40 px-3 py-2 text-[11px] text-indigo-800 dark:text-indigo-200">
-                Editing pre-made app syllabus: <strong>{sylBaseCatalogKey.replace('::', ' · Class ')}</strong>
+                Editing built-in preset: <strong>{sylBaseCatalogKey.replace('::', ' · Class ')}</strong>
               </div>
             )}
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Pack Title</label>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                {sylEntryKind === 'subject-list' ? 'Subject Rule Title' : 'Pack Title'}
+              </label>
               <input
                 type="text"
                 value={sylTitle}
                 onChange={(e) => setSylTitle(e.target.value)}
-                placeholder="e.g. ISC Class 11 Physics Complete Pack"
+                placeholder={
+                  sylEntryKind === 'subject-list'
+                    ? 'e.g. JEE Main PCM Subject List (Cl 11–12)'
+                    : 'e.g. ISC Class 11 Physics Complete Pack'
+                }
                 className={inputCls}
                 required
               />
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Board / Exam</label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className={sylEntryKind === 'subject-list' ? 'sm:col-span-2' : ''}>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Board / Exam Type
+                </label>
                 <input
                   type="text"
+                  list="contrib-board-presets"
                   value={sylBoard}
                   onChange={(e) => setSylBoard(e.target.value)}
                   className={inputCls}
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Subject</label>
-                <input
-                  type="text"
-                  value={sylSubject}
-                  onChange={(e) => setSylSubject(e.target.value)}
-                  placeholder="Physics"
-                  className={inputCls}
                   required
                 />
+                <datalist id="contrib-board-presets">
+                  {BOARD_EXAM_PRESETS.map((b) => (
+                    <option key={b} value={b} />
+                  ))}
+                </datalist>
               </div>
+              {sylEntryKind === 'chapters' && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Subject</label>
+                  <input
+                    type="text"
+                    value={sylSubject}
+                    onChange={(e) => setSylSubject(e.target.value)}
+                    placeholder="Physics"
+                    className={inputCls}
+                    required
+                  />
+                </div>
+              )}
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Class / Tier</label>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Class / Tier
+                </label>
                 <input
                   type="text"
                   value={sylClass}
                   onChange={(e) => setSylClass(e.target.value)}
-                  placeholder="11"
+                  placeholder="11 or 11, 12 or All"
                   className={inputCls}
                   required
                 />
@@ -1835,7 +2013,7 @@ export const ContributorConsoleView: React.FC = () => {
                       : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
-                  Replace Chapter List
+                  {sylEntryKind === 'subject-list' ? 'Replace Subject List' : 'Replace Chapter List'}
                 </button>
                 <button
                   type="button"
@@ -1850,19 +2028,61 @@ export const ContributorConsoleView: React.FC = () => {
                 </button>
               </div>
             </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Chapters / Units (one per line)
-              </label>
-              <textarea
-                rows={8}
-                value={sylChaptersRaw}
-                onChange={(e) => setSylChaptersRaw(e.target.value)}
-                placeholder={'Units & Dimensions\nKinematics 1D & 2D\nLaws of Motion\nWork, Energy & Power'}
-                className={inputCls}
-                required
-              />
-            </div>
+            {sylEntryKind === 'subject-list' ? (
+              <div className="space-y-2">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Subjects Allowed (one per line)
+                </label>
+                <textarea
+                  rows={6}
+                  value={sylSubjectsRaw}
+                  onChange={(e) => setSylSubjectsRaw(e.target.value)}
+                  placeholder={'Physics\nChemistry\nMathematics\nBiology'}
+                  className={inputCls}
+                  required
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {(['Physics', 'Chemistry', 'Mathematics', 'Biology', 'English', 'Computer Science', 'Economics', 'Science'] as const).map((subj) => {
+                    const currentLines = sylSubjectsRaw.split(/[\r\n,]+/).map((s) => s.trim()).filter(Boolean);
+                    const has = currentLines.some((s) => s.toLowerCase() === subj.toLowerCase());
+                    return (
+                      <button
+                        key={subj}
+                        type="button"
+                        onClick={() => {
+                          const next = has
+                            ? currentLines.filter((s) => s.toLowerCase() !== subj.toLowerCase())
+                            : [...currentLines, subj];
+                          setSylSubjectsRaw(next.join('\n'));
+                        }}
+                        className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                          has
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {has ? '✓ ' : '+ '}
+                        {subj}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Chapters / Units (one per line)
+                </label>
+                <textarea
+                  rows={8}
+                  value={sylChaptersRaw}
+                  onChange={(e) => setSylChaptersRaw(e.target.value)}
+                  placeholder={'Units & Dimensions\nKinematics 1D & 2D\nLaws of Motion\nWork, Energy & Power'}
+                  className={inputCls}
+                  required
+                />
+              </div>
+            )}
             <button
               type="submit"
               disabled={savingSyl}
@@ -1871,14 +2091,75 @@ export const ContributorConsoleView: React.FC = () => {
               {savingSyl
                 ? editingSylId
                   ? 'Saving Changes...'
-                  : 'Publishing Pack...'
+                  : 'Publishing...'
                 : editingSylId
-                  ? 'Save Syllabus Changes'
-                  : 'Publish Syllabus Pack'}
+                  ? sylEntryKind === 'subject-list'
+                    ? 'Save Subject List Changes'
+                    : 'Save Syllabus Changes'
+                  : sylEntryKind === 'subject-list'
+                    ? 'Publish Subject List to ExamTracker'
+                    : 'Publish Syllabus Pack'}
             </button>
           </form>
 
           <div className="lg:col-span-7 space-y-5">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div>
+                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Class &amp; Exam-Type Specific Subject Lists
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Controls which subjects appear for each exam paper &amp; class (e.g., JEE → PCM, NEET → PCMB, ISC / CBSE / ICSE).
+                </p>
+              </div>
+              <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                {boardSubjectTemplatesPreview.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className={`rounded-lg border p-3 space-y-2 ${
+                      tpl.overridePack && editingSylId === tpl.overridePack.id
+                        ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {tpl.boardOrExam}
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          Classes: {tpl.classLevels.join(', ')}
+                        </span>
+                        {tpl.isCustomized && (
+                          <span className="rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            Customized
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => startEditBoardSubjectsTemplate(tpl)}
+                        className="inline-flex items-center gap-1 rounded-md border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit Subjects
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {tpl.subjects.map((subj) => (
+                        <span
+                          key={`${tpl.id}-${subj}`}
+                          className="rounded bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70 px-2 py-0.5 text-[11px] text-slate-700 dark:text-slate-300"
+                        >
+                          {subj}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1965,7 +2246,7 @@ export const ContributorConsoleView: React.FC = () => {
 
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
               <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                Published Syllabus Packs ({modulesBundle.syllabusPacks.length})
+                Published Syllabus &amp; Subject Packs ({modulesBundle.syllabusPacks.length})
               </h3>
               <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
                 {modulesBundle.syllabusPacks.length === 0 ? (
@@ -1985,7 +2266,7 @@ export const ContributorConsoleView: React.FC = () => {
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{pack.title}</span>
                             <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
-                              {pack.mode === 'append' ? 'Append' : 'Replace'}
+                              {pack.entryKind === 'subject-list' ? 'Subject List' : 'Chapters'} · {pack.mode === 'append' ? 'Append' : 'Replace'}
                             </span>
                             {pack.baseCatalogKey && (
                               <span className="rounded bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/70 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-200">
@@ -1994,7 +2275,7 @@ export const ContributorConsoleView: React.FC = () => {
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {pack.boardOrExam} · {pack.subject} · Class {pack.classLevel} · by @{pack.authorUsername}
+                            {pack.boardOrExam} · {pack.entryKind === 'subject-list' ? `${(pack.subjectsList || []).length} subjects` : pack.subject} · Class {pack.classLevel} · by @{pack.authorUsername}
                           </div>
                         </div>
                         <div className="flex items-center gap-1">
@@ -2023,12 +2304,12 @@ export const ContributorConsoleView: React.FC = () => {
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {pack.chapters.map((ch, idx) => (
+                        {(pack.entryKind === 'subject-list' ? pack.subjectsList || [] : pack.chapters).map((item, idx) => (
                           <span
-                            key={`${ch}-${idx}`}
+                            key={`${item}-${idx}`}
                             className="rounded bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/70 dark:border-indigo-900/60 px-2 py-0.5 text-[11px] text-indigo-800 dark:text-indigo-200"
                           >
-                            {ch}
+                            {item}
                           </span>
                         ))}
                       </div>

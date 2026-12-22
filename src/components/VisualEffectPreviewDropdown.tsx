@@ -240,7 +240,12 @@ export const MiniLoadingStyleSwatch: React.FC<{ styleId: string; primary?: strin
         }}
       >
         <div className="h-6 w-12 rounded-full blur-md opacity-70 animate-pulse" style={{ backgroundColor: primary }} />
-        <span className="absolute font-mono text-[8.5px] font-bold text-white tracking-wider">ASAN</span>
+        <img
+          src="/icon.svg"
+          alt="App logo"
+          draggable={false}
+          className="absolute h-5 w-5 rounded-full object-cover ring-1 ring-white/40"
+        />
       </div>
     );
   }
@@ -255,7 +260,12 @@ export const MiniLoadingStyleSwatch: React.FC<{ styleId: string; primary?: strin
         className="absolute h-5 w-5 rounded-full border-2 border-t-transparent animate-spin"
         style={{ borderColor: secondary, borderTopColor: 'transparent', animationDuration: '2.2s', animationDirection: 'reverse' }}
       />
-      <span className="relative font-mono text-[7px] font-bold text-cyan-200">ASAN</span>
+      <img
+        src="/icon.svg"
+        alt="App logo"
+        draggable={false}
+        className="relative h-4 w-4 rounded-full object-cover ring-1 ring-cyan-300/60"
+      />
     </div>
   );
 };

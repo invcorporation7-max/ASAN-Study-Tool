@@ -783,12 +783,15 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
         <div className="relative flex items-center justify-center w-36 h-36">
           {renderSvgCore()}
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span
-              className="font-display text-xs font-extrabold tracking-[0.2em] pl-[0.2em]"
-              style={{ color: ringPrimary }}
-            >
-              ASAN
-            </span>
+            <img
+              src="/icon.svg"
+              alt="ASAN-Study_tool logo"
+              draggable={false}
+              className="h-12 w-12 rounded-full object-cover shadow-md"
+              style={{
+                boxShadow: `0 0 0 1.5px ${ringPrimary}aa, 0 0 14px ${ringPrimary}55`,
+              }}
+            />
           </div>
         </div>
         <div
@@ -968,14 +971,17 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
         >
           {renderSvgCore()}
 
-          {/* Static Center Brand Name */}
+          {/* Circular Center App Logo */}
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span
-              className="font-display text-lg sm:text-xl font-extrabold tracking-[0.2em] pl-[0.2em]"
-              style={{ color: customPrimary || (isDark ? '#E0F2FE' : '#172554') }}
-            >
-              ASAN
-            </span>
+            <img
+              src="/icon.svg"
+              alt="ASAN-Study_tool logo"
+              draggable={false}
+              className="h-[74px] w-[74px] sm:h-[96px] sm:w-[96px] rounded-full object-cover"
+              style={{
+                boxShadow: `0 0 0 2px ${(customPrimary || ringPrimary)}cc, 0 0 24px ${(customPrimary || ringPrimary)}66`,
+              }}
+            />
           </div>
         </div>
 

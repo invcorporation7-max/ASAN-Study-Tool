@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { ddMmYyyyToIso, isoToDdMmYyyy } from '../../lib/examLedgerSync';
 import {
+  resolveConceptsForChapter,
   resolveEffectiveSubjectsForBoardAndClass,
   type ContributorSyllabusPack,
 } from '../../lib/contributorModules';
@@ -42,6 +43,7 @@ import {
   type ExamPresetCombo,
   type ExamRecord,
   type FileAttachmentRef,
+  type MistakeConceptRef,
   type StatusMode,
   type StatusPhase,
   type TypeScope,
@@ -614,6 +616,11 @@ export const ExamFormModal: React.FC<{
   const [fullMarks, setFullMarks] = useState<string>('100');
   const [marksScored, setMarksScored] = useState<string>('');
   const [syllabus, setSyllabus] = useState<string[]>([]);
+  const [chapterWeightages, setChapterWeightages] = useState<Record<string, number>>({});
+  const [mistakeChapters, setMistakeChapters] = useState<string[]>([]);
+  const [mistakeConcepts, setMistakeConcepts] = useState<MistakeConceptRef[]>([]);
+  const [customConceptChapter, setCustomConceptChapter] = useState('');
+  const [customConceptName, setCustomConceptName] = useState('');
   const [notes, setNotes] = useState('');
   const [qp, setQp] = useState<FileAttachmentRef | null>(null);
   const [asFile, setAsFile] = useState<FileAttachmentRef | null>(null);
@@ -654,6 +661,11 @@ export const ExamFormModal: React.FC<{
       setFullMarks(initialExam.fullMarks !== null ? String(initialExam.fullMarks) : '');
       setMarksScored(initialExam.marksScored !== null ? String(initialExam.marksScored) : '');
       setSyllabus(initialExam.syllabus || []);
+      setChapterWeightages(initialExam.chapterWeightages || options.chapterWeightages || {});
+      setMistakeChapters(initialExam.mistakeChapters || []);
+      setMistakeConcepts(initialExam.mistakeConcepts || []);
+      setCustomConceptChapter(initialExam.syllabus?.[0] || '');
+      setCustomConceptName('');
       setNotes(initialExam.notes || '');
       setQp(initialExam.qp);
       setAsFile(initialExam.as);
@@ -678,6 +690,11 @@ export const ExamFormModal: React.FC<{
       setFullMarks('100');
       setMarksScored('');
       setSyllabus(prefillChapter ? [prefillChapter] : []);
+      setChapterWeightages(options.chapterWeightages || {});
+      setMistakeChapters([]);
+      setMistakeConcepts([]);
+      setCustomConceptChapter(prefillChapter || '');
+      setCustomConceptName('');
       setNotes('');
       setQp(null);
       setAsFile(null);
@@ -686,7 +703,7 @@ export const ExamFormModal: React.FC<{
       setManualCodeOverride(false);
       setManualCode('');
     }
-  }, [open, initialExam, prefillDateDdMmYyyy, prefillSubject, prefillChapter]);
+  }, [open, initialExam, prefillDateDdMmYyyy, prefillSubject, prefillChapter, options.chapterWeightages]);
 
   const generatedCode = useMemo(
     () =>
@@ -802,6 +819,22 @@ export const ExamFormModal: React.FC<{
     e.preventDefault();
     const fm = fullMarks.trim() === '' ? null : Number(fullMarks);
     const ms = marksScored.trim() === '' ? null : Number(marksScored);
+    const cleanedWeightages: Record<string, number> = {};
+    for (const [ch, val] of Object.entries(chapterWeightages)) {
+      const n = Number(val);
+      if (ch.trim() && Number.isFinite(n) && n > 0) {
+        cleanedWeightages[ch] = Math.round(n * 10) / 10;
+      }
+    }
+    if (Object.keys(cleanedWeightages).length > 0) {
+      onUpdateOptions({
+        ...options,
+        chapterWeightages: {
+          ...(options.chapterWeightages || {}),
+          ...cleanedWeightages,
+        },
+      });
+    }
     onSave({
       id: initialExam?.id || `exam-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       name: name.trim() || `${typeBoard} ${subjects.join('/') || 'General'}`,
@@ -822,6 +855,9 @@ export const ExamFormModal: React.FC<{
       fullMarks: fm !== null && Number.isFinite(fm) ? fm : null,
       marksScored: ms !== null && Number.isFinite(ms) ? ms : null,
       syllabus,
+      ...(Object.keys(cleanedWeightages).length > 0 ? { chapterWeightages: cleanedWeightages } : {}),
+      ...(mistakeChapters.length > 0 ? { mistakeChapters } : {}),
+      ...(mistakeConcepts.length > 0 ? { mistakeConcepts } : {}),
       qp,
       as: asFile,
       cf,
@@ -1381,24 +1417,48 @@ export const ExamFormModal: React.FC<{
                 </button>
               </div>
             </div>
-            <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+            <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
               {filteredChapters.map((item) => {
                 const checked = syllabus.includes(item.chapter);
+                const wt = chapterWeightages[item.chapter] ?? '';
                 return (
-                  <label
+                  <div
                     key={`${item.subject}-${item.classLevel}-${item.chapter}`}
-                    className="flex items-center gap-2 text-xs px-2 py-1 rounded hover:bg-white dark:hover:bg-slate-900 cursor-pointer"
+                    className="flex items-center gap-2 text-xs px-2 py-1 rounded hover:bg-white dark:hover:bg-slate-900"
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => setSyllabus((prev) => toggleArr(prev, item.chapter))}
-                    />
-                    <span className="truncate flex-1">{item.chapter}</span>
-                    <span className="text-[10px] font-mono text-slate-400">
+                    <label className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => setSyllabus((prev) => toggleArr(prev, item.chapter))}
+                      />
+                      <span className="truncate flex-1">{item.chapter}</span>
+                    </label>
+                    {checked && (
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        value={wt}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setChapterWeightages((prev) => {
+                            const next = { ...prev };
+                            if (raw === '') delete next[item.chapter];
+                            else next[item.chapter] = Number(raw);
+                            return next;
+                          });
+                        }}
+                        placeholder="Wt%"
+                        title="Chapter weightage (%)"
+                        className="w-14 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-mono tabular-nums text-right"
+                      />
+                    )}
+                    <span className="text-[10px] font-mono text-slate-400 shrink-0">
                       {item.subject.slice(0, 3)}·{item.classLevel}
                     </span>
-                  </label>
+                  </div>
                 );
               })}
               {filteredChapters.length === 0 && (
@@ -1458,6 +1518,172 @@ export const ExamFormModal: React.FC<{
                 <Plus className="w-3 h-3" /> Add Chapter
               </button>
             </div>
+          </section>
+
+          {/* 6B. Mistake Chapters & Concepts */}
+          <section className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                6B. Mistake Analysis · Chapters &amp; Concepts ({mistakeChapters.length} ch · {mistakeConcepts.length} concept)
+              </h3>
+              <span className="text-[11px] text-slate-400">
+                Feeds Exam Analytics &amp; StudyPulse priorities
+              </span>
+            </div>
+            {(syllabus.length > 0 || filteredChapters.length > 0) && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Chapters where mistakes were made:
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {Array.from(new Set([...syllabus, ...mistakeChapters, ...filteredChapters.slice(0, 20).map((f) => f.chapter)])).map((ch) => {
+                    const active = mistakeChapters.includes(ch);
+                    return (
+                      <button
+                        key={`mk-${ch}`}
+                        type="button"
+                        onClick={() => setMistakeChapters((prev) => toggleArr(prev, ch))}
+                        className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                          active
+                            ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-200'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {active ? '✕ ' : '+ '}
+                        {ch}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Contributor concepts for selected syllabus/mistake chapters */}
+            {(() => {
+              const candidateChapters = Array.from(new Set([...mistakeChapters, ...syllabus]));
+              const grouped = candidateChapters
+                .map((ch) => ({
+                  chapter: ch,
+                  concepts: resolveConceptsForChapter(ch, subjects[0], contribSyllabusPacks),
+                }))
+                .filter((g) => g.concepts.length > 0);
+              if (grouped.length === 0) return null;
+              return (
+                <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/70 p-2.5">
+                  <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Contributor concepts (tap to mark mistake concept):
+                  </div>
+                  {grouped.map((g) => (
+                    <div key={`cg-${g.chapter}`} className="space-y-1">
+                      <div className="text-[11px] font-medium text-slate-500">{g.chapter}</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {g.concepts.map((concept) => {
+                          const exists = mistakeConcepts.some(
+                            (mc) =>
+                              mc.chapter.toLowerCase() === g.chapter.toLowerCase() &&
+                              mc.concept.toLowerCase() === concept.toLowerCase()
+                          );
+                          return (
+                            <button
+                              key={`cc-${g.chapter}-${concept}`}
+                              type="button"
+                              onClick={() => {
+                                setMistakeConcepts((prev) =>
+                                  exists
+                                    ? prev.filter(
+                                        (mc) =>
+                                          !(
+                                            mc.chapter.toLowerCase() === g.chapter.toLowerCase() &&
+                                            mc.concept.toLowerCase() === concept.toLowerCase()
+                                          )
+                                      )
+                                    : [...prev, { chapter: g.chapter, concept, isCustom: false }]
+                                );
+                                if (!exists && !mistakeChapters.includes(g.chapter)) {
+                                  setMistakeChapters((prev) => [...prev, g.chapter]);
+                                }
+                              }}
+                              className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
+                                exists
+                                  ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 font-semibold'
+                                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900'
+                              }`}
+                            >
+                              {exists ? '✓ ' : '+ '}
+                              {concept}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+
+            {/* Custom Concept Entry (asks for Chapter Name under which it lies) */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
+              <input
+                list="exam-form-chapter-options"
+                value={customConceptChapter}
+                onChange={(e) => setCustomConceptChapter(e.target.value)}
+                placeholder="Chapter name for custom concept"
+                className="sm:col-span-5 px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+              />
+              <datalist id="exam-form-chapter-options">
+                {Array.from(new Set([...syllabus, ...mistakeChapters, ...filteredChapters.map((f) => f.chapter)])).map((ch) => (
+                  <option key={`dopt-${ch}`} value={ch} />
+                ))}
+              </datalist>
+              <input
+                value={customConceptName}
+                onChange={(e) => setCustomConceptName(e.target.value)}
+                placeholder="Custom concept (e.g. River-boat drift)"
+                className="sm:col-span-5 px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const ch = customConceptChapter.trim();
+                  const co = customConceptName.trim();
+                  if (!ch || !co) return;
+                  const dup = mistakeConcepts.some(
+                    (m) => m.chapter.toLowerCase() === ch.toLowerCase() && m.concept.toLowerCase() === co.toLowerCase()
+                  );
+                  if (!dup) {
+                    setMistakeConcepts((prev) => [...prev, { chapter: ch, concept: co, isCustom: true }]);
+                  }
+                  if (!mistakeChapters.includes(ch)) {
+                    setMistakeChapters((prev) => [...prev, ch]);
+                  }
+                  setCustomConceptName('');
+                }}
+                className="sm:col-span-2 px-2.5 py-1.5 rounded text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 inline-flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <Plus className="w-3 h-3" /> Add
+              </button>
+            </div>
+
+            {mistakeConcepts.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {mistakeConcepts.map((mc, idx) => (
+                  <button
+                    key={`mc-sel-${mc.chapter}-${mc.concept}-${idx}`}
+                    type="button"
+                    onClick={() =>
+                      setMistakeConcepts((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="inline-flex items-center gap-1 rounded border border-rose-200 dark:border-rose-800/70 bg-rose-50/70 dark:bg-rose-950/40 px-2 py-0.5 text-[11px] text-rose-800 dark:text-rose-200"
+                    title="Click to remove"
+                  >
+                    <span className="font-semibold">{mc.concept}</span>
+                    <span className="opacity-70">({mc.chapter})</span>
+                    {mc.isCustom && <span className="opacity-60">· custom</span>}
+                    <X className="w-3 h-3" />
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* 7. Papers & Attachments (2x2 Grid for QP, AS, CF, AK) */}

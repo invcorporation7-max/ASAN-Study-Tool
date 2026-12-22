@@ -999,7 +999,7 @@ const PageSheet: React.FC<PageSheetProps> = (props) => {
         width: page.width * zoom,
         height: page.height * zoom,
       }}
-      className={`relative shrink-0 shadow-xl rounded-xs transition-shadow ${
+      className={`relative shrink-0 mx-auto shadow-xl rounded-xs transition-shadow ${
         props.isActivePage ? 'ring-2 ring-blue-500/60' : 'ring-1 ring-slate-300'
       }`}
     >
@@ -1418,11 +1418,11 @@ export const PaperStage: React.FC<PaperStageProps> = (props) => {
         setDraggingOver(false);
         if (e.dataTransfer.files?.length) props.onDropFiles?.(e.dataTransfer.files);
       }}
-      className="flex-1 overflow-auto relative bg-[#F1F4F8] p-6"
+      className="flex-1 min-w-0 overflow-auto relative bg-[#F1F4F8] p-4 sm:p-6"
     >
       <div
-        className={`min-h-full flex items-start justify-center gap-6 ${
-          props.pageViewMode === 'lr' ? 'flex-row w-max mx-auto' : 'flex-col items-center'
+        className={`min-h-full min-w-full flex items-start justify-center gap-6 ${
+          props.pageViewMode === 'lr' ? 'flex-row w-max mx-auto' : 'flex-col w-full items-center'
         }`}
       >
         {visiblePages.map((pg) => {

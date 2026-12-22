@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   ArrowDown,
@@ -4221,45 +4222,51 @@ const MainShell: React.FC = () => {
       )}
 
       {/* Fullscreen >= 5-Second Live Customization Preview Overlay */}
-      {customizationPreview && (
-        <div className="fixed inset-0 z-[95] overflow-y-auto bg-black/50 backdrop-blur-xs">
-          <TechnicalLoadingScreen
-            styleVariant={customizationPreview.style}
-            transitionEffect={customizationPreview.effect}
-            flipCardModeOverride={customizationPreview.flipCardMode}
-            primaryColor={customizationPreview.primaryColor}
-            secondaryColor={customizationPreview.secondaryColor}
-            statusLabel={customizationPreview.targetLabel}
-            skipInsightTypewriter
-            progressPercent={Math.round(((6 - customizationPreview.remainingSec) / 5) * 100)}
-            previewRemainingSeconds={customizationPreview.remainingSec}
-            onClosePreview={() => {
-              if (customizationPreviewTimerRef.current) {
-                window.clearTimeout(customizationPreviewTimerRef.current);
-                customizationPreviewTimerRef.current = null;
-              }
-              setCustomizationPreview(null);
-            }}
-          />
-        </div>
-      )}
+      {customizationPreview &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] overflow-y-auto bg-black/50 backdrop-blur-xs">
+            <TechnicalLoadingScreen
+              styleVariant={customizationPreview.style}
+              transitionEffect={customizationPreview.effect}
+              flipCardModeOverride={customizationPreview.flipCardMode}
+              primaryColor={customizationPreview.primaryColor}
+              secondaryColor={customizationPreview.secondaryColor}
+              statusLabel={customizationPreview.targetLabel}
+              skipInsightTypewriter
+              progressPercent={Math.round(((6 - customizationPreview.remainingSec) / 5) * 100)}
+              previewRemainingSeconds={customizationPreview.remainingSec}
+              onClosePreview={() => {
+                if (customizationPreviewTimerRef.current) {
+                  window.clearTimeout(customizationPreviewTimerRef.current);
+                  customizationPreviewTimerRef.current = null;
+                }
+                setCustomizationPreview(null);
+              }}
+            />
+          </div>,
+          document.body
+        )}
 
       {/* Tech-Circles / Custom Loading Screen Gateway Portal Overlay */}
-      {navTransition && (
-        <TechnicalLoadingScreen
-          gatewayMode
-          styleVariant={navTransition.style}
-          transitionEffect={navTransition.effect}
-          phase={navTransition.phase === 'exiting' ? 'entering' : 'opening'}
-          primaryColor={navTransition.primaryColor ?? activeLoadingPrimaryColor}
-          secondaryColor={navTransition.secondaryColor ?? activeLoadingSecondaryColor}
-          statusLabel={
-            navTransition.phase === 'exiting'
-              ? `Gateway → ${navTransition.targetLabel}`
-              : `Opening ${navTransition.targetLabel}`
-          }
-        />
-      )}
+      {navTransition &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <TechnicalLoadingScreen
+            gatewayMode
+            styleVariant={navTransition.style}
+            transitionEffect={navTransition.effect}
+            phase={navTransition.phase === 'exiting' ? 'entering' : 'opening'}
+            primaryColor={navTransition.primaryColor ?? activeLoadingPrimaryColor}
+            secondaryColor={navTransition.secondaryColor ?? activeLoadingSecondaryColor}
+            statusLabel={
+              navTransition.phase === 'exiting'
+                ? `Gateway → ${navTransition.targetLabel}`
+                : `Opening ${navTransition.targetLabel}`
+            }
+          />,
+          document.body
+        )}
 
       {/* Encrypted Master Vault active — no personal Google Drive OAuth modal */}
 

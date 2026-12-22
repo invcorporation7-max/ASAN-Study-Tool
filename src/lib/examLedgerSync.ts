@@ -20,6 +20,9 @@ export interface SyncedExamLedgerItem {
   fullMarks: number | null;
   marksScored: number | null;
   syllabus: string[];
+  chapterWeightages?: Record<string, number>;
+  mistakeChapters?: string[];
+  mistakeConcepts?: Array<{ chapter: string; concept: string; isCustom?: boolean }>;
   reminderMinutesBefore: number | null;
   notes?: string;
   qp?: unknown;

@@ -147,6 +147,7 @@ export interface MarksCellValue {
   linkedExamName?: string;
   linkedExamCode?: string;
   linkedExamDate?: string;
+  linkedExamStatus?: 'UPCOMING' | 'DONE' | 'MISSED';
 }
 
 export interface MarksSubjectRow {
@@ -170,6 +171,8 @@ export interface MarksSheet {
   rows: MarksSubjectRow[];
   tableDesign?: MarksTableColorDesign;
   conditionalRules?: MarksConditionalRule[];
+  showLinkedStatus?: boolean;
+  showLinkedDate?: boolean;
 }
 
 // Legacy v1 flat marks entry (kept for smooth migration)

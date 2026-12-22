@@ -14,6 +14,7 @@ import {
 import {
   buildDailyTuitionAndStudyPlan,
   getTodayIsoLocal,
+  getTuitionTimingForDate,
   logTuitionAsStudyPunchInOut,
   WEEKDAY_SHORT,
   type ActiveTuitionPunch,
@@ -22,6 +23,7 @@ import {
   type SubjectCadenceFrequency,
   type TuitionClassKind,
   type TuitionClassRecord,
+  type TuitionDayTiming,
   type TuitionPlannerState,
 } from '../lib/tuitionPlanner';
 
@@ -81,6 +83,8 @@ export const StudyCadenceAndTuitionTab: React.FC<StudyCadenceAndTuitionTabProps>
   const [clsDate, setClsDate] = useState<string>(todayIso);
   const [clsStart, setClsStart] = useState('16:00');
   const [clsEnd, setClsEnd] = useState('17:15');
+  const [usePerDayTimes, setUsePerDayTimes] = useState(false);
+  const [clsPerDayTimings, setClsPerDayTimings] = useState<Record<number, TuitionDayTiming>>({});
   const [clsReminder, setClsReminder] = useState(15);
   const [clsAutoLog, setClsAutoLog] = useState(true);
   const [loggingClassId, setLoggingClassId] = useState<string | null>(null);
@@ -146,6 +150,19 @@ export const StudyCadenceAndTuitionTab: React.FC<StudyCadenceAndTuitionTabProps>
   const handleAddTuitionClass = (e: React.FormEvent) => {
     e.preventDefault();
     const subjectVal = clsSubject.trim() || subjects[0] || 'Physics';
+    const activeDays = clsKind === 'regular' ? (clsDays.length > 0 ? clsDays : [1, 3, 5]) : [];
+    const filteredPerDay: Record<number, TuitionDayTiming> | undefined =
+      clsKind === 'regular' && usePerDayTimes
+        ? Object.fromEntries(
+            activeDays.map((d) => [
+              d,
+              {
+                startTime: clsPerDayTimings[d]?.startTime || clsStart || '16:00',
+                endTime: clsPerDayTimings[d]?.endTime || clsEnd || '17:15',
+              },
+            ])
+          )
+        : undefined;
     const record: TuitionClassRecord = {
       id: `tc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
       title: clsTitle.trim() || `${subjectVal} ${KIND_BADGE[clsKind].label}`,
@@ -155,10 +172,11 @@ export const StudyCadenceAndTuitionTab: React.FC<StudyCadenceAndTuitionTabProps>
         clsChapter.trim() ||
         recommendedChaptersBySubject[subjectVal] ||
         `${subjectVal} Chapter Focus`,
-      daysOfWeek: clsKind === 'regular' ? (clsDays.length > 0 ? clsDays : [1, 3, 5]) : [],
+      daysOfWeek: activeDays,
       specificDate: clsKind === 'regular' ? '' : clsDate || todayIso,
       startTime: clsStart || '16:00',
       endTime: clsEnd || '17:15',
+      ...(filteredPerDay ? { perDayTimings: filteredPerDay } : {}),
       reminderMinutesBefore: Math.max(0, Number(clsReminder) || 0),
       autoLogPunchInOut: clsAutoLog,
       loggedOccurrences: [],
@@ -169,6 +187,8 @@ export const StudyCadenceAndTuitionTab: React.FC<StudyCadenceAndTuitionTabProps>
     });
     setClsTitle('');
     setClsChapter('');
+    setUsePerDayTimes(false);
+    setClsPerDayTimings({});
     onFeedback?.(
       `Saved ${KIND_BADGE[clsKind].label} (${record.subject} · ${record.chapterFocused}) with ${record.reminderMinutesBefore}m reminder.`
     );
@@ -200,8 +220,9 @@ export const StudyCadenceAndTuitionTab: React.FC<StudyCadenceAndTuitionTabProps>
     setLoggingClassId(cls.id);
     try {
       const targetDate = cls.kind === 'regular' ? todayIso : cls.specificDate || todayIso;
-      const startDate = new Date(`${targetDate}T${cls.startTime}:00`);
-      const endDate = new Date(`${targetDate}T${cls.endTime}:00`);
+      const dayTiming = getTuitionTimingForDate(cls, targetDate);
+      const startDate = new Date(`${targetDate}T${dayTiming.startTime}:00`);
+      const endDate = new Date(`${targetDate}T${dayTiming.endTime}:00`);
       const inMs = Number.isNaN(startDate.getTime()) ? Date.now() - 3600_000 : startDate.getTime();
       const outMs =
         Number.isNaN(endDate.getTime()) || endDate.getTime() <= inMs
@@ -667,25 +688,76 @@ export const StudyCadenceAndTuitionTab: React.FC<StudyCadenceAndTuitionTabProps>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           {clsKind === 'regular' ? (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[10.5px] text-slate-500 mr-1">Repeats:</span>
-              {WEEKDAY_SHORT.map((lbl, idx) => {
-                const active = clsDays.includes(idx);
-                return (
-                  <button
-                    key={lbl}
-                    type="button"
-                    onClick={() => toggleWeekday(idx)}
-                    className={`rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
-                      active
-                        ? 'bg-blue-600 text-white'
-                        : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                );
-              })}
+            <div className="space-y-2 w-full">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[10.5px] text-slate-500 mr-1">Repeats:</span>
+                  {WEEKDAY_SHORT.map((lbl, idx) => {
+                    const active = clsDays.includes(idx);
+                    return (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => toggleWeekday(idx)}
+                        className={`rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                          active
+                            ? 'bg-blue-600 text-white'
+                            : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-blue-700 dark:text-cyan-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={usePerDayTimes}
+                    onChange={(e) => setUsePerDayTimes(e.target.checked)}
+                  />
+                  <span>Different start/end time per day</span>
+                </label>
+              </div>
+              {usePerDayTimes && clsDays.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2">
+                  {clsDays.map((dayIdx) => {
+                    const cur = clsPerDayTimings[dayIdx] || { startTime: clsStart, endTime: clsEnd };
+                    return (
+                      <div key={dayIdx} className="flex items-center gap-1.5 text-[11px]">
+                        <span className="w-8 font-semibold text-slate-700 dark:text-slate-200">
+                          {WEEKDAY_SHORT[dayIdx]}
+                        </span>
+                        <input
+                          type="time"
+                          aria-label={`${WEEKDAY_SHORT[dayIdx]} start time`}
+                          value={cur.startTime}
+                          onChange={(e) =>
+                            setClsPerDayTimings((prev) => ({
+                              ...prev,
+                              [dayIdx]: { startTime: e.target.value, endTime: cur.endTime },
+                            }))
+                          }
+                          className="flex-1 min-w-0 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[11px]"
+                        />
+                        <span className="text-slate-400">–</span>
+                        <input
+                          type="time"
+                          aria-label={`${WEEKDAY_SHORT[dayIdx]} end time`}
+                          value={cur.endTime}
+                          onChange={(e) =>
+                            setClsPerDayTimings((prev) => ({
+                              ...prev,
+                              [dayIdx]: { startTime: cur.startTime, endTime: e.target.value },
+                            }))
+                          }
+                          className="flex-1 min-w-0 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[11px]"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           ) : (
             <label className="inline-flex items-center gap-1.5 text-[11px]">
@@ -786,7 +858,14 @@ export const StudyCadenceAndTuitionTab: React.FC<StudyCadenceAndTuitionTabProps>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       {cls.kind === 'regular'
-                        ? `Every ${cls.daysOfWeek.map((d) => WEEKDAY_SHORT[d]).join(', ')}`
+                        ? cls.perDayTimings && Object.keys(cls.perDayTimings).length > 0
+                          ? cls.daysOfWeek
+                              .map((d) => {
+                                const dt = cls.perDayTimings?.[d];
+                                return `${WEEKDAY_SHORT[d]} ${dt ? `${dt.startTime}–${dt.endTime}` : `${cls.startTime}–${cls.endTime}`}`;
+                              })
+                              .join(' · ')
+                          : `Every ${cls.daysOfWeek.map((d) => WEEKDAY_SHORT[d]).join(', ')}`
                         : `Date: ${cls.specificDate}`}
                       {' · '}
                       Reminder {cls.reminderMinutesBefore}m before

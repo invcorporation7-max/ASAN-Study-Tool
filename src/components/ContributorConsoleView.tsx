@@ -76,6 +76,7 @@ const SECTION_IDS: readonly ContributorModuleSectionId[] = [
   'hub',
   'calculator-equations',
   'exam-syllabus',
+  'chapter-concepts',
   'study-notes',
   'chem-observations',
   'chem-practicals',
@@ -747,6 +748,7 @@ export const ContributorConsoleView: React.FC = () => {
     const existing = modulesBundle.syllabusPacks.find(
       (p) =>
         p.entryKind !== 'subject-list' &&
+        p.entryKind !== 'chapter-concepts' &&
         (p.baseCatalogKey === catalogKey ||
           p.id === `builtin-${catalogKey}` ||
           (p.subject === subject && p.classLevel === classLevel && p.mode !== 'append'))
@@ -817,6 +819,7 @@ export const ContributorConsoleView: React.FC = () => {
       const replacePack = modulesBundle.syllabusPacks.find(
         (p) =>
           p.entryKind !== 'subject-list' &&
+          p.entryKind !== 'chapter-concepts' &&
           p.mode !== 'append' &&
           (p.baseCatalogKey === catalogKey ||
             p.id === `builtin-${catalogKey}` ||
@@ -827,6 +830,7 @@ export const ContributorConsoleView: React.FC = () => {
       const appendPacks = modulesBundle.syllabusPacks.filter(
         (p) =>
           p.entryKind !== 'subject-list' &&
+          p.entryKind !== 'chapter-concepts' &&
           p.mode === 'append' &&
           p.subject === subject &&
           p.classLevel === classLevel
@@ -961,6 +965,87 @@ export const ContributorConsoleView: React.FC = () => {
     } finally {
       setSavingSyl(false);
     }
+  };
+
+  // --- Module 2B: Chapter Concepts Packs State ---
+  const [editingConceptPackId, setEditingConceptPackId] = useState<string | null>(null);
+  const [conceptPackTitle, setConceptPackTitle] = useState('');
+  const [conceptPackBoard, setConceptPackBoard] = useState<string>('CBSE(SUBJECTIVE)');
+  const [conceptPackSubject, setConceptPackSubject] = useState('Physics');
+  const [conceptPackClass, setConceptPackClass] = useState('11');
+  const [conceptPackChapter, setConceptPackChapter] = useState('');
+  const [conceptPackConceptsRaw, setConceptPackConceptsRaw] = useState('');
+  const [savingConceptPack, setSavingConceptPack] = useState(false);
+
+  const chapterConceptPacks = useMemo(
+    () => modulesBundle.syllabusPacks.filter((p) => p.entryKind === 'chapter-concepts'),
+    [modulesBundle.syllabusPacks]
+  );
+  const syllabusAndSubjectPacks = useMemo(
+    () => modulesBundle.syllabusPacks.filter((p) => p.entryKind !== 'chapter-concepts'),
+    [modulesBundle.syllabusPacks]
+  );
+
+  const handleSaveConceptPack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const chapter = conceptPackChapter.trim();
+    const concepts = conceptPackConceptsRaw
+      .split(/[\r\n,]+/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (!chapter || concepts.length === 0) {
+      setError('Enter a chapter name and at least one concept.');
+      return;
+    }
+    const title = conceptPackTitle.trim() || `${conceptPackSubject.trim() || 'General'} · ${chapter} Concepts`;
+    setSavingConceptPack(true);
+    setError(null);
+    setNotice(null);
+    const wasEditing = Boolean(editingConceptPackId);
+    try {
+      const pack: ContributorSyllabusPack = {
+        id: editingConceptPackId || `concepts-${Date.now()}`,
+        title,
+        boardOrExam: conceptPackBoard.trim() || 'CBSE(SUBJECTIVE)',
+        subject: conceptPackSubject.trim() || 'Physics',
+        classLevel: conceptPackClass.trim() || '11',
+        chapters: [chapter],
+        entryKind: 'chapter-concepts',
+        conceptEntries: [{ chapter, concepts }],
+        mode: 'replace',
+        authorId: dbUser?.id,
+        authorUsername: dbUser?.username || 'contributor',
+        createdAt: new Date().toISOString(),
+      };
+      const updated = await saveContributorModuleItem('syllabusPacks', pack);
+      setModulesBundle(updated);
+      setEditingConceptPackId(null);
+      setConceptPackTitle('');
+      setConceptPackChapter('');
+      setConceptPackConceptsRaw('');
+      setNotice(
+        wasEditing
+          ? `Updated concept list for "${chapter}" (${concepts.length} concepts).`
+          : `Published ${concepts.length} concept(s) under "${chapter}" to ExamTracker & StudyPulse.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save chapter concepts pack');
+    } finally {
+      setSavingConceptPack(false);
+    }
+  };
+
+  const startEditConceptPack = (pack: ContributorSyllabusPack) => {
+    const first = pack.conceptEntries?.[0];
+    setEditingConceptPackId(pack.id);
+    setConceptPackTitle(pack.title);
+    setConceptPackBoard(pack.boardOrExam || 'CBSE(SUBJECTIVE)');
+    setConceptPackSubject(pack.subject || 'Physics');
+    setConceptPackClass(pack.classLevel || '11');
+    setConceptPackChapter(first?.chapter || pack.chapters[0] || '');
+    setConceptPackConceptsRaw((first?.concepts || []).join('\n'));
+    setError(null);
+    setNotice(`Editing concepts for "${first?.chapter || pack.title}".`);
   };
 
   // --- Module 4: Chemistry Lab Observation Tables State ---
@@ -1477,9 +1562,18 @@ export const ContributorConsoleView: React.FC = () => {
       title: 'Exam Syllabus Packs',
       targetApp: 'ExamLedger Tracker',
       description: 'Publish structured board/exam chapter lists synced directly into ExamLedger.',
-      countLabel: `${modulesBundle.syllabusPacks.length} Pack(s)`,
+      countLabel: `${syllabusAndSubjectPacks.length} Pack(s)`,
       icon: CalendarClock,
       accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 border-indigo-200 dark:border-indigo-900/60',
+    },
+    {
+      id: 'chapter-concepts',
+      title: 'Chapter Concepts',
+      targetApp: 'Exam Tracker & StudyPulse',
+      description: 'Define sub-chapter concepts so mistake tracking and StudyPulse pinpoint exact weak areas.',
+      countLabel: `${chapterConceptPacks.length} Set(s)`,
+      icon: Sparkles,
+      accent: 'text-fuchsia-600 dark:text-fuchsia-400 bg-fuchsia-50 dark:bg-fuchsia-950/50 border-fuchsia-200 dark:border-fuchsia-900/60',
     },
     {
       id: 'study-notes',
@@ -2246,13 +2340,13 @@ export const ContributorConsoleView: React.FC = () => {
 
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
               <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                Published Syllabus &amp; Subject Packs ({modulesBundle.syllabusPacks.length})
+                Published Syllabus &amp; Subject Packs ({syllabusAndSubjectPacks.length})
               </h3>
               <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-                {modulesBundle.syllabusPacks.length === 0 ? (
+                {syllabusAndSubjectPacks.length === 0 ? (
                   <div className="text-xs text-slate-500 py-6 text-center">No syllabus packs published yet.</div>
                 ) : (
-                  modulesBundle.syllabusPacks.map((pack) => (
+                  syllabusAndSubjectPacks.map((pack) => (
                     <div
                       key={pack.id}
                       className={`rounded-lg border p-3.5 space-y-2 ${
@@ -2317,6 +2411,208 @@ export const ContributorConsoleView: React.FC = () => {
                   ))
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 2B: CHAPTER CONCEPTS FOR EXAM TRACKER & STUDYPULSE */}
+      {activeSection === 'chapter-concepts' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleSaveConceptPack}
+            className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3.5 lg:sticky lg:top-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                {editingConceptPackId ? 'Edit Chapter Concepts' : 'Add Chapter Concepts'}
+              </h3>
+              {editingConceptPackId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingConceptPackId(null);
+                    setConceptPackTitle('');
+                    setConceptPackChapter('');
+                    setConceptPackConceptsRaw('');
+                  }}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Map granular concepts under each chapter. Students can pick these concepts when logging mistake areas in Exam Tracker, and StudyPulse boosts priority for weak concepts.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Board / Exam Type
+                </label>
+                <input
+                  type="text"
+                  list="contrib-board-presets-concepts"
+                  value={conceptPackBoard}
+                  onChange={(e) => setConceptPackBoard(e.target.value)}
+                  className={inputCls}
+                  required
+                />
+                <datalist id="contrib-board-presets-concepts">
+                  {BOARD_EXAM_PRESETS.map((b) => (
+                    <option key={b} value={b} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Class
+                </label>
+                <input
+                  type="text"
+                  value={conceptPackClass}
+                  onChange={(e) => setConceptPackClass(e.target.value)}
+                  placeholder="11"
+                  className={inputCls}
+                  required
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Subject
+                </label>
+                <input
+                  type="text"
+                  value={conceptPackSubject}
+                  onChange={(e) => setConceptPackSubject(e.target.value)}
+                  placeholder="Physics"
+                  className={inputCls}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Chapter Name
+                </label>
+                <input
+                  type="text"
+                  value={conceptPackChapter}
+                  onChange={(e) => setConceptPackChapter(e.target.value)}
+                  placeholder="e.g. Kinematics"
+                  className={inputCls}
+                  required
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Optional Set Title
+              </label>
+              <input
+                type="text"
+                value={conceptPackTitle}
+                onChange={(e) => setConceptPackTitle(e.target.value)}
+                placeholder="Defaults to Subject · Chapter Concepts"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Concepts in This Chapter (one per line or comma-separated)
+              </label>
+              <textarea
+                rows={7}
+                value={conceptPackConceptsRaw}
+                onChange={(e) => setConceptPackConceptsRaw(e.target.value)}
+                placeholder={'Relative Motion\nProjectile on Inclined Plane\nRiver-Boat Problem\nCalculus-based Kinematics'}
+                className={inputCls}
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingConceptPack}
+              className="w-full rounded-lg bg-fuchsia-600 hover:bg-fuchsia-700 text-white py-2 text-xs font-bold disabled:opacity-60"
+            >
+              {savingConceptPack
+                ? editingConceptPackId
+                  ? 'Saving Changes...'
+                  : 'Publishing...'
+                : editingConceptPackId
+                  ? 'Save Concept Changes'
+                  : 'Publish Chapter Concepts'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Published Chapter Concept Sets ({chapterConceptPacks.length})
+            </h3>
+            <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+              {chapterConceptPacks.length === 0 ? (
+                <div className="text-xs text-slate-500 py-8 text-center">
+                  No chapter concept sets published yet. Add one on the left to power granular mistake tracking.
+                </div>
+              ) : (
+                chapterConceptPacks.map((pack) => (
+                  <div
+                    key={pack.id}
+                    className={`rounded-lg border p-3.5 space-y-2 ${
+                      editingConceptPackId === pack.id
+                        ? 'border-fuchsia-500 bg-fuchsia-50/40 dark:bg-fuchsia-950/20'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {pack.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {pack.boardOrExam} · {pack.subject} · Class {pack.classLevel} · by @{pack.authorUsername}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startEditConceptPack(pack)}
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit
+                        </button>
+                        {canDeleteAuthorEntry(pack.authorId) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingConceptPackId === pack.id) {
+                                setEditingConceptPackId(null);
+                              }
+                              void handleDeleteModuleEntry('syllabusPacks', pack.id, pack.title);
+                            }}
+                            className="rounded p-1 text-slate-400 hover:text-red-600"
+                            title="Delete concept set"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      {(pack.conceptEntries || []).map((ce, cIdx) => (
+                        <div key={`${pack.id}-${ce.chapter}-${cIdx}`} className="text-[11px] space-y-1">
+                          <div className="font-semibold text-slate-800 dark:text-slate-200">{ce.chapter}</div>
+                          <div className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                            {ce.concepts.join(' · ')}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

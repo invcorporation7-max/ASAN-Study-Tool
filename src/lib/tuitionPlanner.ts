@@ -21,6 +21,11 @@ export interface StudyCadenceSettings {
   subjectCadenceMap: Record<string, SubjectCadenceRule>;
 }
 
+export interface TuitionDayTiming {
+  startTime: string;
+  endTime: string;
+}
+
 export interface TuitionClassRecord {
   id: string;
   title: string;
@@ -29,11 +34,28 @@ export interface TuitionClassRecord {
   chapterFocused: string;
   daysOfWeek: number[]; // 0=Sun..6=Sat (used for 'regular')
   specificDate: string; // YYYY-MM-DD (used for 'doubt' & 'extra')
-  startTime: string; // HH:MM
-  endTime: string; // HH:MM
+  startTime: string; // HH:MM default / fallback
+  endTime: string; // HH:MM default / fallback
+  perDayTimings?: Record<number, TuitionDayTiming>; // optional per-weekday override (0=Sun..6=Sat)
   reminderMinutesBefore: number;
   autoLogPunchInOut: boolean; // Log as study time log punch in & out when requested
   loggedOccurrences: string[]; // dateIso strings already logged
+}
+
+export function getTuitionTimingForDate(
+  cls: TuitionClassRecord,
+  dateIso: string
+): TuitionDayTiming {
+  if (cls.kind === 'regular' && cls.perDayTimings) {
+    const d = new Date(`${dateIso}T12:00:00`);
+    if (!Number.isNaN(d.getTime())) {
+      const override = cls.perDayTimings[d.getDay()];
+      if (override && override.startTime && override.endTime) {
+        return { startTime: override.startTime, endTime: override.endTime };
+      }
+    }
+  }
+  return { startTime: cls.startTime || '16:00', endTime: cls.endTime || '17:15' };
 }
 
 export interface TuitionPlannerState {
@@ -243,7 +265,11 @@ export function buildDailyTuitionAndStudyPlan(params: {
 
   const todayTuitions = classes
     .filter((c) => doesClassOccurOnDate(c, todayIso))
-    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+    .sort(
+      (a, b) =>
+        timeToMinutes(getTuitionTimingForDate(a, todayIso).startTime) -
+        timeToMinutes(getTuitionTimingForDate(b, todayIso).startTime)
+    );
 
   // Build lookup of tuition chapters focused today so self-study blocks prioritize reinforcing them
   const tuitionChapterBySub = new Map<string, string>();
@@ -312,8 +338,9 @@ export function buildDailyTuitionAndStudyPlan(params: {
 
   const busyIntervals: Array<{ start: number; end: number }> = [];
   for (const t of todayTuitions) {
-    const s = timeToMinutes(t.startTime);
-    const e = Math.max(s + 15, timeToMinutes(t.endTime));
+    const dayTiming = getTuitionTimingForDate(t, todayIso);
+    const s = timeToMinutes(dayTiming.startTime);
+    const e = Math.max(s + 15, timeToMinutes(dayTiming.endTime));
     tuitionTotalMinutes += e - s;
     busyIntervals.push({ start: s, end: e });
     timeline.push({
@@ -501,12 +528,13 @@ export function getDueTuitionReminderNotifications(
   for (const cls of state.classes) {
     if (!doesClassOccurOnDate(cls, todayIso)) continue;
     const remMins = Math.max(0, Number(cls.reminderMinutesBefore ?? 15));
-    const startMin = timeToMinutes(cls.startTime);
+    const dayTiming = getTuitionTimingForDate(cls, todayIso);
+    const startMin = timeToMinutes(dayTiming.startTime);
     const triggerMin = startMin - remMins;
     const key = `${todayIso}::${cls.id}`;
     if (nowMin >= triggerMin && nowMin <= startMin + 5 && !firedSet.has(key)) {
       firedSet.add(key);
-      due.push(cls);
+      due.push({ ...cls, startTime: dayTiming.startTime, endTime: dayTiming.endTime });
     }
   }
 

@@ -87,6 +87,20 @@ export const MarksHybridCalculator: React.FC<MarksHybridCalculatorProps> = ({
 
   const [showColSettings, setShowColSettings] = useState(false);
   const [showDesignPanel, setShowDesignPanel] = useState(false);
+  const [showComparePanel, setShowComparePanel] = useState(false);
+  const [compareMode, setCompareMode] = useState<'sheets' | 'columns'>(
+    sheets.length > 1 ? 'sheets' : 'columns'
+  );
+  const [compareSheetAId, setCompareSheetAId] = useState<string>(sheets[0]?.id || activeSheetId);
+  const [compareSheetBId, setCompareSheetBId] = useState<string>(
+    sheets[1]?.id || sheets[0]?.id || activeSheetId
+  );
+  const [compareColSetA, setCompareColSetA] = useState<string[]>(() =>
+    activeSheet?.columns?.[0] ? [activeSheet.columns[0].id] : []
+  );
+  const [compareColSetB, setCompareColSetB] = useState<string[]>(() =>
+    activeSheet?.columns?.[1] ? [activeSheet.columns[1].id] : []
+  );
   const [showQuickAddCol, setShowQuickAddCol] = useState(false);
   const [newColName, setNewColName] = useState('');
   const [newColMax, setNewColMax] = useState(40);
@@ -260,6 +274,7 @@ export const MarksHybridCalculator: React.FC<MarksHybridCalculatorProps> = ({
               linkedExamName: exam.name,
               linkedExamCode: exam.code,
               linkedExamDate: exam.date,
+              linkedExamStatus: exam.statusPhase,
             },
           },
         };
@@ -273,6 +288,7 @@ export const MarksHybridCalculator: React.FC<MarksHybridCalculatorProps> = ({
       linkedExamName: undefined,
       linkedExamCode: undefined,
       linkedExamDate: undefined,
+      linkedExamStatus: undefined,
     });
   };
 
@@ -317,6 +333,7 @@ export const MarksHybridCalculator: React.FC<MarksHybridCalculatorProps> = ({
                   linkedExamName: exam.name,
                   linkedExamCode: exam.code,
                   linkedExamDate: exam.date,
+                  linkedExamStatus: exam.statusPhase,
                 }
               : {
                   kind: 'score',
@@ -353,6 +370,7 @@ export const MarksHybridCalculator: React.FC<MarksHybridCalculatorProps> = ({
             linkedExamName: exam.name,
             linkedExamCode: exam.code,
             linkedExamDate: exam.date,
+            linkedExamStatus: exam.statusPhase,
           };
         }
         return changed ? { ...r, cells: nextCells } : r;
@@ -652,15 +670,54 @@ export const MarksHybridCalculator: React.FC<MarksHybridCalculatorProps> = ({
             </button>
 
             {linkedCellsCount > 0 && (
-              <button
-                type="button"
-                onClick={handleSyncAllLinkedCells}
-                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700/60 dark:bg-emerald-950/30 dark:text-emerald-300 cursor-pointer"
-                title="Pull latest marks from Exam Records for all linked cells"
-              >
-                <RefreshCw className="h-3.5 w-3.5" /> Sync
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => updateSheet((s) => ({ ...s, showLinkedStatus: !s.showLinkedStatus }))}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                    activeSheet.showLinkedStatus
+                      ? 'border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
+                      : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                  title="Show Given / Not Given / Upcoming status on linked cells"
+                >
+                  Status
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateSheet((s) => ({ ...s, showLinkedDate: !s.showLinkedDate }))}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                    activeSheet.showLinkedDate
+                      ? 'border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
+                      : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                  title="Show exam date on linked cells"
+                >
+                  Date
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSyncAllLinkedCells}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700/60 dark:bg-emerald-950/30 dark:text-emerald-300 cursor-pointer"
+                  title="Pull latest marks from Exam Records for all linked cells"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Sync
+                </button>
+              </>
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowComparePanel((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                showComparePanel
+                  ? 'border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+              title="Compare percentage records across terms/sheets or column sets (e.g. Unit Test vs Main Test)"
+            >
+              <BarChart3 className="h-3.5 w-3.5" /> Compare Terms
+            </button>
 
             <button
               type="button"
@@ -672,6 +729,271 @@ export const MarksHybridCalculator: React.FC<MarksHybridCalculatorProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Term / Exam-Set Percentage Comparison Panel */}
+        {showComparePanel && (() => {
+          const calcColSetPct = (row: MarksSheet['rows'][number], colIds: string[]): number | null => {
+            let obt = 0;
+            let max = 0;
+            let pctSum = 0;
+            let pctCnt = 0;
+            for (const cId of colIds) {
+              const col = activeSheet.columns.find((c) => c.id === cId);
+              if (!col) continue;
+              const cell = row.cells[cId];
+              if (!cell || cell.kind === 'na' || cell.kind === 'absent' || cell.obtained === null) continue;
+              if (cell.kind === 'percent') {
+                pctSum += cell.obtained;
+                pctCnt += 1;
+              } else {
+                const mx = Math.max(1, Number(cell.max ?? col.defaultMax ?? 100));
+                obt += cell.obtained;
+                max += mx;
+              }
+            }
+            if (max > 0) return (obt / max) * 100;
+            if (pctCnt > 0) return pctSum / pctCnt;
+            return null;
+          };
+
+          const sheetA = sheets.find((s) => s.id === compareSheetAId) || activeSheet;
+          const sheetB = sheets.find((s) => s.id === compareSheetBId) || sheets[1] || activeSheet;
+          const analyticsA = computeMarksSheetAnalytics(sheetA);
+          const analyticsB = computeMarksSheetAnalytics(sheetB);
+
+          const comparisonRows: Array<{ subject: string; pctA: number | null; pctB: number | null; delta: number | null }> =
+            compareMode === 'sheets'
+              ? (() => {
+                  const subjNames = Array.from(
+                    new Set([
+                      ...analyticsA.coreRows.map((r) => r.row.subject),
+                      ...analyticsB.coreRows.map((r) => r.row.subject),
+                    ])
+                  );
+                  return subjNames.map((subj) => {
+                    const ra = analyticsA.coreRows.find((r) => r.row.subject.toLowerCase() === subj.toLowerCase());
+                    const rb = analyticsB.coreRows.find((r) => r.row.subject.toLowerCase() === subj.toLowerCase());
+                    const pctA = ra?.effectivePct ?? null;
+                    const pctB = rb?.effectivePct ?? null;
+                    const delta = pctA !== null && pctB !== null ? pctB - pctA : null;
+                    return { subject: subj, pctA, pctB, delta };
+                  });
+                })()
+              : activeSheet.rows
+                  .filter((r) => !r.excludeFromCore)
+                  .map((r) => {
+                    const pctA = calcColSetPct(r, compareColSetA);
+                    const pctB = calcColSetPct(r, compareColSetB);
+                    const delta = pctA !== null && pctB !== null ? pctB - pctA : null;
+                    return { subject: r.subject, pctA, pctB, delta };
+                  });
+
+          const valsA = comparisonRows.map((r) => r.pctA).filter((x): x is number => x !== null);
+          const valsB = comparisonRows.map((r) => r.pctB).filter((x): x is number => x !== null);
+          const avgA = valsA.length ? valsA.reduce((a, b) => a + b, 0) / valsA.length : null;
+          const avgB = valsB.length ? valsB.reduce((a, b) => a + b, 0) / valsB.length : null;
+          const overallDelta = avgA !== null && avgB !== null ? avgB - avgA : null;
+
+          const labelA = compareMode === 'sheets' ? sheetA.title : 'Set A';
+          const labelB = compareMode === 'sheets' ? sheetB.title : 'Set B';
+          const chartData = comparisonRows.map((r) => ({
+            subject: r.subject.length > 12 ? `${r.subject.slice(0, 11)}…` : r.subject,
+            [labelA]: r.pctA !== null ? Number(r.pctA.toFixed(1)) : 0,
+            [labelB]: r.pctB !== null ? Number(r.pctB.toFixed(1)) : 0,
+          }));
+
+          return (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 dark:border-amber-800/50 dark:bg-amber-950/15 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    Compare Terms / Exam Sets (%)
+                  </span>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
+                    <button
+                      type="button"
+                      onClick={() => setCompareMode('sheets')}
+                      className={`rounded px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                        compareMode === 'sheets'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Sheet vs Sheet (e.g. Cl XI vs XII)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompareMode('columns')}
+                      className={`rounded px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                        compareMode === 'columns'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Exam Set vs Set (e.g. Unit vs Main)
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[11px] font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                  Avg A: <strong>{avgA !== null ? `${avgA.toFixed(1)}%` : '—'}</strong> · Avg B:{' '}
+                  <strong>{avgB !== null ? `${avgB.toFixed(1)}%` : '—'}</strong>
+                  {overallDelta !== null && (
+                    <span
+                      className={`ml-2 font-bold ${
+                        overallDelta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      ({overallDelta >= 0 ? '+' : ''}
+                      {overallDelta.toFixed(1)}%)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {compareMode === 'sheets' ? (
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="flex items-center gap-1.5">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Set A:</span>
+                    <select
+                      value={sheetA.id}
+                      onChange={(e) => setCompareSheetAId(e.target.value)}
+                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      {sheets.map((s) => (
+                        <option key={`ca-${s.id}`} value={s.id}>
+                          {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Set B:</span>
+                    <select
+                      value={sheetB.id}
+                      onChange={(e) => setCompareSheetBId(e.target.value)}
+                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      {sheets.map((s) => (
+                        <option key={`cb-${s.id}`} value={s.id}>
+                          {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                  <div className="space-y-1">
+                    <div className="font-semibold text-slate-700 dark:text-slate-200">Set A Columns (Baseline)</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeSheet.columns.map((col) => {
+                        const on = compareColSetA.includes(col.id);
+                        return (
+                          <button
+                            key={`csa-${col.id}`}
+                            type="button"
+                            onClick={() =>
+                              setCompareColSetA((prev) =>
+                                on ? prev.filter((id) => id !== col.id) : [...prev, col.id]
+                              )
+                            }
+                            className={`rounded border px-2 py-0.5 font-medium cursor-pointer ${
+                              on
+                                ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-200'
+                                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {col.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="font-semibold text-slate-700 dark:text-slate-200">Set B Columns (Compared)</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeSheet.columns.map((col) => {
+                        const on = compareColSetB.includes(col.id);
+                        return (
+                          <button
+                            key={`csb-${col.id}`}
+                            type="button"
+                            onClick={() =>
+                              setCompareColSetB((prev) =>
+                                on ? prev.filter((id) => id !== col.id) : [...prev, col.id]
+                              )
+                            }
+                            className={`rounded border px-2 py-0.5 font-medium cursor-pointer ${
+                              on
+                                ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-200'
+                                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {col.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+                <div className="lg:col-span-6 overflow-x-auto rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                        <th className="py-1.5 px-2.5">Subject</th>
+                        <th className="py-1.5 px-2 text-right">{labelA}</th>
+                        <th className="py-1.5 px-2 text-right">{labelB}</th>
+                        <th className="py-1.5 px-2.5 text-right">Δ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono tabular-nums">
+                      {comparisonRows.map((row) => (
+                        <tr key={`cmpr-${row.subject}`}>
+                          <td className="py-1.5 px-2.5 font-sans font-semibold text-slate-800 dark:text-slate-200">
+                            {row.subject}
+                          </td>
+                          <td className="py-1.5 px-2 text-right">
+                            {row.pctA !== null ? `${row.pctA.toFixed(1)}%` : '—'}
+                          </td>
+                          <td className="py-1.5 px-2 text-right">
+                            {row.pctB !== null ? `${row.pctB.toFixed(1)}%` : '—'}
+                          </td>
+                          <td
+                            className={`py-1.5 px-2.5 text-right font-bold ${
+                              row.delta === null
+                                ? 'text-slate-400'
+                                : row.delta >= 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {row.delta !== null ? `${row.delta >= 0 ? '+' : ''}${row.delta.toFixed(1)}%` : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="lg:col-span-6 h-52 rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
+                      <XAxis dataKey="subject" tick={{ fontSize: 10 }} />
+                      <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Bar dataKey={labelA} fill="#6366f1" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey={labelB} fill="#10b981" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Table Design & Conditional Formatting Panel */}
         {showDesignPanel && (
@@ -1093,6 +1415,30 @@ export const MarksHybridCalculator: React.FC<MarksHybridCalculatorProps> = ({
                                 ▾
                               </button>
                             </div>
+                            {cell.linkedExamId && (activeSheet.showLinkedStatus || activeSheet.showLinkedDate) && (
+                              <div className="flex flex-wrap items-center justify-center gap-x-1.5 px-1 pb-0.5 text-[9.5px] font-mono leading-tight text-slate-300/90">
+                                {activeSheet.showLinkedStatus && cell.linkedExamStatus && (
+                                  <span
+                                    className={
+                                      cell.linkedExamStatus === 'DONE'
+                                        ? 'text-emerald-400'
+                                        : cell.linkedExamStatus === 'MISSED'
+                                          ? 'text-rose-400'
+                                          : 'text-amber-300'
+                                    }
+                                  >
+                                    {cell.linkedExamStatus === 'DONE'
+                                      ? 'Given'
+                                      : cell.linkedExamStatus === 'MISSED'
+                                        ? 'Not Given'
+                                        : 'Upcoming'}
+                                  </span>
+                                )}
+                                {activeSheet.showLinkedDate && cell.linkedExamDate && (
+                                  <span className="opacity-80">{cell.linkedExamDate}</span>
+                                )}
+                              </div>
+                            )}
 
                             {isMenuOpen && (
                               <div className="absolute left-0 top-full z-30 w-40 rounded-lg border border-slate-200 bg-white p-1 text-left shadow-xl dark:border-slate-700 dark:bg-slate-900">

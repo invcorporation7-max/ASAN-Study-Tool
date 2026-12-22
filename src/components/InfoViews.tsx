@@ -36,6 +36,7 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Star,
   Sun,
   UserCog,
   Users,
@@ -45,6 +46,13 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import { MobileThumbnailModal } from './MobileThumbnailModal';
+import {
+  MiniCardEffectSwatch,
+  MiniFlipCardModeSwatch,
+  MiniLoadingStyleSwatch,
+  MiniTransitionSwatch,
+  VisualEffectPreviewDropdown,
+} from './VisualEffectPreviewDropdown';
 import {
   BASIC_THEME_COLOR_COST,
   CARD_ANIMATION_OPTIONS,
@@ -633,9 +641,15 @@ export const PlansView: React.FC<PlansViewProps> = ({
   const [localGreetingNameInput, setLocalGreetingNameInput] = useState<string>(() =>
     loadLocalUserProfile(userKey).customGreetingName
   );
-  const [userAimInput, setUserAimInput] = useState<string>(() =>
-    loadLocalUserProfile(userKey).aim
-  );
+  const [userAimsList, setUserAimsList] = useState<string[]>(() => {
+    const lp = loadLocalUserProfile(userKey);
+    return Array.isArray(lp.aims) && lp.aims.length > 0 ? lp.aims : [lp.primaryAim || lp.aim];
+  });
+  const [userPrimaryAim, setUserPrimaryAim] = useState<string>(() => {
+    const lp = loadLocalUserProfile(userKey);
+    return lp.primaryAim || lp.aim;
+  });
+  const [newCustomAimInput, setNewCustomAimInput] = useState('');
   const [userSubjectsList, setUserSubjectsList] = useState<string[]>(() =>
     loadLocalUserProfile(userKey).subjects
   );
@@ -664,7 +678,8 @@ export const PlansView: React.FC<PlansViewProps> = ({
     setHideFullscreenExit(loadHideFullscreenExit(userKey));
     const lp = loadLocalUserProfile(userKey);
     setLocalGreetingNameInput(lp.customGreetingName);
-    setUserAimInput(lp.aim);
+    setUserAimsList(Array.isArray(lp.aims) && lp.aims.length > 0 ? lp.aims : [lp.primaryAim || lp.aim]);
+    setUserPrimaryAim(lp.primaryAim || lp.aim);
     setUserSubjectsList(lp.subjects);
   }, [userKey]);
 
@@ -680,7 +695,8 @@ export const PlansView: React.FC<PlansViewProps> = ({
     const syncLocalProf = () => {
       const lp = loadLocalUserProfile(userKey);
       setLocalGreetingNameInput(lp.customGreetingName);
-      setUserAimInput(lp.aim);
+      setUserAimsList(Array.isArray(lp.aims) && lp.aims.length > 0 ? lp.aims : [lp.primaryAim || lp.aim]);
+      setUserPrimaryAim(lp.primaryAim || lp.aim);
       setUserSubjectsList(lp.subjects);
     };
     window.addEventListener(DASHBOARD_PREFS_UPDATED_EVENT, syncDash);
@@ -2915,41 +2931,106 @@ export const PlansView: React.FC<PlansViewProps> = ({
               />
             </label>
 
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
-                Academic Aim / Target Exam
-              </span>
-              <div className="flex gap-2">
-                <select
-                  aria-label="Academic Aim Preset"
-                  value={AIM_PRESET_OPTIONS.includes(userAimInput as any) ? userAimInput : '__custom__'}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val !== '__custom__') {
-                      setUserAimInput(val);
-                      if (SUBJECT_PRESETS_BY_AIM[val]) {
-                        setUserSubjectsList([...SUBJECT_PRESETS_BY_AIM[val]]);
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Academic Aims ({userAimsList.length}) · Primary: <span className="text-blue-700 dark:text-cyan-400">{userPrimaryAim}</span>
+                </span>
+                <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                  Tap star to set your single Primary Aim
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {Array.from(new Set([...AIM_PRESET_OPTIONS, ...userAimsList])).map((aimOpt) => {
+                  const selected = userAimsList.includes(aimOpt);
+                  const isPrimary = selected && userPrimaryAim === aimOpt;
+                  return (
+                    <div
+                      key={aimOpt}
+                      className={`inline-flex items-center rounded-lg border text-[11px] transition-colors overflow-hidden ${
+                        isPrimary
+                          ? 'border-blue-600 dark:border-cyan-400 bg-blue-600 text-white dark:bg-cyan-500 dark:text-slate-950 font-semibold'
+                          : selected
+                            ? 'border-blue-400/70 dark:border-cyan-500/70 bg-blue-50 dark:bg-cyan-950/40 text-blue-800 dark:text-cyan-200 font-medium'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selected) {
+                            if (userAimsList.length <= 1) return;
+                            const next = userAimsList.filter((a) => a !== aimOpt);
+                            setUserAimsList(next);
+                            if (userPrimaryAim === aimOpt) setUserPrimaryAim(next[0]);
+                          } else {
+                            setUserAimsList((prev) => [...prev, aimOpt]);
+                            if (!userPrimaryAim) setUserPrimaryAim(aimOpt);
+                          }
+                        }}
+                        className="px-2 py-1 hover:opacity-85 cursor-pointer"
+                        title={selected ? 'Remove aim' : 'Add aim'}
+                      >
+                        {aimOpt}
+                      </button>
+                      {selected && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserPrimaryAim(aimOpt);
+                            if (SUBJECT_PRESETS_BY_AIM[aimOpt]) {
+                              setUserSubjectsList((prev) =>
+                                Array.from(new Set([...prev, ...SUBJECT_PRESETS_BY_AIM[aimOpt]]))
+                              );
+                            }
+                          }}
+                          className={`px-1.5 py-1 border-l ${
+                            isPrimary
+                              ? 'border-white/30 dark:border-slate-950/30'
+                              : 'border-blue-200 dark:border-cyan-800/70 hover:bg-blue-100 dark:hover:bg-cyan-900/50'
+                          } cursor-pointer`}
+                          title={isPrimary ? 'Primary aim' : 'Make primary aim'}
+                        >
+                          <Star className={`h-3 w-3 ${isPrimary ? 'fill-current' : ''}`} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex gap-1.5 pt-0.5">
+                <input
+                  type="text"
+                  value={newCustomAimInput}
+                  onChange={(e) => setNewCustomAimInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const clean = newCustomAimInput.trim();
+                      if (clean && !userAimsList.includes(clean)) {
+                        setUserAimsList((prev) => [...prev, clean]);
+                        if (!userPrimaryAim) setUserPrimaryAim(clean);
+                        setNewCustomAimInput('');
                       }
                     }
                   }}
-                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  placeholder="Add custom aim (e.g. ISC Board + WBJEE)"
+                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = newCustomAimInput.trim();
+                    if (clean && !userAimsList.includes(clean)) {
+                      setUserAimsList((prev) => [...prev, clean]);
+                      if (!userPrimaryAim) setUserPrimaryAim(clean);
+                      setNewCustomAimInput('');
+                    }
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
                 >
-                  {AIM_PRESET_OPTIONS.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                  <option value="__custom__">Custom Aim...</option>
-                </select>
-                {!AIM_PRESET_OPTIONS.includes(userAimInput as any) && (
-                  <input
-                    type="text"
-                    value={userAimInput}
-                    onChange={(e) => setUserAimInput(e.target.value)}
-                    placeholder="Custom Aim"
-                    className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-                  />
-                )}
+                  + Add Aim
+                </button>
               </div>
             </div>
           </div>
@@ -2959,13 +3040,13 @@ export const PlansView: React.FC<PlansViewProps> = ({
               <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                 Active Subject List ({userSubjectsList.length})
               </span>
-              {SUBJECT_PRESETS_BY_AIM[userAimInput] && (
+              {SUBJECT_PRESETS_BY_AIM[userPrimaryAim] && (
                 <button
                   type="button"
-                  onClick={() => setUserSubjectsList([...SUBJECT_PRESETS_BY_AIM[userAimInput]])}
+                  onClick={() => setUserSubjectsList([...SUBJECT_PRESETS_BY_AIM[userPrimaryAim]])}
                   className="text-[11px] font-semibold text-blue-600 dark:text-cyan-400 hover:underline"
                 >
-                  Reset to {userAimInput} Subjects
+                  Reset to {userPrimaryAim} Subjects
                 </button>
               )}
             </div>
@@ -3032,13 +3113,18 @@ export const PlansView: React.FC<PlansViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const effectivePrimary =
+                    userAimsList.includes(userPrimaryAim) ? userPrimaryAim : userAimsList[0] || 'JEE Main & Advanced';
                   const saved = saveLocalUserProfile(userKey, {
                     customGreetingName: localGreetingNameInput,
-                    aim: userAimInput,
+                    aim: effectivePrimary,
+                    primaryAim: effectivePrimary,
+                    aims: userAimsList,
                     subjects: userSubjectsList,
                   });
                   setLocalGreetingNameInput(saved.customGreetingName);
-                  setUserAimInput(saved.aim);
+                  setUserAimsList(saved.aims || [saved.aim]);
+                  setUserPrimaryAim(saved.primaryAim || saved.aim);
                   setUserSubjectsList(saved.subjects);
                   setLocalProfileSavedMsg('Saved locally & synced to Study Advisor');
                   window.setTimeout(() => setLocalProfileSavedMsg(null), 3200);
@@ -3055,38 +3141,28 @@ export const PlansView: React.FC<PlansViewProps> = ({
         {(() => {
           const activeFlipOpt =
             FLIP_CARD_MODE_META.find((m) => m.id === flipCardMode) || FLIP_CARD_MODE_META[0];
-          const otherFlipOpts = FLIP_CARD_MODE_META.filter((m) => m.id !== activeFlipOpt.id);
           return (
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    Interactive Loading Square Flip Cards
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Choose what the hoverable &amp; clickable side squares reveal behind colored cards during loading.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    aria-label="Choose Flip Card Content Mode"
-                    value={activeFlipOpt.id}
-                    onChange={(e) => {
-                      const nextMode = normalizeFlipCardContentMode(e.target.value);
-                      setFlipCardMode(nextMode);
-                      const prev = loadBootVisualPrefs();
-                      saveBootVisualPrefs({ ...prev, flipCardContentMode: nextMode });
-                    }}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
-                  >
-                    <option value={activeFlipOpt.id}>Selected: {activeFlipOpt.label}</option>
-                    {otherFlipOpts.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        Switch to: {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  {onPreviewGateway && (
+              <VisualEffectPreviewDropdown
+                label="Interactive Loading Square Flip Cards"
+                secondaryNote="Hover or click side cards during loading · flips back after 3s"
+                selectedId={activeFlipOpt.id}
+                onSelect={(nextId) => {
+                  const nextMode = normalizeFlipCardContentMode(nextId);
+                  setFlipCardMode(nextMode);
+                  const prev = loadBootVisualPrefs();
+                  saveBootVisualPrefs({ ...prev, flipCardContentMode: nextMode });
+                }}
+                options={FLIP_CARD_MODE_META.map((opt) => ({
+                  id: opt.id,
+                  name: opt.label,
+                  description: opt.description,
+                  active: opt.id === activeFlipOpt.id,
+                  statusLabel: opt.id === activeFlipOpt.id ? 'Selected' : undefined,
+                  preview: <MiniFlipCardModeSwatch modeId={opt.id} />,
+                }))}
+                actionButton={
+                  onPreviewGateway ? (
                     <button
                       type="button"
                       onClick={() =>
@@ -3095,22 +3171,14 @@ export const PlansView: React.FC<PlansViewProps> = ({
                           label: `Flip Cards: ${activeFlipOpt.label}`,
                         })
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-cyan-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 hover:bg-blue-50 dark:hover:bg-slate-800"
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-cyan-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 hover:bg-blue-50 dark:hover:bg-slate-800 whitespace-nowrap"
                     >
                       <Play className="h-3 w-3" />
                       Preview 5s
                     </button>
-                  )}
-                </div>
-              </div>
-              <div className="rounded-lg border border-blue-600/80 dark:border-cyan-400/80 bg-blue-50/80 dark:bg-cyan-950/40 p-2.5">
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  {activeFlipOpt.label}
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-                  {activeFlipOpt.description}
-                </div>
-              </div>
+                  ) : undefined
+                }
+              />
             </div>
           );
         })()}
@@ -3423,7 +3491,6 @@ export const PlansView: React.FC<PlansViewProps> = ({
                 const activeOpt =
                   CARD_ANIMATION_OPTIONS.find((o) => o.id === inspectedCardAnimId) ||
                   CARD_ANIMATION_OPTIONS[0];
-                const otherOpts = CARD_ANIMATION_OPTIONS.filter((o) => o.id !== activeOpt.id);
                 const selected = activeOngoingCardAnimations.includes(activeOpt.id);
                 const willRequirePayment =
                   !selected &&
@@ -3433,67 +3500,34 @@ export const PlansView: React.FC<PlansViewProps> = ({
                   !selected && activeOngoingCardAnimations.length >= CARD_MAX_ONGOING_SLOTS;
 
                 return (
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                        Active ongoing:{' '}
-                        <strong>
-                          {activeOngoingCardAnimations.length > 0
-                            ? activeOngoingCardAnimations
-                                .map((id) => CARD_ANIMATION_OPTIONS.find((o) => o.id === id)?.name || id)
-                                .join(', ')
-                            : 'None'}
-                        </strong>
-                      </span>
-                      <select
-                        aria-label="Inspect Card Animation Option"
-                        value={activeOpt.id}
-                        onChange={(e) => setInspectedCardAnimId(e.target.value)}
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
-                      >
-                        <option value={activeOpt.id}>
-                          Selected: {activeOpt.name} ({selected ? 'ON' : 'OFF'})
-                        </option>
-                        {otherOpts.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {activeOngoingCardAnimations.includes(o.id) ? '✓ ' : ''}
-                            {o.name} — {o.tagline}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div
-                      className={`asan-card-fx-${activeOpt.id} rounded-xl border p-3 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                        selected
-                          ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            {activeOpt.name}
-                          </span>
-                          <span aria-hidden="true" className="text-slate-400">·</span>
-                          <span className="text-[11px] font-medium text-blue-700 dark:text-cyan-400">
-                            {activeOpt.tagline}
-                          </span>
-                          <span aria-hidden="true" className="text-slate-400">·</span>
-                          <span className="text-[11px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">
-                            {selected
-                              ? 'ON'
-                              : willRequirePayment
-                                ? `Slot #${unlockedCardSlotLimit + 1} (${CARD_EXTRA_SLOT_COST} Pts)`
-                                : activeOngoingCardAnimations.length < unlockedCardSlotLimit
-                                  ? 'Slot Available'
-                                  : 'Max 11 Reached'}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                          {activeOpt.description}
-                        </p>
-                      </div>
+                  <VisualEffectPreviewDropdown
+                    label="Ongoing Card Animations"
+                    secondaryNote={`Active: ${
+                      activeOngoingCardAnimations.length > 0
+                        ? activeOngoingCardAnimations
+                            .map((id) => CARD_ANIMATION_OPTIONS.find((o) => o.id === id)?.name || id)
+                            .join(', ')
+                        : 'None'
+                    }`}
+                    selectedId={activeOpt.id}
+                    onSelect={(nextId) => setInspectedCardAnimId(nextId)}
+                    options={CARD_ANIMATION_OPTIONS.map((o) => {
+                      const isOn = activeOngoingCardAnimations.includes(o.id);
+                      const needsPay =
+                        !isOn &&
+                        activeOngoingCardAnimations.length >= unlockedCardSlotLimit &&
+                        unlockedCardSlotLimit < CARD_MAX_ONGOING_SLOTS;
+                      return {
+                        id: o.id,
+                        name: o.name,
+                        tagline: o.tagline,
+                        description: o.description,
+                        active: isOn,
+                        statusLabel: isOn ? 'ON' : needsPay ? `${CARD_EXTRA_SLOT_COST} Pts` : undefined,
+                        preview: <MiniCardEffectSwatch effectId={o.id} />,
+                      };
+                    })}
+                    actionButton={
                       <button
                         type="button"
                         disabled={cardAnimSaving || atMaxCap}
@@ -3506,91 +3540,95 @@ export const PlansView: React.FC<PlansViewProps> = ({
                             ? `Unlock Slot #${unlockedCardSlotLimit + 1} (+${CARD_EXTRA_SLOT_COST} Pts)`
                             : 'Turn On'}
                       </button>
-                    </div>
-                  </div>
+                    }
+                  />
                 );
               })()}
 
               {/* Entrance & Exit Card Effects */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200 dark:border-slate-700/80">
-                <div
-                  key={`ent-${activeCardEntranceId}-${entrancePreviewNonce}`}
-                  className={`${
-                    activeCardEntranceId ? `asan-card-fx-${activeCardEntranceId}` : ''
-                  } rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      Card Entrance Effect
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!activeCardEntranceId}
-                      onClick={() => setEntrancePreviewNonce((n) => n + 1)}
-                      className="text-[11px] font-medium text-blue-600 dark:text-cyan-400 hover:underline disabled:opacity-40 whitespace-nowrap"
-                    >
-                      Replay Preview
-                    </button>
-                  </div>
-                  <select
-                    aria-label="Select Card Entrance Effect"
-                    value={activeCardEntranceId}
+                <div key={`ent-${activeCardEntranceId}-${entrancePreviewNonce}`}>
+                  <VisualEffectPreviewDropdown
+                    compact
+                    label="Card Entrance Effect"
+                    selectedId={activeCardEntranceId}
                     disabled={cardAnimSaving}
-                    onChange={(e) => void handleSetCardLifecycleEffect('entrance', e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100"
-                  >
-                    <option value="">None (Instant Reveal)</option>
-                    {CARD_ENTRANCE_EFFECT_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.name} — {opt.tagline}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {CARD_ENTRANCE_EFFECT_OPTIONS.find((o) => o.id === activeCardEntranceId)?.description ||
-                      'Cards appear immediately when switching views.'}
-                  </p>
+                    onSelect={(nextId) => void handleSetCardLifecycleEffect('entrance', nextId)}
+                    options={[
+                      {
+                        id: '',
+                        name: 'None (Instant Reveal)',
+                        description: 'Cards appear immediately when switching views.',
+                        active: !activeCardEntranceId,
+                        preview: <MiniCardEffectSwatch effectId="" />,
+                      },
+                      ...CARD_ENTRANCE_EFFECT_OPTIONS.map((opt) => ({
+                        id: opt.id,
+                        name: opt.name,
+                        tagline: opt.tagline,
+                        description: opt.description,
+                        active: activeCardEntranceId === opt.id,
+                        preview: <MiniCardEffectSwatch effectId={opt.id} />,
+                      })),
+                    ]}
+                    actionButton={
+                      activeCardEntranceId ? (
+                        <button
+                          type="button"
+                          onClick={() => setEntrancePreviewNonce((n) => n + 1)}
+                          className="text-[11px] font-medium text-blue-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
+                        >
+                          Replay
+                        </button>
+                      ) : undefined
+                    }
+                  />
                 </div>
 
                 <div
-                  className={`${
+                  className={
                     exitPreviewActive && activeCardExitId ? `asan-card-fx-${activeCardExitId}` : ''
-                  } rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2`}
+                  }
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      Card Exit Effect
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!activeCardExitId || exitPreviewActive}
-                      onClick={() => {
-                        setExitPreviewActive(true);
-                        window.setTimeout(() => setExitPreviewActive(false), 650);
-                      }}
-                      className="text-[11px] font-medium text-blue-600 dark:text-cyan-400 hover:underline disabled:opacity-40 whitespace-nowrap"
-                    >
-                      Replay Preview
-                    </button>
-                  </div>
-                  <select
-                    aria-label="Select Card Exit Effect"
-                    value={activeCardExitId}
+                  <VisualEffectPreviewDropdown
+                    compact
+                    label="Card Exit Effect"
+                    selectedId={activeCardExitId}
                     disabled={cardAnimSaving}
-                    onChange={(e) => void handleSetCardLifecycleEffect('exit', e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100"
-                  >
-                    <option value="">None (Direct Switch)</option>
-                    {CARD_EXIT_EFFECT_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.name} — {opt.tagline}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {CARD_EXIT_EFFECT_OPTIONS.find((o) => o.id === activeCardExitId)?.description ||
-                      'Cards switch cleanly without exit animation.'}
-                  </p>
+                    onSelect={(nextId) => void handleSetCardLifecycleEffect('exit', nextId)}
+                    options={[
+                      {
+                        id: '',
+                        name: 'None (Direct Switch)',
+                        description: 'Cards switch cleanly without exit animation.',
+                        active: !activeCardExitId,
+                        preview: <MiniCardEffectSwatch effectId="" />,
+                      },
+                      ...CARD_EXIT_EFFECT_OPTIONS.map((opt) => ({
+                        id: opt.id,
+                        name: opt.name,
+                        tagline: opt.tagline,
+                        description: opt.description,
+                        active: activeCardExitId === opt.id,
+                        preview: <MiniCardEffectSwatch effectId={opt.id} />,
+                      })),
+                    ]}
+                    actionButton={
+                      activeCardExitId ? (
+                        <button
+                          type="button"
+                          disabled={exitPreviewActive}
+                          onClick={() => {
+                            setExitPreviewActive(true);
+                            window.setTimeout(() => setExitPreviewActive(false), 650);
+                          }}
+                          className="text-[11px] font-medium text-blue-600 dark:text-cyan-400 hover:underline disabled:opacity-40 whitespace-nowrap"
+                        >
+                          Replay
+                        </button>
+                      ) : undefined
+                    }
+                  />
                 </div>
               </div>
 
@@ -4073,104 +4111,64 @@ export const PlansView: React.FC<PlansViewProps> = ({
                 </div>
 
                 <div className="lg:col-span-2 space-y-4">
-                  {/* Compact Loading Screen Style Selector (Selected Card + Dropdown) */}
+                  {/* Visual Preview Card Dropdown: Loading Screen Style */}
                   {(() => {
                     const activeOpt =
                       LOADING_SCREEN_OPTIONS.find((o) => o.id === inspectedLoadingStyleId) ||
                       LOADING_SCREEN_OPTIONS[0];
-                    const otherOpts = LOADING_SCREEN_OPTIONS.filter((o) => o.id !== activeOpt.id);
                     const active = (dbUser.loadingScreenStyle || 'tech-circles') === activeOpt.id;
                     const unlocked = isLoadingStyleUnlocked(
                       activeOpt.id,
                       loadingStudioUnlocked,
                       unlockedLoadingEffects
                     );
-                    const previewingThis = previewEffectState?.style === activeOpt.id;
 
                     return (
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                            Loading Screen Style
-                          </div>
-                          <select
-                            aria-label="Choose Loading Screen Style"
-                            value={activeOpt.id}
-                            onChange={(e) => {
-                              const nextId = e.target.value as LoadingScreenStyle;
-                              setInspectedLoadingStyleId(nextId);
-                              const meta = LOADING_SCREEN_OPTIONS.find((o) => o.id === nextId);
-                              if (meta) {
-                                setPreviewEffectState((prev) => ({
-                                  style: nextId,
-                                  transition: prev?.transition,
-                                  label: meta.name,
-                                }));
-                              }
-                            }}
-                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
-                          >
-                            <option value={activeOpt.id}>
-                              {active ? '✓ Active: ' : 'Viewing: '}
-                              {activeOpt.name}
-                            </option>
-                            {otherOpts.map((opt) => {
-                              const optUnlocked = isLoadingStyleUnlocked(
-                                opt.id,
-                                loadingStudioUnlocked,
-                                unlockedLoadingEffects
-                              );
-                              const isAct =
-                                (dbUser.loadingScreenStyle || 'tech-circles') === opt.id;
-                              return (
-                                <option key={opt.id} value={opt.id}>
-                                  {isAct ? '✓ ' : ''}
-                                  {opt.name} (
-                                  {isAct
-                                    ? 'Active'
-                                    : optUnlocked
-                                      ? 'Unlocked'
-                                      : `${LOADING_CUSTOMIZATION_COST} Pts`}
-                                  )
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </div>
-
-                        <div
-                          className={`rounded-xl border p-3 transition-all flex flex-col justify-between gap-2.5 ${
-                            active
-                              ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
-                              : previewingThis
-                                ? 'border-indigo-500 dark:border-cyan-500 bg-indigo-50/60 dark:bg-slate-800/80'
-                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                {activeOpt.name}
-                              </span>
-                              {active ? (
-                                <span className="rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
-                                  ACTIVE
-                                </span>
-                              ) : unlocked ? (
-                                <span className="rounded bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                  {activeOpt.isDefault ? 'Default' : 'Unlocked'}
-                                </span>
-                              ) : (
-                                <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
-                                  {LOADING_CUSTOMIZATION_COST} Pts
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                              {activeOpt.description}
-                            </p>
-                          </div>
-                          <div className="flex items-center justify-end gap-1.5 pt-1">
+                      <VisualEffectPreviewDropdown
+                        label="Loading Screen Style"
+                        selectedId={activeOpt.id}
+                        onSelect={(rawId) => {
+                          const nextId = rawId as LoadingScreenStyle;
+                          setInspectedLoadingStyleId(nextId);
+                          const meta = LOADING_SCREEN_OPTIONS.find((o) => o.id === nextId);
+                          if (meta) {
+                            setPreviewEffectState((prev) => ({
+                              style: nextId,
+                              transition: prev?.transition,
+                              label: meta.name,
+                            }));
+                          }
+                        }}
+                        options={LOADING_SCREEN_OPTIONS.map((opt) => {
+                          const optUnlocked = isLoadingStyleUnlocked(
+                            opt.id,
+                            loadingStudioUnlocked,
+                            unlockedLoadingEffects
+                          );
+                          const isAct = (dbUser.loadingScreenStyle || 'tech-circles') === opt.id;
+                          return {
+                            id: opt.id,
+                            name: opt.name,
+                            description: opt.description,
+                            active: isAct,
+                            statusLabel: isAct
+                              ? 'Active'
+                              : optUnlocked
+                                ? opt.isDefault
+                                  ? 'Default'
+                                  : 'Unlocked'
+                                : `${LOADING_CUSTOMIZATION_COST} Pts`,
+                            preview: (
+                              <MiniLoadingStyleSwatch
+                                styleId={opt.id}
+                                primary={effectiveLoadingPrimaryPreview}
+                                secondary={effectiveLoadingSecondaryPreview}
+                              />
+                            ),
+                          };
+                        })}
+                        actionButton={
+                          <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() =>
@@ -4179,134 +4177,81 @@ export const PlansView: React.FC<PlansViewProps> = ({
                                   label: activeOpt.name,
                                 })
                               }
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
                             >
                               <Eye className="h-3 w-3" />
-                              Preview 5s
+                              5s
                             </button>
                             <button
                               type="button"
                               disabled={loadingStudioSaving || active}
                               onClick={() => void handleSelectLoadingStyle(activeOpt.id)}
-                              className={`rounded-md px-2.5 py-1 text-[10px] font-semibold disabled:opacity-50 ${
+                              className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold disabled:opacity-50 whitespace-nowrap ${
                                 unlocked
                                   ? 'bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
                                   : 'bg-amber-600 text-white hover:bg-amber-700'
                               }`}
                             >
-                              {active
-                                ? 'Applied'
-                                : unlocked
-                                  ? 'Apply'
-                                  : `Buy (${LOADING_CUSTOMIZATION_COST} Pts)`}
+                              {active ? 'Applied' : unlocked ? 'Apply' : `Buy (${LOADING_CUSTOMIZATION_COST})`}
                             </button>
                           </div>
-                        </div>
-                      </div>
+                        }
+                      />
                     );
                   })()}
 
-                  {/* Compact Page Transition Effect Selector (Selected Card + Dropdown) */}
+                  {/* Visual Preview Card Dropdown: Page Transition Effect */}
                   {(() => {
                     const activeTr =
                       TRANSITION_EFFECT_OPTIONS.find((t) => t.id === inspectedTransitionId) ||
                       TRANSITION_EFFECT_OPTIONS[0];
-                    const otherTrs = TRANSITION_EFFECT_OPTIONS.filter((t) => t.id !== activeTr.id);
                     const active = (dbUser.transitionEffect || 'gateway-zoom') === activeTr.id;
-                    const isFree = activeTr.isDefault || activeTr.id === 'none';
                     const unlocked = isTransitionEffectUnlocked(
                       activeTr.id,
                       loadingStudioUnlocked,
                       unlockedLoadingEffects
                     );
-                    const previewingThis = previewEffectState?.transition === activeTr.id;
 
                     return (
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                            Page Transition Effect
-                          </div>
-                          <select
-                            aria-label="Choose Page Transition Effect"
-                            value={activeTr.id}
-                            onChange={(e) => {
-                              const nextTr = e.target.value as TransitionEffectStyle;
-                              setInspectedTransitionId(nextTr);
-                              const meta = TRANSITION_EFFECT_OPTIONS.find((t) => t.id === nextTr);
-                              if (meta) {
-                                setPreviewEffectState((prev) => ({
-                                  style: prev?.style,
-                                  transition: nextTr,
-                                  label: meta.name,
-                                }));
-                              }
-                            }}
-                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
-                          >
-                            <option value={activeTr.id}>
-                              {active ? '✓ Active: ' : 'Viewing: '}
-                              {activeTr.name}
-                            </option>
-                            {otherTrs.map((tr) => {
-                              const trUnlocked = isTransitionEffectUnlocked(
-                                tr.id,
-                                loadingStudioUnlocked,
-                                unlockedLoadingEffects
-                              );
-                              const isAct =
-                                (dbUser.transitionEffect || 'gateway-zoom') === tr.id;
-                              return (
-                                <option key={tr.id} value={tr.id}>
-                                  {isAct ? '✓ ' : ''}
-                                  {tr.name} (
-                                  {isAct
-                                    ? 'Active'
-                                    : trUnlocked
-                                      ? tr.isDefault || tr.id === 'none'
-                                        ? 'Free'
-                                        : 'Unlocked'
-                                      : `${LOADING_CUSTOMIZATION_COST} Pts`}
-                                  )
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </div>
-
-                        <div
-                          className={`rounded-xl border p-3 transition-all flex flex-col justify-between gap-2.5 ${
-                            active
-                              ? 'border-blue-700 dark:border-cyan-400 bg-blue-50/80 dark:bg-cyan-950/40 shadow-xs'
-                              : previewingThis
-                                ? 'border-indigo-500 dark:border-cyan-500 bg-indigo-50/60 dark:bg-slate-800/80'
-                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                {activeTr.name}
-                              </span>
-                              {active ? (
-                                <span className="rounded bg-blue-600 dark:bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold text-white dark:text-slate-950">
-                                  ACTIVE
-                                </span>
-                              ) : unlocked ? (
-                                <span className="rounded bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                  {isFree ? 'Free' : 'Unlocked'}
-                                </span>
-                              ) : (
-                                <span className="rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
-                                  {LOADING_CUSTOMIZATION_COST} Pts
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                              {activeTr.description}
-                            </p>
-                          </div>
-                          <div className="flex items-center justify-end gap-1.5 pt-1">
+                      <VisualEffectPreviewDropdown
+                        label="Page Transition Effect"
+                        selectedId={activeTr.id}
+                        onSelect={(rawId) => {
+                          const nextTr = rawId as TransitionEffectStyle;
+                          setInspectedTransitionId(nextTr);
+                          const meta = TRANSITION_EFFECT_OPTIONS.find((t) => t.id === nextTr);
+                          if (meta) {
+                            setPreviewEffectState((prev) => ({
+                              style: prev?.style,
+                              transition: nextTr,
+                              label: meta.name,
+                            }));
+                          }
+                        }}
+                        options={TRANSITION_EFFECT_OPTIONS.map((tr) => {
+                          const trUnlocked = isTransitionEffectUnlocked(
+                            tr.id,
+                            loadingStudioUnlocked,
+                            unlockedLoadingEffects
+                          );
+                          const isAct = (dbUser.transitionEffect || 'gateway-zoom') === tr.id;
+                          return {
+                            id: tr.id,
+                            name: tr.name,
+                            description: tr.description,
+                            active: isAct,
+                            statusLabel: isAct
+                              ? 'Active'
+                              : trUnlocked
+                                ? tr.isDefault || tr.id === 'none'
+                                  ? 'Free'
+                                  : 'Unlocked'
+                                : `${LOADING_CUSTOMIZATION_COST} Pts`,
+                            preview: <MiniTransitionSwatch effectId={tr.id} />,
+                          };
+                        })}
+                        actionButton={
+                          <div className="flex items-center gap-1.5">
                             {activeTr.id !== 'none' && (
                               <button
                                 type="button"
@@ -4316,31 +4261,27 @@ export const PlansView: React.FC<PlansViewProps> = ({
                                     label: activeTr.name,
                                   })
                                 }
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
                               >
                                 <Play className="h-3 w-3" />
-                                Preview 5s
+                                5s
                               </button>
                             )}
                             <button
                               type="button"
                               disabled={loadingStudioSaving || active}
                               onClick={() => void handleSelectTransitionEffect(activeTr.id)}
-                              className={`rounded-md px-2.5 py-1 text-[10px] font-semibold disabled:opacity-50 ${
+                              className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold disabled:opacity-50 whitespace-nowrap ${
                                 unlocked
                                   ? 'bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
                                   : 'bg-amber-600 text-white hover:bg-amber-700'
                               }`}
                             >
-                              {active
-                                ? 'Applied'
-                                : unlocked
-                                  ? 'Apply'
-                                  : `Buy (${LOADING_CUSTOMIZATION_COST} Pts)`}
+                              {active ? 'Applied' : unlocked ? 'Apply' : `Buy (${LOADING_CUSTOMIZATION_COST})`}
                             </button>
                           </div>
-                        </div>
-                      </div>
+                        }
+                      />
                     );
                   })()}
                 </div>

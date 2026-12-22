@@ -898,7 +898,7 @@ export const TechnicalLoadingScreen: React.FC<TechnicalLoadingScreenProps> = ({
       onPointerDown={handleRootPointerDown}
       onPointerUp={() => onHoldChange?.(false)}
       onPointerCancel={() => onHoldChange?.(false)}
-      className={`relative flex ${gatewayMode ? 'fixed inset-0 z-[70] pointer-events-none' : 'min-h-screen w-full cursor-pointer'} flex-col items-center justify-center px-3 sm:px-6 py-4 select-none transition-colors overflow-hidden ${
+      className={`${gatewayMode ? 'fixed inset-0 z-[90] w-screen h-screen pointer-events-none' : 'relative min-h-screen w-full cursor-pointer'} flex flex-col items-center justify-center px-3 sm:px-6 py-4 select-none transition-colors overflow-hidden ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'
       } ${gatewayStageClass}`}
       style={{

@@ -95,11 +95,12 @@ export const WhiteboardsView: React.FC<{
 
       {/* Home Hub View */}
       {wbSection === 'home' && (
-        <div className="flex-1 overflow-y-auto p-6 space-y-5 select-text">
+        <div className="flex-1 overflow-y-auto p-6 select-text">
+          <div className="max-w-5xl mx-auto space-y-5">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="space-y-1.5 max-w-2xl">
               <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-cyan-400">
-                ASAN Paper v1.16 · Scientific Whiteboards Studio
+                ASAN Paper · Scientific Whiteboards Studio
               </span>
               <h1 className="text-2xl font-bold font-display text-slate-900 dark:text-white">
                 Interactive A4 Scientific Notebooks &amp; Real-Time Collaboration
@@ -148,18 +149,21 @@ export const WhiteboardsView: React.FC<{
               Open Room Canvas
             </button>
           </div>
+          </div>
         </div>
       )}
 
       {/* Docs View */}
       {wbSection === 'docs' && (
         <div className="flex-1 overflow-y-auto p-6 select-text">
+          <div className="max-w-5xl mx-auto">
           <InlineAppDocsPanel
             appId="whiteboards"
             onBackToHome={() => setMode('home')}
             onOpenEditor={() => setMode('ink')}
             editorButtonLabel="Open Studio Canvas"
           />
+          </div>
         </div>
       )}
 

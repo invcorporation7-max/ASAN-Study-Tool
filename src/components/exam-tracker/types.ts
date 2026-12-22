@@ -30,6 +30,12 @@ export interface FileAttachmentRef {
   source?: 'upload' | 'scan';
 }
 
+export interface MistakeConceptRef {
+  chapter: string;
+  concept: string;
+  isCustom?: boolean;
+}
+
 export interface ExamRecord {
   id: string;
   name: string;
@@ -50,6 +56,9 @@ export interface ExamRecord {
   fullMarks: number | null;
   marksScored: number | null;
   syllabus: string[];
+  chapterWeightages?: Record<string, number>;
+  mistakeChapters?: string[];
+  mistakeConcepts?: MistakeConceptRef[];
   qp: FileAttachmentRef | null;
   as: FileAttachmentRef | null;
   cf: FileAttachmentRef | null;
@@ -110,6 +119,7 @@ export interface CustomOptionsState {
   customCentres: string[];
   customSubjects: string[];
   syllabusCatalog: Record<string, string[]>;
+  chapterWeightages?: Record<string, number>;
   customPresets: ExamPresetCombo[];
   syllabusTargets: SyllabusTarget[];
 }
@@ -437,7 +447,7 @@ export function getFilteredChapters(
     subject: string;
     classLevel: string;
     chapters: string[];
-    entryKind?: 'chapters' | 'subject-list';
+    entryKind?: 'chapters' | 'subject-list' | 'chapter-concepts';
     mode?: 'replace' | 'append';
   }>
 ): { chapter: string; subject: string; classLevel: string }[] {
@@ -465,6 +475,7 @@ export function getFilteredChapters(
         const chapterPacks = contribSyllabusPacks.filter(
           (p) =>
             p.entryKind !== 'subject-list' &&
+            p.entryKind !== 'chapter-concepts' &&
             p.subject.trim().toLowerCase() === subj.trim().toLowerCase() &&
             (p.classLevel.trim() === cls.trim() || p.classLevel.trim().toLowerCase() === 'all')
         );
@@ -578,6 +589,9 @@ export interface PriorityChapterItem {
   manuallyCompleted: boolean;
   autoMastered: boolean;
   isCompleted: boolean;
+  weightagePct?: number;
+  mistakeCount?: number;
+  mistakeConcepts?: string[];
   breakdown: {
     marksGap: number;
     upcomingUrgency: number;
@@ -595,8 +609,9 @@ export function computePriorityHierarchy(params: {
   sessions: StudySession[];
   catalog: Record<string, string[]>;
   activeTarget: SyllabusTarget | null;
+  chapterWeightages?: Record<string, number>;
 }): PriorityChapterItem[] {
-  const { exams, sessions, catalog, activeTarget } = params;
+  const { exams, sessions, catalog, activeTarget, chapterWeightages = {} } = params;
   const targetGoal = activeTarget?.minTargetScore ?? 80;
   const targetMins = activeTarget?.minStudyMinutesPerChapter ?? 120;
   const deadlineDays = activeTarget ? Math.max(0, daysUntilExam(activeTarget.targetDate)) : 90;
@@ -705,7 +720,48 @@ export function computePriorityHierarchy(params: {
       completionAdj = nearestUpcomingDays !== null && nearestUpcomingDays <= 7 ? -14 : -36;
     }
 
-    const rawScore = marksGap + upcomingUrgency + studyDeficit + testCoverage + deadlinePressure + completionAdj;
+    // 7) Chapter Weightage & Mistake History signals
+    const chNorm = info.chapter.trim().toLowerCase();
+    let examWeightSum = 0;
+    let examWeightCnt = 0;
+    let mistakeCount = 0;
+    const mistakeConceptSet = new Set<string>();
+    for (const ex of exams) {
+      const exW = ex.chapterWeightages?.[info.chapter];
+      if (typeof exW === 'number' && Number.isFinite(exW) && exW > 0) {
+        examWeightSum += exW;
+        examWeightCnt += 1;
+      }
+      if ((ex.mistakeChapters || []).some((m) => m.trim().toLowerCase() === chNorm)) {
+        mistakeCount += 1;
+      }
+      for (const mc of ex.mistakeConcepts || []) {
+        if (mc.chapter.trim().toLowerCase() === chNorm && mc.concept.trim()) {
+          mistakeConceptSet.add(mc.concept.trim());
+          mistakeCount += 0.5;
+        }
+      }
+    }
+    const baseWeightage =
+      chapterWeightages[info.chapter] ??
+      chapterWeightages[`${info.subject}::${info.chapter}`] ??
+      (examWeightCnt > 0 ? Math.round((examWeightSum / examWeightCnt) * 10) / 10 : undefined);
+    const weightageBoost =
+      typeof baseWeightage === 'number' && baseWeightage > 0
+        ? Math.min(18, Math.round(baseWeightage * 0.9))
+        : 0;
+    const mistakeBoost = Math.min(20, Math.round(mistakeCount * 6));
+    const mistakeConcepts = Array.from(mistakeConceptSet);
+
+    const rawScore =
+      marksGap +
+      upcomingUrgency +
+      studyDeficit +
+      testCoverage +
+      deadlinePressure +
+      completionAdj +
+      weightageBoost +
+      mistakeBoost;
     const priorityScore = Math.max(0, Math.min(100, rawScore));
 
     const tier: PriorityChapterItem['tier'] =
@@ -718,7 +774,11 @@ export function computePriorityHierarchy(params: {
             : 'Maintain';
 
     let driverReason = 'Balanced coverage; maintain periodic revision';
-    if (nearestUpcomingDays !== null && nearestUpcomingDays <= 7) {
+    if (mistakeConcepts.length > 0) {
+      driverReason = `Mistake concepts: ${mistakeConcepts.slice(0, 2).join(', ')}${baseWeightage ? ` · ${baseWeightage}% wt` : ''}`;
+    } else if (mistakeCount > 0) {
+      driverReason = `Logged in ${Math.ceil(mistakeCount)} mistake record(s)${baseWeightage ? ` · ${baseWeightage}% wt` : ''}`;
+    } else if (nearestUpcomingDays !== null && nearestUpcomingDays <= 7) {
       driverReason = `Upcoming test in ${Math.max(0, nearestUpcomingDays)}d · ${graded.length ? `Avg ${avgScore?.toFixed(0)}%` : 'Untested so far'}`;
     } else if (avgScore !== null && avgScore < 70) {
       driverReason =
@@ -729,6 +789,8 @@ export function computePriorityHierarchy(params: {
       driverReason = `Not tested yet · ${minutesStudied}m studied toward ${targetMins}m goal`;
     } else if (isCompleted) {
       driverReason = 'Marked complete · periodic retention review only';
+    } else if (typeof baseWeightage === 'number' && baseWeightage >= 8) {
+      driverReason = `High exam weightage (${baseWeightage}%) · keep sharp`;
     }
 
     results.push({
@@ -749,6 +811,9 @@ export function computePriorityHierarchy(params: {
       manuallyCompleted,
       autoMastered,
       isCompleted,
+      ...(typeof baseWeightage === 'number' ? { weightagePct: baseWeightage } : {}),
+      mistakeCount: Math.ceil(mistakeCount),
+      mistakeConcepts,
       breakdown: {
         marksGap,
         upcomingUrgency,

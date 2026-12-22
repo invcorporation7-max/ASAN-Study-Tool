@@ -4,6 +4,7 @@ export type ContributorModuleSectionId =
   | 'hub'
   | 'calculator-equations'
   | 'exam-syllabus'
+  | 'chapter-concepts'
   | 'study-notes'
   | 'chem-observations'
   | 'chem-practicals'
@@ -60,6 +61,11 @@ export interface ChemObservationRule {
   createdAt: string;
 }
 
+export interface ChapterConceptEntry {
+  chapter: string;
+  concepts: string[];
+}
+
 export interface ContributorSyllabusPack {
   id: string;
   title: string;
@@ -67,13 +73,80 @@ export interface ContributorSyllabusPack {
   subject: string;
   classLevel: string;
   chapters: string[];
-  entryKind?: 'chapters' | 'subject-list';
+  entryKind?: 'chapters' | 'subject-list' | 'chapter-concepts';
   subjectsList?: string[];
+  conceptEntries?: ChapterConceptEntry[];
   mode?: 'replace' | 'append';
   baseCatalogKey?: string;
   authorId?: number;
   authorUsername: string;
   createdAt: string;
+}
+
+export const EXAM_FOCUS_COMBO_PRESETS: Array<{
+  id: string;
+  label: string;
+  boardKeys: string[];
+}> = [
+  { id: 'jee-main', label: 'JEE Main Only', boardKeys: ['jee_main'] },
+  { id: 'jee-main-adv', label: 'JEE Main + Advanced', boardKeys: ['jee_main', 'jee_advanced'] },
+  { id: 'jee-main-adv-isc', label: 'JEE Main + Adv + ISC', boardKeys: ['jee_main', 'jee_advanced', 'isc'] },
+  { id: 'jee-main-adv-cbse', label: 'JEE Main + Adv + CBSE', boardKeys: ['jee_main', 'jee_advanced', 'cbse'] },
+  { id: 'jee-isc', label: 'JEE + ISC', boardKeys: ['jee_main', 'isc'] },
+  { id: 'jee-cbse', label: 'JEE + CBSE', boardKeys: ['jee_main', 'cbse'] },
+  { id: 'neet-only', label: 'NEET UG Only', boardKeys: ['neet_ug'] },
+  { id: 'neet-isc', label: 'NEET + ISC', boardKeys: ['neet_ug', 'isc'] },
+  { id: 'neet-cbse', label: 'NEET + CBSE', boardKeys: ['neet_ug', 'cbse'] },
+  { id: 'isc-only', label: 'ISC Only', boardKeys: ['isc', 'isc_practical'] },
+  { id: 'cbse-only', label: 'CBSE Only', boardKeys: ['cbse', 'cbse_practical'] },
+  { id: 'icse-only', label: 'ICSE Only', boardKeys: ['icse'] },
+];
+
+export function packMatchesExamFocus(
+  packBoardOrExam: string,
+  focusBoardKeys: string[]
+): boolean {
+  if (!focusBoardKeys || focusBoardKeys.length === 0) return true;
+  const pKey = normalizeBoardExamKey(packBoardOrExam);
+  if (pKey === 'general') return true;
+  return focusBoardKeys.some(
+    (fk) =>
+      fk === pKey ||
+      pKey.includes(fk) ||
+      fk.includes(pKey)
+  );
+}
+
+export function resolveConceptsForChapter(
+  chapter: string,
+  subject: string | undefined,
+  contribPacks: ContributorSyllabusPack[] = []
+): string[] {
+  const chNorm = (chapter || '').trim().toLowerCase();
+  if (!chNorm) return [];
+  const subNorm = (subject || '').trim().toLowerCase();
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const pack of contribPacks) {
+    if (pack.entryKind !== 'chapter-concepts' || !Array.isArray(pack.conceptEntries)) continue;
+    if (subNorm && pack.subject && pack.subject.trim().toLowerCase() !== subNorm && pack.subject.toLowerCase() !== 'all subjects') {
+      continue;
+    }
+    for (const entry of pack.conceptEntries) {
+      const eCh = (entry.chapter || '').trim().toLowerCase();
+      if (!eCh) continue;
+      if (eCh === chNorm || eCh.includes(chNorm) || chNorm.includes(eCh)) {
+        for (const c of entry.concepts || []) {
+          const clean = c.trim();
+          if (clean && !seen.has(clean.toLowerCase())) {
+            seen.add(clean.toLowerCase());
+            out.push(clean);
+          }
+        }
+      }
+    }
+  }
+  return out;
 }
 
 export const BOARD_EXAM_PRESETS = [

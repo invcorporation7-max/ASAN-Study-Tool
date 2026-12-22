@@ -233,7 +233,7 @@ export function generateStudyAdvisorReport(params: {
   profileOverride?: LocalUserStudyProfile;
 }): StudyAdvisorReport {
   const userProfile = params.profileOverride || loadLocalUserProfile(params.userKey);
-  const aim = userProfile.aim || 'JEE Main & Advanced';
+  const aim = userProfile.primaryAim || userProfile.aim || userProfile.aims?.[0] || 'JEE Main & Advanced';
   const configuredSubjects =
     userProfile.subjects && userProfile.subjects.length > 0
       ? userProfile.subjects
@@ -371,6 +371,36 @@ export function generateStudyAdvisorReport(params: {
             ? `Upcoming "${ex.name}" in ${days === 0 ? 'today' : `${days}d`}`
             : `Upcoming "${ex.name}"`
         );
+      }
+    }
+    // Weightage & Mistake History boosts from Exam Tracker
+    if (Array.isArray(ex.mistakeChapters)) {
+      for (const mCh of ex.mistakeChapters) {
+        const cleanM = String(mCh || '').trim();
+        if (!cleanM) continue;
+        const entry = ensureChapter(ledgerSubject, cleanM);
+        entry.weightScore += 24;
+        entry.signals.add(`Mistake chapter in "${ex.name}"`);
+      }
+    }
+    if (Array.isArray(ex.mistakeConcepts)) {
+      for (const mc of ex.mistakeConcepts) {
+        const mCh = String(mc?.chapter || '').trim();
+        const mCo = String(mc?.concept || '').trim();
+        if (!mCh || !mCo) continue;
+        const entry = ensureChapter(ledgerSubject, mCh);
+        entry.weightScore += 18;
+        entry.errorTypes.push(mCo);
+        entry.signals.add(`Mistake concept: ${mCo}`);
+      }
+    }
+    if (ex.chapterWeightages && typeof ex.chapterWeightages === 'object') {
+      for (const [wCh, wVal] of Object.entries(ex.chapterWeightages)) {
+        const num = Number(wVal);
+        if (!wCh.trim() || !Number.isFinite(num) || num <= 0) continue;
+        const entry = ensureChapter(ledgerSubject, wCh);
+        entry.weightScore += Math.min(20, Math.round(num * 1.1));
+        entry.signals.add(`Weightage ${num}%`);
       }
     }
   }

@@ -62,10 +62,16 @@ import {
 } from '../lib/examLedgerSync';
 import {
   CONTRIBUTOR_MODULES_UPDATED_EVENT,
+  EXAM_FOCUS_COMBO_PRESETS,
   fetchPublicContributorModules,
+  packMatchesExamFocus,
   type ContributorModulesBundle,
   type ContributorSyllabusPack,
 } from '../lib/contributorModules';
+import {
+  expandAimNamesToExamBoardKeys,
+  loadLocalUserProfile,
+} from '../lib/localWorkspaceStore';
 import type { NavSection } from '../types';
 import { matchesScopedStudioShortcut } from '../lib/workspacePrefs';
 import { decodeExamCode } from './exam-tracker/examCode';
@@ -990,8 +996,26 @@ export const ExamTrackerView: React.FC<{
     };
   }, []);
 
+  // --- EXAM FOCUS COMBO (drives which Contributor Syllabus Packs apply) ---
+  const [focusComboId, setFocusComboId] = useState<string>('profile-auto');
+  const profileFocusBoardKeys = useMemo(() => {
+    const prof = loadLocalUserProfile(userKey);
+    const aims = Array.isArray(prof.aims) && prof.aims.length > 0 ? prof.aims : [prof.primaryAim || prof.aim || ''];
+    return expandAimNamesToExamBoardKeys(aims.filter(Boolean));
+  }, [userKey]);
+  const activeFocusBoardKeys = useMemo(() => {
+    if (focusComboId === 'all') return [];
+    if (focusComboId === 'profile-auto') return profileFocusBoardKeys;
+    return EXAM_FOCUS_COMBO_PRESETS.find((p) => p.id === focusComboId)?.boardKeys || [];
+  }, [focusComboId, profileFocusBoardKeys]);
+
   const effectiveSyllabusCatalog = useMemo(() => {
-    const chapterPacks = contribSyllabusPacks.filter((p) => p.entryKind !== 'subject-list');
+    const chapterPacks = contribSyllabusPacks.filter(
+      (p) =>
+        p.entryKind !== 'subject-list' &&
+        p.entryKind !== 'chapter-concepts' &&
+        packMatchesExamFocus(p.boardOrExam, activeFocusBoardKeys)
+    );
     if (chapterPacks.length === 0) return options.syllabusCatalog;
     const merged: Record<string, string[]> = { ...options.syllabusCatalog };
     const replacedKeys = new Set<string>();
@@ -1035,7 +1059,7 @@ export const ExamTrackerView: React.FC<{
     }
 
     return merged;
-  }, [options.syllabusCatalog, contribSyllabusPacks]);
+  }, [options.syllabusCatalog, contribSyllabusPacks, activeFocusBoardKeys]);
 
   const effectiveOptions = useMemo<CustomOptionsState>(
     () => ({ ...options, syllabusCatalog: effectiveSyllabusCatalog }),
@@ -1055,8 +1079,9 @@ export const ExamTrackerView: React.FC<{
         sessions: studySessions,
         catalog: effectiveSyllabusCatalog,
         activeTarget,
+        chapterWeightages: options.chapterWeightages,
       }),
-    [exams, studySessions, effectiveSyllabusCatalog, activeTarget]
+    [exams, studySessions, effectiveSyllabusCatalog, activeTarget, options.chapterWeightages]
   );
 
   const upcomingExams = useMemo(
@@ -1141,7 +1166,7 @@ export const ExamTrackerView: React.FC<{
           ...BUILTIN_SUBJECTS,
           ...(options.customSubjects || []),
           ...contribSyllabusPacks
-            .filter((p) => p.entryKind !== 'subject-list')
+            .filter((p) => p.entryKind !== 'subject-list' && p.entryKind !== 'chapter-concepts')
             .map((p) => p.subject)
             .filter(Boolean),
           ...contribSyllabusPacks
@@ -2653,6 +2678,20 @@ export const ExamTrackerView: React.FC<{
                       </option>
                     ))}
                   </select>
+                  <select
+                    value={focusComboId}
+                    onChange={(e) => setFocusComboId(e.target.value)}
+                    title="Filter syllabus packs by focused exam combination"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="profile-auto">Exam Focus: From Profile Aims</option>
+                    <option value="all">All Syllabus Packs</option>
+                    {EXAM_FOCUS_COMBO_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
                   <div className="flex items-center gap-1 ml-auto">
                     {(['all', 'weak', 'moderate', 'strong'] as const).map((sv) => (
                       <button
@@ -2675,6 +2714,7 @@ export const ExamTrackerView: React.FC<{
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
                       <th className="py-2.5 px-4">Chapter</th>
                       <th className="py-2.5 px-3">Subject & Class</th>
+                      <th className="py-2.5 px-3">Wt% / Mistakes</th>
                       <th className="py-2.5 px-3">Tests</th>
                       <th className="py-2.5 px-3">Latest</th>
                       <th className="py-2.5 px-3">Average</th>
@@ -2701,9 +2741,26 @@ export const ExamTrackerView: React.FC<{
                             }
                             className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40"
                           >
-                            <td className="py-2.5 px-4 font-medium">{c.chapter}</td>
+                            <td className="py-2.5 px-4 font-medium">
+                              <div>{c.chapter}</div>
+                              {c.mistakeConcepts && c.mistakeConcepts.length > 0 && (
+                                <div className="text-[11px] font-normal text-rose-600 dark:text-rose-400 truncate max-w-[260px]">
+                                  Weak concepts: {c.mistakeConcepts.slice(0, 3).join(', ')}
+                                </div>
+                              )}
+                            </td>
                             <td className="py-2.5 px-3 text-slate-500">
                               {c.subject} · Cl {c.classLevel}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono tabular-nums text-[11px]">
+                              <span className="text-slate-600 dark:text-slate-300">
+                                {typeof c.weightagePct === 'number' ? `${c.weightagePct}%` : '—'}
+                              </span>
+                              {Boolean(c.mistakeCount) && (
+                                <span className="ml-1.5 text-rose-600 dark:text-rose-400 font-semibold">
+                                  · {c.mistakeCount} miss
+                                </span>
+                              )}
                             </td>
                             <td className="py-2.5 px-3 font-mono">{c.testsTaken}</td>
                             <td className="py-2.5 px-3 font-mono">
@@ -2738,7 +2795,7 @@ export const ExamTrackerView: React.FC<{
                           </tr>
                           {expandedChapterKey === c.key && (
                             <tr className="bg-slate-50 dark:bg-slate-950">
-                              <td colSpan={7} className="p-4">
+                              <td colSpan={8} className="p-4">
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                                   <div>
                                     <div className="font-semibold mb-1.5">Exam History</div>

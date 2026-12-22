@@ -82,9 +82,55 @@ export interface LocalBootVisualPrefs {
 
 export interface LocalUserStudyProfile {
   customGreetingName: string;
-  aim: string;
+  aim: string; // Always kept in sync with primaryAim for backward compatibility
+  primaryAim?: string;
+  aims?: string[];
   subjects: string[];
   updatedAt?: string;
+}
+
+export function normalizeAimsAndPrimary(
+  aimsInput: string[] | undefined,
+  primaryInput: string | undefined,
+  legacyAim: string | undefined
+): { aims: string[]; primaryAim: string } {
+  const cleaned = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(aimsInput) ? aimsInput : []),
+        ...(primaryInput ? [primaryInput] : []),
+        ...(legacyAim ? [legacyAim] : []),
+      ]
+        .map((a) => String(a || '').trim())
+        .filter(Boolean)
+    )
+  );
+  const aims = cleaned.length > 0 ? cleaned : ['JEE Main & Advanced'];
+  const requestedPrimary = (primaryInput || legacyAim || '').trim();
+  const primaryAim = requestedPrimary && aims.includes(requestedPrimary) ? requestedPrimary : aims[0];
+  return { aims, primaryAim };
+}
+
+export function expandAimNamesToExamBoardKeys(aims: string[]): string[] {
+  const keys = new Set<string>();
+  for (const raw of aims) {
+    const s = (raw || '').toLowerCase();
+    if (!s) continue;
+    if (s.includes('jee') && s.includes('main') && (s.includes('adv') || s.includes('&'))) {
+      keys.add('jee_main');
+      keys.add('jee_advanced');
+    } else if (s.includes('jee') && s.includes('adv')) {
+      keys.add('jee_advanced');
+    } else if (s.includes('jee')) {
+      keys.add('jee_main');
+    }
+    if (s.includes('neet')) keys.add('neet_ug');
+    if (s.includes('isc')) keys.add('isc');
+    if (s.includes('cbse')) keys.add('cbse');
+    if (s.includes('icse')) keys.add('icse');
+    if (s.includes('cuet')) keys.add('cuet');
+  }
+  return Array.from(keys);
 }
 
 export const AIM_PRESET_OPTIONS = [
@@ -339,12 +385,18 @@ export function loadLocalUserProfile(userKey?: string): LocalUserStudyProfile {
   })();
 
   const source = perUser || globalProfile || {};
-  const aim =
-    typeof source.aim === 'string' && source.aim.trim()
-      ? source.aim.trim()
-      : DEFAULT_USER_STUDY_PROFILE.aim;
-  const fallbackSubjects =
-    SUBJECT_PRESETS_BY_AIM[aim] || DEFAULT_USER_STUDY_PROFILE.subjects;
+  const { aims, primaryAim } = normalizeAimsAndPrimary(
+    source.aims,
+    source.primaryAim,
+    source.aim
+  );
+  const fallbackSubjects = Array.from(
+    new Set(
+      aims.flatMap((a) => SUBJECT_PRESETS_BY_AIM[a] || [])
+    )
+  );
+  const resolvedFallback =
+    fallbackSubjects.length > 0 ? fallbackSubjects : DEFAULT_USER_STUDY_PROFILE.subjects;
   const subjects =
     Array.isArray(source.subjects) && source.subjects.length > 0
       ? Array.from(
@@ -354,7 +406,7 @@ export function loadLocalUserProfile(userKey?: string): LocalUserStudyProfile {
               .filter(Boolean)
           )
         )
-      : [...fallbackSubjects];
+      : [...resolvedFallback];
 
   const customGreetingName =
     (typeof source.customGreetingName === 'string' && source.customGreetingName.trim()) ||
@@ -363,7 +415,9 @@ export function loadLocalUserProfile(userKey?: string): LocalUserStudyProfile {
 
   return {
     customGreetingName,
-    aim,
+    aim: primaryAim,
+    primaryAim,
+    aims,
     subjects,
     updatedAt: source.updatedAt,
   };
@@ -374,10 +428,18 @@ export function saveLocalUserProfile(
   partial: Partial<LocalUserStudyProfile>
 ): LocalUserStudyProfile {
   const current = loadLocalUserProfile(userKey);
-  const nextAim =
-    typeof partial.aim === 'string' && partial.aim.trim()
-      ? partial.aim.trim()
-      : current.aim;
+  const hasExplicitAims = Array.isArray(partial.aims);
+  const incomingPrimary =
+    typeof partial.primaryAim === 'string' && partial.primaryAim.trim()
+      ? partial.primaryAim.trim()
+      : typeof partial.aim === 'string' && partial.aim.trim()
+        ? partial.aim.trim()
+        : current.primaryAim || current.aim;
+  const { aims, primaryAim } = normalizeAimsAndPrimary(
+    hasExplicitAims ? partial.aims : current.aims,
+    incomingPrimary,
+    hasExplicitAims ? undefined : current.aim
+  );
   const nextSubjects = Array.isArray(partial.subjects)
     ? Array.from(
         new Set(partial.subjects.map((s) => String(s || '').trim()).filter(Boolean))
@@ -390,7 +452,9 @@ export function saveLocalUserProfile(
 
   const next: LocalUserStudyProfile = {
     customGreetingName: nextGreetingName,
-    aim: nextAim,
+    aim: primaryAim,
+    primaryAim,
+    aims,
     subjects: nextSubjects.length > 0 ? nextSubjects : ['Physics', 'Chemistry', 'Mathematics'],
     updatedAt: new Date().toISOString(),
   };

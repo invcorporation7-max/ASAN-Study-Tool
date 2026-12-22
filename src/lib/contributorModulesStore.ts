@@ -168,12 +168,54 @@ export function sanitizeContributorModuleItem<K extends ContributorModuleKind>(
 
   if (kind === 'syllabusPacks') {
     const title = clampStr(raw.title, 160);
-    const entryKind: 'chapters' | 'subject-list' =
-      raw.entryKind === 'subject-list' ? 'subject-list' : 'chapters';
+    const entryKind: 'chapters' | 'subject-list' | 'chapter-concepts' =
+      raw.entryKind === 'subject-list'
+        ? 'subject-list'
+        : raw.entryKind === 'chapter-concepts'
+          ? 'chapter-concepts'
+          : 'chapters';
     const boardOrExam = clampStr(raw.boardOrExam, 80, 'CBSE(SUBJECTIVE)');
     const classLevel = clampStr(raw.classLevel, 40, '11');
     const packMode: 'replace' | 'append' = raw.mode === 'append' ? 'append' : 'replace';
     const baseCatalogKey = clampStr(raw.baseCatalogKey, 120);
+
+    if (entryKind === 'chapter-concepts') {
+      const subject = clampStr(raw.subject, 80, 'Physics');
+      const conceptEntries = Array.isArray(raw.conceptEntries)
+        ? raw.conceptEntries
+            .map((entry) => {
+              if (!entry || typeof entry !== 'object') return null;
+              const obj = entry as Record<string, unknown>;
+              const chapter = clampStr(obj.chapter, 160);
+              const concepts = Array.isArray(obj.concepts)
+                ? obj.concepts.map((c) => clampStr(c, 160)).filter(Boolean).slice(0, 80)
+                : [];
+              if (!chapter || concepts.length === 0) return null;
+              return { chapter, concepts };
+            })
+            .filter((x): x is { chapter: string; concepts: string[] } => x !== null)
+            .slice(0, 60)
+        : [];
+      if (!title || conceptEntries.length === 0) {
+        throw new Error('Chapter concepts pack requires a title and at least one chapter with concepts.');
+      }
+      const pack: ContributorSyllabusPack = {
+        id,
+        title,
+        boardOrExam,
+        subject,
+        classLevel,
+        chapters: conceptEntries.map((ce) => ce.chapter),
+        entryKind: 'chapter-concepts',
+        conceptEntries,
+        mode: packMode,
+        ...(baseCatalogKey ? { baseCatalogKey } : {}),
+        authorId: actor.id,
+        authorUsername: actor.username,
+        createdAt: now,
+      };
+      return pack as ContributorModulesBundle[K][number];
+    }
 
     if (entryKind === 'subject-list') {
       const subjectsList = Array.isArray(raw.subjectsList)

@@ -20,6 +20,7 @@ import {
   doesClassOccurOnDate,
   getDueTuitionReminderNotifications,
   getTodayIsoLocal,
+  getTuitionTimingForDate,
   loadActiveTuitionPunch,
   loadTuitionPlannerState,
   logTuitionAsStudyPunchInOut,
@@ -162,10 +163,11 @@ export const StudyAdvisorPanel: React.FC<StudyAdvisorPanelProps> = ({
         if (!cls.autoLogPunchInOut) continue;
         if (!doesClassOccurOnDate(cls, todayIso)) continue;
         if (cls.loggedOccurrences?.includes(todayIso)) continue;
-        const endMin = timeToMinutes(cls.endTime);
+        const dayTiming = getTuitionTimingForDate(cls, todayIso);
+        const endMin = timeToMinutes(dayTiming.endTime);
         if (nowMin >= endMin) {
-          const sDate = new Date(`${todayIso}T${cls.startTime}:00`);
-          const eDate = new Date(`${todayIso}T${cls.endTime}:00`);
+          const sDate = new Date(`${todayIso}T${dayTiming.startTime}:00`);
+          const eDate = new Date(`${todayIso}T${dayTiming.endTime}:00`);
           if (!Number.isNaN(sDate.getTime()) && !Number.isNaN(eDate.getTime()) && eDate > sDate) {
             void logTuitionAsStudyPunchInOut({
               userKey,

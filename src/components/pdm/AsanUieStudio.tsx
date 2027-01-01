@@ -39,7 +39,6 @@ import {
   generateNormalUieCode,
   getEffectiveArrayLength,
   getEffectiveMatrixDims,
-  INITIAL_COMPONENTS,
   INITIAL_LINKS,
   insertComponentInTree,
   isContainerKind,
@@ -67,15 +66,18 @@ import {
   type UieVarLink,
 } from '../../lib/pdm/asanUieRuntime';
 import {
+  cloneUieAppRecord,
   createStarterTemplateApp,
   deleteUieAppFromStorage,
   downloadUieAppXml,
+  findPackageVersionConflict,
   loadSavedUieApps,
   makePackageSlug,
   makeSavedAppId,
   parseUieAppFromXml,
   saveUieAppToStorage,
   slugifyRoute,
+  suggestNextVersion,
   type SavedUieApp,
 } from '../../lib/pdm/asanUieStorage';
 import { AsanUieMobileRenderer } from './AsanUieMobileRenderer';
@@ -157,6 +159,7 @@ export const AsanUieStudio: React.FC = () => {
     null
   );
   const [specsModalOpen, setSpecsModalOpen] = useState(false);
+  const [duplicateModalOpen, setDuplicateModalOpen] = useState(false);
   const xmlFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // App specifications (managed from Projects Home / Specs modal)
@@ -383,13 +386,27 @@ export const AsanUieStudio: React.FC = () => {
     ]
   );
 
-  const handleSaveCurrentApp = useCallback(() => {
+  const handleSaveCurrentApp = useCallback((): boolean => {
     const record = buildCurrentAppRecord();
+    const conflict = findPackageVersionConflict(
+      savedApps,
+      record.packageName,
+      record.version,
+      record.id
+    );
+    if (conflict) {
+      showNotice(
+        'error',
+        `Cannot save: "${conflict.name}" already uses ${record.packageName} v${record.version}.`
+      );
+      return false;
+    }
     setCurrentAppId(record.id);
     const next = saveUieAppToStorage(record);
     setSavedApps(next);
     showNotice('ok', `Saved "${record.name}" (v${record.version}) to browser storage.`);
-  }, [buildCurrentAppRecord, showNotice]);
+    return true;
+  }, [buildCurrentAppRecord, savedApps, showNotice]);
 
   const openAppInWorkspace = useCallback(
     (app: SavedUieApp) => {
@@ -440,6 +457,14 @@ export const AsanUieStudio: React.FC = () => {
 
   const handleCreateNewApp = useCallback(
     (draft: ProjectSpecsDraft) => {
+      const conflict = findPackageVersionConflict(savedApps, draft.packageName, draft.version);
+      if (conflict) {
+        showNotice(
+          'error',
+          `"${conflict.name}" already uses ${draft.packageName} v${draft.version}.`
+        );
+        return;
+      }
       const app = createStarterTemplateApp({
         name: draft.name,
         packageName: draft.packageName,
@@ -457,7 +482,68 @@ export const AsanUieStudio: React.FC = () => {
       openAppInWorkspace(app);
       showNotice('ok', `Created "${app.name}" workspace.`);
     },
-    [openAppInWorkspace, showNotice]
+    [savedApps, openAppInWorkspace, showNotice]
+  );
+
+  const handleDuplicateApp = useCallback(
+    (source: SavedUieApp, draft: ProjectSpecsDraft) => {
+      const conflict = findPackageVersionConflict(savedApps, draft.packageName, draft.version);
+      if (conflict) {
+        showNotice(
+          'error',
+          `Cannot duplicate: "${conflict.name}" already uses ${draft.packageName} v${draft.version}.`
+        );
+        return;
+      }
+      const copy = cloneUieAppRecord(source, savedApps, {
+        name: draft.name,
+        packageName: draft.packageName,
+        version: draft.version,
+        description: draft.description,
+        language: draft.language,
+        arrangement: draft.arrangement,
+        gridCols: draft.gridCols,
+        actionMode: draft.actionMode,
+        timerIntervalMs: draft.timerIntervalMs,
+        timerEnabled: draft.timerEnabled,
+      });
+      const next = saveUieAppToStorage(copy);
+      setSavedApps(next);
+      showNotice('ok', `Created copy "${copy.name}" (${copy.packageName} v${copy.version}).`);
+    },
+    [savedApps, showNotice]
+  );
+
+  const handleDuplicateCurrentApp = useCallback(
+    (draft: ProjectSpecsDraft) => {
+      const source = buildCurrentAppRecord();
+      const conflict = findPackageVersionConflict(savedApps, draft.packageName, draft.version);
+      if (conflict) {
+        showNotice(
+          'error',
+          `Cannot duplicate: "${conflict.name}" already uses ${draft.packageName} v${draft.version}.`
+        );
+        return;
+      }
+      const copy = cloneUieAppRecord(source, savedApps, {
+        name: draft.name,
+        packageName: draft.packageName,
+        version: draft.version,
+        description: draft.description,
+        language: draft.language,
+        arrangement: draft.arrangement,
+        gridCols: draft.gridCols,
+        actionMode: draft.actionMode,
+        timerIntervalMs: draft.timerIntervalMs,
+        timerEnabled: draft.timerEnabled,
+      });
+      const next = saveUieAppToStorage(copy);
+      setSavedApps(next);
+      setDuplicateModalOpen(false);
+      openAppInWorkspace(copy);
+      showNotice('ok', `Duplicated to "${copy.name}" (${copy.packageName} v${copy.version}).`);
+    },
+    [buildCurrentAppRecord, savedApps, openAppInWorkspace, showNotice]
   );
 
   const handleOpenDemoApp = useCallback(() => {
@@ -487,6 +573,19 @@ export const AsanUieStudio: React.FC = () => {
     (appId: string, draft: ProjectSpecsDraft) => {
       const target = savedApps.find((a) => a.id === appId);
       if (!target) return;
+      const conflict = findPackageVersionConflict(
+        savedApps,
+        draft.packageName,
+        draft.version,
+        appId
+      );
+      if (conflict) {
+        showNotice(
+          'error',
+          `"${conflict.name}" already uses ${draft.packageName} v${draft.version}.`
+        );
+        return;
+      }
       const updated: SavedUieApp = {
         ...target,
         name: draft.name,
@@ -509,6 +608,19 @@ export const AsanUieStudio: React.FC = () => {
 
   const handleApplyWorkspaceSpecs = useCallback(
     (draft: ProjectSpecsDraft) => {
+      const conflict = findPackageVersionConflict(
+        savedApps,
+        draft.packageName,
+        draft.version,
+        currentAppId ?? undefined
+      );
+      if (conflict) {
+        showNotice(
+          'error',
+          `"${conflict.name}" already uses ${draft.packageName} v${draft.version}.`
+        );
+        return;
+      }
       setAppName(draft.name);
       setPackageName(draft.packageName);
       setAppVersion(draft.version);
@@ -522,7 +634,7 @@ export const AsanUieStudio: React.FC = () => {
       setSpecsModalOpen(false);
       showNotice('ok', `Updated app specifications for "${draft.name}".`);
     },
-    [showNotice]
+    [savedApps, currentAppId, showNotice]
   );
 
   const handleImportXmlFile = useCallback(
@@ -533,6 +645,18 @@ export const AsanUieStudio: React.FC = () => {
       try {
         const text = await file.text();
         const imported = parseUieAppFromXml(text);
+        const conflict = findPackageVersionConflict(
+          savedApps,
+          imported.packageName,
+          imported.version
+        );
+        if (conflict) {
+          showNotice(
+            'error',
+            `Import blocked: "${conflict.name}" already uses ${imported.packageName} v${imported.version}. Change package name or version first.`
+          );
+          return;
+        }
         const next = saveUieAppToStorage(imported);
         setSavedApps(next);
         openAppInWorkspace(imported);
@@ -541,7 +665,7 @@ export const AsanUieStudio: React.FC = () => {
         showNotice('error', err instanceof Error ? err.message : 'Failed to import XML file.');
       }
     },
-    [openAppInWorkspace, showNotice]
+    [savedApps, openAppInWorkspace, showNotice]
   );
 
   const handleNavigateToPage = useCallback((target: string) => {
@@ -1638,13 +1762,15 @@ export const AsanUieStudio: React.FC = () => {
   );
 
   const renderPhonePreview = (badge: string) => (
-    <div className="w-full max-w-[390px] rounded-[2rem] border-4 border-slate-900 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 shadow-xl overflow-hidden">
-      <div className="bg-slate-900 text-white px-5 py-2 flex items-center justify-between text-[10px] font-mono">
-        <span>9:41</span>
-        <div className="h-3.5 w-20 rounded-full bg-slate-800" />
-        <span>{badge}</span>
+    <div className="w-full max-w-[356px] aspect-[9/19] shrink-0 rounded-[2.6rem] border-[6px] border-slate-900 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 shadow-2xl overflow-hidden flex flex-col">
+      {/* Status Bar & Dynamic Island */}
+      <div className="shrink-0 bg-slate-900 text-white px-5 pt-2.5 pb-2 flex items-center justify-between text-[10px] font-mono">
+        <span className="w-12">9:41</span>
+        <div className="h-4 w-20 rounded-full bg-black/90 ring-1 ring-slate-800" />
+        <span className="w-16 text-right truncate">{badge}</span>
       </div>
-      <div className="px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+      {/* App Bar */}
+      <div className="shrink-0 px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
         <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
           {appName}
         </span>
@@ -1652,7 +1778,8 @@ export const AsanUieStudio: React.FC = () => {
           {activePage?.route}
         </span>
       </div>
-      <div className="p-3.5 max-h-[640px] overflow-y-auto">
+      {/* Scrollable Screen Viewport */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 flex flex-col">
         <AsanUieMobileRenderer
           components={components}
           arrangement={arrangement}
@@ -1716,6 +1843,10 @@ export const AsanUieStudio: React.FC = () => {
           }}
         />
       </div>
+      {/* Bottom Gesture / Home Indicator Bar */}
+      <div className="shrink-0 h-6 bg-white/90 dark:bg-slate-900/90 border-t border-slate-200/70 dark:border-slate-800/70 flex items-center justify-center">
+        <div className="w-28 h-1 rounded-full bg-slate-900/80 dark:bg-slate-300/60" />
+      </div>
     </div>
   );
 
@@ -1736,6 +1867,7 @@ export const AsanUieStudio: React.FC = () => {
           onDismissNotice={() => setStorageNotice(null)}
           onCreateApp={handleCreateNewApp}
           onUpdateAppSpecs={handleUpdateSpecsOnHome}
+          onDuplicateApp={handleDuplicateApp}
           onOpenApp={openAppInWorkspace}
           onExportXml={(app) => {
             downloadUieAppXml(app);
@@ -1889,6 +2021,15 @@ export const AsanUieStudio: React.FC = () => {
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setDuplicateModalOpen(true)}
+            title="Duplicate this app with a new package name or version"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold"
+          >
+            <Copy className="w-3.5 h-3.5" /> Duplicate
+          </button>
 
           <button
             type="button"
@@ -2256,6 +2397,8 @@ export const AsanUieStudio: React.FC = () => {
         <ProjectSpecsModal
           title={`App Specs — ${appName}`}
           submitLabel="Apply Specs"
+          existingApps={savedApps}
+          excludeAppId={currentAppId ?? undefined}
           initial={{
             name: appName,
             packageName,
@@ -2276,6 +2419,40 @@ export const AsanUieStudio: React.FC = () => {
           }}
         />
       )}
+
+      {/* Duplicate Current App Modal */}
+      {duplicateModalOpen && (() => {
+        let suggestedVer = suggestNextVersion(appVersion);
+        let guard = 0;
+        while (
+          findPackageVersionConflict(savedApps, packageName, suggestedVer) &&
+          guard < 100
+        ) {
+          suggestedVer = suggestNextVersion(suggestedVer);
+          guard += 1;
+        }
+        return (
+          <ProjectSpecsModal
+            title={`Duplicate App — ${appName}`}
+            submitLabel="Create Copy & Open"
+            existingApps={savedApps}
+            initial={{
+              name: `${appName} (Copy)`,
+              packageName,
+              version: suggestedVer,
+              description: appDescription,
+              language,
+              arrangement,
+              gridCols,
+              actionMode,
+              timerIntervalMs,
+              timerEnabled,
+            }}
+            onClose={() => setDuplicateModalOpen(false)}
+            onSubmit={handleDuplicateCurrentApp}
+          />
+        );
+      })()}
 
       {/* Add New Page Modal */}
       {newPageModalOpen && (

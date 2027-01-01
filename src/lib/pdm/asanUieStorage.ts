@@ -66,6 +66,82 @@ export function makePackageSlug(name: string): string {
   return `com.asan.${slug || 'myapp'}`;
 }
 
+export function findPackageVersionConflict(
+  apps: SavedUieApp[],
+  packageName: string,
+  version: string,
+  excludeId?: string
+): SavedUieApp | null {
+  const pkg = packageName.trim().toLowerCase();
+  const ver = version.trim().toLowerCase();
+  if (!pkg || !ver) return null;
+  return (
+    apps.find(
+      (app) =>
+        (!excludeId || app.id !== excludeId) &&
+        app.packageName.trim().toLowerCase() === pkg &&
+        app.version.trim().toLowerCase() === ver
+    ) || null
+  );
+}
+
+export function suggestNextVersion(version: string): string {
+  const clean = version.trim() || '1.0.0';
+  const match = clean.match(/^(.*?)(\d+)$/);
+  if (match) {
+    return `${match[1]}${Number(match[2]) + 1}`;
+  }
+  return `${clean}.1`;
+}
+
+export function cloneUieAppRecord(
+  source: SavedUieApp,
+  existingApps: SavedUieApp[],
+  overrides?: Partial<Pick<SavedUieApp, 'name' | 'packageName' | 'version' | 'description' | 'language' | 'arrangement' | 'gridCols' | 'actionMode' | 'timerIntervalMs' | 'timerEnabled'>>
+): SavedUieApp {
+  const deepPages: UiePage[] = JSON.parse(JSON.stringify(source.pages || []));
+  const deepLinks: UieVarLink[] = JSON.parse(JSON.stringify(source.links || []));
+  const deepCode: Partial<Record<UieLanguage, string>> = JSON.parse(
+    JSON.stringify(source.userCodeByLang || {})
+  );
+  const targetPkg = (overrides?.packageName ?? source.packageName).trim() || makePackageSlug(source.name);
+  let targetVer = (overrides?.version ?? source.version).trim() || '1.0.0';
+  // Only auto-bump when caller did not explicitly pick a non-conflicting version
+  if (!overrides?.version) {
+    let guard = 0;
+    while (findPackageVersionConflict(existingApps, targetPkg, targetVer) && guard < 100) {
+      targetVer = suggestNextVersion(targetVer);
+      guard += 1;
+    }
+  }
+  const activePageId =
+    source.activePageId && deepPages.some((p) => p.id === source.activePageId)
+      ? source.activePageId
+      : deepPages[0]?.id || 'page-home';
+  const activeComps = deepPages.find((p) => p.id === activePageId)?.components || [];
+
+  return {
+    ...source,
+    id: makeSavedAppId(),
+    name: (overrides?.name ?? `${source.name} (Copy)`).trim() || `${source.name} (Copy)`,
+    packageName: targetPkg,
+    version: targetVer,
+    description: overrides?.description ?? source.description,
+    language: overrides?.language ?? source.language,
+    arrangement: overrides?.arrangement ?? source.arrangement,
+    gridCols: overrides?.gridCols ?? source.gridCols,
+    actionMode: overrides?.actionMode ?? source.actionMode,
+    timerIntervalMs: overrides?.timerIntervalMs ?? source.timerIntervalMs,
+    timerEnabled: overrides?.timerEnabled ?? source.timerEnabled,
+    pages: deepPages,
+    components: activeComps,
+    activePageId,
+    links: deepLinks,
+    userCodeByLang: deepCode,
+    updatedAt: Date.now(),
+  };
+}
+
 function normalizeAppRecord(raw: Partial<SavedUieApp>): SavedUieApp | null {
   if (!raw || typeof raw !== 'object' || !raw.id || !raw.name) return null;
   const fallbackComponents = Array.isArray(raw.components) ? raw.components : [];

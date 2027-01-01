@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
+  Copy,
   Download,
   FolderOpen,
   LayoutGrid,
@@ -22,7 +24,12 @@ import {
   type UieArrangement,
   type UieLanguage,
 } from '../../lib/pdm/asanUieRuntime';
-import { makePackageSlug, type SavedUieApp } from '../../lib/pdm/asanUieStorage';
+import {
+  findPackageVersionConflict,
+  makePackageSlug,
+  suggestNextVersion,
+  type SavedUieApp,
+} from '../../lib/pdm/asanUieStorage';
 
 export interface ProjectSpecsDraft {
   name: string;
@@ -43,6 +50,7 @@ interface AsanUieProjectsHomeProps {
   onDismissNotice: () => void;
   onCreateApp: (draft: ProjectSpecsDraft) => void;
   onUpdateAppSpecs: (appId: string, draft: ProjectSpecsDraft) => void;
+  onDuplicateApp: (source: SavedUieApp, draft: ProjectSpecsDraft) => void;
   onOpenApp: (app: SavedUieApp) => void;
   onExportXml: (app: SavedUieApp) => void;
   onImportXmlClick: () => void;
@@ -67,10 +75,21 @@ export const ProjectSpecsModal: React.FC<{
   title: string;
   submitLabel: string;
   initial: ProjectSpecsDraft;
+  existingApps?: SavedUieApp[];
+  excludeAppId?: string;
   onClose: () => void;
   onSubmit: (draft: ProjectSpecsDraft) => void;
   onResetRuntime?: () => void;
-}> = ({ title, submitLabel, initial, onClose, onSubmit, onResetRuntime }) => {
+}> = ({
+  title,
+  submitLabel,
+  initial,
+  existingApps = [],
+  excludeAppId,
+  onClose,
+  onSubmit,
+  onResetRuntime,
+}) => {
   const [draft, setDraft] = useState<ProjectSpecsDraft>(initial);
   const [pkgTouched, setPkgTouched] = useState(Boolean(initial.packageName));
 
@@ -78,14 +97,24 @@ export const ProjectSpecsModal: React.FC<{
     setDraft((prev) => ({ ...prev, [k]: v }));
   };
 
+  const resolvedPackage = draft.packageName.trim() || makePackageSlug(draft.name.trim() || 'Untitled ASAN App');
+  const resolvedVersion = draft.version.trim() || '1.0.0';
+  const conflictApp = findPackageVersionConflict(
+    existingApps,
+    resolvedPackage,
+    resolvedVersion,
+    excludeAppId
+  );
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (conflictApp) return;
     const cleanName = draft.name.trim() || 'Untitled ASAN App';
     onSubmit({
       ...draft,
       name: cleanName,
       packageName: draft.packageName.trim() || makePackageSlug(cleanName),
-      version: draft.version.trim() || '1.0.0',
+      version: resolvedVersion,
       timerIntervalMs: Math.max(500, Math.min(30000, Number(draft.timerIntervalMs) || 2000)),
     });
   };
@@ -152,7 +181,11 @@ export const ProjectSpecsModal: React.FC<{
                 setPkgTouched(true);
                 update('packageName', e.target.value);
               }}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent font-mono"
+              className={`w-full px-3 py-2 rounded-lg border bg-transparent font-mono ${
+                conflictApp
+                  ? 'border-rose-500 focus:outline-none'
+                  : 'border-slate-300 dark:border-slate-700'
+              }`}
             />
           </div>
           <div>
@@ -170,6 +203,17 @@ export const ProjectSpecsModal: React.FC<{
             </select>
           </div>
         </div>
+
+        {conflictApp && (
+          <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300 flex items-start gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>
+              <strong className="font-mono">{resolvedPackage}</strong> at version{' '}
+              <strong className="font-mono">v{resolvedVersion}</strong> is already used by{' '}
+              <strong>&ldquo;{conflictApp.name}&rdquo;</strong>. Change the package name or version to continue.
+            </span>
+          </div>
+        )}
 
         <div className="text-xs">
           <label className="block text-[10px] font-semibold text-slate-500 mb-1">Description</label>
@@ -283,7 +327,8 @@ export const ProjectSpecsModal: React.FC<{
           </button>
           <button
             type="submit"
-            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+            disabled={Boolean(conflictApp)}
+            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold"
           >
             {submitLabel}
           </button>
@@ -299,6 +344,7 @@ export const AsanUieProjectsHome: React.FC<AsanUieProjectsHomeProps> = ({
   onDismissNotice,
   onCreateApp,
   onUpdateAppSpecs,
+  onDuplicateApp,
   onOpenApp,
   onExportXml,
   onImportXmlClick,
@@ -307,7 +353,18 @@ export const AsanUieProjectsHome: React.FC<AsanUieProjectsHomeProps> = ({
 }) => {
   const [createOpen, setCreateOpen] = useState(false);
   const [editingApp, setEditingApp] = useState<SavedUieApp | null>(null);
+  const [duplicatingApp, setDuplicatingApp] = useState<SavedUieApp | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const getSuggestedDuplicateVersion = (app: SavedUieApp): string => {
+    let ver = suggestNextVersion(app.version);
+    let guard = 0;
+    while (findPackageVersionConflict(savedApps, app.packageName, ver) && guard < 100) {
+      ver = suggestNextVersion(ver);
+      guard += 1;
+    }
+    return ver;
+  };
 
   return (
     <div className="space-y-4">
@@ -453,6 +510,14 @@ export const AsanUieProjectsHome: React.FC<AsanUieProjectsHomeProps> = ({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
+                        onClick={() => setDuplicatingApp(app)}
+                        title="Duplicate / create a copy"
+                        className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-blue-600 dark:text-cyan-400"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setEditingApp(app)}
                         title="Edit app specs & settings"
                         className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
@@ -489,6 +554,7 @@ export const AsanUieProjectsHome: React.FC<AsanUieProjectsHomeProps> = ({
           title="Create New ASAN UIE App"
           submitLabel="Create & Open Workspace"
           initial={DEFAULT_DRAFT}
+          existingApps={savedApps}
           onClose={() => setCreateOpen(false)}
           onSubmit={(draft) => {
             setCreateOpen(false);
@@ -501,6 +567,8 @@ export const AsanUieProjectsHome: React.FC<AsanUieProjectsHomeProps> = ({
         <ProjectSpecsModal
           title={`App Specs — ${editingApp.name}`}
           submitLabel="Save Specs"
+          existingApps={savedApps}
+          excludeAppId={editingApp.id}
           initial={{
             name: editingApp.name,
             packageName: editingApp.packageName,
@@ -518,6 +586,32 @@ export const AsanUieProjectsHome: React.FC<AsanUieProjectsHomeProps> = ({
             const id = editingApp.id;
             setEditingApp(null);
             onUpdateAppSpecs(id, draft);
+          }}
+        />
+      )}
+
+      {duplicatingApp && (
+        <ProjectSpecsModal
+          title={`Duplicate App — ${duplicatingApp.name}`}
+          submitLabel="Create Copy"
+          existingApps={savedApps}
+          initial={{
+            name: `${duplicatingApp.name} (Copy)`,
+            packageName: duplicatingApp.packageName,
+            version: getSuggestedDuplicateVersion(duplicatingApp),
+            description: duplicatingApp.description,
+            language: duplicatingApp.language,
+            arrangement: duplicatingApp.arrangement,
+            gridCols: duplicatingApp.gridCols,
+            actionMode: duplicatingApp.actionMode,
+            timerIntervalMs: duplicatingApp.timerIntervalMs,
+            timerEnabled: Boolean(duplicatingApp.timerEnabled),
+          }}
+          onClose={() => setDuplicatingApp(null)}
+          onSubmit={(draft) => {
+            const src = duplicatingApp;
+            setDuplicatingApp(null);
+            onDuplicateApp(src, draft);
           }}
         />
       )}

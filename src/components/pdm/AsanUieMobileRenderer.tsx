@@ -806,7 +806,7 @@ export const AsanUieMobileRenderer: React.FC<AsanUieMobileRendererProps> = ({
   };
 
   return (
-    <div className="relative min-h-[240px]">
+    <div className="relative flex-1 min-h-full flex flex-col">
       <div
         onDragOver={isEdit ? (e) => e.preventDefault() : undefined}
         onDrop={
@@ -817,7 +817,7 @@ export const AsanUieMobileRenderer: React.FC<AsanUieMobileRendererProps> = ({
               }
             : undefined
         }
-        className={`min-h-[240px] ${rootLayoutClass} ${floatingButtons.length ? 'pb-14' : ''}`}
+        className={`flex-1 min-h-full ${rootLayoutClass} ${floatingButtons.length ? 'pb-14' : ''}`}
         style={
           arrangement === 'grid'
             ? { gridTemplateColumns: `repeat(${Math.max(1, gridCols)}, minmax(0, 1fr))` }

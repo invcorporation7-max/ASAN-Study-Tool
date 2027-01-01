@@ -13,6 +13,8 @@ const PACKAGES: Array<'all' | AsanClassDoc['packageName']> = [
   'asan.input',
   'asan.output',
   'asan.util',
+  'asan.link',
+  'asan.redirect',
   'asan.except',
   'asan.mobile',
 ];

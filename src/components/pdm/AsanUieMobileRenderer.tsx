@@ -60,6 +60,7 @@ interface AsanUieMobileRendererProps {
   onArrayCellChange: (name: string, index: number, value: string) => void;
   onMatrixCellChange: (name: string, row: number, col: number, value: string) => void;
   onButtonClick: (name: string) => void;
+  onNavigate?: (targetPage: string) => void;
   onReset?: () => void;
   onOpenModal?: (name: string) => void;
   onCloseModal?: (name: string) => void;
@@ -106,6 +107,7 @@ export const AsanUieMobileRenderer: React.FC<AsanUieMobileRendererProps> = ({
   onArrayCellChange,
   onMatrixCellChange,
   onButtonClick,
+  onNavigate,
   onReset,
   onOpenModal,
   onCloseModal,
@@ -202,7 +204,11 @@ export const AsanUieMobileRenderer: React.FC<AsanUieMobileRendererProps> = ({
     if (!isVisible && !isEdit) return null;
 
     const isEnabled = ov?.enabled ?? comp.enabled ?? true;
-    const displayText = ov?.text ?? comp.label;
+    const displayText =
+      ov?.text ??
+      (comp.kind === 'Label' || comp.kind === 'ResultDisplay' || comp.kind === 'Toast'
+        ? comp.value || comp.label
+        : comp.label);
     const textColor = ov?.textColor ?? comp.textColor;
     const bgColor = ov?.bgColor ?? comp.bgColor;
     const fontSize = ov?.fontSize ?? comp.fontSize ?? 'base';
@@ -364,7 +370,7 @@ export const AsanUieMobileRenderer: React.FC<AsanUieMobileRendererProps> = ({
             <input
               type="text"
               disabled={!isEnabled}
-              value={live.textValues[comp.name] ?? ''}
+              value={live.textValues[comp.name] ?? comp.value ?? ''}
               onChange={(e) => onTextChange(comp.name, e.target.value)}
               onClick={(e) => e.stopPropagation()}
               placeholder={comp.placeholder}
@@ -391,7 +397,9 @@ export const AsanUieMobileRenderer: React.FC<AsanUieMobileRendererProps> = ({
                 value={
                   opts.includes(live.textValues[comp.name] ?? '')
                     ? live.textValues[comp.name]
-                    : opts[0] ?? ''
+                    : opts.includes(comp.value ?? '')
+                      ? comp.value
+                      : opts[0] ?? ''
                 }
                 onChange={(e) => onTextChange(comp.name, e.target.value)}
                 className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
@@ -412,6 +420,9 @@ export const AsanUieMobileRenderer: React.FC<AsanUieMobileRendererProps> = ({
             disabled={!isEnabled || running}
             onClick={(e) => {
               e.stopPropagation();
+              if (comp.navigateToPage && !isEdit && onNavigate) {
+                onNavigate(comp.navigateToPage);
+              }
               onButtonClick(comp.name);
             }}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold transition shadow-xs"

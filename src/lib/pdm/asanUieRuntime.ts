@@ -85,12 +85,55 @@ export interface UieComponentItem {
   containerCols?: number;
   containerGap?: UieContainerGap;
   children?: UieComponentItem[];
+  /** Pre-filled user input or displayed content value */
+  value?: string;
+  /** Optional target page route or name for button/link redirect via asan.redirect */
+  navigateToPage?: string;
   /** DOM-like visual & behavioral properties */
   textColor?: string;
   bgColor?: string;
   visible?: boolean;
   enabled?: boolean;
   fontSize?: UieFontSize;
+}
+
+export interface UiePage {
+  id: string;
+  name: string;
+  route: string;
+  components: UieComponentItem[];
+}
+
+export type UieLinkVarType =
+  | 'int'
+  | 'double'
+  | 'boolean'
+  | 'String'
+  | 'int[]'
+  | 'double[]'
+  | 'String[]';
+
+export type UieLinkProp =
+  | 'value'
+  | 'text'
+  | 'label'
+  | 'options'
+  | 'data'
+  | 'visible'
+  | 'enabled'
+  | 'textColor'
+  | 'bgColor';
+
+export type UieLinkDirection = 'two-way' | 'input' | 'output';
+
+export interface UieVarLink {
+  id: string;
+  varName: string;
+  varType: UieLinkVarType;
+  initialValue: string;
+  componentName: string;
+  property: UieLinkProp;
+  direction: UieLinkDirection;
 }
 
 export interface UieComponentOverride {
@@ -114,21 +157,33 @@ export interface UieLiveState {
   /** Runtime-replaceable chart data & labels via setData(arr) / setLabels(arr) / asan.output.setChart(...) */
   chartData: Record<string, number[]>;
   chartLabels: Record<string, string[]>;
+  /** Live values for variables bound with asan.link.Link */
+  linkedVars: Record<string, string>;
+  /** Current route & history for asan.redirect */
+  activePageRoute?: string;
+  pageHistory?: string[];
   openModals: Record<string, boolean>;
   overrides: Record<string, UieComponentOverride>;
   outputText: string;
   exceptionText: string | null;
   toastText: string | null;
   timerTick?: number;
+  /** Optional redirect emitted by script execution */
+  pendingRedirect?: string | null;
+  pendingBack?: boolean;
 }
 
 export interface UieSyncSnapshot {
   appName: string;
+  packageName?: string;
+  version?: string;
   language: UieLanguage;
   arrangement: UieArrangement;
   gridCols: number;
   actionMode: UieActionMode;
   components: UieComponentItem[];
+  pages?: UiePage[];
+  activePageId?: string;
   customCss?: string;
   live: UieLiveState;
   updatedAt: number;
@@ -144,9 +199,11 @@ export interface UieRemoteEvent {
     | 'button_click'
     | 'open_modal'
     | 'close_modal'
+    | 'navigate'
     | 'reset';
   name?: string;
   value?: string | boolean;
+  route?: string;
   row?: number;
   col?: number;
   index?: number;
@@ -597,13 +654,214 @@ export function createInitialLiveState(): UieLiveState {
     dropdownOptions: {},
     chartData: {},
     chartLabels: {},
+    linkedVars: {},
+    activePageRoute: '/home',
+    pageHistory: [],
     openModals: {},
     overrides: {},
     outputText: 'Tap Run Program to execute with separate Asyn & Await controllers.',
     exceptionText: null,
     toastText: null,
     timerTick: 0,
+    pendingRedirect: null,
+    pendingBack: false,
   };
+}
+
+export function createInitialPages(): UiePage[] {
+  return [
+    {
+      id: 'page-home',
+      name: 'Home',
+      route: '/home',
+      components: INITIAL_COMPONENTS,
+    },
+    {
+      id: 'page-details',
+      name: 'Details',
+      route: '/details',
+      components: [
+        {
+          id: 'p2-title',
+          kind: 'Label',
+          name: 'detailsHeading',
+          label: 'Details Page',
+          value: 'Details Page',
+          placeholder: '',
+          dataType: 'String',
+          fontSize: 'lg',
+          visible: true,
+          enabled: true,
+        },
+        {
+          id: 'p2-back',
+          kind: 'Button',
+          name: 'backHomeBtn',
+          label: 'Back to Home',
+          faIcon: 'fas fa-home',
+          navigateToPage: '/home',
+          placeholder: '',
+          dataType: 'String',
+          bgColor: '#0f172a',
+          textColor: '#ffffff',
+          visible: true,
+          enabled: true,
+        },
+      ],
+    },
+  ];
+}
+
+export const INITIAL_LINKS: UieVarLink[] = [
+  {
+    id: 'lnk-title',
+    varName: 'pageTitle',
+    varType: 'String',
+    initialValue: 'Marks & Matrix Lab',
+    componentName: 'headingLbl',
+    property: 'text',
+    direction: 'output',
+  },
+  {
+    id: 'lnk-marks',
+    varName: 'marksArr',
+    varType: 'double[]',
+    initialValue: '82, 91, 76, 95',
+    componentName: 'scoresArr',
+    property: 'value',
+    direction: 'two-way',
+  },
+  {
+    id: 'lnk-graph',
+    varName: 'marksArr',
+    varType: 'double[]',
+    initialValue: '82, 91, 76, 95',
+    componentName: 'scoreGraph',
+    property: 'data',
+    direction: 'output',
+  },
+];
+
+/**
+ * Propagates a single variable value change to all bound UI components
+ * with direction 'output' or 'two-way'.
+ */
+export function applyVarValueToLive(
+  live: UieLiveState,
+  links: UieVarLink[],
+  varName: string,
+  rawValue: string
+): UieLiveState {
+  const nextLinkedVars = { ...(live.linkedVars || {}), [varName]: rawValue };
+  const nextTextValues = { ...live.textValues };
+  const nextCheckValues = { ...live.checkValues };
+  const nextArrayValues = { ...live.arrayValues };
+  const nextOutputArrays = { ...live.outputArrays };
+  const nextDropdownOptions = { ...(live.dropdownOptions || {}) };
+  const nextChartData = { ...(live.chartData || {}) };
+  const nextOverrides: Record<string, UieComponentOverride> = { ...live.overrides };
+
+  const asList = () =>
+    rawValue
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s !== '');
+
+  for (const link of links) {
+    if (link.varName !== varName) continue;
+    if (link.direction === 'input') continue;
+    const prevOv = nextOverrides[link.componentName] || {};
+
+    if (link.property === 'text' || link.property === 'label') {
+      nextOverrides[link.componentName] = { ...prevOv, text: rawValue };
+    } else if (link.property === 'value') {
+      if (link.varType.endsWith('[]')) {
+        const list = asList();
+        nextArrayValues[link.componentName] = list;
+        nextOutputArrays[link.componentName] = list;
+      } else if (link.varType === 'boolean') {
+        nextCheckValues[link.componentName] = ['true', '1', 'yes', 'on'].includes(
+          rawValue.trim().toLowerCase()
+        );
+      } else {
+        nextTextValues[link.componentName] = rawValue;
+        nextOverrides[link.componentName] = { ...prevOv, text: rawValue };
+      }
+    } else if (link.property === 'options') {
+      const list = asList();
+      if (list.length > 0) nextDropdownOptions[link.componentName] = list;
+    } else if (link.property === 'data') {
+      const nums = asList().map(Number).filter(Number.isFinite);
+      if (nums.length > 0) nextChartData[link.componentName] = nums;
+    } else if (link.property === 'visible') {
+      nextOverrides[link.componentName] = {
+        ...prevOv,
+        visible: !['false', '0', 'no', 'off'].includes(rawValue.trim().toLowerCase()),
+      };
+    } else if (link.property === 'enabled') {
+      nextOverrides[link.componentName] = {
+        ...prevOv,
+        enabled: !['false', '0', 'no', 'off'].includes(rawValue.trim().toLowerCase()),
+      };
+    } else if (link.property === 'textColor') {
+      nextOverrides[link.componentName] = { ...prevOv, textColor: rawValue };
+    } else if (link.property === 'bgColor') {
+      nextOverrides[link.componentName] = { ...prevOv, bgColor: rawValue };
+    }
+  }
+
+  return {
+    ...live,
+    linkedVars: nextLinkedVars,
+    textValues: nextTextValues,
+    checkValues: nextCheckValues,
+    arrayValues: nextArrayValues,
+    outputArrays: nextOutputArrays,
+    dropdownOptions: nextDropdownOptions,
+    chartData: nextChartData,
+    overrides: nextOverrides,
+  };
+}
+
+/**
+ * When a user alters an input UI component, updates all linked variables
+ * bound with direction 'input' or 'two-way', and cascades changes to any
+ * bound output components sharing the same varName.
+ */
+export function syncFromComponentInput(
+  live: UieLiveState,
+  links: UieVarLink[],
+  componentName: string,
+  newValue: string
+): UieLiveState {
+  const matching = links.filter(
+    (l) => l.componentName === componentName && l.direction !== 'output'
+  );
+  if (matching.length === 0) return live;
+  let next = live;
+  for (const link of matching) {
+    next = applyVarValueToLive(next, links, link.varName, newValue);
+  }
+  return next;
+}
+
+/**
+ * Applies initial values of all links onto a fresh live state.
+ */
+export function seedLiveFromLinks(
+  baseLive: UieLiveState,
+  links: UieVarLink[]
+): UieLiveState {
+  let next = baseLive;
+  const seen = new Set<string>();
+  for (const link of links) {
+    if (seen.has(link.varName)) continue;
+    seen.add(link.varName);
+    if (link.initialValue !== undefined && link.initialValue !== '') {
+      next = applyVarValueToLive(next, links, link.varName, link.initialValue);
+    }
+  }
+  return next;
 }
 
 export function safeIdent(raw: string): string {
@@ -694,8 +952,10 @@ function applySafeDomScript(
   nextDropdownOptions: Record<string, string[]>,
   nextChartData: Record<string, number[]>,
   nextChartLabels: Record<string, string[]>,
+  nextLinkedVars: Record<string, string>,
   live: UieLiveState,
-  fallbackToast: { text: string | null }
+  fallbackToast: { text: string | null },
+  redirectOut: { target: string | null; back: boolean }
 ) {
   const validNames = new Set(allComponents.map((c) => c.name));
   const numericVars: Record<string, number[]> = {};
@@ -799,6 +1059,46 @@ function applySafeDomScript(
       const allNumeric = items.length > 0 && items.every((x) => Number.isFinite(Number(x)));
       if (allNumeric) numericVars[varName] = items.map(Number);
       stringVars[varName] = items;
+      continue;
+    }
+
+    const redirectBackMatch = line.match(
+      /^(?:asan(?:\.|::)redirect(?:\.|::)|[a-zA-Z_]\w*\.)?back\(\s*\)$/i
+    );
+    if (redirectBackMatch && /redirect|back/i.test(line)) {
+      redirectOut.back = true;
+      continue;
+    }
+
+    const redirectGoMatch = line.match(
+      /^(?:asan(?:\.|::)redirect(?:\.|::)|redirect\.)(?:go|to|open)\(\s*["'`]([^"'`]+)["'`]\s*\)$/i
+    );
+    if (redirectGoMatch) {
+      redirectOut.target = redirectGoMatch[1].trim();
+      continue;
+    }
+
+    // Link.set("varName", value | {a, b} | ["a", "b"])
+    const linkSetMatch = line.match(
+      /^(?:asan(?:\.|::)link(?:\.|::)|link\.)set\(\s*["'`]([a-zA-Z_][a-zA-Z0-9_]*)["'`]\s*,\s*(.+)\s*\)$/i
+    );
+    if (linkSetMatch) {
+      const [, varName, rawArg] = linkSetMatch;
+      const arg = rawArg.trim();
+      if ((arg.startsWith('{') && arg.endsWith('}')) || (arg.startsWith('[') && arg.endsWith(']'))) {
+        nextLinkedVars[varName] = splitArrayLiteral(arg).join(', ');
+      } else {
+        const unq =
+          (arg.startsWith('"') && arg.endsWith('"')) ||
+          (arg.startsWith("'") && arg.endsWith("'"))
+            ? arg.slice(1, -1)
+            : stringVars[arg]
+              ? stringVars[arg].join(', ')
+              : numericVars[arg]
+                ? numericVars[arg].join(', ')
+                : arg;
+        nextLinkedVars[varName] = unq;
+      }
       continue;
     }
 
@@ -951,7 +1251,9 @@ export function executeUieProgram(
   const nextDropdownOptions: Record<string, string[]> = { ...(live.dropdownOptions || {}) };
   const nextChartData: Record<string, number[]> = { ...(live.chartData || {}) };
   const nextChartLabels: Record<string, string[]> = { ...(live.chartLabels || {}) };
+  const nextLinkedVars: Record<string, string> = { ...(live.linkedVars || {}) };
   const toastHolder: { text: string | null } = { text: null };
+  const redirectOut: { target: string | null; back: boolean } = { target: null, back: false };
 
   const textBoxes = allComponents.filter((c) => c.kind === 'TextBox' || c.kind === 'Dropdown');
   const checkBoxes = allComponents.filter((c) => c.kind === 'CheckBox' || c.kind === 'Switch');
@@ -964,6 +1266,7 @@ export function executeUieProgram(
   const getInput = (tb: UieComponentItem) => {
     const entered = live.textValues[tb.name];
     if (entered !== undefined && entered !== '') return entered.trim();
+    if (tb.value !== undefined && tb.value !== '') return tb.value.trim();
     return (tb.placeholder || tb.options?.[0] || '').trim();
   };
 
@@ -1133,8 +1436,10 @@ export function executeUieProgram(
         nextDropdownOptions,
         nextChartData,
         nextChartLabels,
+        nextLinkedVars,
         live,
-        toastHolder
+        toastHolder,
+        redirectOut
       );
     }
 
@@ -1146,9 +1451,12 @@ export function executeUieProgram(
       dropdownOptions: nextDropdownOptions,
       chartData: nextChartData,
       chartLabels: nextChartLabels,
+      linkedVars: nextLinkedVars,
       outputText: summary,
       exceptionText: null,
       toastText: toastHolder.text,
+      pendingRedirect: redirectOut.target,
+      pendingBack: redirectOut.back,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'asan.except.AsanException';
@@ -1416,7 +1724,15 @@ timer.useTimer(${timerIntervalMs}, handleTimerTick())`;
 }
 
 export interface AsanClassDoc {
-  packageName: 'asan.ui' | 'asan.input' | 'asan.output' | 'asan.util' | 'asan.except' | 'asan.mobile';
+  packageName:
+    | 'asan.ui'
+    | 'asan.input'
+    | 'asan.output'
+    | 'asan.util'
+    | 'asan.link'
+    | 'asan.redirect'
+    | 'asan.except'
+    | 'asan.mobile';
   className: string;
   summary: string;
   methods: Array<{ sig: string; desc: string }>;
@@ -1635,12 +1951,42 @@ export const ASAN_PACKAGE_DOCS: AsanClassDoc[] = [
     },
   },
   {
+    packageName: 'asan.link',
+    className: 'Link (Reactive Data Binding)',
+    summary: 'Binds primitive variables (`int`, `double`, `boolean`), `String`, or arrays (`int[]`, `double[]`, `String[]`) to any UI component property (`value`, `text`, `label`, `options`, `data`, `visible`, `enabled`, `textColor`, `bgColor`). Updating the variable immediately updates linked outputs, and editing a linked input immediately updates the variable.',
+    methods: [
+      { sig: 'Link link = new Link()', desc: 'Creates a reactive binding controller.' },
+      { sig: 'link.bind(varName, componentName, property)', desc: 'Links a variable to a UI widget property.' },
+      { sig: 'link.set(varName, valueOrArray)', desc: 'Updates the variable and refreshes all linked outputs immediately.' },
+      { sig: 'link.get(varName)', desc: 'Reads the current linked value.' },
+    ],
+    examples: {
+      java: `Link link = new Link();\nString pageTitle = "Updated Marks";\nlink.bind("pageTitle", "headingLbl", "text");\nlink.set("pageTitle", pageTitle);`,
+      js: `const link = new asan.link.Link();\nlink.bind("marksArr", "scoreGraph", "data");\nlink.set("marksArr", [88, 92, 79, 96]);`,
+    },
+  },
+  {
+    packageName: 'asan.redirect',
+    className: 'Redirect (Multi-Page Navigation)',
+    summary: 'Handles navigation between pages defined in your standalone app workspace (via the Pages dropdown). Works in Preview mode, Code Editor runs, and paired mobile devices.',
+    methods: [
+      { sig: 'Redirect redirect = new Redirect()', desc: 'Creates a page redirect controller.' },
+      { sig: 'redirect.go("/details")', desc: 'Navigates to the page with the given route or name.' },
+      { sig: 'redirect.to("Details")', desc: 'Alias for redirect.go(...) using page name.' },
+      { sig: 'redirect.back()', desc: 'Returns to the previous page in navigation history.' },
+    ],
+    examples: {
+      java: `public static void openDetails() {\n  Redirect redirect = new Redirect();\n  redirect.go("/details");\n}\nasyn.onClick("detailsBtn", openDetails());`,
+      js: `function openDetails() {\n  asan.redirect.go("/details");\n}\nasyn.onClick("detailsBtn", openDetails());`,
+    },
+  },
+  {
     packageName: 'asan.mobile',
     className: 'PairSession',
-    summary: 'Real-time WebSocket relay (/ws/pair) syncing the UI, custom styles.css, graphs, modals, and timer updates directly to a paired smartphone.',
+    summary: 'Real-time WebSocket relay (/ws/pair) syncing the UI, custom styles.css, graphs, modals, multi-page redirects, and timer updates directly to a paired smartphone.',
     methods: [
       { sig: 'connect(roomCode)', desc: 'Joins a 6-character live relay room.' },
-      { sig: 'syncState(snapshot)', desc: 'Pushes widgets, CSS, and live state to phones.' },
+      { sig: 'syncState(snapshot)', desc: 'Pushes widgets, pages, CSS, and live state to phones.' },
     ],
     examples: {
       js: `// Open on mobile: https://<host>/?uieRoom=XXXXXX`,

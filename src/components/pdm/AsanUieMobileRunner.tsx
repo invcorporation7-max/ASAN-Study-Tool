@@ -181,6 +181,7 @@ export const AsanUieMobileRunner: React.FC<AsanUieMobileRunnerProps> = ({ roomCo
               sendEvent({ type: 'matrix_cell', name, row, col, value, sentAt: Date.now() });
             }}
             onButtonClick={(name) => sendEvent({ type: 'button_click', name, sentAt: Date.now() })}
+            onNavigate={(route) => sendEvent({ type: 'navigate', route, sentAt: Date.now() })}
             onReset={() => sendEvent({ type: 'reset', sentAt: Date.now() })}
             onOpenModal={(name) => {
               setSnapshot((prev) =>

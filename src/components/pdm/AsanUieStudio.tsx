@@ -7,8 +7,10 @@ import {
   CheckCircle2,
   Code2,
   Copy,
+  Download,
   Eye,
   FileCode2,
+  FolderOpen,
   LayoutGrid,
   Maximize2,
   MoveHorizontal,
@@ -19,10 +21,13 @@ import {
   QrCode,
   RefreshCw,
   RotateCcw,
+  Save,
   Smartphone,
   Square,
   Timer as TimerIcon,
+  Trash2,
   Unplug,
+  Upload,
   Wifi,
   X,
 } from 'lucide-react';
@@ -64,6 +69,15 @@ import { AsanUieMobileRenderer } from './AsanUieMobileRenderer';
 import { AsanPackageDocsPanel } from './AsanPackageDocsPanel';
 import { SyntaxHighlightedCodeEditor } from './SyntaxHighlightedCodeEditor';
 import { simulateCompileErrors, type CodeDiagnostic } from '../../lib/pdm/errorLineDetector';
+import {
+  deleteUieAppFromStorage,
+  downloadUieAppXml,
+  loadSavedUieApps,
+  makeSavedAppId,
+  parseUieAppFromXml,
+  saveUieAppToStorage,
+  type SavedUieApp,
+} from '../../lib/pdm/asanUieStorage';
 import type { ProgrammingLanguage } from '../../types/pdm';
 
 function toHighlighterLang(lang: UieLanguage): ProgrammingLanguage {
@@ -152,6 +166,14 @@ export const AsanUieStudio: React.FC = () => {
   // useTimer live repeating updates
   const [timerEnabled, setTimerEnabled] = useState(false);
   const [timerIntervalMs, setTimerIntervalMs] = useState(2000);
+
+  // localStorage saved apps & XML export/import state
+  const [currentAppId, setCurrentAppId] = useState<string | null>(null);
+  const [savedApps, setSavedApps] = useState<SavedUieApp[]>(() => loadSavedUieApps());
+  const [savedModalOpen, setSavedModalOpen] = useState(false);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [storageNotice, setStorageNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const xmlFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Mobile pairing state (uses existing /ws/pair relay)
   const [pairModalOpen, setPairModalOpen] = useState(false);
@@ -247,6 +269,109 @@ export const AsanUieStudio: React.FC = () => {
       window.setTimeout(() => setCodeFocusLine(null), 50);
     }
   }, [activeCode, language]);
+
+  const showStorageNotice = useCallback((kind: 'ok' | 'error', text: string) => {
+    setStorageNotice({ kind, text });
+    window.setTimeout(() => {
+      setStorageNotice((curr) => (curr?.text === text ? null : curr));
+    }, 3200);
+  }, []);
+
+  const buildCurrentAppRecord = useCallback(
+    (overrideId?: string): SavedUieApp => ({
+      id: overrideId ?? currentAppId ?? makeSavedAppId(),
+      name: appName.trim() || 'Untitled ASAN App',
+      language,
+      arrangement,
+      gridCols,
+      actionMode,
+      components,
+      customCss,
+      domScript,
+      userCodeByLang,
+      timerIntervalMs,
+      updatedAt: Date.now(),
+    }),
+    [
+      currentAppId,
+      appName,
+      language,
+      arrangement,
+      gridCols,
+      actionMode,
+      components,
+      customCss,
+      domScript,
+      userCodeByLang,
+      timerIntervalMs,
+    ]
+  );
+
+  const handleSaveApp = useCallback(
+    (saveAsNew = false) => {
+      const record = buildCurrentAppRecord(saveAsNew ? makeSavedAppId() : undefined);
+      setCurrentAppId(record.id);
+      const next = saveUieAppToStorage(record);
+      setSavedApps(next);
+      showStorageNotice('ok', `Saved "${record.name}" to browser storage.`);
+    },
+    [buildCurrentAppRecord, showStorageNotice]
+  );
+
+  const handleLoadApp = useCallback(
+    (app: SavedUieApp) => {
+      setTimerEnabled(false);
+      setCurrentAppId(app.id);
+      setAppName(app.name);
+      setLanguage(app.language);
+      setArrangement(app.arrangement);
+      setGridCols(app.gridCols);
+      setActionMode(app.actionMode);
+      setComponents(app.components);
+      setCustomCss(app.customCss);
+      setDomScript(app.domScript);
+      setUserCodeByLang(app.userCodeByLang || {});
+      setTimerIntervalMs(app.timerIntervalMs || 2000);
+      setSelectedId(app.components[0]?.id || '');
+      setCodeDiags([]);
+      setCodeCompileStatus('idle');
+      setLive(createInitialLiveState());
+      setSavedModalOpen(false);
+      showStorageNotice('ok', `Loaded "${app.name}".`);
+    },
+    [showStorageNotice]
+  );
+
+  const handleDownloadXml = useCallback(
+    (target?: SavedUieApp) => {
+      const record = target ?? buildCurrentAppRecord();
+      downloadUieAppXml(record);
+      showStorageNotice('ok', `Downloaded XML for "${record.name}".`);
+    },
+    [buildCurrentAppRecord, showStorageNotice]
+  );
+
+  const handleImportXmlFile = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const imported = parseUieAppFromXml(text);
+        const next = saveUieAppToStorage(imported);
+        setSavedApps(next);
+        handleLoadApp(imported);
+        showStorageNotice('ok', `Imported & saved "${imported.name}" from XML.`);
+      } catch (err) {
+        showStorageNotice(
+          'error',
+          err instanceof Error ? err.message : 'Failed to import XML file.'
+        );
+      }
+    },
+    [handleLoadApp, showStorageNotice]
+  );
 
   const mobileJoinUrl = useMemo(() => {
     if (!roomCode || typeof window === 'undefined') return '';
@@ -1138,6 +1263,30 @@ export const AsanUieStudio: React.FC = () => {
             </button>
           </div>
 
+          <input
+            ref={xmlFileInputRef}
+            type="file"
+            accept=".xml,.asan.xml,text/xml,application/xml"
+            onChange={(e) => void handleImportXmlFile(e)}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            onClick={() => handleSaveApp(false)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-semibold whitespace-nowrap"
+          >
+            <Save className="w-3.5 h-3.5 text-blue-600" /> Save
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSavedModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-semibold whitespace-nowrap tabular-nums"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-amber-600" /> Apps ({savedApps.length})
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -1162,6 +1311,25 @@ export const AsanUieStudio: React.FC = () => {
           )}
         </div>
       </div>
+
+      {storageNotice && (
+        <div
+          className={`rounded-xl px-3.5 py-2 text-xs font-medium flex items-center justify-between gap-2 border ${
+            storageNotice.kind === 'ok'
+              ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+              : 'border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          <span>{storageNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setStorageNotice(null)}
+            className="opacity-70 hover:opacity-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {studioTab === 'docs' ? (
         <AsanPackageDocsPanel />
@@ -1925,6 +2093,163 @@ export const AsanUieStudio: React.FC = () => {
               >
                 <Unplug className="w-3.5 h-3.5" /> Stop
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Saved Apps (localStorage) & XML Share Modal */}
+      {savedModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          onClick={() => {
+            setSavedModalOpen(false);
+            setDeleteConfirmId(null);
+          }}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Saved Apps & XML Share
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Save apps locally in this browser or download/import <code className="font-mono">.asan.xml</code> files to back up and share.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSavedModalOpen(false);
+                  setDeleteConfirmId(null);
+                }}
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => handleSaveApp(false)}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+              >
+                <Save className="w-3.5 h-3.5" /> Save
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSaveApp(true)}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" /> Save Copy
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadXml()}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" /> Export XML
+              </button>
+              <button
+                type="button"
+                onClick={() => xmlFileInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold"
+              >
+                <Upload className="w-3.5 h-3.5" /> Import XML
+              </button>
+            </div>
+
+            <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+              {savedApps.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs text-slate-500">
+                  No saved apps yet. Click <strong>Save</strong> to store this app in your browser, or <strong>Import XML</strong> to load a shared file.
+                </div>
+              ) : (
+                savedApps.map((item) => {
+                  const widgetCount = flattenComponents(item.components).length;
+                  const isCurrent = item.id === currentAppId;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                        isCurrent
+                          ? 'border-blue-400 dark:border-blue-700 bg-blue-50/50 dark:bg-blue-950/30'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-slate-900 dark:text-white truncate">
+                          {item.name}
+                          {isCurrent && (
+                            <span className="ml-2 text-[10px] font-mono text-blue-600 dark:text-cyan-400">
+                              open
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono tabular-nums">
+                          {item.language.toUpperCase()} · {widgetCount} widgets ·{' '}
+                          {new Date(item.updatedAt).toLocaleDateString()}
+                        </div>
+                      </div>
+
+                      {deleteConfirmId === item.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = deleteUieAppFromStorage(item.id);
+                              setSavedApps(next);
+                              if (currentAppId === item.id) setCurrentAppId(null);
+                              setDeleteConfirmId(null);
+                              showStorageNotice('ok', `Deleted "${item.name}".`);
+                            }}
+                            className="px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirmId(null)}
+                            className="px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-[11px]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleLoadApp(item)}
+                            className="px-2.5 py-1 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold"
+                          >
+                            Load
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadXml(item)}
+                            title="Download XML"
+                            className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-emerald-600 dark:text-emerald-400"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirmId(item.id)}
+                            title="Delete saved app"
+                            className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

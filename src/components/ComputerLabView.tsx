@@ -54,6 +54,11 @@ import {
   extractVdtForClass,
 } from '../lib/pdm/codeAnalyzer';
 import { executePdmProgram } from '../lib/pdm/codeRunner';
+import {
+  extractErrorDiagnosticsFromStderr,
+  simulateCompileErrors,
+  type CodeDiagnostic,
+} from '../lib/pdm/errorLineDetector';
 import { analyzeProgramForMain } from '../lib/pdm/mainMethodGenerator';
 import {
   createEmptyStatuses,
@@ -114,9 +119,12 @@ import {
 import type { ComputerLabComponentId, ComputerLabLayoutPrefs } from '../types';
 import { useDevicePairSync } from '../lib/devicePairSync';
 import { DualDeviceSplitShell } from './DualDeviceSplitShell';
+import { AsanUieStudio } from './pdm/AsanUieStudio';
+import { LabNotebookPanel } from './LabNotebookPanel';
+import { ConfirmActionModal } from './ConfirmActionModal';
 
 type SectionId = '01' | '02' | 'debug' | '03' | '04' | '05' | '06';
-type LabSubView = 'home' | 'workbench' | 'progress' | SectionId | 'docs' | 'save' | 'share';
+type LabSubView = 'home' | 'workbench' | 'progress' | SectionId | 'uie' | 'notebook' | 'docs' | 'save' | 'share';
 
 const VALID_SUBVIEWS: LabSubView[] = [
   'home',
@@ -129,6 +137,8 @@ const VALID_SUBVIEWS: LabSubView[] = [
   '04',
   '05',
   '06',
+  'uie',
+  'notebook',
   'docs',
   'save',
   'share',
@@ -168,8 +178,12 @@ function subViewBreadcrumbLabel(view: LabSubView): string {
       return 'Variable Declaration Table';
     case '06':
       return 'Output';
+    case 'uie':
+      return 'ASAN UIE · UI Studio';
+    case 'notebook':
+      return 'Computer Lab Notebook';
     case 'docs':
-      return 'Documentation · PDM v1.1 Java Guide';
+      return 'Documentation · Computer Lab Java Guide';
     case 'save':
       return 'Share and Export / Save';
     case 'share':
@@ -183,6 +197,12 @@ export const ComputerLabView: React.FC = () => {
   const userKey = dbUser?.uid || firebaseUser?.uid || 'guest';
 
   const [workspaces, setWorkspaces] = useState<PDMWorkspace[]>(() => loadWorkspaces(userKey));
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    action: () => void;
+  } | null>(null);
   const [activeWsId, setActiveWsId] = useState<string>(() => loadWorkspaces(userKey)[0]?.id || '');
 
   const initialSub = subViewByApp['computer-lab'] as LabSubView | undefined;
@@ -222,6 +242,9 @@ export const ComputerLabView: React.FC = () => {
 
   // 3-Mode Architecture: Learning (Default), Practice (No Debug + Stopwatch), Exam (Locked, ISC 1 of 3, Single Chance Run)
   const [labMode, setLabMode] = useState<LabMode>('learning');
+  const [compileDiags, setCompileDiags] = useState<CodeDiagnostic[]>([]);
+  const [runtimeDiags, setRuntimeDiags] = useState<CodeDiagnostic[]>([]);
+  const [compileStatus, setCompileStatus] = useState<'idle' | 'ok' | 'error'>('idle');
   const [fullMarksPromptOpen, setFullMarksPromptOpen] = useState(false);
   const [examConfig, setExamConfig] = useState<{ fullMarks: number; durationMin: number } | null>(null);
   const [examOptions, setExamOptions] = useState<LabExamQuestion[]>([]);
@@ -777,15 +800,23 @@ public class ${clsName} {
 
   const handleDeleteQuestion = (itemId: string) => {
     if (!activeWorkspace || activeWorkspace.items.length <= 1) return;
-    const remaining = activeWorkspace.items
-      .filter((i) => i.id !== itemId)
-      .map((i, idx) => ({ ...i, slNo: idx + 1 }));
-    updateWorkspace(activeWorkspace.id, (ws) => ({
-      ...ws,
-      activeItemId:
-        ws.activeItemId === itemId ? remaining[0]?.id || null : ws.activeItemId,
-      items: remaining,
-    }));
+    const target = activeWorkspace.items.find((i) => i.id === itemId);
+    setPendingConfirm({
+      title: 'Delete Computer Lab Program',
+      message: `Are you sure you want to delete "${(target?.questionText || '').trim().slice(0, 60) || `Program #${target?.slNo ?? ''}`}" from "${activeWorkspace.name}"? This cannot be undone.`,
+      confirmLabel: 'Delete Program',
+      action: () => {
+        const remaining = activeWorkspace.items
+          .filter((i) => i.id !== itemId)
+          .map((i, idx) => ({ ...i, slNo: idx + 1 }));
+        updateWorkspace(activeWorkspace.id, (ws) => ({
+          ...ws,
+          activeItemId:
+            ws.activeItemId === itemId ? remaining[0]?.id || null : ws.activeItemId,
+          items: remaining,
+        }));
+      },
+    });
   };
 
   const handleChangeItemLanguage = (itemId: string, lang: ProgrammingLanguage) => {
@@ -926,10 +957,44 @@ public class ${clsName} {
         executedOutput: record,
         managedFiles: updatedFiles,
       });
+      if (labMode === 'learning') {
+        if (record.exitCode !== 0 || (record.stderr && record.stderr.trim())) {
+          setRuntimeDiags(
+            extractErrorDiagnosticsFromStderr(record.stderr || record.stdout || '', currentCode)
+          );
+        } else {
+          setRuntimeDiags([]);
+        }
+      } else {
+        setRuntimeDiags([]);
+      }
     } finally {
       setIsRunning(false);
     }
   };
+
+  const handleSimulateCompile = () => {
+    if (!activeItem) return;
+    if (labMode !== 'learning') {
+      setCompileDiags([]);
+      setCompileStatus('idle');
+      return;
+    }
+    const found = simulateCompileErrors(currentCode, activeItem.language);
+    setCompileDiags(found);
+    setCompileStatus(found.length > 0 ? 'error' : 'ok');
+    if (found.length > 0) {
+      setFocusEditorLine(found[0].line);
+    }
+  };
+
+  const learningErrorLines = useMemo(() => {
+    if (labMode !== 'learning') return [];
+    const set = new Set<number>(ipoReport.errorLineNumbers);
+    for (const d of compileDiags) set.add(d.line);
+    for (const d of runtimeDiags) set.add(d.line);
+    return Array.from(set).sort((a, b) => a - b);
+  }, [labMode, ipoReport.errorLineNumbers, compileDiags, runtimeDiags]);
 
   const handleSubmitInteractiveInput = (line: string, isReplCmd?: boolean) => {
     if (!activeItem) return;
@@ -1175,7 +1240,7 @@ public class ${clsName} {
                 className="inline-flex items-center gap-1 font-semibold text-slate-800 dark:text-slate-100 hover:text-blue-600 dark:hover:text-cyan-400"
               >
                 <Home className="h-3.5 w-3.5" />
-                PDM
+                Computer Lab
               </button>
               <span className="text-slate-400">/</span>
               <select
@@ -1310,6 +1375,28 @@ public class ${clsName} {
               </button>
               <button
                 type="button"
+                onClick={() => navigateTo('uie')}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                  activeView === 'uie'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                }`}
+              >
+                <Code2 className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" /> ASAN UIE
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('notebook')}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                  activeView === 'notebook'
+                    ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> Lab Notebook
+              </button>
+              <button
+                type="button"
                 onClick={() => navigateTo('docs')}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                   activeView === 'docs'
@@ -1317,7 +1404,7 @@ public class ${clsName} {
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500'
                 }`}
               >
-                <BookOpen className="h-3.5 w-3.5" /> PDM v1.1 Java Guide
+                <BookOpen className="h-3.5 w-3.5" /> Java Guide
               </button>
               <button
                 type="button"
@@ -1616,13 +1703,13 @@ public class ${clsName} {
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5 max-w-2xl">
               <div className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-cyan-400">
-                Computer Lab · PDM Practical Workspaces Home
+                Computer Lab · Practical Workspaces Home
               </div>
               <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
                 Select a Practical Record or Open a Program
               </h1>
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                Browse your saved practical workspaces and individual Java, Python, or QBasic programs below. Click any program card to jump directly into the Code Editor, or open the PDM v1.1 Java Guide.
+                Browse your saved practical workspaces and individual Java, Python, or QBasic programs below. Click any program card to jump directly into the Code Editor, open ASAN UIE, or view the Java Guide.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1656,7 +1743,7 @@ public class ${clsName} {
                 className="px-3.5 py-2 rounded-xl border border-blue-200 dark:border-cyan-800 bg-blue-50 dark:bg-cyan-950/35 text-xs font-semibold text-blue-700 dark:text-cyan-300 flex items-center gap-1.5"
               >
                 <BookOpen className="w-4 h-4" />
-                PDM v1.1 Java Guide
+                Java Guide
               </button>
             </div>
           </div>
@@ -1776,7 +1863,7 @@ public class ${clsName} {
                   Community Contributed Coding Problems ({contribComputerProblems.length})
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Click any contributed problem to import it into your active PDM workspace and open the editor.
+                  Click any contributed problem to import it into your active Computer Lab workspace and open the editor.
                 </p>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1815,7 +1902,21 @@ public class ${clsName} {
         </div>
       )}
 
-      {/* VIEW: PDM v1.1 JAVA SPECIFICATION & REQUIREMENTS + APP DOCUMENTATION */}
+      {/* VIEW: ASAN UIE DRAG-AND-DROP UI STUDIO */}
+      {labMode !== 'exam' && !(labMode === 'practice' && practiceSubTab === 'drills') && activeView === 'uie' && (
+        <AsanUieStudio />
+      )}
+
+      {/* VIEW: LOCKED COMPUTER LAB NOTEBOOK LINKED WITH ASAN PAPER */}
+      {labMode !== 'exam' && !(labMode === 'practice' && practiceSubTab === 'drills') && activeView === 'notebook' && (
+        <LabNotebookPanel
+          labId="computer"
+          userKey={userKey}
+          supportsObservationArrow={false}
+        />
+      )}
+
+      {/* VIEW: COMPUTER LAB JAVA SPECIFICATION & REQUIREMENTS + APP DOCUMENTATION */}
       {labMode !== 'exam' && !(labMode === 'practice' && practiceSubTab === 'drills') && activeView === 'docs' && (
         <div className="space-y-6">
           <PdmJavaSpecGuide
@@ -1944,28 +2045,41 @@ public class ${clsName} {
               if (compId === 'code-editor') {
                 return (
                   <div key={compId} className={`${colClass} overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 shadow-sm`}>
-                    <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3.5 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3.5 py-2 text-xs">
                       <span className="font-mono font-bold text-slate-100">02 · {currentClass.name}{langExt(activeItem.language)}</span>
-                      <button
-                        type="button"
-                        onClick={() => void handleRunProgram()}
-                        disabled={isRunning}
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white"
-                      >
-                        <Play className="h-3 w-3" /> Run
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {labMode === 'learning' && (
+                          <button
+                            type="button"
+                            onClick={handleSimulateCompile}
+                            className="inline-flex items-center gap-1 rounded-md bg-blue-600 hover:bg-blue-700 px-2.5 py-1 text-[11px] font-bold text-white"
+                          >
+                            <CheckCircle2 className="h-3 w-3" /> Compile
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleRunProgram()}
+                          disabled={isRunning}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white"
+                        >
+                          <Play className="h-3 w-3" /> Run
+                        </button>
+                      </div>
                     </div>
                     <SyntaxHighlightedCodeEditor
                       code={currentCode}
                       language={activeItem.language}
                       onKeyDown={handleEditorKeyDown}
-                      onChange={(next) =>
+                      onChange={(next) => {
+                        setCompileStatus('idle');
+                        setRuntimeDiags([]);
                         updateItem(activeItem.id, {
                           programsByClass: { ...activeItem.programsByClass, [currentClass.id]: next },
-                        })
-                      }
+                        });
+                      }}
                       activeDebugLine={null}
-                      errorLines={labMode === 'learning' ? ipoReport.errorLineNumbers : []}
+                      errorLines={learningErrorLines}
                       outputLines={labMode === 'learning' ? ipoReport.outputLineNumbers : []}
                       focusLine={focusEditorLine}
                       rows={editorRows}
@@ -2120,7 +2234,7 @@ public class ${clsName} {
                 Community Contributed Coding Problems ({contribComputerProblems.length})
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Import contributed practical statements and starter skeletons directly into your active PDM record.
+                Import contributed practical statements and starter skeletons directly into your active Computer Lab record.
               </p>
             </div>
           </div>
@@ -2150,7 +2264,7 @@ public class ${clsName} {
                   className="inline-flex items-center justify-center gap-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white px-3 py-1.5 text-xs font-semibold"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Import into PDM Workspace
+                  Import into Computer Lab Workspace
                 </button>
               </div>
             ))}
@@ -2580,10 +2694,16 @@ public class ${clsName} {
                         <button
                           type="button"
                           onClick={() =>
-                            updateItem(activeItem.id, {
-                              questionImages: activeItem.questionImages.filter(
-                                (x) => x.id !== img.id
-                              ),
+                            setPendingConfirm({
+                              title: 'Remove Question Image',
+                              message: `Remove "${img.name}" from this practical question?`,
+                              confirmLabel: 'Remove Image',
+                              action: () =>
+                                updateItem(activeItem.id, {
+                                  questionImages: activeItem.questionImages.filter(
+                                    (x) => x.id !== img.id
+                                  ),
+                                }),
                             })
                           }
                           className="rounded p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
@@ -2917,17 +3037,26 @@ public class ${clsName} {
                         {inlineCommentCount} comments / {minCommentsRequired} min
                       </span>
                       {labMode === 'learning' && (
-                        <button
-                          type="button"
-                          onClick={() => setShowInlineIpo((v) => !v)}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-sans font-semibold transition ${
-                            showInlineIpo
-                              ? 'border-cyan-400 bg-cyan-950/60 text-cyan-300'
-                              : 'border-slate-700 bg-slate-800 text-slate-200 hover:border-cyan-500'
-                          }`}
-                        >
-                          <Bug className="h-3 w-3" /> {showInlineIpo ? 'Hide IPO Trace' : 'Inspect IPO & Debug'}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleSimulateCompile}
+                            className="inline-flex items-center gap-1 rounded-md bg-blue-600 hover:bg-blue-700 px-2.5 py-1 text-[11px] font-sans font-bold text-white"
+                          >
+                            <CheckCircle2 className="h-3 w-3" /> Compile
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowInlineIpo((v) => !v)}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-sans font-semibold transition ${
+                              showInlineIpo
+                                ? 'border-cyan-400 bg-cyan-950/60 text-cyan-300'
+                                : 'border-slate-700 bg-slate-800 text-slate-200 hover:border-cyan-500'
+                            }`}
+                          >
+                            <Bug className="h-3 w-3" /> {showInlineIpo ? 'Hide IPO Trace' : 'Inspect IPO & Debug'}
+                          </button>
+                        </>
                       )}
                       {labMode !== 'exam' && (
                         <button
@@ -2956,11 +3085,36 @@ public class ${clsName} {
                       </span>
                     )}
                   </div>
+                  {labMode === 'learning' && (compileStatus === 'ok' || compileDiags.length > 0 || runtimeDiags.length > 0) && (
+                    <div className="border-b border-slate-800 bg-slate-950 px-3.5 py-2 space-y-1 text-[11px] font-mono">
+                      {compileStatus === 'ok' && compileDiags.length === 0 && runtimeDiags.length === 0 && (
+                        <div className="text-emerald-400 flex items-center gap-1.5">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Compile simulation passed — no syntax issues detected.
+                        </div>
+                      )}
+                      {[...compileDiags, ...runtimeDiags].map((d, i) => (
+                        <button
+                          key={`${d.kind}-${d.line}-${i}`}
+                          type="button"
+                          onClick={() => setFocusEditorLine(d.line)}
+                          className="w-full text-left flex items-start gap-2 rounded px-2 py-1 hover:bg-slate-900 text-rose-300"
+                        >
+                          <span className={`shrink-0 font-bold ${d.kind === 'compile' ? 'text-amber-400' : 'text-rose-400'}`}>
+                            [{d.kind.toUpperCase()} L{d.line}]
+                          </span>
+                          <span className="break-words">{d.message}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <SyntaxHighlightedCodeEditor
                     code={currentCode}
                     language={activeItem.language}
                     onKeyDown={handleEditorKeyDown}
                     onChange={(next) => {
+                      setCompileStatus('idle');
+                      setRuntimeDiags([]);
                       updateItem(activeItem.id, {
                         programsByClass: {
                           ...activeItem.programsByClass,
@@ -2969,7 +3123,7 @@ public class ${clsName} {
                       });
                     }}
                     activeDebugLine={labMode === 'learning' && showInlineIpo ? activeDebugStep?.lineNo ?? null : null}
-                    errorLines={labMode === 'learning' ? ipoReport.errorLineNumbers : []}
+                    errorLines={learningErrorLines}
                     outputLines={labMode === 'learning' ? ipoReport.outputLineNumbers : []}
                     focusLine={focusEditorLine}
                     rows={
@@ -3598,13 +3752,19 @@ public class ${clsName} {
                             <button
                               type="button"
                               onClick={() =>
-                                updateItem(activeItem.id, {
-                                  vdtByClass: {
-                                    ...activeItem.vdtByClass,
-                                    [currentClass.id]: vdtRows.filter(
-                                      (r) => r.id !== row.id
-                                    ),
-                                  },
+                                setPendingConfirm({
+                                  title: 'Delete VDT Variable Row',
+                                  message: `Delete variable row "${row.name || 'Unnamed'}" from the Variable Declaration Table?`,
+                                  confirmLabel: 'Delete Row',
+                                  action: () =>
+                                    updateItem(activeItem.id, {
+                                      vdtByClass: {
+                                        ...activeItem.vdtByClass,
+                                        [currentClass.id]: vdtRows.filter(
+                                          (r) => r.id !== row.id
+                                        ),
+                                      },
+                                    }),
                                 })
                               }
                               aria-label="Delete variable row"
@@ -3854,10 +4014,16 @@ public class ${clsName} {
                           <button
                             type="button"
                             onClick={() =>
-                              updateItem(activeItem.id, {
-                                outputImages: activeItem.outputImages.filter(
-                                  (x) => x.id !== img.id
-                                ),
+                              setPendingConfirm({
+                                title: 'Remove Output Screenshot',
+                                message: `Remove screenshot "${img.name}" from this program's output?`,
+                                confirmLabel: 'Remove',
+                                action: () =>
+                                  updateItem(activeItem.id, {
+                                    outputImages: activeItem.outputImages.filter(
+                                      (x) => x.id !== img.id
+                                    ),
+                                  }),
                               })
                             }
                             className="rounded p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
@@ -3960,6 +4126,19 @@ public class ${clsName} {
       />
 
       <WorkspaceUtilityPopups tools={utilityTools} scopeLabel="Computer Lab" />
+
+      <ConfirmActionModal
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title || 'Confirm Delete'}
+        message={pendingConfirm?.message || ''}
+        confirmLabel={pendingConfirm?.confirmLabel || 'Delete'}
+        danger
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          pendingConfirm?.action();
+          setPendingConfirm(null);
+        }}
+      />
     </div>
   );
 };

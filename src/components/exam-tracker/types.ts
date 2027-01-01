@@ -59,6 +59,9 @@ export interface ExamRecord {
   chapterWeightages?: Record<string, number>;
   mistakeChapters?: string[];
   mistakeConcepts?: MistakeConceptRef[];
+  syllabusPackageId?: string;
+  syllabusPackageLabel?: string;
+  moduleName?: string;
   qp: FileAttachmentRef | null;
   as: FileAttachmentRef | null;
   cf: FileAttachmentRef | null;
@@ -114,14 +117,361 @@ export interface ExamPresetCombo {
   custom?: boolean;
 }
 
+export type SyllabusStandard =
+  | 'DEFAULT'
+  | 'JEE_MAIN'
+  | 'JEE_ADV'
+  | 'ISC'
+  | 'CBSE'
+  | 'CUSTOM';
+
+export interface UserSyllabusPackage {
+  id: string;
+  label: string;
+  standard: SyllabusStandard;
+  classLevels: string[]; // e.g. ['11'], ['12'], or ['11', '12']
+  isDefault?: boolean;
+  /** Subject -> { moduleName: [chapter1, chapter2, ...] } */
+  subjects: Record<string, Record<string, string[]>>;
+}
+
 export interface CustomOptionsState {
   customBoards: string[];
   customCentres: string[];
   customSubjects: string[];
   syllabusCatalog: Record<string, string[]>;
+  customSyllabusPackages?: UserSyllabusPackage[];
   chapterWeightages?: Record<string, number>;
   customPresets: ExamPresetCombo[];
   syllabusTargets: SyllabusTarget[];
+}
+
+export const SYLLABUS_STANDARD_LABELS: Record<SyllabusStandard, string> = {
+  DEFAULT: 'Default Package',
+  JEE_MAIN: 'JEE Main std',
+  JEE_ADV: 'JEE Adv std',
+  ISC: 'ISC',
+  CBSE: 'CBSE',
+  CUSTOM: 'Custom User Syllabus',
+};
+
+export const BUILTIN_SYLLABUS_PACKAGES: UserSyllabusPackage[] = [
+  {
+    id: 'default-std-11-12',
+    label: 'Default Standard (Class 11 & 12)',
+    standard: 'DEFAULT',
+    classLevels: ['11', '12'],
+    isDefault: true,
+    subjects: {
+      Physics: {
+        Mechanics: ['Kinematics', 'Laws of Motion', 'Work, Energy & Power', 'Rotational Motion'],
+        'Thermal & Waves': ['Thermodynamics', 'Oscillations & Waves'],
+        Electromagnetism: ['Electrostatics', 'Current Electricity', 'Magnetism & EMI'],
+        'Optics & Modern': ['Ray Optics', 'Wave Optics', 'Modern Physics'],
+      },
+      Chemistry: {
+        'Physical Chemistry': ['Mole Concept', 'Chemical Thermodynamics', 'Equilibrium', 'Electrochemistry'],
+        'Inorganic Chemistry': ['Chemical Bonding', 'Coordination Compounds', 'p-Block Elements'],
+        'Organic Chemistry': ['GOC & Hydrocarbons', 'Haloalkanes & Haloarenes', 'Aldehydes, Ketones & Acids'],
+      },
+      Mathematics: {
+        Algebra: ['Complex Numbers', 'Quadratic Equations', 'Matrices & Determinants'],
+        Trigonometry: ['Trigonometric Functions', 'Inverse Trigonometry'],
+        Calculus: ['Limits & Derivatives', 'Continuity & Differentiability', 'Integrals', 'Differential Equations'],
+        Geometry: ['Straight Lines & Circles', 'Conic Sections', 'Vectors & 3D Geometry'],
+      },
+    },
+  },
+  {
+    id: 'isc-11',
+    label: 'ISC 11',
+    standard: 'ISC',
+    classLevels: ['11'],
+    subjects: {
+      Mathematics: {
+        Algebra: ['Sets & Functions', 'Complex Numbers', 'Quadratic Equations', 'Permutations & Combinations', 'Binomial Theorem', 'Sequences & Series'],
+        Trigonometry: ['Trigonometric Functions', 'Trigonometric Equations', 'Properties of Triangles'],
+        'Coordinate Geometry': ['Straight Lines', 'Circles', 'Conic Sections'],
+        Calculus: ['Limits', 'Differentiation'],
+        Statistics: ['Measures of Dispersion', 'Probability'],
+      },
+      Physics: {
+        'Mechanics I': ['Physical World & Measurement', 'Kinematics', 'Laws of Motion'],
+        'Mechanics II': ['Work, Power & Energy', 'System of Particles & Rotation', 'Gravitation'],
+        'Properties & Heat': ['Elasticity & Fluids', 'Thermal Properties', 'Thermodynamics', 'Kinetic Theory'],
+        'Oscillations & Waves': ['Simple Harmonic Motion', 'Waves'],
+      },
+      Chemistry: {
+        'Physical Chemistry': ['Some Basic Concepts', 'Structure of Atom', 'Thermodynamics', 'Equilibrium'],
+        'Inorganic Chemistry': ['Periodicity', 'Chemical Bonding', 'Redox Reactions'],
+        'Organic Chemistry': ['Organic Principles & IUPAC', 'Hydrocarbons'],
+      },
+    },
+  },
+  {
+    id: 'isc-12',
+    label: 'ISC 12',
+    standard: 'ISC',
+    classLevels: ['12'],
+    subjects: {
+      Mathematics: {
+        'Relations & Algebra': ['Relations & Functions', 'Inverse Trigonometry', 'Matrices', 'Determinants'],
+        Calculus: ['Continuity & Differentiability', 'Applications of Derivatives', 'Integrals', 'Differential Equations'],
+        'Vectors & 3D': ['Vectors', '3D Geometry', 'Linear Programming'],
+        Probability: ['Conditional Probability', 'Bayes Theorem'],
+      },
+      Physics: {
+        Electromagnetism: ['Electrostatics', 'Current Electricity', 'Moving Charges & Magnetism', 'EMI & AC'],
+        Optics: ['Ray Optics', 'Wave Optics'],
+        'Modern Physics': ['Dual Nature', 'Atoms & Nuclei', 'Semiconductors'],
+      },
+      Chemistry: {
+        Physical: ['Solutions', 'Electrochemistry', 'Chemical Kinetics'],
+        Inorganic: ['d & f Block Elements', 'Coordination Compounds'],
+        Organic: ['Haloalkanes', 'Alcohols, Phenols & Ethers', 'Aldehydes & Ketones', 'Amines', 'Biomolecules'],
+      },
+    },
+  },
+  {
+    id: 'isc-11-12',
+    label: 'ISC 11 + 12 (Combo)',
+    standard: 'ISC',
+    classLevels: ['11', '12'],
+    subjects: {
+      Mathematics: {
+        'Class 11 Algebra & Trig': ['Sets & Functions', 'Complex Numbers', 'Quadratic Equations', 'Trigonometric Functions'],
+        'Class 11 Geometry': ['Straight Lines', 'Circles', 'Conic Sections'],
+        'Class 12 Calculus': ['Continuity & Differentiability', 'Integrals', 'Differential Equations'],
+        'Class 12 Vectors & Prob': ['Matrices & Determinants', 'Vectors & 3D Geometry', 'Probability'],
+      },
+    },
+  },
+  {
+    id: 'cbse-11',
+    label: 'CBSE 11',
+    standard: 'CBSE',
+    classLevels: ['11'],
+    subjects: {
+      Physics: {
+        Mechanics: ['Units & Measurements', 'Motion in a Straight Line', 'Motion in a Plane', 'Laws of Motion', 'Work, Energy & Power'],
+        'Bulk & Heat': ['Rotational Motion', 'Gravitation', 'Mechanical Properties', 'Thermodynamics'],
+        Waves: ['Oscillations', 'Waves'],
+      },
+      Chemistry: {
+        Physical: ['Some Basic Concepts', 'Structure of Atom', 'Thermodynamics', 'Equilibrium'],
+        Inorganic: ['Classification of Elements', 'Chemical Bonding', 'Redox Reactions'],
+        Organic: ['GOC', 'Hydrocarbons'],
+      },
+      Mathematics: {
+        'Sets & Algebra': ['Sets', 'Relations & Functions', 'Complex Numbers', 'Permutations & Combinations', 'Binomial Theorem'],
+        'Trig & Geometry': ['Trigonometric Functions', 'Straight Lines', 'Conic Sections', '3D Geometry Intro'],
+        'Calculus & Stats': ['Limits & Derivatives', 'Statistics', 'Probability'],
+      },
+    },
+  },
+  {
+    id: 'cbse-12',
+    label: 'CBSE 12',
+    standard: 'CBSE',
+    classLevels: ['12'],
+    subjects: {
+      Physics: {
+        Electrostatics: ['Electric Charges & Fields', 'Electrostatic Potential & Capacitance', 'Current Electricity'],
+        Magnetism: ['Moving Charges & Magnetism', 'Magnetism & Matter', 'EMI', 'Alternating Current'],
+        'Optics & Modern': ['EM Waves', 'Ray Optics', 'Wave Optics', 'Dual Nature', 'Atoms', 'Nuclei', 'Semiconductors'],
+      },
+      Chemistry: {
+        Physical: ['Solutions', 'Electrochemistry', 'Chemical Kinetics'],
+        Inorganic: ['d & f Block Elements', 'Coordination Compounds'],
+        Organic: ['Haloalkanes & Haloarenes', 'Alcohols, Phenols & Ethers', 'Aldehydes, Ketones & Acids', 'Amines', 'Biomolecules'],
+      },
+      Mathematics: {
+        Algebra: ['Relations & Functions', 'Inverse Trig', 'Matrices', 'Determinants'],
+        Calculus: ['Continuity & Differentiability', 'Applications of Derivatives', 'Integrals', 'Applications of Integrals', 'Differential Equations'],
+        Applied: ['Vector Algebra', '3D Geometry', 'Linear Programming', 'Probability'],
+      },
+    },
+  },
+  {
+    id: 'cbse-11-12',
+    label: 'CBSE 11 + 12 (Combo)',
+    standard: 'CBSE',
+    classLevels: ['11', '12'],
+    subjects: {
+      Physics: {
+        'Class 11 Core': ['Kinematics', 'Laws of Motion', 'Work, Energy & Power', 'Rotational Motion', 'Thermodynamics', 'SHM & Waves'],
+        'Class 12 Core': ['Electrostatics', 'Current Electricity', 'Magnetism & EMI', 'Optics', 'Modern Physics'],
+      },
+    },
+  },
+  {
+    id: 'jee-main-11',
+    label: 'JEE Main 11',
+    standard: 'JEE_MAIN',
+    classLevels: ['11'],
+    subjects: {
+      Physics: {
+        'Mechanics A': ['Kinematics', 'NLM & Friction', 'Circular Motion', 'WPE'],
+        'Mechanics B': ['COM & Collisions', 'Rotational Dynamics', 'Gravitation', 'SHM'],
+        'Thermal & Fluids': ['Fluids', 'Elasticity', 'Thermodynamics', 'KTG', 'Waves'],
+      },
+      Chemistry: {
+        Physical: ['Mole Concept', 'Atomic Structure', 'Thermodynamics', 'Chemical & Ionic Equilibrium'],
+        Inorganic: ['Periodic Table', 'Chemical Bonding', 'Redox'],
+        Organic: ['IUPAC & Isomerism', 'GOC', 'Hydrocarbons'],
+      },
+      Mathematics: {
+        Algebra: ['Quadratic Equations', 'Sequence & Series', 'Binomial Theorem', 'P&C', 'Complex Numbers'],
+        'Trig & Coordinate': ['Trigonometry', 'Straight Lines', 'Circles', 'Conic Sections'],
+      },
+    },
+  },
+  {
+    id: 'jee-main-12',
+    label: 'JEE Main 12',
+    standard: 'JEE_MAIN',
+    classLevels: ['12'],
+    subjects: {
+      Physics: {
+        EM: ['Electrostatics', 'Capacitance', 'Current Electricity', 'Magnetism', 'EMI', 'AC'],
+        OpticsModern: ['Ray Optics', 'Wave Optics', 'Modern Physics', 'Semiconductors'],
+      },
+      Chemistry: {
+        Physical: ['Solutions', 'Electrochemistry', 'Chemical Kinetics'],
+        Inorganic: ['d & f Block', 'Coordination Compounds', 'Salt Analysis'],
+        Organic: ['Haloalkanes', 'Alcohols & Phenols', 'Carbonyl Compounds', 'Amines', 'Biomolecules'],
+      },
+      Mathematics: {
+        Calculus: ['Functions', 'Limits & Continuity', 'Differentiability', 'AOD', 'Indefinite & Definite Integration', 'Differential Equations'],
+        AlgebraGeom: ['Matrices & Determinants', 'Vectors & 3D', 'Probability', 'Statistics'],
+      },
+    },
+  },
+  {
+    id: 'jee-main-11-12',
+    label: 'JEE Main 11 + 12 (Combo)',
+    standard: 'JEE_MAIN',
+    classLevels: ['11', '12'],
+    subjects: {
+      Physics: {
+        'Class 11 Mechanics & Thermal': ['Kinematics', 'NLM', 'WPE', 'Rotation', 'Thermodynamics', 'SHM & Waves'],
+        'Class 12 EM, Optics & Modern': ['Electrostatics', 'Current Electricity', 'Magnetism & EMI', 'Optics', 'Modern Physics'],
+      },
+      Chemistry: {
+        Physical: ['Mole Concept', 'Thermodynamics', 'Equilibrium', 'Electrochemistry', 'Kinetics'],
+        Inorganic: ['Chemical Bonding', 'Coordination Compounds', 'd & f Block', 'p-Block'],
+        Organic: ['GOC', 'Hydrocarbons', 'Carbonyls', 'Amines', 'Biomolecules'],
+      },
+      Mathematics: {
+        Algebra: ['Quadratic', 'Sequence & Series', 'Matrices', 'Determinants', 'P&C', 'Binomial'],
+        'Coordinate & Vectors': ['Straight Lines', 'Circles', 'Conics', 'Vectors & 3D'],
+        Calculus: ['Limits', 'Differentiation', 'Integration', 'Differential Equations'],
+      },
+    },
+  },
+  {
+    id: 'jee-adv-11',
+    label: 'JEE ADV 11',
+    standard: 'JEE_ADV',
+    classLevels: ['11'],
+    subjects: {
+      Physics: {
+        'Adv Mechanics': ['Relative & Constrained Motion', 'Variable Mass & COM', 'Rigid Body Rotation', 'Gravitation'],
+        'Adv Fluids & Heat': ['Fluid Dynamics', 'Multi-Stage Thermodynamics', 'Heat Transfer', 'Wave Superposition'],
+      },
+      Chemistry: {
+        'Adv Physical': ['Stoichiometry', 'Quantum Model', 'Ionic Equilibrium', 'Real Gases'],
+        'Adv Organic': ['Stereochemistry', 'Reaction Mechanisms', 'Advanced Hydrocarbons'],
+      },
+      Mathematics: {
+        'Adv Algebra': ['Complex Geometry', 'Theory of Equations', 'Advanced P&C & Multinomial'],
+        'Adv Coordinate': ['Family of Lines & Circles', 'Tangent & Normal Properties of Conics'],
+      },
+    },
+  },
+  {
+    id: 'jee-adv-12',
+    label: 'JEE ADV 12',
+    standard: 'JEE_ADV',
+    classLevels: ['12'],
+    subjects: {
+      Physics: {
+        'Adv Electromagnetism': ['Gauss & Conductors', 'RC Circuits', 'Induced Electric Fields', 'LC Oscillations'],
+        'Adv Optics & Modern': ['Prism & Aberration', 'Interference', 'Photoelectric & Nuclear'],
+      },
+      Chemistry: {
+        'Adv Inorganic': ['Coordination Isomerism & CFT', 'Qualitative Salt Analysis', 'Metallurgy'],
+        'Adv Organic': ['Carbonyl Condensations', 'Aromaticity & Named Reactions', 'Biomolecules'],
+      },
+      Mathematics: {
+        'Adv Calculus': ['Functional Equations', 'Leibniz & Reduction Integrals', 'Area & Diff Eqns'],
+        'Adv Vectors & 3D': ['Vector Triple Products', 'Skew Lines & Planes', 'Conditional Probability'],
+      },
+    },
+  },
+  {
+    id: 'jee-adv-11-12',
+    label: 'JEE ADV 11 + 12 (Combo)',
+    standard: 'JEE_ADV',
+    classLevels: ['11', '12'],
+    subjects: {
+      Physics: {
+        'Mechanics & Fluids': ['Constrained Motion', 'Rotation', 'Fluids', 'SHM & Waves'],
+        'Thermal & EM': ['Thermodynamics', 'Conductors & Dielectrics', 'EMI & Circuits'],
+        'Optics & Modern': ['Geometric & Wave Optics', 'Nuclear & Quantum'],
+      },
+      Mathematics: {
+        Algebra: ['Complex Numbers', 'Matrices', 'Quadratic & Series', 'Probability'],
+        Coordinate: ['Lines', 'Circles', 'Parabola/Ellipse/Hyperbola', 'Vectors & 3D'],
+        Calculus: ['Limits & Differentiability', 'AOD', 'Definite Integrals', 'Diff Equations'],
+      },
+    },
+  },
+];
+
+export function getAllSyllabusPackages(custom?: UserSyllabusPackage[]): UserSyllabusPackage[] {
+  return [...BUILTIN_SYLLABUS_PACKAGES, ...(custom || [])];
+}
+
+export function getModulesForPackageAndSubjects(
+  pkg: UserSyllabusPackage | undefined,
+  subjects: string[]
+): { moduleName: string; subject: string; chapters: string[] }[] {
+  if (!pkg) return [];
+  const out: { moduleName: string; subject: string; chapters: string[] }[] = [];
+  const keys = subjects.length > 0 ? subjects : Object.keys(pkg.subjects);
+  for (const subj of keys) {
+    const subjModules = pkg.subjects[subj];
+    if (!subjModules) continue;
+    for (const [modName, chs] of Object.entries(subjModules)) {
+      out.push({ moduleName: modName, subject: subj, chapters: chs });
+    }
+  }
+  return out;
+}
+
+export function getFullChaptersForPackageAndSubjects(
+  pkg: UserSyllabusPackage | undefined,
+  subjects: string[]
+): string[] {
+  if (!pkg) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const keys = subjects.length > 0 ? subjects : Object.keys(pkg.subjects);
+  for (const subj of keys) {
+    const subjModules = pkg.subjects[subj];
+    if (!subjModules) continue;
+    for (const chs of Object.values(subjModules)) {
+      for (const ch of chs) {
+        const clean = ch.trim();
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          out.push(clean);
+        }
+      }
+    }
+  }
+  return out;
 }
 
 export interface OverviewWidgetConfig {

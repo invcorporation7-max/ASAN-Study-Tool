@@ -7,6 +7,7 @@ import type { InkToolTab } from '../features/asan-paper/types/board';
 import { InlineAppDocsPanel } from './AppGuideModal';
 import { useWorkspaceUtilityTools, WorkspaceUtilityBar, WorkspaceUtilityPopups } from './WorkspaceUtilityTools';
 import { AsanPaperSubsection } from '../features/asan-paper/AsanPaperSubsection';
+import { PENDING_LINKED_PAPER_KEY } from './LabNotebookPanel';
 
 type WbSection = 'home' | 'docs' | InkToolTab;
 
@@ -35,20 +36,49 @@ export const WhiteboardsView: React.FC<{
   }, []);
 
   const [activeRoomId, setActiveRoomId] = useState(initialRoomId);
+  const [linkedNotebookTitle, setLinkedNotebookTitle] = useState<string | null>(null);
   const [roomAccess, setRoomAccess] = useState<WhiteboardSharePermission>('collab');
   const utilityTools = useWorkspaceUtilityTools(300_000);
   const [joinRoomInput, setJoinRoomInput] = useState('');
 
   useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(PENDING_LINKED_PAPER_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { roomId?: string; lockedName?: string };
+        if (parsed?.roomId && parsed?.lockedName) {
+          setActiveRoomId(parsed.roomId);
+          setLinkedNotebookTitle(parsed.lockedName);
+          setRoomAccess('collab');
+          setMode('ink');
+          window.localStorage.removeItem(PENDING_LINKED_PAPER_KEY);
+        }
+      }
+    } catch {
+      // ignore
+    }
     const onOpenWhiteboard = (evt: Event) => {
       const detail = (evt as CustomEvent<{ roomId?: string; permission?: WhiteboardSharePermission }>).detail;
       if (!detail?.roomId) return;
       setActiveRoomId(detail.roomId);
+      setLinkedNotebookTitle(null);
       setRoomAccess(detail.permission === 'view' ? 'view' : 'collab');
       setMode('ink');
     };
+    const onOpenLinkedLab = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ roomId?: string; lockedName?: string }>).detail;
+      if (!detail?.roomId || !detail?.lockedName) return;
+      setActiveRoomId(detail.roomId);
+      setLinkedNotebookTitle(detail.lockedName);
+      setRoomAccess('collab');
+      setMode('ink');
+    };
     window.addEventListener('asan-open-whiteboard', onOpenWhiteboard);
-    return () => window.removeEventListener('asan-open-whiteboard', onOpenWhiteboard);
+    window.addEventListener('asan:open-linked-lab-notebook', onOpenLinkedLab);
+    return () => {
+      window.removeEventListener('asan-open-whiteboard', onOpenWhiteboard);
+      window.removeEventListener('asan:open-linked-lab-notebook', onOpenLinkedLab);
+    };
   }, []);
 
   return (
@@ -172,7 +202,7 @@ export const WhiteboardsView: React.FC<{
         <div className="flex-1 flex flex-col overflow-hidden">
           <AsanPaperSubsection
             defaultRoomId={activeRoomId}
-            initialTitle="ASAN Paper Notebook"
+            initialTitle={linkedNotebookTitle || 'ASAN Paper Notebook'}
             readOnly={roomAccess === 'view'}
             initialActiveTab={wbSection}
             onActiveTabChange={(tab) => setMode(tab)}

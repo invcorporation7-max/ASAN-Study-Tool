@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LabNotebookPanel } from './LabNotebookPanel';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import {
   ArrowRight,
   BookOpen,
@@ -756,6 +758,13 @@ export const ChemistryLabView: React.FC = () => {
   const [modalMode, setModalMode] = useState<
     null | 'notebook' | 'question_paper' | 'codeblocks' | 'contributor_fx'
   >(null);
+  const [labNotebookOpen, setLabNotebookOpen] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    action: () => void;
+  } | null>(null);
 
   const [savedChemSessions, setSavedChemSessions] = useState<ChemSessionEntry[]>(() => {
     const hydrated = getHydratedWorkspaceState<ChemSessionEntry[]>(userKey, 'chem_sessions');
@@ -2984,6 +2993,14 @@ export const ChemistryLabView: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={() => setLabNotebookOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 transition-colors whitespace-nowrap"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                Lab Notebook
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setChemSection('bench');
                   setAppSubView('chemistry-lab', 'station:ws', { triggerAction: false });
@@ -3165,7 +3182,13 @@ export const ChemistryLabView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            persistChemSessions(savedChemSessions.filter((item) => item.id !== sess.id))
+                            setPendingConfirm({
+                              title: 'Delete Chemistry Lab Session',
+                              message: `Are you sure you want to delete "${sess.title}"? This cannot be undone.`,
+                              confirmLabel: 'Delete Session',
+                              action: () =>
+                                persistChemSessions(savedChemSessions.filter((item) => item.id !== sess.id)),
+                            })
                           }
                           aria-label={`Delete ${sess.title}`}
                           className="text-slate-400 hover:text-rose-600 p-1"
@@ -4860,7 +4883,12 @@ export const ChemistryLabView: React.FC = () => {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleToggleInventoryItem(item);
+                              setPendingConfirm({
+                                title: 'Remove Item from Bench Inventory',
+                                message: `Remove "${item.name}" from your active Chemistry Lab inventory?`,
+                                confirmLabel: 'Remove',
+                                action: () => handleToggleInventoryItem(item),
+                              });
                             }}
                             title="Return from inventory"
                             className="absolute right-1 top-1 rounded p-0.5 text-slate-400 hover:text-rose-600"
@@ -6390,6 +6418,30 @@ export const ChemistryLabView: React.FC = () => {
 
       {/* ================= FLOATING RESIZABLE UTILITY POPUPS: CALCULATOR, STOPWATCH & TIMER ================= */}
       <WorkspaceUtilityPopups tools={utilityTools} scopeLabel="Chemistry Lab" />
+
+      {labNotebookOpen && (
+        <LabNotebookPanel
+          modal
+          labId="chemistry"
+          userKey={userKey}
+          supportsObservationArrow={false}
+          onClose={() => setLabNotebookOpen(false)}
+          onOpenInAsanPaper={() => setLabNotebookOpen(false)}
+        />
+      )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title || 'Confirm Delete'}
+        message={pendingConfirm?.message || ''}
+        confirmLabel={pendingConfirm?.confirmLabel || 'Delete'}
+        danger
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          pendingConfirm?.action();
+          setPendingConfirm(null);
+        }}
+      />
     </div>
   );
 };

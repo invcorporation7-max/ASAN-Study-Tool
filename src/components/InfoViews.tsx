@@ -251,7 +251,7 @@ export const MoreFeaturesView: React.FC<MoreFeaturesViewProps> = ({ onNavigate }
             More Features &amp; Official App Documentation
           </h1>
           <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700 dark:text-cyan-400">
-            ASAN v1.17
+            ASAN v1.18
           </span>
         </div>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -5562,7 +5562,7 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
     <div className="max-w-4xl space-y-6 asan-shine-zone">
       <div>
         <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-          About the Creators &amp; ASAN v1.17 Release
+          About the Creators &amp; ASAN v1.18 Release
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
           Built for students preparing for competitive and board examinations. All official application documentation is now available under More Features &amp; Documentation.
@@ -5591,10 +5591,10 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         <div className="grid grid-cols-1 gap-4 border-t border-slate-100 dark:border-slate-800 pt-5 sm:grid-cols-2 text-xs text-slate-600 dark:text-slate-300">
           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-4 space-y-1 asan-card-hover">
             <div className="font-semibold text-slate-900 dark:text-slate-100">
-              ASAN v1.17 Update Suite
+              ASAN v1.18 Update Suite
             </div>
             <p className="leading-relaxed">
-              Surrounding interactive flip-card boot mosaic, Smart Chapter &amp; Tuition Cadence Planner with Punch In/Out logging, Marks Conditional Rules &amp; Exam Ledger linking, Dual-Device Lab Splitting, and Fullscreen Studio mode.
+              Default vs standard-specific syllabus packages with custom module-to-chapter maps, locked Lab Notebooks linked with ASAN Paper, Visual Reaction &amp; Observation Arrow builder, Computer Lab renaming + ASAN UIE drag-and-drop builder with the virtual <code className="font-mono">asan</code> library &amp; exception package.
             </p>
           </div>
           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-4 space-y-1 asan-card-hover">
@@ -5665,45 +5665,42 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
 
 
 
-      {/* About Site & Release Tag v1.17 */}
+      {/* About Site & Release Tag v1.18 */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 asan-card-hover asan-elite-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.17</span>
+              About Site · Version <span className="font-mono text-blue-700 dark:text-blue-400">v1.18</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Current production release highlights for ASAN-Study_tool v1.17.
+              Current production release highlights for ASAN-Study_tool v1.18.
             </p>
           </div>
           <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800">
-            ASAN v1.17
+            ASAN v1.18
           </span>
         </div>
 
         <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-5">
           <li>
-            <strong>Interactive Surrounding Loading Mosaic &amp; Typewriter Greeting:</strong> Full-viewport square flip cards surrounding the loading HUD (supporting pure color tiles, emojis, numbers, symbols, binary, letters, alphanumeric, and playing cards), single-line server wake banner, minimum 5-second live customization preview, and localStorage username greeting with post-typing glow transition.
+            <strong>Default vs Standard-Specific Syllabus Packages &amp; Custom Module Division:</strong> Clearly distinguish Default syllabus packs from JEE Main std, JEE Adv std, ISC, and CBSE packages (Class 11, 12, or 11+12 combo). Build custom user-specific syllabi with named module-to-chapter maps (key-value arrays). Module tests require the module name while Full Syllabus tests only need the subject and syllabus package.
           </li>
           <li>
-            <strong>Smart Subject-Chapter &amp; Tuition Cadence Planner:</strong> Analyzes completed/upcoming tests, backlog, and StudyPulse metrics alongside aim &amp; subject cadence preferences (One-Subject Deep Focus, Touch All Partly, Daily, Every N Days, Weekly, Fortnightly), Regular / Doubt / Extra tuition schedules with reminders, break-scheduled self-study blocks, and optional Study Time Log Punch In/Out recording.
+            <strong>Computer Lab &amp; 3D Motion Visualizer Renaming:</strong> Unified naming across navigation, docs, cards, and workspaces — replacing legacy PDM references with <strong>Computer Lab</strong> and FormaBlock labels with <strong>3D Motion Visualizer</strong>.
           </li>
           <li>
-            <strong>Marks / % Hybrid Calculator Table Designs &amp; Exam Linking:</strong> Grouped-row column expansion without altering standalone % rows, custom table color themes, conditional formatting rules (color scales, specific mark ranges, and cross-cell dependencies), plus optional Exam Records ledger linking &amp; sync.
+            <strong>Linked Lab Notebooks for All Four Labs:</strong> Every lab (Physics, Chemistry, Biology, and Computer Lab) now features a dedicated Lab Notebook linked directly to ASAN Paper with a locked, non-editable notebook name for organized practical records.
           </li>
           <li>
-            <strong>Dual-Device WebSocket Split Mode &amp; Compact Mobile Studio:</strong> Pair two devices across Elite Physics, Chemistry, Biology, and Computer Labs so each screen displays one workspace half, paired with touch-friendly compact settings dropdowns.
+            <strong>Visual Observation Arrow Builder (Chemistry, Biology &amp; Physics):</strong> Structured Input → Arrow (Heat / Water indicators) → Output builder capturing output name &amp; color, precipitate formation, residue color, liquid color, gas evolution &amp; color, and bubble indicators inside both the Contributor Console and Lab Notebooks.
           </li>
           <li>
-            <strong>Browser &amp; App Fullscreen Workspace Mode:</strong> Collapsible navigation with Chromium fullscreen integration, movable Exit Fullscreen control, optional button hiding, and custom keyboard shortcut exit.
-          </li>
-          <li>
-            <strong>Interactive Phasors, FBD Selection Pane &amp; GIF Animation Capture:</strong> Linear and circular multi-pendulum phasors with editable labels and bidirectional dragging, modular FBD/Circuit selection pane, Chemistry apparatus setups, and multi-animation GIF recording.
+            <strong>ASAN UIE — Drag-and-Drop UI Builder (Computer Lab):</strong> Design interfaces using Kodular-style Grid, Horizontal, and Vertical arrangements across Java, Python, QBasic, Propositional Logic, C, C++, and JavaScript. Includes the virtual <code className="font-mono">asan</code> library (<code className="font-mono">util</code>, <code className="font-mono">ui</code>, <code className="font-mono">input</code>, <code className="font-mono">output</code>, <code className="font-mono">except</code>) with typed <code className="font-mono">getInput()</code> binding and live interactive execution.
           </li>
         </ul>
       </div>
 
-      {/* Previous Releases Accordion (v1.16 down to v1.6) */}
+      {/* Previous Releases Accordion (v1.17 down to v1.6) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 asan-card-hover">
         <button
           type="button"
@@ -5713,10 +5710,10 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         >
           <div>
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.16 to v1.6</span>
+              Previous Releases · <span className="font-mono text-blue-700 dark:text-blue-400">v1.17 to v1.6</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click to {olderVersionsOpen ? 'collapse' : 'expand'} release highlights from v1.16 and earlier updates.
+              Click to {olderVersionsOpen ? 'collapse' : 'expand'} release highlights from v1.17 and earlier updates.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -5734,7 +5731,10 @@ export const AboutCreatorsView: React.FC<AboutCreatorsViewProps> = ({ onNavigate
         {olderVersionsOpen && (
           <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
             <div className="p-2.5 rounded-lg bg-blue-50/70 dark:bg-cyan-950/30 border border-blue-200/80 dark:border-cyan-800/50">
-              <span className="font-mono font-bold text-blue-800 dark:text-cyan-300">Release v1.16:</span> Universal Equation Solver (UES) &amp; Multi-Step Question Generator, 3D Motion Visualizer Extended (PRO Tier), My Schedules &amp; Calendar Attendance Percentage Calculator, Specialized Equation Solver (Experimental PRO), ASAN Labs Classes 9–12 Expansion &amp; Biology Lab, ASAN Paper Whiteboard Studio v1.16
+              <span className="font-mono font-bold text-blue-800 dark:text-cyan-300">Release v1.17:</span> Interactive Surrounding Loading Mosaic &amp; Typewriter Greeting, Smart Subject-Chapter &amp; Tuition Cadence Planner, Marks Hybrid Calculator Table Designs &amp; Term Comparison, Chapter Weightage &amp; Mistake Concepts, Dual-Device Split Labs, Live Settings Visual Preview Dropdowns, and Browser &amp; App Fullscreen Mode
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.16:</span> Universal Equation Solver (UES) &amp; Multi-Step Question Generator, 3D Motion Visualizer Extended (PRO Tier), My Schedules &amp; Calendar Attendance Percentage Calculator, Specialized Equation Solver (Experimental PRO), ASAN Labs Classes 9–12 Expansion &amp; Biology Lab, ASAN Paper Whiteboard Studio v1.16
             </div>
             <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/50">
               <span className="font-mono font-bold text-slate-900 dark:text-slate-100">Release v1.15:</span> Quantitative Chemistry Lab Renovation (5-shelf reagent/acid/solvent rack, volumetric burette &amp; pipette titration presets, upside-down dry test tube rack), Physics Instrument Overhaul (Vernier Caliper, Screw Gauge &amp; Spherometer jaws + zero-error calibration), Computer Lab Unified Workbench Drawer, and Exam Tracker EXAMLEDGER Question Vault

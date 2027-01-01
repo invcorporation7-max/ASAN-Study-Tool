@@ -417,7 +417,7 @@ export const FormaBlockStudio: React.FC<FormaBlockStudioProps> = ({
       const xml = serializeStudioToXML(buildSnapshot());
       onSaveModelToCloud({
         id: `model_${Date.now().toString(36)}`,
-        name: `FormaBlock Scene (${rawObjects.length} parts)`,
+        name: `3D Motion Visualizer Scene (${rawObjects.length} parts)`,
         presetId: 'custom',
         objectCount: rawObjects.length,
         updatedAt: new Date().toLocaleTimeString(),

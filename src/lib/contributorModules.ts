@@ -54,6 +54,17 @@ export interface ChemObservationRule {
     thermalEffect: ChemThermalEffect;
     chemicalEquation: string;
     observationLog: string;
+    // ASAN v1.18 structured visual observation arrow metadata
+    heatNeeded?: boolean;
+    waterNeeded?: boolean;
+    outputName?: string;
+    outputColor?: string;
+    isPptFormed?: boolean;
+    isGasEvolved?: boolean;
+    colorOfResidue?: string;
+    colorOfLiquid?: string;
+    colorOfGasEvolved?: string;
+    isBubbleShow?: boolean;
   };
   priority: number;
   authorId?: number;

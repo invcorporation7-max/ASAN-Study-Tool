@@ -396,7 +396,7 @@ export function importWorkspacesFromText(raw: string): PDMWorkspace[] {
   const parsed = JSON.parse(jsonText);
   const arr = Array.isArray(parsed) ? parsed : parsed?.workspaces;
   if (!Array.isArray(arr) || arr.length === 0) {
-    throw new Error('No valid PDM workspaces found in backup file.');
+    throw new Error('No valid Computer Lab workspaces found in backup file.');
   }
   return arr as PDMWorkspace[];
 }

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { matchesScopedStudioShortcut } from '../lib/workspacePrefs';
 import { useDevicePairSync } from '../lib/devicePairSync';
 import { DualDeviceSplitShell } from './DualDeviceSplitShell';
+import { LabNotebookPanel } from './LabNotebookPanel';
 
 export type BioLabMode = 'learning' | 'practice' | 'exam';
 export type BioExperimentId = 'microscope' | 'mitosis' | 'osmosis' | 'transpiration' | 'photosynthesis' | 'biomolecules';
@@ -23,6 +24,7 @@ export const BiologyLabView: React.FC = () => {
   ]);
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizScore, setQuizScore] = useState<number | null>(null);
+  const [labNotebookOpen, setLabNotebookOpen] = useState(false);
 
   const pairController = useDevicePairSync({
     appKey: 'biology-lab',
@@ -118,6 +120,13 @@ export const BiologyLabView: React.FC = () => {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => setLabNotebookOpen(true)}
+            className="asan-mobile-touch-target px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Lab Notebook
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
@@ -436,6 +445,17 @@ export const BiologyLabView: React.FC = () => {
         </div>
         )}
       </div>
+
+      {labNotebookOpen && (
+        <LabNotebookPanel
+          modal
+          labId="biology"
+          userKey={userKey}
+          supportsObservationArrow={false}
+          onClose={() => setLabNotebookOpen(false)}
+          onOpenInAsanPaper={() => setLabNotebookOpen(false)}
+        />
+      )}
     </div>
   );
 };

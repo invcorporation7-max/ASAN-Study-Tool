@@ -24,6 +24,8 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { InlineAppDocsPanel } from './AppGuideModal';
+import { LabNotebookPanel } from './LabNotebookPanel';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import { useAuth } from '../context/AuthContext';
 import { useSuperNav } from '../context/SuperNavContext';
 import {
@@ -649,6 +651,13 @@ export const PhysicsLabView: React.FC = () => {
   const [selectedSetNumber, setSelectedSetNumber] = useState<number | null>(null);
   const [examPaper, setExamPaper] = useState<LabExamQuestion[]>([]);
   const [examSubTab, setExamSubTab] = useState<'paper' | 'bench' | 'booklet'>('paper');
+  const [labNotebookOpen, setLabNotebookOpen] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    action: () => void;
+  } | null>(null);
   const revealAnswers = labMode === 'learning';
 
   const superExpSub = subViewByApp['physics-lab'];
@@ -775,18 +784,25 @@ export const PhysicsLabView: React.FC = () => {
 
   const handleClearObsRows = useCallback(
     (expId: PhysicsExpId) => {
-      setObsStore((prev) => {
-        const next = {
-          ...prev,
-          [expId]: [{}, {}, {}] as [ObservationRow, ObservationRow, ObservationRow],
-        };
-        try {
-          localStorage.setItem(`asan_physics_obs_rows_v1_${userKey}`, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        saveWorkspaceStateToDb(dbUserKey, 'physics_obs_rows', next, { isGuest: dbUserKey === 'guest' });
-        return next;
+      setPendingConfirm({
+        title: 'Clear Observation Table Rows',
+        message: 'Are you sure you want to clear all recorded observation rows for this Physics practical?',
+        confirmLabel: 'Clear Rows',
+        action: () => {
+          setObsStore((prev) => {
+            const next = {
+              ...prev,
+              [expId]: [{}, {}, {}] as [ObservationRow, ObservationRow, ObservationRow],
+            };
+            try {
+              localStorage.setItem(`asan_physics_obs_rows_v1_${userKey}`, JSON.stringify(next));
+            } catch {
+              // ignore
+            }
+            saveWorkspaceStateToDb(dbUserKey, 'physics_obs_rows', next, { isGuest: dbUserKey === 'guest' });
+            return next;
+          });
+        },
       });
     },
     [userKey, dbUserKey]
@@ -1674,6 +1690,15 @@ export const PhysicsLabView: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setLabNotebookOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 shrink-0 whitespace-nowrap"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            Lab Notebook
+          </button>
+
+          <button
+            type="button"
             onClick={handleSaveCurrentLabSession}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 shrink-0 whitespace-nowrap"
           >
@@ -1896,7 +1921,13 @@ export const PhysicsLabView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            persistPhysicsProjects(savedPhysicsProjects.filter((p) => p.id !== proj.id))
+                            setPendingConfirm({
+                              title: 'Delete Physics Lab Project',
+                              message: `Are you sure you want to delete "${proj.title}"? This action cannot be undone.`,
+                              confirmLabel: 'Delete Project',
+                              action: () =>
+                                persistPhysicsProjects(savedPhysicsProjects.filter((p) => p.id !== proj.id)),
+                            })
                           }
                           aria-label={`Delete ${proj.title}`}
                           className="text-slate-400 hover:text-rose-600 p-1"
@@ -4124,6 +4155,30 @@ export const PhysicsLabView: React.FC = () => {
       />
 
       <WorkspaceUtilityPopups tools={utilityTools} scopeLabel="Physics Lab" />
+
+      {labNotebookOpen && (
+        <LabNotebookPanel
+          modal
+          labId="physics"
+          userKey={userKey}
+          supportsObservationArrow={false}
+          onClose={() => setLabNotebookOpen(false)}
+          onOpenInAsanPaper={() => setLabNotebookOpen(false)}
+        />
+      )}
+
+      <ConfirmActionModal
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title || 'Confirm Delete'}
+        message={pendingConfirm?.message || ''}
+        confirmLabel={pendingConfirm?.confirmLabel || 'Delete'}
+        danger
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          pendingConfirm?.action();
+          setPendingConfirm(null);
+        }}
+      />
     </div>
   );
 };

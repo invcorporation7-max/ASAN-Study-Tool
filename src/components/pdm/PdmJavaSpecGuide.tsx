@@ -227,13 +227,13 @@ export const PdmJavaSpecGuide: React.FC<PdmJavaSpecGuideProps> = ({
               <span aria-hidden="true">·</span>
               <span className="text-blue-600 dark:text-cyan-400">Java Specification &amp; Requirements</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono text-slate-700 dark:text-slate-200">PDM v1.1</span>
+              <span className="font-mono text-slate-700 dark:text-slate-200">Computer Lab</span>
             </div>
             <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               Java Documentation Guide
             </h1>
             <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Exact Java patterns, comment conventions, and requirements that PDM v1.1 documents with 100% accuracy across Source Code, Variable Declaration Table (VDT), Algorithm, and Flowchart.
+              Exact Java patterns, comment conventions, and requirements that Computer Lab documents with 100% accuracy across Source Code, Variable Declaration Table (VDT), Algorithm, and Flowchart.
             </p>
           </div>
 
@@ -257,11 +257,11 @@ export const PdmJavaSpecGuide: React.FC<PdmJavaSpecGuideProps> = ({
           </div>
         </div>
 
-        {/* 1. Mandatory Requirements in PDM */}
+        {/* 1. Mandatory Requirements in Computer Lab */}
         <div className="space-y-3">
           <h2 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <BookOpen className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-            1. Mandatory Requirements in PDM
+            1. Mandatory Requirements in Computer Lab
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {MANDATORY_RULES.map((rule) => (
@@ -284,17 +284,17 @@ export const PdmJavaSpecGuide: React.FC<PdmJavaSpecGuideProps> = ({
         </div>
       </section>
 
-      {/* 2. Java Code Perfectly Documented by PDM */}
+      {/* 2. Java Code Perfectly Documented by Computer Lab */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-3">
         <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-          2. Java Code Perfectly Documented by PDM
+          2. Java Code Perfectly Documented by Computer Lab
         </h2>
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <th className="py-2.5 px-3.5 font-semibold w-1/4">Java Construct</th>
-                <th className="py-2.5 px-3.5 font-semibold w-1/2">How PDM Documents It</th>
+                <th className="py-2.5 px-3.5 font-semibold w-1/2">How Computer Lab Documents It</th>
                 <th className="py-2.5 px-3.5 font-semibold w-1/4">Recommended Pattern</th>
               </tr>
             </thead>
@@ -473,7 +473,7 @@ export const PdmJavaSpecGuide: React.FC<PdmJavaSpecGuideProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-          <span>PDM · Version 1.1 · Creator: Arham Imam</span>
+          <span>Computer Lab · Java Documentation Guide · Creator: Arham Imam</span>
           <button
             type="button"
             onClick={onOpenProgramEditor}

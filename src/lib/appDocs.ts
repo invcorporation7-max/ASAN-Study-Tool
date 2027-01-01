@@ -212,25 +212,25 @@ export const APP_DOCS_CATALOG: AppDocGuide[] = [
   },
   {
     id: 'computer-lab',
-    title: 'Computer Virtual Lab · PDM v1.1',
+    title: 'Computer Lab',
     category: 'STEM & Labs',
     tier: 'Elite',
     summary:
-      'Academic Computer Science practical lab supporting Java, Python 3, and QBasic/QB64 with Projects Home, Progress Tracker, multi-class editors, IPO Dry-Run Debugger, Flowchart Studio, VDT extractor, IDE consoles, PDM v1.1 Java Guide, and PDF export.',
+      'Academic Computer Science practical lab supporting Java, Python 3, QBasic/QB64, C, C++, JS, and Propositional Logic with Projects Home, ASAN UIE drag-and-drop builder, Progress Tracker, multi-class editors, IPO Dry-Run Debugger, Flowchart Studio, VDT extractor, IDE consoles, Lab Notebook, and PDF export.',
     steps: [
       'Open Projects Home to pick an existing record/practical or start a new Java, Python, or QBasic project.',
-      'Follow the PDM v1.1 Java Specification & Requirements Guide (5+ comments rule, VDT groups, Depth selection, Gold-Standard Template).',
-      'Run multi-class code in Section 02, inspect Section 02b IPO & Dry-Run Debug, generate AST/AI Flowcharts & VDTs, and export record PDFs.',
+      'Follow the Computer Lab Java Specification & Requirements Guide (5+ comments rule, VDT groups, Depth selection, Gold-Standard Template).',
+      'Run multi-class code in Section 02, build UIs in ASAN UIE using the virtual asan library, inspect Section 02b IPO & Dry-Run Debug, and export record PDFs.',
     ],
     features: [
-      'Full PDM v1.1 Java Documentation Guide built directly inside the lab',
+      'Full Computer Lab Java Documentation Guide & ASAN UIE drag-and-drop studio built inside the lab',
       'IPO Cycle & Dry-Run Debugger with stepwise stdout & input mismatch checks',
       'Client + server sandboxed execution for Java, Python 3, and QBasic',
     ],
   },
   {
     id: 'motion-3d',
-    title: '3D Motion Visualizer Extended · FormaBlock & Plot Studio',
+    title: '3D Motion Visualizer Extended · Plot Studio',
     category: 'STEM & Labs',
     tier: 'Pro / Elite',
     summary:

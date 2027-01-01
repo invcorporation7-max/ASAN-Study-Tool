@@ -1792,7 +1792,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
               {isElite
-                ? 'Interactive Physics, Chemistry, Computer Lab (PDM) & 3D Motion Visualizer.'
+                ? 'Interactive Physics, Chemistry, Biology, Computer Lab & 3D Motion Visualizer.'
                 : 'Elite-only Physics, Chemistry & Computer Labs + 3D Motion Visualizer.'}
             </p>
           </div>

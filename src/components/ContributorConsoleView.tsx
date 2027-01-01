@@ -26,6 +26,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { ObservationArrowDiagram, ObservationArrowEditor } from './ObservationArrowBuilder';
 import { useSuperNav } from '../context/SuperNavContext';
 import {
   apiFetch,
@@ -1062,6 +1063,14 @@ export const ContributorConsoleView: React.FC = () => {
   const [chemEquation, setChemEquation] = useState('');
   const [chemObsLog, setChemObsLog] = useState('');
   const [chemPriority, setChemPriority] = useState(20);
+  const [chemHeatNeeded, setChemHeatNeeded] = useState(false);
+  const [chemWaterNeeded, setChemWaterNeeded] = useState(true);
+  const [chemOutputName, setChemOutputName] = useState('');
+  const [chemResidueColor, setChemResidueColor] = useState('#e2e8f0');
+  const [chemGasColor, setChemGasColor] = useState('#cbd5e1');
+  const [chemIsPptFormed, setChemIsPptFormed] = useState(false);
+  const [chemIsGasEvolved, setChemIsGasEvolved] = useState(false);
+  const [chemIsBubbleShow, setChemIsBubbleShow] = useState(false);
   const [savingChem, setSavingChem] = useState(false);
 
   // Live Rule Tester
@@ -1126,6 +1135,16 @@ export const ContributorConsoleView: React.FC = () => {
           observationLog:
             chemObsLog.trim() ||
             `${chemTitle.trim()}: ${formatChemInputLabel(chemInputA)} + ${formatChemInputLabel(chemInputB)}`,
+          heatNeeded: chemHeatNeeded,
+          waterNeeded: chemWaterNeeded,
+          outputName: chemOutputName.trim() || chemTitle.trim(),
+          outputColor: chemLiquidColor || '#38bdf8',
+          isPptFormed: chemIsPptFormed || Boolean(chemPpt.trim()),
+          isGasEvolved: chemIsGasEvolved || Boolean(chemGas.trim()),
+          colorOfResidue: chemResidueColor || '#e2e8f0',
+          colorOfLiquid: chemLiquidColor || '#38bdf8',
+          colorOfGasEvolved: chemGasColor || '#cbd5e1',
+          isBubbleShow: chemIsBubbleShow,
         },
         priority: Math.max(0, Math.min(100, Number(chemPriority) || 20)),
         authorId: dbUser?.id,
@@ -1277,7 +1296,7 @@ export const ContributorConsoleView: React.FC = () => {
         { label: 'Test Case 2', input: '', expectedOutput: '' },
         { label: 'Test Case 3', input: '', expectedOutput: '' },
       ]);
-      setNotice(`Computer Lab problem "${prob.title}" synced to PDM IDE & Exam Pool.`);
+      setNotice(`Computer Lab problem "${prob.title}" synced to Computer Lab IDE & Exam Pool.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save Computer Lab problem');
     } finally {
@@ -1614,7 +1633,7 @@ export const ContributorConsoleView: React.FC = () => {
     {
       id: 'computer-lab',
       title: 'Computer Lab Problems',
-      targetApp: 'PDM Computer Virtual Lab',
+      targetApp: 'Computer Lab',
       description: 'Author ISC coding problems with 3–5 automated test cases for Exam & Learning modes.',
       countLabel: `${modulesBundle.computerProblems.length} Problem(s)`,
       icon: Code2,
@@ -2998,8 +3017,36 @@ export const ContributorConsoleView: React.FC = () => {
 
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60 p-3 space-y-2.5">
               <div className="text-[11px] font-bold uppercase tracking-wide text-cyan-700 dark:text-cyan-400">
-                Output Effect Specification
+                Visual Observation Arrow Builder (Input → Conditions → Output)
               </div>
+              <ObservationArrowEditor
+                showInputField={false}
+                value={{
+                  id: 'preview',
+                  inputLabel: `${formatChemInputLabel(chemInputA)}${chemInputB !== 'none' ? ` + ${formatChemInputLabel(chemInputB)}` : ''}`,
+                  heatNeeded: chemHeatNeeded,
+                  waterNeeded: chemWaterNeeded,
+                  outputName: chemOutputName,
+                  outputColor: chemLiquidColor || '#38bdf8',
+                  isPptFormed: chemIsPptFormed,
+                  isGasEvolved: chemIsGasEvolved,
+                  colorOfResidue: chemResidueColor || '#e2e8f0',
+                  colorOfLiquid: chemLiquidColor || '#38bdf8',
+                  colorOfGasEvolved: chemGasColor || '#cbd5e1',
+                  isBubbleShow: chemIsBubbleShow,
+                }}
+                onChange={(next) => {
+                  setChemHeatNeeded(next.heatNeeded);
+                  setChemWaterNeeded(next.waterNeeded);
+                  setChemOutputName(next.outputName);
+                  setChemLiquidColor(next.colorOfLiquid || next.outputColor);
+                  setChemResidueColor(next.colorOfResidue);
+                  setChemGasColor(next.colorOfGasEvolved);
+                  setChemIsPptFormed(next.isPptFormed);
+                  setChemIsGasEvolved(next.isGasEvolved);
+                  setChemIsBubbleShow(next.isBubbleShow);
+                }}
+              />
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1">Solution Color</label>
@@ -3202,6 +3249,23 @@ export const ContributorConsoleView: React.FC = () => {
                           </button>
                         )}
                       </div>
+                      <ObservationArrowDiagram
+                        compact
+                        data={{
+                          id: rule.id,
+                          inputLabel: `${formatChemInputLabel(rule.inputA)}${rule.inputB && rule.inputB !== 'none' ? ` + ${formatChemInputLabel(rule.inputB)}` : ''}`,
+                          heatNeeded: Boolean(rule.outputEffect.heatNeeded ?? (rule.operationFunction === 'heat' || rule.operationFunction === 'mix_and_heat')),
+                          waterNeeded: Boolean(rule.outputEffect.waterNeeded ?? (rule.mediumRequirement === 'aqueous' || rule.operationFunction === 'dilute')),
+                          outputName: rule.outputEffect.outputName || rule.outputEffect.precipitate || rule.title,
+                          outputColor: rule.outputEffect.outputColor || rule.outputEffect.liquidColor || '#38bdf8',
+                          isPptFormed: Boolean(rule.outputEffect.isPptFormed ?? rule.outputEffect.precipitate),
+                          isGasEvolved: Boolean(rule.outputEffect.isGasEvolved ?? rule.outputEffect.gas),
+                          colorOfResidue: rule.outputEffect.colorOfResidue || rule.outputEffect.precipitateColor || '#e2e8f0',
+                          colorOfLiquid: rule.outputEffect.colorOfLiquid || rule.outputEffect.liquidColor || '#38bdf8',
+                          colorOfGasEvolved: rule.outputEffect.colorOfGasEvolved || '#cbd5e1',
+                          isBubbleShow: Boolean(rule.outputEffect.isBubbleShow),
+                        }}
+                      />
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-slate-600 dark:text-slate-300">
                         <div>Ppt: {rule.outputEffect.precipitate || 'None'}</div>
                         <div>Gas: {rule.outputEffect.gas || 'None'}</div>
@@ -3685,7 +3749,7 @@ export const ContributorConsoleView: React.FC = () => {
             className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
           >
             <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-              Add Computer Lab Problem (PDM Workspace &amp; ISC Exam Pool)
+              Add Computer Lab Problem (Workspace &amp; ISC Exam Pool)
             </h3>
             <div className="grid grid-cols-4 gap-2">
               <div className="col-span-3">

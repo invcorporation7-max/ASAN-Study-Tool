@@ -7,6 +7,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import { workspaceStateSync } from '../lib/workspaceStateSync';
 import type { CalendarEventItem } from '../types';
 
@@ -222,7 +223,68 @@ function buildEffectiveDayStatusMap(
     }
   }
 
+  // Auto-promote any planned status on or before today into actual if not manually overwritten
+  for (const iso of workingDates) {
+    if (iso > todayIso) continue;
+    if (result[iso] === 'planned_present') result[iso] = 'actual_present';
+    else if (result[iso] === 'planned_absent') result[iso] = 'actual_absent';
+  }
+
   return result;
+}
+
+function promoteDuePlannedStatuses(
+  slots: AttendanceSetupSlot[],
+  todayIso: string
+): { nextSlots: AttendanceSetupSlot[]; changed: boolean } {
+  let changed = false;
+  const nextSlots = slots.map((slot) => {
+    const map = slot.dayStatuses;
+    if (!map || Object.keys(map).length === 0) return slot;
+    let slotChanged = false;
+    const nextMap: Record<string, AttendanceDayStatus> = { ...map };
+    for (const [iso, st] of Object.entries(nextMap)) {
+      if (iso <= todayIso && st === 'planned_present') {
+        nextMap[iso] = 'actual_present';
+        slotChanged = true;
+      } else if (iso <= todayIso && st === 'planned_absent') {
+        nextMap[iso] = 'actual_absent';
+        slotChanged = true;
+      }
+    }
+    if (!slotChanged) return slot;
+    changed = true;
+    const cal = enumerateWorkingDays(slot.termStart, slot.termEnd, slot.excludeWeekdays, slot.holidays);
+    const synced = countStatusesOnWorkingDays(nextMap, cal.workingDates);
+    return {
+      ...slot,
+      dayStatuses: nextMap,
+      actualPresentDays: synced.actualPresentDays,
+      actualAbsentDays: synced.actualAbsentDays,
+      assumedPresentDays: synced.assumedPresentDays,
+      assumedAbsentDays: synced.assumedAbsentDays,
+    };
+  });
+  return { nextSlots, changed };
+}
+
+function formatDayStatusLabel(st: AttendanceDayStatus | 'holiday' | 'clear' | undefined): string {
+  switch (st) {
+    case 'actual_present':
+      return 'Present';
+    case 'actual_absent':
+      return 'Absent';
+    case 'planned_present':
+      return 'Planned Present';
+    case 'planned_absent':
+      return 'Planned Absent';
+    case 'holiday':
+      return 'Holiday';
+    case 'clear':
+      return 'Unmarked';
+    default:
+      return 'Unmarked';
+  }
 }
 
 export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> = ({
@@ -238,25 +300,40 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
   const [holidayInput, setHolidayInput] = useState('');
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [activeBrush, setActiveBrush] = useState<AttendanceBrush>('actual_present');
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    danger?: boolean;
+    action: () => void;
+  } | null>(null);
 
   useEffect(() => {
     const fallback = createDefaultSetups();
     const local = workspaceStateSync.readLocal<AttendanceSetupSlot[]>(String(userKey), 'attendance_tracker_setups', fallback);
     if (Array.isArray(local) && local.length > 0) {
-      setSetups(local);
-      setActiveId(local[0].id);
+      const { nextSlots, changed } = promoteDuePlannedStatuses(local, todayIso);
+      setSetups(nextSlots);
+      setActiveId(nextSlots[0].id);
+      if (changed) {
+        void workspaceStateSync.saveKey(String(userKey), signedIn, 'attendance_tracker_setups', nextSlots);
+      }
     }
     if (signedIn) {
       workspaceStateSync
         .loadKey<AttendanceSetupSlot[]>(String(userKey), true, 'attendance_tracker_setups', fallback)
         .then((rows) => {
           if (Array.isArray(rows) && rows.length > 0) {
-            setSetups(rows);
-            setActiveId((prev) => (rows.some((r) => r.id === prev) ? prev : rows[0].id));
+            const { nextSlots, changed } = promoteDuePlannedStatuses(rows, todayIso);
+            setSetups(nextSlots);
+            setActiveId((prev) => (nextSlots.some((r) => r.id === prev) ? prev : nextSlots[0].id));
+            if (changed) {
+              void workspaceStateSync.saveKey(String(userKey), true, 'attendance_tracker_setups', nextSlots);
+            }
           }
         });
     }
-  }, [userKey, signedIn]);
+  }, [userKey, signedIn, todayIso]);
 
   const persistSetups = async (next: AttendanceSetupSlot[], explicitMsg?: string) => {
     setSetups(next);
@@ -383,59 +460,85 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
   const handleCalendarDayClick = (iso: string) => {
     if (!active || !calc) return;
     const isAlreadyHoliday = active.holidays.includes(iso);
+    const currentStatus = calc.effectiveMap[iso];
+    const isLockedActual =
+      isAlreadyHoliday ||
+      currentStatus === 'actual_present' ||
+      currentStatus === 'actual_absent';
 
-    if (activeBrush === 'holiday') {
-      const nextHolidays = isAlreadyHoliday
-        ? active.holidays.filter((d) => d !== iso)
-        : [...active.holidays, iso].sort();
-      const nextMap: Record<string, AttendanceDayStatus> = { ...(active.dayStatuses || {}) };
-      if (!isAlreadyHoliday) {
-        delete nextMap[iso];
+    const applyEdit = () => {
+      if (activeBrush === 'holiday') {
+        const nextHolidays = isAlreadyHoliday
+          ? active.holidays.filter((d) => d !== iso)
+          : [...active.holidays, iso].sort();
+        const nextMap: Record<string, AttendanceDayStatus> = { ...(active.dayStatuses || {}) };
+        if (!isAlreadyHoliday) {
+          delete nextMap[iso];
+        }
+        const nextCal = enumerateWorkingDays(active.termStart, active.termEnd, active.excludeWeekdays, nextHolidays);
+        const synced = countStatusesOnWorkingDays(nextMap, nextCal.workingDates);
+        updateActive({
+          holidays: nextHolidays,
+          dayStatuses: nextMap,
+          actualPresentDays: synced.actualPresentDays,
+          actualAbsentDays: synced.actualAbsentDays,
+          assumedPresentDays: synced.assumedPresentDays,
+          assumedAbsentDays: synced.assumedAbsentDays,
+        });
+        return;
       }
-      const nextCal = enumerateWorkingDays(active.termStart, active.termEnd, active.excludeWeekdays, nextHolidays);
-      const synced = countStatusesOnWorkingDays(nextMap, nextCal.workingDates);
+
+      if (activeBrush === 'clear' && isAlreadyHoliday) {
+        const nextHolidays = active.holidays.filter((d) => d !== iso);
+        const nextCal = enumerateWorkingDays(active.termStart, active.termEnd, active.excludeWeekdays, nextHolidays);
+        const synced = countStatusesOnWorkingDays(active.dayStatuses || {}, nextCal.workingDates);
+        updateActive({
+          holidays: nextHolidays,
+          actualPresentDays: synced.actualPresentDays,
+          actualAbsentDays: synced.actualAbsentDays,
+          assumedPresentDays: synced.assumedPresentDays,
+          assumedAbsentDays: synced.assumedAbsentDays,
+        });
+        return;
+      }
+
+      if (isAlreadyHoliday) return;
+
+      // Materialize current effective map so existing simulated marks stay intact on their dates
+      const nextMap: Record<string, AttendanceDayStatus> = { ...calc.effectiveMap };
+      if (activeBrush === 'clear' || nextMap[iso] === activeBrush) {
+        delete nextMap[iso];
+      } else {
+        nextMap[iso] = activeBrush;
+      }
+      const synced = countStatusesOnWorkingDays(nextMap, calc.workingDates);
       updateActive({
-        holidays: nextHolidays,
         dayStatuses: nextMap,
         actualPresentDays: synced.actualPresentDays,
         actualAbsentDays: synced.actualAbsentDays,
         assumedPresentDays: synced.assumedPresentDays,
         assumedAbsentDays: synced.assumedAbsentDays,
       });
-      return;
-    }
+    };
 
-    if (activeBrush === 'clear' && isAlreadyHoliday) {
-      const nextHolidays = active.holidays.filter((d) => d !== iso);
-      const nextCal = enumerateWorkingDays(active.termStart, active.termEnd, active.excludeWeekdays, nextHolidays);
-      const synced = countStatusesOnWorkingDays(active.dayStatuses || {}, nextCal.workingDates);
-      updateActive({
-        holidays: nextHolidays,
-        actualPresentDays: synced.actualPresentDays,
-        actualAbsentDays: synced.actualAbsentDays,
-        assumedPresentDays: synced.assumedPresentDays,
-        assumedAbsentDays: synced.assumedAbsentDays,
+    if (isLockedActual) {
+      if (isAlreadyHoliday && activeBrush !== 'holiday' && activeBrush !== 'clear') return;
+      const fromLabel = isAlreadyHoliday ? 'Holiday' : formatDayStatusLabel(currentStatus);
+      const toLabel =
+        activeBrush === 'clear' || (isAlreadyHoliday && activeBrush === 'holiday') || currentStatus === activeBrush
+          ? 'Unmarked'
+          : formatDayStatusLabel(activeBrush);
+      setPendingConfirm({
+        title: `Confirm Attendance Edit (${iso})`,
+        message: `This date is already marked as ${fromLabel}. Are you sure you want to change it to ${toLabel}?`,
+        confirmLabel: 'Confirm Edit',
+        danger: toLabel === 'Unmarked' || toLabel === 'Absent',
+        action: applyEdit,
       });
       return;
     }
 
-    if (isAlreadyHoliday) return;
-
-    // Materialize current effective map so existing simulated marks stay intact on their dates
-    const nextMap: Record<string, AttendanceDayStatus> = { ...calc.effectiveMap };
-    if (activeBrush === 'clear' || nextMap[iso] === activeBrush) {
-      delete nextMap[iso];
-    } else {
-      nextMap[iso] = activeBrush;
-    }
-    const synced = countStatusesOnWorkingDays(nextMap, calc.workingDates);
-    updateActive({
-      dayStatuses: nextMap,
-      actualPresentDays: synced.actualPresentDays,
-      actualAbsentDays: synced.actualAbsentDays,
-      assumedPresentDays: synced.assumedPresentDays,
-      assumedAbsentDays: synced.assumedAbsentDays,
-    });
+    applyEdit();
   };
 
   const handleAutoFillPastPresent = () => {
@@ -460,12 +563,20 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
 
   const handleResetDateMarks = () => {
     if (!active) return;
-    updateActive({
-      dayStatuses: {},
-      actualPresentDays: 0,
-      actualAbsentDays: 0,
-      assumedPresentDays: 0,
-      assumedAbsentDays: 0,
+    setPendingConfirm({
+      title: 'Clear All Attendance Marks',
+      message: `Are you sure you want to clear all Present, Absent, and Planned marks for "${active.name}"?`,
+      confirmLabel: 'Clear All',
+      danger: true,
+      action: () => {
+        updateActive({
+          dayStatuses: {},
+          actualPresentDays: 0,
+          actualAbsentDays: 0,
+          assumedPresentDays: 0,
+          assumedAbsentDays: 0,
+        });
+      },
     });
   };
 
@@ -1102,6 +1213,19 @@ export const AttendanceTrackerSection: React.FC<AttendanceTrackerSectionProps> =
           </div>
         </div>
       </div>
+
+      <ConfirmActionModal
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title || 'Confirm Attendance Edit'}
+        message={pendingConfirm?.message || ''}
+        confirmLabel={pendingConfirm?.confirmLabel || 'Confirm'}
+        danger={pendingConfirm?.danger ?? false}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          pendingConfirm?.action();
+          setPendingConfirm(null);
+        }}
+      />
     </div>
   );
 };

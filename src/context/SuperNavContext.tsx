@@ -107,8 +107,8 @@ export interface SuperNavMenuConfig {
 export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
   'computer-lab': {
     appId: 'computer-lab',
-    title: 'PDM',
-    subtitle: 'v1.1 · Computer Virtual Lab',
+    title: 'Computer Lab',
+    subtitle: 'Virtual Lab · ASAN UIE & Java/Python',
     defaultSubView: 'home',
     items: [
       {
@@ -174,8 +174,22 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
         group: 'Workspace',
       },
       {
+        id: 'uie',
+        label: 'ASAN UIE',
+        shortHint: 'Drag-and-Drop UI Studio',
+        icon: LayoutDashboard,
+        group: 'Workspace',
+      },
+      {
+        id: 'notebook',
+        label: 'Lab Notebook',
+        shortHint: 'Linked to ASAN Paper',
+        icon: ScrollText,
+        group: 'Workspace',
+      },
+      {
         id: 'docs',
-        label: 'PDM v1.1 Java Guide',
+        label: 'Java Guide',
         shortHint: 'Spec & Requirements',
         icon: BookOpen,
         group: 'Documentation',
@@ -377,7 +391,7 @@ export const SUPERNAV_MENUS: Partial<Record<NavSection, SuperNavMenuConfig>> = {
   'motion-3d': {
     appId: 'motion-3d',
     title: '3D Motion Visualizer Extended',
-    subtitle: 'FormaBlock & Plot Studio (PRO)',
+    subtitle: '3D Scene & Plot Studio (PRO)',
     defaultSubView: 'frames',
     items: [
       { id: 'home', label: '3D Projects Home', icon: FolderOpen, group: 'Studio' },

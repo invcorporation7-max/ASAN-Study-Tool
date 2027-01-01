@@ -324,7 +324,7 @@ const ALL_TOOLS_CATALOG: AppCatalogEntry[] = [
   {
     id: 'motion-3d',
     label: '3D Motion Visualizer Extended',
-    description: 'PRO Spatial Studio — FormaBlock CAD, Non-Inertial Frames, All-Types 2D/3D Plots (rotatable/sliceable/editable) & Projection.',
+    description: 'PRO Spatial Studio — 3D Motion Visualizer CAD, Non-Inertial Frames, All-Types 2D/3D Plots (rotatable/sliceable/editable) & Projection.',
     category: 'Pro & Extended Tools',
     icon: Box,
     proOnly: true,
@@ -1334,6 +1334,7 @@ const MainShell: React.FC = () => {
   const [bellOpen, setBellOpen] = useState(false);
   const [examLocked, setExamLocked] = useState(() => isGlobalExamLockActive());
   const searchRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const bellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1362,8 +1363,15 @@ const MainShell: React.FC = () => {
         }, 320);
       }
     };
+    const onOpenLinkedLabNotebook = () => {
+      navigateWithGateway('whiteboards');
+    };
     window.addEventListener('asan-navigate-section', onNavigateSection);
-    return () => window.removeEventListener('asan-navigate-section', onNavigateSection);
+    window.addEventListener('asan:open-linked-lab-notebook', onOpenLinkedLabNotebook);
+    return () => {
+      window.removeEventListener('asan-navigate-section', onNavigateSection);
+      window.removeEventListener('asan:open-linked-lab-notebook', onOpenLinkedLabNotebook);
+    };
   }, [navigateWithGateway]);
 
   const markSingleNotificationRead = useCallback((id: number) => {
@@ -3291,31 +3299,61 @@ const MainShell: React.FC = () => {
             </div>
           </div>
 
-          {/* Center Advanced Global Search */}
-          <div ref={searchRef} className="relative order-3 sm:order-none basis-full sm:basis-auto sm:flex-1 max-w-full sm:max-w-lg min-w-0">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={searchQuery}
-                onFocus={() => setSearchOpen(true)}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
+          {/* Center Collapsible Advanced Global Search */}
+          <div ref={searchRef} className="relative flex items-center justify-end sm:justify-center min-w-0">
+            {!searchOpen && !searchQuery.trim() ? (
+              <button
+                type="button"
+                onClick={() => {
                   setSearchOpen(true);
+                  window.setTimeout(() => searchInputRef.current?.focus(), 20);
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setSearchOpen(false);
-                  } else if (e.key === 'Enter' && filteredSearchResults.length > 0) {
-                    e.preventDefault();
-                    handleNavClick(filteredSearchResults[0].section);
+                aria-label="Open search"
+                title="Search notes, tasks, mail, @users, UID..."
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shrink-0"
+              >
+                <Search className="h-4 w-4" />
+              </button>
+            ) : (
+              <div className="relative w-56 sm:w-72 md:w-80 transition-all">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => setSearchOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setSearchQuery('');
+                      setSearchOpen(false);
+                    } else if (e.key === 'Enter' && filteredSearchResults.length > 0) {
+                      e.preventDefault();
+                      handleNavClick(filteredSearchResults[0].section);
+                      setSearchQuery('');
+                      setSearchOpen(false);
+                    }
+                  }}
+                  placeholder="Search notes, tasks, mail, @users, UID..."
+                  className="w-full rounded-lg border border-blue-500/70 bg-white dark:bg-slate-800 pl-9 pr-8 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
                     setSearchQuery('');
-                  }
-                }}
-                placeholder="Search notes, tasks, mail, @users, UID..."
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-9 pr-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none"
-              />
-            </div>
+                    setSearchOpen(false);
+                  }}
+                  aria-label="Collapse search"
+                  title="Close search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
 
             {searchOpen && searchQuery.trim().length > 0 && (
               <div className="fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:left-0 sm:right-0 sm:top-full mt-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden z-40">
@@ -3404,7 +3442,7 @@ const MainShell: React.FC = () => {
                   : undefined
               }
               extendedLabel={
-                section === 'computer-lab' ? 'PDM v1.1 Java Guide' : 'Open Docs View'
+                section === 'computer-lab' ? 'Computer Lab Java Guide' : 'Open Docs View'
               }
             />
             <button
@@ -4092,7 +4130,7 @@ const MainShell: React.FC = () => {
                 ) : (
                   <ProGateCard
                     requiredPlan="elite"
-                    featureName="Computer Virtual Lab · PDM"
+                    featureName="Computer Lab"
                     description="Exclusive to Elite membership — Java, Python & QBasic practical workspace with Progress Tracker, AI Algorithm & SVG Flowchart Studio, VDT extractor, IDE Terminals (BlueJ/Eclipse/VS Code/IDLE/QB64), and direct PDF record export."
                     onNavigate={setSection}
                   />

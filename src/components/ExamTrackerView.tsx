@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
+  BookOpen,
   Calendar as CalendarIcon,
   Check,
   ChevronLeft,
@@ -77,6 +78,7 @@ import { matchesScopedStudioShortcut } from '../lib/workspacePrefs';
 import { decodeExamCode } from './exam-tracker/examCode';
 import { ExamFormModal, FileViewerModal } from './exam-tracker/Modals';
 import { ExamCodeSearchModal } from './exam-tracker/ExamCodeSearchModal';
+import { CustomSyllabusManager } from './exam-tracker/CustomSyllabusManager';
 import { CenteredMobileModal, MobileThumbCard } from './MobileThumbnailModal';
 import {
   ALL_CLASSES,
@@ -432,6 +434,7 @@ export const ExamTrackerView: React.FC<{
   // Modals & viewers
   const [formOpen, setFormOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [syllabusManagerOpen, setSyllabusManagerOpen] = useState(false);
   const [editingExam, setEditingExam] = useState<ExamRecord | null>(null);
   const [prefillDate, setPrefillDate] = useState<string | null>(null);
   const [prefillSubject, setPrefillSubject] = useState<string | null>(null);
@@ -1321,6 +1324,15 @@ export const ExamTrackerView: React.FC<{
               <Download className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setSyllabusManagerOpen(true)}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-emerald-600" />
+            Syllabi &amp; Modules
+          </button>
 
           <button
             type="button"
@@ -3779,6 +3791,14 @@ export const ExamTrackerView: React.FC<{
         onOpenViewer={(ref, examTitle, slotLabel) =>
           setViewerState({ ref, examTitle, slotLabel })
         }
+        onOpenSyllabusManager={() => setSyllabusManagerOpen(true)}
+      />
+
+      <CustomSyllabusManager
+        open={syllabusManagerOpen}
+        options={effectiveOptions}
+        onUpdateOptions={(next) => void persistOptions(next)}
+        onClose={() => setSyllabusManagerOpen(false)}
       />
 
       <FileViewerModal

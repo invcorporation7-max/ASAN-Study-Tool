@@ -99,7 +99,7 @@ export const DASHBOARD_WIDGET_META: Record<
     description: 'Pending tasks, completed tasks, calendar events, and study time cards.',
   },
   'study-advisor': {
-    label: 'Smart Chapter & Subject Advisor (v1.17)',
+    label: 'Smart Chapter & Subject Advisor',
     description: 'Analyzes done/upcoming tests, preparation, StudyPulse metrics, aim, and subject list to recommend exact chapters to touch next.',
   },
   'weather-focus': {

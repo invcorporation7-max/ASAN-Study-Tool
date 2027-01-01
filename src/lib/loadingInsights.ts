@@ -33,7 +33,7 @@ const WISDOM_AND_MOTIVATION: string[] = [
 const ASAN_FEATURE_TIPS: string[] = [
   'Tip: Try the Pomodoro timer inside Timers to log focus sessions and earn study points automatically.',
   'Tip: In Settings, enable SuperNav dual-pane hover to switch between app tabs without clicking.',
-  'Tip: Use Computer Lab PDM to turn source code into step-by-step Algorithms, Flowcharts, and VDT tables.',
+  'Tip: Use Computer Lab to turn source code into step-by-step Algorithms, Flowcharts, and VDT tables.',
   'Tip: Combine A4 note sheets inside PDF Tool for print-ready duplex booklets.',
 ];
 

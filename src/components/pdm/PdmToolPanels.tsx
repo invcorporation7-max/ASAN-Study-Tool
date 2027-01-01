@@ -1703,7 +1703,7 @@ export const ShareExportView: React.FC<ShareExportViewProps> = ({
               Save Export Files
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Download your active PDM workspace directly to disk as PDF, a ZIP archive of PNG page images, XML, or JSON — or store any format in device localStorage.
+              Download your active Computer Lab workspace directly to disk as PDF, a ZIP archive of PNG page images, XML, or JSON — or store any format in device localStorage.
             </p>
           </div>
 

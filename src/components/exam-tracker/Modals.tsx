@@ -34,9 +34,13 @@ import {
   BUILTIN_CENTRES,
   BUILTIN_EXAM_PRESETS,
   BUILTIN_SUBJECTS,
+  getAllSyllabusPackages,
   getFilteredChapters,
+  getFullChaptersForPackageAndSubjects,
+  getModulesForPackageAndSubjects,
   REMINDER_OPTIONS,
   SLOT_META,
+  SYLLABUS_STANDARD_LABELS,
   TYPE_SCOPES,
   type AttachmentSlot,
   type CustomOptionsState,
@@ -586,6 +590,7 @@ export const ExamFormModal: React.FC<{
   onSave: (exam: ExamRecord) => void;
   onClose: () => void;
   onOpenViewer: (ref: FileAttachmentRef, examTitle: string, slotLabel: string) => void;
+  onOpenSyllabusManager?: () => void;
 }> = ({
   open,
   initialExam,
@@ -599,6 +604,7 @@ export const ExamFormModal: React.FC<{
   onSave,
   onClose,
   onOpenViewer,
+  onOpenSyllabusManager,
 }) => {
   const [name, setName] = useState('');
   const [typeBoard, setTypeBoard] = useState('ISC(SUBJECTIVE)');
@@ -616,6 +622,8 @@ export const ExamFormModal: React.FC<{
   const [fullMarks, setFullMarks] = useState<string>('100');
   const [marksScored, setMarksScored] = useState<string>('');
   const [syllabus, setSyllabus] = useState<string[]>([]);
+  const [syllabusPackageId, setSyllabusPackageId] = useState<string>('default-std-11-12');
+  const [moduleName, setModuleName] = useState<string>('');
   const [chapterWeightages, setChapterWeightages] = useState<Record<string, number>>({});
   const [mistakeChapters, setMistakeChapters] = useState<string[]>([]);
   const [mistakeConcepts, setMistakeConcepts] = useState<MistakeConceptRef[]>([]);
@@ -661,6 +669,8 @@ export const ExamFormModal: React.FC<{
       setFullMarks(initialExam.fullMarks !== null ? String(initialExam.fullMarks) : '');
       setMarksScored(initialExam.marksScored !== null ? String(initialExam.marksScored) : '');
       setSyllabus(initialExam.syllabus || []);
+      setSyllabusPackageId(initialExam.syllabusPackageId || 'default-std-11-12');
+      setModuleName(initialExam.moduleName || '');
       setChapterWeightages(initialExam.chapterWeightages || options.chapterWeightages || {});
       setMistakeChapters(initialExam.mistakeChapters || []);
       setMistakeConcepts(initialExam.mistakeConcepts || []);
@@ -690,6 +700,8 @@ export const ExamFormModal: React.FC<{
       setFullMarks('100');
       setMarksScored('');
       setSyllabus(prefillChapter ? [prefillChapter] : []);
+      setSyllabusPackageId('default-std-11-12');
+      setModuleName('');
       setChapterWeightages(options.chapterWeightages || {});
       setMistakeChapters([]);
       setMistakeConcepts([]);
@@ -835,9 +847,21 @@ export const ExamFormModal: React.FC<{
         },
       });
     }
+    const allPkgs = getAllSyllabusPackages(options.customSyllabusPackages);
+    const activePkg = allPkgs.find((p) => p.id === syllabusPackageId) || allPkgs[0];
+    let resolvedSyllabus = syllabus;
+    if (typeScope === 'FULL_SYLLABUS' && syllabus.length === 0) {
+      resolvedSyllabus = getFullChaptersForPackageAndSubjects(activePkg, subjects);
+    }
     onSave({
       id: initialExam?.id || `exam-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      name: name.trim() || `${typeBoard} ${subjects.join('/') || 'General'}`,
+      name:
+        name.trim() ||
+        (typeScope === 'MODULE' && moduleName.trim()
+          ? `${activePkg?.label || typeBoard} · ${moduleName.trim()}`
+          : typeScope === 'FULL_SYLLABUS'
+            ? `${activePkg?.label || typeBoard} Full Syllabus (${subjects.join('/') || 'All'})`
+            : `${typeBoard} ${subjects.join('/') || 'General'}`),
       class: classes.length ? classes : ['11'],
       typeBoard,
       typeScope,
@@ -854,7 +878,10 @@ export const ExamFormModal: React.FC<{
       centre,
       fullMarks: fm !== null && Number.isFinite(fm) ? fm : null,
       marksScored: ms !== null && Number.isFinite(ms) ? ms : null,
-      syllabus,
+      syllabus: resolvedSyllabus,
+      syllabusPackageId: activePkg?.id,
+      syllabusPackageLabel: activePkg?.label,
+      ...(typeScope === 'MODULE' && moduleName.trim() ? { moduleName: moduleName.trim() } : {}),
       ...(Object.keys(cleanedWeightages).length > 0 ? { chapterWeightages: cleanedWeightages } : {}),
       ...(mistakeChapters.length > 0 ? { mistakeChapters } : {}),
       ...(mistakeConcepts.length > 0 ? { mistakeConcepts } : {}),
@@ -1087,6 +1114,111 @@ export const ExamFormModal: React.FC<{
                 </div>
               </div>
             </div>
+
+            {/* Syllabus Package & Module Name controls */}
+            {(() => {
+              const allPkgs = getAllSyllabusPackages(options.customSyllabusPackages);
+              const selectedPkg = allPkgs.find((p) => p.id === syllabusPackageId) || allPkgs[0];
+              const availableModules = getModulesForPackageAndSubjects(selectedPkg, subjects);
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs text-slate-500">
+                        Syllabus Package ({selectedPkg?.isDefault ? 'Default' : SYLLABUS_STANDARD_LABELS[selectedPkg?.standard || 'DEFAULT']})
+                      </label>
+                      {onOpenSyllabusManager && (
+                        <button
+                          type="button"
+                          onClick={onOpenSyllabusManager}
+                          className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+                        >
+                          Manage Custom Packages
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      value={selectedPkg?.id || 'default-std-11-12'}
+                      onChange={(e) => {
+                        setSyllabusPackageId(e.target.value);
+                        setModuleName('');
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                    >
+                      <optgroup label="Default Package">
+                        {allPkgs
+                          .filter((p) => p.isDefault)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label} [Default]
+                            </option>
+                          ))}
+                      </optgroup>
+                      <optgroup label="Standard-Specific (JEE Main, JEE ADV, ISC, CBSE)">
+                        {allPkgs
+                          .filter((p) => !p.isDefault && !p.id.startsWith('custom-pkg-'))
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label} ({SYLLABUS_STANDARD_LABELS[p.standard]})
+                            </option>
+                          ))}
+                      </optgroup>
+                      {allPkgs.some((p) => p.id.startsWith('custom-pkg-')) && (
+                        <optgroup label="My Custom User Syllabi">
+                          {allPkgs
+                            .filter((p) => p.id.startsWith('custom-pkg-'))
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.label} (Custom · Cl {p.classLevels.join('+')})
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+
+                  {typeScope === 'MODULE' && (
+                    <div>
+                      <label className="block text-xs text-slate-500 mb-1">
+                        Module Name (required for Module test)
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          required
+                          list="asan-module-name-options"
+                          value={moduleName}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setModuleName(val);
+                            const match = availableModules.find(
+                              (m) => m.moduleName.toLowerCase() === val.trim().toLowerCase()
+                            );
+                            if (match && match.chapters.length > 0) {
+                              setSyllabus(match.chapters);
+                            }
+                          }}
+                          placeholder="Select or type module name (e.g. Algebra)"
+                          className="flex-1 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                        />
+                        <datalist id="asan-module-name-options">
+                          {availableModules.map((m) => (
+                            <option key={`${m.subject}-${m.moduleName}`} value={m.moduleName}>
+                              {m.subject} ({m.chapters.length} chapters)
+                            </option>
+                          ))}
+                        </datalist>
+                      </div>
+                    </div>
+                  )}
+
+                  {typeScope === 'FULL_SYLLABUS' && (
+                    <div className="flex items-center px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                      Full Syllabus test only requires Subject &amp; Syllabus Package ({selectedPkg?.label}). Chapters auto-include on save.
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div>
               <div className="flex items-center justify-between flex-wrap gap-2 mb-1.5">

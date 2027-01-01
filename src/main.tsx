@@ -282,6 +282,25 @@ void (async () => {
   if (redirectingToLatest) {
     return;
   }
+  const uieRoomParam = (() => {
+    try {
+      const code = (new URLSearchParams(window.location.search).get('uieRoom') || '')
+        .trim()
+        .toUpperCase();
+      return /^[A-Z0-9]{6}$/.test(code) ? code : '';
+    } catch {
+      return '';
+    }
+  })();
+
+  if (uieRoomParam) {
+    const { AsanUieMobileRunner } = await import('./components/pdm/AsanUieMobileRunner');
+    createRoot(document.getElementById('root')!).render(
+      <AsanUieMobileRunner roomCode={uieRoomParam} />
+    );
+    return;
+  }
+
   createRoot(document.getElementById('root')!).render(<App />);
   setupRuntimeUpdateWatcher();
 })();

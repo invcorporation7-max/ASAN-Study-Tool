@@ -65,6 +65,8 @@ export interface UieComponentItem {
   chartType?: UieChartType;
   chartLabels?: string[];
   chartData?: number[];
+  /** Choose 'manual' to plot chartData values directly or 'array' to auto-link ArrayInput */
+  chartDataSource?: 'manual' | 'array';
   /** Modal configuration */
   modalTitle?: string;
   modalBody?: string;
@@ -109,6 +111,9 @@ export interface UieLiveState {
   outputMatrices: Record<string, string[][]>;
   /** Runtime-replaceable option lists for Dropdown widgets via setOptions(array) */
   dropdownOptions: Record<string, string[]>;
+  /** Runtime-replaceable chart data & labels via setData(arr) / setLabels(arr) / asan.output.setChart(...) */
+  chartData: Record<string, number[]>;
+  chartLabels: Record<string, string[]>;
   openModals: Record<string, boolean>;
   overrides: Record<string, UieComponentOverride>;
   outputText: string;
@@ -236,14 +241,15 @@ export const COMMON_FA5_ICONS: Array<{ cls: string; label: string }> = [
   { cls: 'fas fa-bolt', label: 'Bolt' },
 ];
 
-export const DEFAULT_DOM_SCRIPT = `// Separate Asyn, Await, Delay & dynamic Dropdown options from asan.util
-Asyn asyn = new Asyn()
-Await waiter = new Await()
-Delay delay = new Delay()
-await waiter.wait(delay.ms(250))
-subjectPick.setOptions(["Maths", "Physics", "Chemistry", "CS"])
-resultView.setColor("#0f172a")
-headingLbl.setText("Computation Complete")`;
+export const DEFAULT_DOM_SCRIPT = `// Use normal Java primitive arrays (int[], double[], String[]) with { ... }
+int[] marks = {82, 91, 76, 95};
+String[] labels = {"T1", "T2", "T3", "T4"};
+String[] subjects = {"Maths", "Physics", "Chemistry", "CS"};
+scoreGraph.setLabels(labels);
+scoreGraph.setData(marks);
+subjectPick.setOptions(subjects);
+resultView.setColor("#0f172a");
+headingLbl.setText("Computation Complete");`;
 
 const ALLOWED_CSS_MAP: Record<string, keyof CSSProperties> = {
   color: 'color',
@@ -589,6 +595,8 @@ export function createInitialLiveState(): UieLiveState {
     outputArrays: {},
     outputMatrices: {},
     dropdownOptions: {},
+    chartData: {},
+    chartLabels: {},
     openModals: {},
     overrides: {},
     outputText: 'Tap Run Program to execute with separate Asyn & Await controllers.',
@@ -670,15 +678,85 @@ function parseStrictNumber(raw: string, dataType: UieDataType, label: string): n
   return n;
 }
 
+function splitArrayLiteral(raw: string): string[] {
+  const inner = raw.trim().replace(/^[\[{]|[\]}]$/g, '');
+  if (!inner.trim()) return [];
+  return inner
+    .split(',')
+    .map((s) => s.trim().replace(/^["'`]|["'`]$/g, ''))
+    .filter((s) => s !== '');
+}
+
 function applySafeDomScript(
   script: string,
   allComponents: UieComponentItem[],
   nextOverrides: Record<string, UieComponentOverride>,
   nextDropdownOptions: Record<string, string[]>,
+  nextChartData: Record<string, number[]>,
+  nextChartLabels: Record<string, string[]>,
   live: UieLiveState,
   fallbackToast: { text: string | null }
 ) {
   const validNames = new Set(allComponents.map((c) => c.name));
+  const numericVars: Record<string, number[]> = {};
+  const stringVars: Record<string, string[]> = {};
+
+  const resolveStringArray = (argRaw: string): string[] | null => {
+    const arg = argRaw.trim();
+    if (arg.startsWith('{') && arg.endsWith('}')) return splitArrayLiteral(arg);
+    if (arg.startsWith('[') && arg.endsWith(']')) return splitArrayLiteral(arg);
+    const javaNewMatch = arg.match(/^new\s+\w+\[\]\s*\{([^}]*)\}$/);
+    if (javaNewMatch) return splitArrayLiteral(`{${javaNewMatch[1]}}`);
+    if (stringVars[arg]) return stringVars[arg];
+    if (numericVars[arg]) return numericVars[arg].map(String);
+    const refArr = allComponents.find(
+      (c) => c.name === arg && (c.kind === 'ArrayInput' || c.kind === 'ArrayOutput')
+    );
+    if (refArr) {
+      const vals =
+        refArr.kind === 'ArrayOutput'
+          ? live.outputArrays[refArr.name] || []
+          : resolveArrayRawValues(refArr, live).filter(Boolean);
+      return vals.length > 0 ? vals : null;
+    }
+    return null;
+  };
+
+  const resolveNumberArray = (argRaw: string): number[] | null => {
+    const arg = argRaw.trim();
+    if (arg.startsWith('{') && arg.endsWith('}')) {
+      const nums = splitArrayLiteral(arg).map(Number).filter(Number.isFinite);
+      return nums.length > 0 ? nums : null;
+    }
+    if (arg.startsWith('[') && arg.endsWith(']')) {
+      const nums = splitArrayLiteral(arg).map(Number).filter(Number.isFinite);
+      return nums.length > 0 ? nums : null;
+    }
+    const javaNewMatch = arg.match(/^new\s+\w+\[\]\s*\{([^}]*)\}$/);
+    if (javaNewMatch) {
+      const nums = splitArrayLiteral(`{${javaNewMatch[1]}}`).map(Number).filter(Number.isFinite);
+      return nums.length > 0 ? nums : null;
+    }
+    if (numericVars[arg]) return numericVars[arg];
+    const refArr = allComponents.find(
+      (c) => c.name === arg && (c.kind === 'ArrayInput' || c.kind === 'ArrayOutput')
+    );
+    if (refArr) {
+      const vals =
+        refArr.kind === 'ArrayOutput'
+          ? live.outputArrays[refArr.name] || []
+          : resolveArrayRawValues(refArr, live);
+      const nums = vals.map(Number).filter(Number.isFinite);
+      return nums.length > 0 ? nums : null;
+    }
+    // Inline numeric arguments: setData(10, 20, 30)
+    if (arg.includes(',')) {
+      const nums = arg.split(',').map((s) => Number(s.trim())).filter(Number.isFinite);
+      if (nums.length > 0) return nums;
+    }
+    return null;
+  };
+
   const lines = script.split(/\r?\n/);
   for (const rawLine of lines) {
     const line = rawLine.trim().replace(/;$/, '');
@@ -693,39 +771,100 @@ function applySafeDomScript(
       continue;
     }
 
-    const toastMatch = line.match(/^(?:asan\.output\.)?toast\(\s*["'`]([^"'`]*)["'`]\s*\)$/);
+    // Parse Java / C / C++ primitive array declarations:
+    // e.g. `int[] marks = {80, 92, 74};`, `static double marks[] = new double[]{1.2, 3.4};`, `String[] labels = {"A","B"};`
+    const typedArrMatch = line.match(
+      /^(?:(?:public|private|protected|static|final|const)\s+)*(int|double|float|long|short|byte|String|char)(?:\[\])?\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\[\])?\s*=\s*(?:new\s+\w+\[\]\s*)?(\{[^}]*\})$/
+    );
+    if (typedArrMatch) {
+      const [, typeName, varName, braceLiteral] = typedArrMatch;
+      const items = splitArrayLiteral(braceLiteral);
+      if (typeName === 'String' || typeName === 'char') {
+        stringVars[varName] = items;
+      } else {
+        const nums = items.map(Number).filter(Number.isFinite);
+        numericVars[varName] = nums;
+        stringVars[varName] = nums.map(String);
+      }
+      continue;
+    }
+
+    // Parse JS / Python array declarations: `const marks = [10, 20];` or `marks = [10, 20]`
+    const dynArrMatch = line.match(
+      /^(?:(?:const|let|var)\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(\[[^\]]*\])$/
+    );
+    if (dynArrMatch) {
+      const [, varName, listLiteral] = dynArrMatch;
+      const items = splitArrayLiteral(listLiteral);
+      const allNumeric = items.length > 0 && items.every((x) => Number.isFinite(Number(x)));
+      if (allNumeric) numericVars[varName] = items.map(Number);
+      stringVars[varName] = items;
+      continue;
+    }
+
+    const toastMatch = line.match(
+      /^(?:asan\.(?:output|ui)\.)?(?:toast|show)\(\s*["'`]([^"'`]*)["'`]\s*\)$/
+    );
     if (toastMatch) {
       fallbackToast.text = toastMatch[1];
       continue;
     }
 
-    // Dynamic dropdown options: subjectPick.setOptions(["A", "B"]) or subjectPick.setOptions(arrayWidgetName)
-    const optsMatch = line.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.setOptions\(\s*(.+)\s*\)$/);
-    if (optsMatch) {
-      const [, widgetName, argRaw] = optsMatch;
-      if (!validNames.has(widgetName)) continue;
-      const arg = argRaw.trim();
-      if (arg.startsWith('[') && arg.endsWith(']')) {
-        const parsedOpts = arg
-          .slice(1, -1)
-          .split(',')
-          .map((s) => s.trim().replace(/^["'`]|["'`]$/g, ''))
-          .filter(Boolean);
-        if (parsedOpts.length > 0) nextDropdownOptions[widgetName] = parsedOpts;
-      } else {
-        const refArr = allComponents.find((c) => c.name === arg && (c.kind === 'ArrayInput' || c.kind === 'ArrayOutput'));
-        if (refArr) {
-          const arrVals =
-            refArr.kind === 'ArrayOutput'
-              ? live.outputArrays[refArr.name] || []
-              : resolveArrayRawValues(refArr, live).filter(Boolean);
-          if (arrVals.length > 0) nextDropdownOptions[widgetName] = arrVals;
+    // asan.output.setChart("graphName", values) or setChartData("graphName", values)
+    const setChartMatch = line.match(
+      /^asan(?:\.|::)output(?:\.|::)(setChart|setChartData|setChartLabels)\(\s*["'`]([a-zA-Z_][a-zA-Z0-9_]*)["'`]\s*,\s*(.+)\s*\)$/
+    );
+    if (setChartMatch) {
+      const [, fnName, graphName, argRaw] = setChartMatch;
+      if (validNames.has(graphName)) {
+        if (fnName === 'setChartLabels') {
+          const parsedLabels = resolveStringArray(argRaw);
+          if (parsedLabels?.length) nextChartLabels[graphName] = parsedLabels;
+        } else {
+          const parsedNums = resolveNumberArray(argRaw);
+          if (parsedNums?.length) nextChartData[graphName] = parsedNums;
         }
       }
       continue;
     }
 
-    const callMatch = line.match(
+    // Normalize `asan.ui.get("widget").method(...)` or `asan.ui.widget.method(...)`
+    // or `asan::ui::get("widget").method(...)` to `widget.method(...)`
+    const normalized = line
+      .replace(/^asan(?:\.|::)ui(?:\.|::)get\(\s*["'`]([a-zA-Z_][a-zA-Z0-9_]*)["'`]\s*\)\./, '$1.')
+      .replace(/^asan(?:\.|::)ui(?:\.|::)([a-zA-Z_][a-zA-Z0-9_]*)\./, '$1.');
+
+    // Dynamic dropdown options: subjectPick.setOptions(subjects) or {"A", "B"} or ["A", "B"]
+    const optsMatch = normalized.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.setOptions\(\s*(.+)\s*\)$/);
+    if (optsMatch) {
+      const [, widgetName, argRaw] = optsMatch;
+      if (!validNames.has(widgetName)) continue;
+      const parsedOpts = resolveStringArray(argRaw);
+      if (parsedOpts?.length) nextDropdownOptions[widgetName] = parsedOpts;
+      continue;
+    }
+
+    // Dynamic Graph data: scoreGraph.setData(marks) or scoreGraph.setData({80, 92, 74}) or scoreGraph.setData(80, 92, 74)
+    const dataMatch = normalized.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.setData\(\s*(.+)\s*\)$/);
+    if (dataMatch) {
+      const [, widgetName, argRaw] = dataMatch;
+      if (!validNames.has(widgetName)) continue;
+      const parsedNums = resolveNumberArray(argRaw);
+      if (parsedNums?.length) nextChartData[widgetName] = parsedNums;
+      continue;
+    }
+
+    // Dynamic Graph labels: scoreGraph.setLabels(labels) or scoreGraph.setLabels({"T1", "T2"})
+    const labelsMatch = normalized.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.setLabels\(\s*(.+)\s*\)$/);
+    if (labelsMatch) {
+      const [, widgetName, argRaw] = labelsMatch;
+      if (!validNames.has(widgetName)) continue;
+      const parsedLabels = resolveStringArray(argRaw);
+      if (parsedLabels?.length) nextChartLabels[widgetName] = parsedLabels;
+      continue;
+    }
+
+    const callMatch = normalized.match(
       /^([a-zA-Z_][a-zA-Z0-9_]*)\.(setText|setColor|setBg|setBackground|setVisible|setEnabled|setFontSize)\(\s*(.+)\s*\)$/
     );
     if (!callMatch) continue;
@@ -810,6 +949,8 @@ export function executeUieProgram(
   const nextOutputArrays: Record<string, string[]> = { ...live.outputArrays };
   const nextOutputMatrices: Record<string, string[][]> = { ...live.outputMatrices };
   const nextDropdownOptions: Record<string, string[]> = { ...(live.dropdownOptions || {}) };
+  const nextChartData: Record<string, number[]> = { ...(live.chartData || {}) };
+  const nextChartLabels: Record<string, string[]> = { ...(live.chartLabels || {}) };
   const toastHolder: { text: string | null } = { text: null };
 
   const textBoxes = allComponents.filter((c) => c.kind === 'TextBox' || c.kind === 'Dropdown');
@@ -985,7 +1126,16 @@ export function executeUieProgram(
     }
 
     if (domScript.trim()) {
-      applySafeDomScript(domScript, allComponents, nextOverrides, nextDropdownOptions, live, toastHolder);
+      applySafeDomScript(
+        domScript,
+        allComponents,
+        nextOverrides,
+        nextDropdownOptions,
+        nextChartData,
+        nextChartLabels,
+        live,
+        toastHolder
+      );
     }
 
     return {
@@ -994,6 +1144,8 @@ export function executeUieProgram(
       outputArrays: nextOutputArrays,
       outputMatrices: nextOutputMatrices,
       dropdownOptions: nextDropdownOptions,
+      chartData: nextChartData,
+      chartLabels: nextChartLabels,
       outputText: summary,
       exceptionText: null,
       toastText: toastHolder.text,
@@ -1065,7 +1217,25 @@ export function generateNormalUieCode(
     if (arrIn) reads.push(`        double[] ${safeIdent(arrIn.name)} = asan.input.getDoubleArray("${arrIn.name}");`);
     if (matIn) reads.push(`        double[][] ${safeIdent(matIn.name)} = asan.input.getDoubleMatrix("${matIn.name}");`);
 
-    return `// Normal Java — place event body in a separate method and pass a method call/reference
+    const javaDomLines = cleanDomLines.map((raw) => {
+      const l = raw.replace(/;+$/, '');
+      if (
+        /^(?:int|double|float|long|short|byte|String|char|boolean)(?:\[\])?\s+/.test(l) ||
+        /^asan\./.test(l)
+      ) {
+        return `        ${l};`;
+      }
+      return `        ${l};`;
+    });
+
+    const chartDemo = graph
+      ? `        int[] chartVals = {${(graph.chartData?.length ? graph.chartData : [82, 91, 76, 95]).join(', ')}};
+        String[] chartLbls = {${(graph.chartLabels?.length ? graph.chartLabels : ['T1', 'T2', 'T3', 'T4']).map((s) => `"${s}"`).join(', ')}};
+        ${graph.name}.setLabels(chartLbls);
+        ${graph.name}.setData(chartVals);`
+      : '';
+
+    return `// Normal Java — uses primitive arrays (int[], double[], String[]) and methodName() body args
 import asan.util.*;
 
 public class MobileApp {
@@ -1084,8 +1254,8 @@ ${reads.join('\n') || '        // Read UI inputs here'}
         asan.ui.get("${outName}").setText("Updated (${actionMode})");
         ${arrIn && arrOut ? `asan.output.setArray("${arrOut.name}", arrUtil.sort(${safeIdent(arrIn.name)}));` : ''}
         ${matIn && matOut ? `asan.output.setMatrix("${matOut.name}", matUtil.transpose(${safeIdent(matIn.name)}));` : ''}
-        ${graph ? `asan.output.refreshChart("${graph.name}");` : ''}
-${cleanDomLines.map((l) => `        asan.ui.${l};`).join('\n')}
+${chartDemo}
+${javaDomLines.join('\n')}
     }
 
     // 2. Define the body of useTimer inside its own named method
@@ -1094,16 +1264,16 @@ ${cleanDomLines.map((l) => `        asan.ui.${l};`).join('\n')}
     }
 
     public static void main(String[] args) {
-        // 3. Register event listeners by referencing the methods above (do not inline long bodies)
+        // 3. Pass methodName() as the body argument
         // Root layout: ${arrangement}${arrangement === 'grid' ? ` (${gridCols} cols)` : ''}
-        asyn.onClick("computeBtn", MobileApp::handleComputeClick);
-        timer.useTimer(${timerIntervalMs}, MobileApp::handleTimerTick);
+        asyn.onClick("computeBtn", handleComputeClick());
+        timer.useTimer(${timerIntervalMs}, handleTimerTick());
     }
 }`;
   }
 
   if (lang === 'python') {
-    return `# Normal Python — put listener bodies in named functions and pass them to onClick / useTimer
+    return `# Normal Python — put listener bodies in named methods and pass methodName() as body arg
 from asan.util import Asyn, Await, Delay, Timer, TypeConverter
 
 asyn = Asyn()
@@ -1112,23 +1282,26 @@ delay = Delay()
 timer = Timer()
 conv = TypeConverter()
 
-# 1. Separate handler function for onClick body
-async def handle_compute_click(event):
+# 1. Separate handler method for onClick body
+async def handle_compute_click():
     await waiter.wait(delay.ms(250))
     asan.ui.get("${outName}").setText("Updated (${actionMode})")
-${cleanDomLines.map((l) => `    asan.ui.${l}`).join('\n')}
+${cleanDomLines
+  .filter((l) => !/^(?:int|double|float|long|short|byte|String|char|boolean)(?:\[\])?\s+/.test(l))
+  .map((l) => `    ${l.replace(/;+$/, '')}`)
+  .join('\n')}
 
-# 2. Separate handler function for useTimer body
+# 2. Separate handler method for useTimer body
 def handle_timer_tick():
     ${graph ? `asan.output.refreshChart("${graph.name}")` : `asan.ui.get("${outName}").setText("Timer tick")`}
 
-# 3. Pass the named functions into the event listeners
-asyn.onClick("computeBtn", handle_compute_click)
-timer.useTimer(${timerIntervalMs}, handle_timer_tick)`;
+# 3. Pass methodName() as the body argument
+asyn.onClick("computeBtn", handle_compute_click())
+timer.useTimer(${timerIntervalMs}, handle_timer_tick())`;
   }
 
   if (lang === 'js') {
-    return `// Standard JavaScript — place listener bodies in named functions and pass references
+    return `// Standard JavaScript — put listener bodies in named methods and pass methodName() as body arg
 const asyn = new asan.util.Asyn();
 const waiter = new asan.util.Await();
 const delay = new asan.util.Delay();
@@ -1138,7 +1311,10 @@ const timer = new asan.util.Timer();
 async function handleComputeClick() {
   await waiter.wait(delay.ms(250));
   asan.ui.get("${outName}").setText("Updated (${actionMode})");
-${cleanDomLines.map((l) => `  asan.ui.${l};`).join('\n')}
+${cleanDomLines
+  .filter((l) => !/^(?:int|double|float|long|short|byte|String|char|boolean)(?:\[\])?\s+/.test(l))
+  .map((l) => `  ${l.replace(/;+$/, '')};`)
+  .join('\n')}
 }
 
 // 2. Named method holding the useTimer body
@@ -1146,58 +1322,97 @@ function handleTimerTick() {
   ${graph ? `asan.output.refreshChart("${graph.name}");` : `asan.ui.get("${outName}").setText("Timer tick");`}
 }
 
-// 3. Register event listeners by calling/referencing those methods
-asyn.onClick("computeBtn", handleComputeClick);
-timer.useTimer(${timerIntervalMs}, handleTimerTick);`;
+// 3. Pass methodName() as the body argument
+asyn.onClick("computeBtn", handleComputeClick());
+timer.useTimer(${timerIntervalMs}, handleTimerTick());`;
   }
 
   if (lang === 'cpp') {
-    return `// Normal C++ — separate Asyn, Await, Delay & useTimer
-int main() {
-    asan::util::Asyn asyn;
+    return `// Normal C++ — put listener bodies in named methods and pass methodName() as body arg
+void handleComputeClick() {
     asan::util::Await waiter;
     asan::util::Delay delay;
+    waiter.wait(delay.ms(250));
+    asan::ui::get("${outName}").setText("Updated (${actionMode})");
+${cleanDomLines.map((l) => `    asan::ui::${l};`).join('\n')}
+}
+
+void handleTimerTick() {
+    ${graph ? `asan::output::refreshChart("${graph.name}");` : `asan::ui::get("${outName}").setText("Timer tick");`}
+}
+
+int main() {
+    asan::util::Asyn asyn;
     asan::util::Timer timer;
 
-    asyn.onClick("computeBtn", [&]() {
-        waiter.wait(delay.ms(250));
-        asan::ui::get("${outName}").setText("Updated from C++");
-    });
-
-    timer.useTimer(${timerIntervalMs}, [&]() {
-        asan::ui::get("${outName}").setText("Timer tick");
-    });
+    // Pass methodName() as the body argument
+    asyn.onClick("computeBtn", handleComputeClick());
+    timer.useTimer(${timerIntervalMs}, handleTimerTick());
     return 0;
 }`;
   }
 
   if (lang === 'c') {
-    return `/* Normal C with separate Asyn, Await, Delay, and Timer handles */
-AsanAsyn asyn = asan_util_new_asyn();
-AsanAwait waiter = asan_util_new_await();
-AsanDelay delay = asan_util_new_delay();
-AsanTimer timer = asan_util_new_timer();
+    return `/* Normal C — put listener bodies in named functions and pass methodName() as body arg */
+void handleComputeClick(void) {
+    asan_wait(asan_delay_ms(250));
+    asan_ui_set_text("${outName}", "Updated (${actionMode})");
+}
 
-timer.useTimer(${timerIntervalMs}, tick_body);`;
+void handleTimerTick(void) {
+    asan_ui_set_text("${outName}", "Timer tick");
+}
+
+int main(void) {
+    AsanAsyn asyn = asan_util_new_asyn();
+    AsanTimer timer = asan_util_new_timer();
+
+    /* Pass methodName() as the body argument */
+    asyn.onClick("computeBtn", handleComputeClick());
+    timer.useTimer(${timerIntervalMs}, handleTimerTick());
+    return 0;
+}`;
   }
 
   if (lang === 'qbasic') {
-    return `' Normal QBasic with separate Asyn, Await, Delay, and Timer objects
+    return `' Normal QBasic — put listener bodies in named SUBs and pass MethodName() as body arg
 DIM asyn AS NEW asan.util.Asyn
 DIM waiter AS NEW asan.util.Await
 DIM delay AS NEW asan.util.Delay
 DIM timer AS NEW asan.util.Timer
 
-CALL timer.UseTimer(${timerIntervalMs}, "TickBody")`;
+SUB HandleComputeClick()
+    waiter.Wait delay.Ms(250)
+    asan.ui.Get("${outName}").SetText "Updated (${actionMode})"
+END SUB
+
+SUB HandleTimerTick()
+    asan.ui.Get("${outName}").SetText "Timer tick"
+END SUB
+
+' Pass MethodName() as the body argument
+CALL asyn.OnClick("computeBtn", HandleComputeClick())
+CALL timer.UseTimer(${timerIntervalMs}, HandleTimerTick())`;
   }
 
-  return `// Propositional Logic — separate Asyn, Await, Delay & useTimer
+  return `// Propositional Logic — put listener bodies in named methods and pass methodName()
 OBJECT asyn := NEW Asyn()
 OBJECT waiter := NEW Await()
 OBJECT delay := NEW Delay()
 OBJECT timer := NEW Timer()
 
-timer.useTimer(${timerIntervalMs}, { ${outName}.setText("Re-evaluated") })`;
+METHOD handleComputeClick()
+    waiter.wait(delay.ms(250))
+    ${outName}.setText("Re-evaluated (${actionMode})")
+END METHOD
+
+METHOD handleTimerTick()
+    ${outName}.setText("Timer tick")
+END METHOD
+
+// Pass methodName() as the body argument
+asyn.onClick("computeBtn", handleComputeClick())
+timer.useTimer(${timerIntervalMs}, handleTimerTick())`;
 }
 
 export interface AsanClassDoc {
@@ -1215,13 +1430,13 @@ export const ASAN_PACKAGE_DOCS: AsanClassDoc[] = [
     summary: 'Separate asynchronous event listener controller. Create an instance (`Asyn asyn = new Asyn()`) to register click, change, switch, and dropdown listeners cleanly.',
     methods: [
       { sig: 'new Asyn()', desc: 'Creates a reusable event-listener controller object.' },
-      { sig: 'asyn.onClick(name, handler)', desc: 'Registers a click listener on Button, FloatingButton, or ResetButton.' },
-      { sig: 'asyn.onChange(name, handler)', desc: 'Registers an edit listener for TextBox, Dropdown, ArrayInput, or MatrixInput.' },
-      { sig: 'asyn.onToggle(name, handler)', desc: 'Registers a toggle listener for CheckBox or Switch.' },
+      { sig: 'asyn.onClick(name, methodName())', desc: 'Registers a click listener on Button, FloatingButton, or ResetButton using methodName().' },
+      { sig: 'asyn.onChange(name, methodName())', desc: 'Registers an edit listener for TextBox, Dropdown, ArrayInput, or MatrixInput.' },
+      { sig: 'asyn.onToggle(name, methodName())', desc: 'Registers a toggle listener for CheckBox or Switch.' },
     ],
     examples: {
-      java: `Asyn asyn = new Asyn();\nasyn.onClick("computeBtn", () -> {\n  asan.ui.get("resultView").setText("Clicked!");\n});`,
-      js: `const asyn = new asan.util.Asyn();\nasyn.onClick("computeBtn", () => { /* ... */ });`,
+      java: `public static void handleComputeClick() {\n  asan.ui.get("resultView").setText("Clicked!");\n}\nAsyn asyn = new Asyn();\nasyn.onClick("computeBtn", handleComputeClick());`,
+      js: `function handleComputeClick() {\n  asan.ui.get("resultView").setText("Clicked!");\n}\nconst asyn = new asan.util.Asyn();\nasyn.onClick("computeBtn", handleComputeClick());`,
     },
   },
   {
@@ -1253,16 +1468,16 @@ export const ASAN_PACKAGE_DOCS: AsanClassDoc[] = [
   },
   {
     packageName: 'asan.util',
-    className: 'Timer & useTimer(intervalMs, body)',
+    className: 'Timer & useTimer(intervalMs, methodName())',
     summary: 'Repeats a function body on a fixed interval to update live data, charts, counters, or status banners without manual refreshing.',
     methods: [
       { sig: 'new Timer()', desc: 'Creates a reusable interval timer controller.' },
-      { sig: 'timer.useTimer(intervalMs, body)', desc: 'Repeatedly invokes `body` every `intervalMs` milliseconds.' },
+      { sig: 'timer.useTimer(intervalMs, methodName())', desc: 'Repeatedly invokes `methodName()` every `intervalMs` milliseconds.' },
       { sig: 'timer.stop()', desc: 'Cancels the active repeating timer cleanly.' },
     ],
     examples: {
-      java: `Timer timer = new Timer();\ntimer.useTimer(2000, () -> {\n  asan.output.refreshChart("scoreGraph");\n});`,
-      js: `const timer = new asan.util.Timer();\ntimer.useTimer(2000, () => {\n  asan.output.refreshChart("scoreGraph");\n});`,
+      java: `public static void handleTimerTick() {\n  asan.output.refreshChart("scoreGraph");\n}\nTimer timer = new Timer();\ntimer.useTimer(2000, handleTimerTick());`,
+      js: `function handleTimerTick() {\n  asan.output.refreshChart("scoreGraph");\n}\nconst timer = new asan.util.Timer();\ntimer.useTimer(2000, handleTimerTick());`,
     },
   },
   {
@@ -1378,44 +1593,45 @@ export const ASAN_PACKAGE_DOCS: AsanClassDoc[] = [
   {
     packageName: 'asan.util',
     className: 'How to Use Event Listeners (Named Methods)',
-    summary: 'For methods that accept a body as an argument (like `onClick`, `onChange`, `onToggle`, and `useTimer`), place the code body inside its own named method and pass a reference/call to that method instead of writing a huge inline block.',
+    summary: 'For methods that accept a body as an argument (like `onClick`, `onChange`, `onToggle`, and `useTimer`), place the code body inside its own named method and pass `methodName()` as the argument.',
     methods: [
       { sig: '1. Define handler method', desc: 'Create e.g. `handleComputeClick()` or `handleTimerTick()` containing the UI logic.' },
-      { sig: '2. Wire with Asyn', desc: 'Call `asyn.onClick("computeBtn", MobileApp::handleComputeClick)` (or `handleComputeClick` in JS/Python).' },
-      { sig: '3. Wire with Timer', desc: 'Call `timer.useTimer(2000, MobileApp::handleTimerTick)` to repeatedly run the method body.' },
+      { sig: '2. Wire with Asyn', desc: 'Call `asyn.onClick("computeBtn", handleComputeClick())` using `methodName()`.' },
+      { sig: '3. Wire with Timer', desc: 'Call `timer.useTimer(2000, handleTimerTick())` to repeatedly run the method body.' },
     ],
     examples: {
-      java: `public static void handleComputeClick() {\n  waiter.wait(delay.ms(250));\n  asan.ui.get("resultView").setText("Handled!");\n}\n// Register listener by referencing the method:\nasyn.onClick("computeBtn", MobileApp::handleComputeClick);`,
-      python: `async def handle_compute_click(event):\n  await waiter.wait(delay.ms(250))\n  asan.ui.get("resultView").setText("Handled!")\n\nasyn.onClick("computeBtn", handle_compute_click)`,
-      js: `async function handleComputeClick() {\n  await waiter.wait(delay.ms(250));\n  asan.ui.get("resultView").setText("Handled!");\n}\nasyn.onClick("computeBtn", handleComputeClick);`,
+      java: `public static void handleComputeClick() {\n  waiter.wait(delay.ms(250));\n  asan.ui.get("resultView").setText("Handled!");\n}\n// Pass methodName() as the body argument:\nasyn.onClick("computeBtn", handleComputeClick());`,
+      python: `async def handle_compute_click():\n  await waiter.wait(delay.ms(250))\n  asan.ui.get("resultView").setText("Handled!")\n\nasyn.onClick("computeBtn", handle_compute_click())`,
+      js: `async function handleComputeClick() {\n  await waiter.wait(delay.ms(250));\n  asan.ui.get("resultView").setText("Handled!");\n}\nasyn.onClick("computeBtn", handleComputeClick());`,
     },
   },
   {
     packageName: 'asan.output',
     className: 'How to Use Graphs & Charts (Guide)',
-    summary: 'Add a Graph widget (Bar, Line, Area, or Pie) from the palette. When an `ArrayInput` exists on the screen, the Graph automatically plots its live cell values; otherwise it displays its configured chart data. Pair with `useTimer` for live dashboards.',
+    summary: 'Edit chart Values and Labels directly in the Graph inspector, link to an ArrayInput, or update from code using normal primitive arrays like `int[] marks = {82, 91, 76, 95};` with `setData(marks)` and `setLabels(labels)` — no square-bracket list syntax needed in Java.',
     methods: [
-      { sig: 'chartType: "bar" | "line" | "area" | "pie"', desc: 'Select chart style in the Edit dialog.' },
-      { sig: 'chartLabels: ["T1", "T2", ...]', desc: 'Comma-separated axis/slice labels.' },
+      { sig: 'graph.setData(int[] / double[])', desc: 'Updates chart values from a primitive array variable or {a, b, c}.' },
+      { sig: 'graph.setLabels(String[])', desc: 'Updates x-axis / slice labels from a String[] variable or {"T1", "T2"}.' },
+      { sig: 'asan.output.setChart("scoreGraph", marks)', desc: 'Same shortcut through OutputBridge.' },
       { sig: 'asan.output.refreshChart("scoreGraph")', desc: 'Re-renders the graph with latest live data.' },
     ],
     examples: {
-      java: `public static void handleTimerTick() {\n  asan.output.refreshChart("scoreGraph");\n}\ntimer.useTimer(2000, MobileApp::handleTimerTick);`,
-      js: `function handleTimerTick() {\n  asan.output.refreshChart("scoreGraph");\n}\ntimer.useTimer(2000, handleTimerTick);`,
+      java: `int[] marks = {82, 91, 76, 95};\nString[] labels = {"T1", "T2", "T3", "T4"};\nscoreGraph.setLabels(labels);\nscoreGraph.setData(marks);\n// Or via timer:\ntimer.useTimer(2000, handleTimerTick());`,
+      js: `const marks = [82, 91, 76, 95];\nscoreGraph.setData(marks);\n// Or inline:\nscoreGraph.setData(82, 91, 76, 95);`,
     },
   },
   {
     packageName: 'asan.ui',
     className: 'Dropdown Options & Font Awesome 5 Icons',
-    summary: 'Replace any Dropdown\'s options list dynamically from an array in code via `setOptions(array)`, and add Font Awesome 5 icons (`fas fa-play`, `fas fa-chart-bar`, etc.) to any Button, ResetButton, FloatingButton, or Label via its `faIcon` property.',
+    summary: 'Replace any Dropdown\'s options from a normal `String[]` array in Java (`String[] subjects = {"Maths", "Physics", "CS"};`) or an array literal via `setOptions(...)`, and add Font Awesome 5 icons (`fas fa-play`, etc.) to Buttons and Labels.',
     methods: [
-      { sig: 'dropdown.setOptions(["Math", "Bio", "CS"])', desc: 'Replaces Dropdown options with a literal string array.' },
-      { sig: 'dropdown.setOptions(arrayWidgetName)', desc: 'Replaces Dropdown options using values from an ArrayInput/ArrayOutput.' },
+      { sig: 'dropdown.setOptions(subjects)', desc: 'Replaces Dropdown options using a String[] or ArrayInput/Output.' },
+      { sig: 'dropdown.setOptions({"Math", "Bio", "CS"})', desc: 'Replaces Dropdown options with a Java brace array.' },
       { sig: 'faIcon: "fas fa-calculator"', desc: 'Renders a Font Awesome 5 icon inside Buttons or Labels.' },
     ],
     examples: {
-      java: `String[] subjects = {"Maths", "Physics", "CS"};\nasan.ui.get("subjectPick").setOptions(subjects);`,
-      js: `// In the DOM script box:\nsubjectPick.setOptions(["Maths", "Physics", "CS"]);`,
+      java: `String[] subjects = {"Maths", "Physics", "CS"};\nsubjectPick.setOptions(subjects);`,
+      js: `subjectPick.setOptions(["Maths", "Physics", "CS"]);`,
     },
   },
   {

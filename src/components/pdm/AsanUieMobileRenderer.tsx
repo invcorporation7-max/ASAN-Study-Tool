@@ -145,7 +145,35 @@ export const AsanUieMobileRenderer: React.FC<AsanUieMobileRendererProps> = ({
         : 'flex flex-col gap-2.5';
 
   const buildChartData = (comp: UieComponentItem) => {
-    const labels = comp.chartLabels?.length ? comp.chartLabels : ['T1', 'T2', 'T3', 'T4'];
+    const labels = live.chartLabels?.[comp.name]?.length
+      ? live.chartLabels[comp.name]
+      : comp.chartLabels?.length
+        ? comp.chartLabels
+        : ['T1', 'T2', 'T3', 'T4'];
+
+    const runtimeValues = live.chartData?.[comp.name];
+    if (runtimeValues?.length) {
+      return runtimeValues.map((value, i) => ({
+        name: labels[i] || `P${i + 1}`,
+        value,
+      }));
+    }
+
+    if (comp.chartDataSource === 'array' && primaryArrayInput) {
+      const vals = resolveArrayRawValues(primaryArrayInput, live).map((v) => Number(v) || 0);
+      return vals.map((value, i) => ({
+        name: labels[i] || `[${i}]`,
+        value,
+      }));
+    }
+
+    if (comp.chartData?.length) {
+      return comp.chartData.map((value, i) => ({
+        name: labels[i] || `P${i + 1}`,
+        value,
+      }));
+    }
+
     if (primaryArrayInput) {
       const vals = resolveArrayRawValues(primaryArrayInput, live).map((v) => Number(v) || 0);
       return vals.map((value, i) => ({
@@ -153,7 +181,8 @@ export const AsanUieMobileRenderer: React.FC<AsanUieMobileRendererProps> = ({
         value,
       }));
     }
-    const fallback = comp.chartData?.length ? comp.chartData : [40, 65, 52, 84];
+
+    const fallback = [40, 65, 52, 84];
     return fallback.map((value, i) => ({
       name: labels[i] || `P${i + 1}`,
       value,

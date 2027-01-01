@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
+  AlertTriangle,
   BookOpen,
   Check,
+  CheckCircle2,
   Code2,
   Copy,
   Eye,
   FileCode2,
   LayoutGrid,
+  Maximize2,
   MoveHorizontal,
   MoveVertical,
   Pencil,
@@ -15,6 +18,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Smartphone,
   Square,
   Timer as TimerIcon,
@@ -58,6 +62,15 @@ import {
 } from '../../lib/pdm/asanUieRuntime';
 import { AsanUieMobileRenderer } from './AsanUieMobileRenderer';
 import { AsanPackageDocsPanel } from './AsanPackageDocsPanel';
+import { SyntaxHighlightedCodeEditor } from './SyntaxHighlightedCodeEditor';
+import { simulateCompileErrors, type CodeDiagnostic } from '../../lib/pdm/errorLineDetector';
+import type { ProgrammingLanguage } from '../../types/pdm';
+
+function toHighlighterLang(lang: UieLanguage): ProgrammingLanguage {
+  if (lang === 'python') return 'python';
+  if (lang === 'qbasic') return 'qbasic';
+  return 'java';
+}
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -69,8 +82,47 @@ function makeRoomCode(): string {
   return out;
 }
 
-type StudioTab = 'designer' | 'css' | 'docs';
+type StudioTab = 'designer' | 'code' | 'css' | 'docs';
 type CanvasMode = 'edit' | 'preview';
+
+const CsvNumberInput: React.FC<{
+  values: number[];
+  placeholder?: string;
+  onChangeValues: (nums: number[]) => void;
+  className?: string;
+}> = ({ values, placeholder, onChangeValues, className }) => {
+  const [draft, setDraft] = useState(() => values.join(', '));
+  const [focused, setFocused] = useState(false);
+
+  const key = values.join(',');
+  useEffect(() => {
+    if (!focused) setDraft(values.join(', '));
+  }, [key, focused]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <input
+      value={draft}
+      placeholder={placeholder}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        setDraft(values.join(', '));
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const nums = raw
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s !== '' && s !== '-' && !s.endsWith('.'))
+          .map(Number)
+          .filter(Number.isFinite);
+        onChangeValues(nums);
+      }}
+      className={className}
+    />
+  );
+};
 
 export const AsanUieStudio: React.FC = () => {
   const [studioTab, setStudioTab] = useState<StudioTab>('designer');
@@ -85,6 +137,10 @@ export const AsanUieStudio: React.FC = () => {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [customCss, setCustomCss] = useState<string>(DEFAULT_CUSTOM_CSS);
   const [domScript, setDomScript] = useState<string>(DEFAULT_DOM_SCRIPT);
+  const [userCodeByLang, setUserCodeByLang] = useState<Partial<Record<UieLanguage, string>>>({});
+  const [codeDiags, setCodeDiags] = useState<CodeDiagnostic[]>([]);
+  const [codeCompileStatus, setCodeCompileStatus] = useState<'idle' | 'ok' | 'error'>('idle');
+  const [codeFocusLine, setCodeFocusLine] = useState<number | null>(null);
   const [live, setLive] = useState<UieLiveState>(() => createInitialLiveState());
   const [running, setRunning] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -155,6 +211,43 @@ export const AsanUieStudio: React.FC = () => {
     [language, arrangement, gridCols, components, actionMode, domScript, timerIntervalMs]
   );
 
+  const activeCode = userCodeByLang[language] ?? generatedCode;
+  const isCodeEdited = userCodeByLang[language] !== undefined;
+  const codeErrorLines = useMemo(
+    () => Array.from(new Set(codeDiags.map((d) => d.line))),
+    [codeDiags]
+  );
+
+  const handleCodeChange = useCallback(
+    (next: string) => {
+      setUserCodeByLang((prev) => ({ ...prev, [language]: next }));
+      setCodeCompileStatus('idle');
+      setCodeDiags([]);
+    },
+    [language]
+  );
+
+  const handleRegenerateCode = useCallback(() => {
+    setUserCodeByLang((prev) => {
+      const copy = { ...prev };
+      delete copy[language];
+      return copy;
+    });
+    setCodeCompileStatus('idle');
+    setCodeDiags([]);
+    setCodeFocusLine(null);
+  }, [language]);
+
+  const handleCompileCode = useCallback(() => {
+    const diags = simulateCompileErrors(activeCode, language);
+    setCodeDiags(diags);
+    setCodeCompileStatus(diags.length === 0 ? 'ok' : 'error');
+    if (diags.length > 0) {
+      setCodeFocusLine(diags[0].line);
+      window.setTimeout(() => setCodeFocusLine(null), 50);
+    }
+  }, [activeCode, language]);
+
   const mobileJoinUrl = useMemo(() => {
     if (!roomCode || typeof window === 'undefined') return '';
     return `${window.location.origin}/?uieRoom=${encodeURIComponent(roomCode)}`;
@@ -212,13 +305,17 @@ export const AsanUieStudio: React.FC = () => {
   const runAsyncHandler = useCallback(
     async (baseLive?: UieLiveState) => {
       const s = latestStateRef.current;
+      const scriptToRun =
+        userCodeByLang[s.language] !== undefined
+          ? `${s.domScript}\n${userCodeByLang[s.language]}`
+          : s.domScript;
       setRunning(true);
       try {
         const result = await executeUieProgramAsync(
           s.components,
           baseLive ?? s.live,
           s.actionMode,
-          s.domScript,
+          scriptToRun,
           (partial) => {
             setLive(partial);
             pushSnapshotToPhone(partial);
@@ -230,7 +327,7 @@ export const AsanUieStudio: React.FC = () => {
         setRunning(false);
       }
     },
-    [pushSnapshotToPhone]
+    [pushSnapshotToPhone, userCodeByLang]
   );
 
   // Live useTimer(intervalMs, body) execution loop
@@ -595,29 +692,78 @@ export const AsanUieStudio: React.FC = () => {
 
       {comp.kind === 'Graph' && (
         <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] text-slate-500 mb-1">Chart Type</label>
+              <select
+                value={comp.chartType || 'bar'}
+                onChange={(e) => updateSelected({ chartType: e.target.value as UieChartType })}
+                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                <option value="bar">Bar Chart</option>
+                <option value="line">Line Chart</option>
+                <option value="area">Area Chart</option>
+                <option value="pie">Pie Chart</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] text-slate-500 mb-1">Data Source</label>
+              <select
+                value={comp.chartDataSource || 'manual'}
+                onChange={(e) => {
+                  const src = e.target.value as 'manual' | 'array';
+                  updateSelected({ chartDataSource: src });
+                  if (src === 'array') {
+                    setLive((prev) => {
+                      const nextData = { ...(prev.chartData || {}) };
+                      delete nextData[comp.name];
+                      return { ...prev, chartData: nextData };
+                    });
+                  }
+                }}
+                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                <option value="manual">Manual / Code</option>
+                <option value="array">Link ArrayInput</option>
+              </select>
+            </div>
+          </div>
           <div>
-            <label className="block text-[10px] text-slate-500 mb-1">Chart Type</label>
-            <select
-              value={comp.chartType || 'bar'}
-              onChange={(e) => updateSelected({ chartType: e.target.value as UieChartType })}
-              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-            >
-              <option value="bar">Bar Chart</option>
-              <option value="line">Line Chart</option>
-              <option value="area">Area Chart</option>
-              <option value="pie">Pie Chart</option>
-            </select>
+            <label className="block text-[10px] text-slate-500 mb-1">
+              Values (comma-separated numbers)
+            </label>
+            <CsvNumberInput
+              values={live.chartData?.[comp.name] ?? comp.chartData ?? []}
+              placeholder="82, 91, 76, 95"
+              onChangeValues={(nums) => {
+                updateSelected({ chartData: nums, chartDataSource: 'manual' });
+                setLive((prev) => ({
+                  ...prev,
+                  chartData: { ...(prev.chartData || {}), [comp.name]: nums },
+                }));
+              }}
+              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent font-mono tabular-nums"
+            />
           </div>
           <div>
             <label className="block text-[10px] text-slate-500 mb-1">Labels (CSV)</label>
             <input
-              value={(comp.chartLabels || []).join(', ')}
-              onChange={(e) =>
-                updateSelected({ chartLabels: e.target.value.split(',').map((s) => s.trim()) })
-              }
+              value={(live.chartLabels?.[comp.name] ?? comp.chartLabels ?? []).join(', ')}
+              placeholder="T1, T2, T3, T4"
+              onChange={(e) => {
+                const labels = e.target.value.split(',').map((s) => s.trim());
+                updateSelected({ chartLabels: labels });
+                setLive((prev) => ({
+                  ...prev,
+                  chartLabels: { ...(prev.chartLabels || {}), [comp.name]: labels },
+                }));
+              }}
               className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent font-mono"
             />
           </div>
+          <p className="text-[10px] text-slate-500 dark:text-slate-400">
+            In Java code: <code className="font-mono">int[] vals = {'{'}82, 91, 76, 95{'}'}; {comp.name}.setData(vals);</code>
+          </p>
         </div>
       )}
 
@@ -959,6 +1105,17 @@ export const AsanUieStudio: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setStudioTab('code')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold whitespace-nowrap ${
+                studioTab === 'code'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Code2 className="w-3.5 h-3.5" /> Code Editor
+            </button>
+            <button
+              type="button"
               onClick={() => setStudioTab('css')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold whitespace-nowrap ${
                 studioTab === 'css'
@@ -993,7 +1150,7 @@ export const AsanUieStudio: React.FC = () => {
             {roomCode ? 'Paired' : 'Connect Phone'}
           </button>
 
-          {studioTab === 'designer' && (
+          {(studioTab === 'designer' || studioTab === 'code') && (
             <button
               type="button"
               onClick={() => void runAsyncHandler()}
@@ -1008,6 +1165,178 @@ export const AsanUieStudio: React.FC = () => {
 
       {studioTab === 'docs' ? (
         <AsanPackageDocsPanel />
+      ) : studioTab === 'code' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                  <Code2 className="w-4 h-4 text-blue-600" />
+                  UIE Code Editor
+                </h3>
+                <select
+                  value={language}
+                  onChange={(e) => {
+                    setLanguage(e.target.value as UieLanguage);
+                    setCodeCompileStatus('idle');
+                    setCodeDiags([]);
+                  }}
+                  aria-label="Target language"
+                  className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+                >
+                  {LANGUAGE_META.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.label} ({l.ext})
+                    </option>
+                  ))}
+                </select>
+                {isCodeEdited && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">
+                    Edited
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={handleCompileCode}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 font-semibold"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Compile
+                </button>
+                {isCodeEdited && (
+                  <button
+                    type="button"
+                    onClick={handleRegenerateCode}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Reset from UI
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      void navigator.clipboard.writeText(activeCode);
+                      setCopied(true);
+                      window.setTimeout(() => setCopied(false), 1600);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Edit your full UIE program directly. Use <code className="font-mono">methodName()</code> for event listener and timer body arguments, then click <strong>Compile</strong> or <strong>Run UI</strong> to apply UI updates live.
+            </p>
+
+            <SyntaxHighlightedCodeEditor
+              code={activeCode}
+              language={toHighlighterLang(language)}
+              onChange={handleCodeChange}
+              errorLines={codeErrorLines}
+              focusLine={codeFocusLine}
+              rows={22}
+            />
+
+            {codeCompileStatus === 'ok' && (
+              <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                Compile simulation passed with no syntax errors.
+              </div>
+            )}
+
+            {codeDiags.length > 0 && (
+              <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 p-2.5 space-y-1">
+                {codeDiags.map((d, i) => (
+                  <button
+                    key={`${d.line}-${i}`}
+                    type="button"
+                    onClick={() => {
+                      setCodeFocusLine(d.line);
+                      window.setTimeout(() => setCodeFocusLine(null), 50);
+                    }}
+                    className="w-full text-left flex items-start gap-2 px-2 py-1 rounded hover:bg-rose-100/70 dark:hover:bg-rose-900/40 text-xs text-rose-700 dark:text-rose-300"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span className="font-mono font-semibold shrink-0">L{d.line}</span>
+                    <span>{d.message}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-5 flex flex-col items-center gap-2">
+            <div className="w-full max-w-[380px] rounded-[2rem] border-4 border-slate-900 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 shadow-xl overflow-hidden">
+              <div className="bg-slate-900 text-white px-5 py-2 flex items-center justify-between text-[10px] font-mono">
+                <span>9:41</span>
+                <div className="h-3.5 w-20 rounded-full bg-slate-800" />
+                <span>CODE LIVE</span>
+              </div>
+              <div className="px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  {appName}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleResetRuntime}
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white"
+                >
+                  <RefreshCw className="w-3 h-3" /> Reset
+                </button>
+              </div>
+              <div className="p-3.5 max-h-[600px] overflow-y-auto">
+                <AsanUieMobileRenderer
+                  components={components}
+                  arrangement={arrangement}
+                  gridCols={gridCols}
+                  customCss={customCss}
+                  live={live}
+                  running={running}
+                  interactiveMode="preview"
+                  onTextChange={(name, value) =>
+                    setLive((p) => ({ ...p, textValues: { ...p.textValues, [name]: value } }))
+                  }
+                  onCheckChange={(name, checked) =>
+                    setLive((p) => ({ ...p, checkValues: { ...p.checkValues, [name]: checked } }))
+                  }
+                  onArrayCellChange={(name, index, value) =>
+                    setLive((prev) => {
+                      const copy = [...(prev.arrayValues[name] || [])];
+                      copy[index] = value;
+                      return { ...prev, arrayValues: { ...prev.arrayValues, [name]: copy } };
+                    })
+                  }
+                  onMatrixCellChange={(name, row, col, value) =>
+                    setLive((prev) => {
+                      const grid = (prev.matrixValues[name] || []).map((r) => [...r]);
+                      if (!grid[row]) grid[row] = [];
+                      grid[row][col] = value;
+                      return { ...prev, matrixValues: { ...prev.matrixValues, [name]: grid } };
+                    })
+                  }
+                  onButtonClick={() => void runAsyncHandler()}
+                  onReset={handleResetRuntime}
+                  onOpenModal={(name) =>
+                    setLive((p) => ({ ...p, openModals: { ...p.openModals, [name]: true } }))
+                  }
+                  onCloseModal={(name) =>
+                    setLive((p) => ({ ...p, openModals: { ...p.openModals, [name]: false } }))
+                  }
+                  onDismissToast={() => setLive((p) => ({ ...p, toastText: null }))}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
       ) : studioTab === 'css' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
@@ -1381,31 +1710,93 @@ export const AsanUieStudio: React.FC = () => {
               </div>
 
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
                     <Code2 className="w-3.5 h-3.5 text-blue-600" />
-                    Normal {LANGUAGE_META.find((l) => l.id === language)?.label} Code
+                    {LANGUAGE_META.find((l) => l.id === language)?.label} Code Editor
+                    {isCodeEdited && (
+                      <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">
+                        Edited
+                      </span>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      try {
-                        void navigator.clipboard.writeText(generatedCode);
-                        setCopied(true);
-                        window.setTimeout(() => setCopied(false), 1800);
-                      } catch {
-                        // ignore
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] font-semibold"
-                  >
-                    {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                    {copied ? 'Copied' : 'Copy'}
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {isCodeEdited && (
+                      <button
+                        type="button"
+                        onClick={handleRegenerateCode}
+                        title="Reset code from visual layout"
+                        className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[10px] font-semibold"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCompileCode}
+                      title="Simulate compile check"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[10px] font-semibold"
+                    >
+                      <CheckCircle2 className="w-3 h-3" /> Compile
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStudioTab('code')}
+                      title="Open full Code Editor"
+                      className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[10px] font-semibold"
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          void navigator.clipboard.writeText(activeCode);
+                          setCopied(true);
+                          window.setTimeout(() => setCopied(false), 1800);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[10px] font-semibold"
+                    >
+                      {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                      {copied ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
                 </div>
-                <pre className="max-h-72 overflow-auto rounded-lg bg-slate-950 text-slate-100 p-3 text-[11px] font-mono leading-relaxed">
-                  <code>{generatedCode}</code>
-                </pre>
+                <SyntaxHighlightedCodeEditor
+                  code={activeCode}
+                  language={toHighlighterLang(language)}
+                  onChange={handleCodeChange}
+                  errorLines={codeErrorLines}
+                  focusLine={codeFocusLine}
+                  rows={10}
+                />
+                {codeCompileStatus === 'ok' && (
+                  <div className="text-[11px] text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" /> No syntax errors found.
+                  </div>
+                )}
+                {codeDiags.length > 0 && (
+                  <div className="space-y-1 max-h-24 overflow-y-auto">
+                    {codeDiags.map((d, i) => (
+                      <button
+                        key={`mini-${d.line}-${i}`}
+                        type="button"
+                        onClick={() => {
+                          setCodeFocusLine(d.line);
+                          window.setTimeout(() => setCodeFocusLine(null), 50);
+                        }}
+                        className="w-full text-left flex items-center gap-1.5 text-[11px] text-rose-600 dark:text-rose-400 hover:underline"
+                      >
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        <span className="font-mono font-semibold">L{d.line}</span>
+                        <span className="truncate">{d.message}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
